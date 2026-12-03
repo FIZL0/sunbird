@@ -163,3 +163,5 @@ Build 0.1.0.2383 stores about 830 UI functions (`MessageRow::render`, the messag
 
 **What builds and tests it**
 The `windows` job in `.github/workflows/ci.yml` is the Windows x86-64 gate: clippy with `--all-targets -D warnings`, `cargo test` over the desktop crates, and a release build with `-C target-feature=+crt-static`. Windows-only code (`crates/inject`, `ui-desktop`'s Windows backend, `runtime-desktop`'s Windows arms, the hook stub test) compiles nowhere else, so a change that does not build on Windows shows up only in that job. `scripts/dev.ps1 -Test` stays the one-second subset.
+
+Tasks: this repo is worked by agent-runner. Use the agent-runner skill (or run `agent-runner guide`): queue work with `agent-runner plan add`, never edit the plan's TODO.md by hand, never merge task/* or wip/* branches. Asked to do something now? Use `agent-runner take "what" --kind K` (a worktree of your own; `--here` brings edits already made along); never edit the main checkout.
