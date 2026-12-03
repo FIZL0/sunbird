@@ -203,16 +203,28 @@ pub mod linux {
       }
    }
 
-   /// Whether Discord loses the key with evdev `code`. Releases and repeats of
-   /// a taken key go with it, so GPUI never sees half a key.
-   fn filter(code: u32, pressed: bool, mods: u32) -> bool {
-      const ROWS: [(u32, &[u8]); 4] = [
+   /// The [`Shortcut::key`] for evdev `code`: `A`-`Z`, `0`-`9`, Escape as
+   /// `0x1B` and Space as `b' '`. Codes name physical keys, so keys follow
+   /// their place on a US QWERTY keyboard whatever the layout.
+   fn key(code: u32) -> Option<u8> {
+      const ROWS: [(u32, &[u8]); 6] = [
+         (1, b"\x1B"),
          (2, b"1234567890"),
          (16, b"QWERTYUIOP"),
          (30, b"ASDFGHJKL"),
          (44, b"ZXCVBNM"),
+         (57, b" "),
       ];
 
+      ROWS.iter().find_map(|&(first, keys)| {
+         let at = usize::try_from(code.checked_sub(first)?).ok()?;
+         keys.get(at).copied()
+      })
+   }
+
+   /// Whether Discord loses the key with evdev `code`. Releases and repeats of
+   /// a taken key go with it, so GPUI never sees half a key.
+   fn filter(code: u32, pressed: bool, mods: u32) -> bool {
       if !pressed {
          return HELD
             .compare_exchange(code, 0, Ordering::Relaxed, Ordering::Relaxed)
@@ -221,10 +233,7 @@ pub mod linux {
       if HELD.load(Ordering::Relaxed) == code {
          return true;
       }
-      let Some(key) = ROWS.iter().find_map(|&(first, keys)| {
-         let at = usize::try_from(code.checked_sub(first)?).ok()?;
-         keys.get(at).copied()
-      }) else {
+      let Some(key) = key(code) else {
          return false;
       };
       let shortcut = Shortcut {
@@ -238,7 +247,8 @@ pub mod linux {
          std::thread::spawn(phoenix_ui_desktop::open_devtools);
          true
       } else {
-         (shortcut.ctrl || shortcut.alt) && crate::shortcuts::take(shortcut)
+         // Plain keys too: a plugin that holds one takes it from typing.
+         crate::shortcuts::take(shortcut)
       };
       if taken {
          HELD.store(code, Ordering::Relaxed);
@@ -349,5 +359,39 @@ pub mod linux {
       };
       // SAFETY: forwards the event to the dispatcher it was meant for.
       unsafe { dispatcher(implementation, proxy, opcode, message, args) }
+   }
+
+   #[cfg(test)]
+   mod tests {
+      use super::*;
+
+      #[test]
+      fn evdev_codes_name_keys() {
+         assert_eq!(key(1), Some(0x1B));
+         assert_eq!(key(57), Some(b' '));
+         assert_eq!(key(36), Some(b'J'));
+         assert_eq!(key(11), Some(b'0'));
+         assert_eq!(key(0), None);
+         assert_eq!(key(14), None);
+         assert_eq!(key(200), None);
+      }
+
+      #[test]
+      fn plain_held_key_is_taken() {
+         const J: u32 = 36;
+         assert!(!filter(J, true, 0));
+         let plain = Shortcut {
+            key:   b'J',
+            ctrl:  false,
+            shift: false,
+            alt:   false,
+         };
+         crate::shortcuts::hold(plain);
+         assert!(!filter(J, true, SHIFT), "shift is matched exactly");
+         assert!(filter(J, true, 0));
+         assert!(filter(J, false, 0), "its release goes with it");
+         crate::shortcuts::release(plain);
+         assert!(!filter(J, true, 0));
+      }
    }
 }
