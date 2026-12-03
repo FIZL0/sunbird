@@ -62,6 +62,62 @@ launch() {
    echo "Launched $app ($profile) with $lib (log: $LOG)"
 }
 
+vimcord_usage() {
+   cat <<HELP
+Usage: $0 vimcord [profile]
+
+Builds the loader (default profile: dev-fast) and plugins/vimcord, copies
+vimcord.wasm into
+  $DATA/plugins
+relaunches Discord Phoenix, and turns vimcord on through the debug shell.
+Then try the keys with plugins/vimcord/FEEL.md.
+
+Needs Discord Phoenix on PATH as discord-phoenix, an AppImage in a usual
+folder, or DISCORD_APP=/path/to/Discord.AppImage.
+HELP
+}
+
+# Turns a plugin on once the debug shell answers. The choice is saved, so
+# later launches keep it on.
+enable_plugin() {
+   name="$1"
+   deadline=$(($(date +%s) + 60))
+   while ! api /health >/dev/null 2>&1; do
+      if [ "$(date +%s)" -ge "$deadline" ]; then
+         echo "The debug shell did not answer in 60 s; turn $name on in Settings -> Sunbird (log: $LOG)" >&2
+         return 1
+      fi
+      sleep 1
+   done
+   tok=$(cat "$DATA/debug-shell-token" 2>/dev/null || true)
+   curl -fsS -X POST -H "X-Sunbird-Token: $tok" "http://127.0.0.1:4242/plugins/$name/enable" >/dev/null
+   echo "Turned $name on"
+}
+
+vimcord() {
+   case "${1:-}" in
+      -h|--help|help)
+         vimcord_usage
+         return
+         ;;
+   esac
+   if ! (find_discord >/dev/null); then
+      vimcord_usage >&2
+      exit 1
+   fi
+   profile="${1:-dev-fast}"
+   if [ "$profile" = release ]; then
+      (cd "$REPO" && cargo build --release -p phoenix-loader)
+   else
+      (cd "$REPO" && cargo build --profile "$profile" -p phoenix-loader)
+   fi
+   # Dev packing keeps panic messages, so a trap in the keymap names itself.
+   (cd "$REPO" && cargo run --quiet --release -p plugin-pack -- --dev plugins/vimcord --out "$DATA/plugins" >/dev/null)
+   echo "Copied vimcord.wasm to $DATA/plugins"
+   launch "$profile"
+   enable_plugin vimcord
+}
+
 cmd="${1:-run}"
 case "$cmd" in
    run)
@@ -95,6 +151,9 @@ case "$cmd" in
       echo "=== autostart ($AUTOSTART) ==="
       cat "$AUTOSTART" 2>/dev/null || echo "(not set)"
       ;;
+   vimcord)
+      vimcord "${2:-}"
+      ;;
    test)
       (cd "$REPO" && cargo test -p phoenix-ui-desktop -p phoenix-runtime -p phoenix-runtime-desktop)
       ;;
@@ -116,6 +175,7 @@ Usage: $0 <command>
   health            Show GET /health JSON
   logs [n]          Show last n runtime log lines (default: 40)
   status            Show running PIDs, launcher.conf, and autostart entry
+  vimcord [profile] Build and install vimcord, relaunch Discord, turn it on
   test              Run Rust unit tests
   install-launcher  Install ~/.local/share/sunbird/sunbird from local script
   uninstall         Uninstall launcher and autostart entry
