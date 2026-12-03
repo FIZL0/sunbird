@@ -21,8 +21,9 @@ Observed in the binary: named actions `nav::NextChannel`, `nav::PrevChannel`,
 `nav::NextMention`, `nav::PrevMention`, `nav::NavigateBack`, `nav::NavigateForward`,
 `nav::JumpToGuild`, `nav::TogglePreviousGuild`, `nav::ToggleMembers`, `nav::QuickSwitcher` and
 `quickswitcher::OpenQuickSwitcher`, `chat::ComposerEscape`, `chat::EditLastMessage`,
-`chat::MessageFirst`/`MessageLast`, `chat::AutocompleteUp`/`Down`. Key name strings present:
-`ctrl-k`/`cmd-k` (quick switcher), `ctrl-t`/`cmd-t` (channel tabs), `alt-up`, `alt-down`,
+`chat::MessageFirst`/`MessageLast`, `chat::AutocompleteUp`/`Down`. Key name strings present (their pairing with actions is
+inferred, e.g. `ctrl-k` with the quick switcher and `ctrl-t` with channel tabs, from names sitting
+next to each other): `ctrl-k`/`cmd-k`, `ctrl-t`/`cmd-t`, `alt-up`, `alt-down`,
 `ctrl-up`, `ctrl-down`, `ctrl-p`, `ctrl-n`, `secondary-*` (ctrl on Linux and Windows, cmd on macOS).
 `nav::NextGuildOrTab` is documented in the binary as cycling tabs when tabs are on, else servers.
 
@@ -61,6 +62,12 @@ on desktop.
 Other navigation seen in the repo: none. Nothing in `crates/runtime-desktop` opens a channel in
 the UI (`channels.rs` draws rows, `server_list.rs` draws the rail).
 
+Open question: `select_channel` may come back `CommandPending` (it may await the async runtime);
+if so only the synthesized-key route works.
+
+Plan note: F2's `files:` list in `plan/TODO.md` lacks `shortcuts.rs`, `platform.rs` and
+`imports.rs`, which this report says it touches; F1 owns the first three, so F2 should run after F1.
+
 Recommendation: F2 tries `select_channel` first (it needs no key synthesis and is already plumbed),
 checks live that the window follows, and falls back to synthesized keys (a) for next/prev and the
 quick switcher. Even if the window follows, `j`/`k` channel stepping needs the channel order, from
@@ -75,8 +82,8 @@ for buttons and the gift button, which proves the render path is reachable, but 
 
 Inferred: a clean way is a hook on the chat bar's render (as `composer.rs` does) that records
 whether its text field has GPUI focus, or a hook on the focus handle's focus/blur, then offers
-`composer-focused: func() -> bool` and an event. Mouse-click-to-INSERT needs the event; polling
-could do with one key at a time. Without it, vimcord can only enter INSERT on `i` and leave on Esc,
+`composer-focused: func() -> bool` and an event. Mouse-click-to-INSERT needs the event; a query alone
+only helps when a key arrives. Without it, vimcord can only enter INSERT on `i` and leave on Esc,
 and would drift when the user clicks into the box.
 
 Related: while the box has focus, plain keys must reach it. The key API (F1) therefore needs a
@@ -108,8 +115,8 @@ Shortcut path, observed:
    which sends `ui-handler.on-event(tag, press, place)` to the plugin (`imports.rs:2330`).
 
 Limits that block vimcord, all observed:
-- Only letters and digits, and only with ctrl or alt (rejected in three places: `imports.rs:2149`,
-  `js/ui.rs:2031`, the doc in `wit/ui.wit:79`). No Esc, space, `[`, arrows, punctuation, shift-only.
+- Only letters and digits, and only with ctrl or alt (rejected in two places: `imports.rs:2149`,
+  `js/ui.rs:2031`; `wit/ui.wit:79` documents it). No Esc, space, `[`, arrows, punctuation, shift-only.
 - The event carries no key and no modifiers: one `tag` per binding.
 - Always consumed: no pass-through, and no way to turn a binding off per mode except
   removing/adding it (`Mounted` drop releases it).
