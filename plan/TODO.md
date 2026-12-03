@@ -4,7 +4,6 @@ Goal: Fork of Sunbird for vimcord: a slim, upstreamable key-binding API in the d
 
 ### Next
 - [ ] **T1** scripts/dev-linux.sh vimcord: build plugins/vimcord, install it into the dev data dir and relaunch Discord Phoenix with it, so a person can try the keys in one command. Add plugins/vimcord/FEEL.md: a hand checklist (j/k scroll and move, gg/G, J/K channel, gt/gT server, Space Space quick switcher, i to type then Escape, Escape still closes popups, typing in the composer while in NORMAL). Check: sh -n scripts/dev-linux.sh; the vimcord subcommand prints usage without Discord installed. | files: scripts/dev-linux.sh, plugins/vimcord/FEEL.md | after: F3
-- [ ] **D1** plugins/vimcord/README.md with the full keymap, and a short docs/vimcord-upstream.md describing the key API change (F1, F2) to offer as a Sunbird PR: what it adds, why, the files. The person submits it; never open it yourself. Check: every key the plugin binds is in the README. | files: plugins/vimcord/README.md, docs/vimcord-upstream.md | after: F3
 
 ### Follow-ups
 
