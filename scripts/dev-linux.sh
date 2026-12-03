@@ -90,8 +90,12 @@ enable_plugin() {
       sleep 1
    done
    tok=$(cat "$DATA/debug-shell-token" 2>/dev/null || true)
-   curl -fsS -X POST -H "X-Sunbird-Token: $tok" "http://127.0.0.1:4242/plugins/$name/enable" >/dev/null
-   echo "Turned $name on"
+   if curl -fsS -X POST -H "X-Sunbird-Token: $tok" "http://127.0.0.1:4242/plugins/$name/enable" >/dev/null; then
+      echo "Turned $name on"
+   else
+      echo "Could not turn $name on; turn it on in Settings -> Sunbird (log: $LOG)" >&2
+      return 1
+   fi
 }
 
 vimcord() {
@@ -115,7 +119,8 @@ vimcord() {
    (cd "$REPO" && cargo run --quiet --release -p plugin-pack -- --dev plugins/vimcord --out "$DATA/plugins" >/dev/null)
    echo "Copied vimcord.wasm to $DATA/plugins"
    launch "$profile"
-   enable_plugin vimcord
+   # Discord is up and vimcord installed either way; a failed enable only warns.
+   enable_plugin vimcord || true
 }
 
 cmd="${1:-run}"
