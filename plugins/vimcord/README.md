@@ -48,5 +48,7 @@ Every other key reaches Discord as typed.
 ## Build
 
 From `plugins/`: `cargo build --release --locked`. The keymap is a pure function in
-`src/keymap.rs`; its tests run with
-`rustc --edition 2024 --test plugins/vimcord/src/keymap.rs -o <out> && <out>` from the repo root.
+`src/keymap.rs`; its tests now run in the repo's test gate (`cargo test --workspace` at the
+repo root) through the host-only crate `plugins/vimcord/host-tests`, which includes
+`src/keymap.rs` by path, because the `plugins/` workspace builds std for wasm and cannot run
+`cargo test` on the host. Run just them with `cargo test -p vimcord-host-tests` from the repo root.

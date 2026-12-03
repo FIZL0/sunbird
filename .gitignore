@@ -81,6 +81,10 @@
 !plugins/*/src/**/*.rs
 !plugins/*/src/**/*.ts
 !plugins/tsconfig.json
+!plugins/vimcord/host-tests/
+!plugins/vimcord/host-tests/Cargo.toml
+!plugins/vimcord/host-tests/src/
+!plugins/vimcord/host-tests/src/lib.rs
 
 !scripts/
 !scripts/*.nu
