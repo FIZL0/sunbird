@@ -13,6 +13,10 @@
 !README.md
 !flake.lock
 !flake.nix
+!runner.toml
+
+!plan/
+!plan/*.md
 
 !.github/
 !.github/ISSUE_TEMPLATE/
@@ -46,6 +50,9 @@
 !docs/
 !docs/phoenix-*.json
 !docs/phoenix-*.md
+!docs/vimcord-*.md
+!docs/research/
+!docs/research/*.md
 
 !wit/
 !wit/*.wit
@@ -67,6 +74,7 @@
 !plugins/Cargo.lock
 !plugins/Cargo.toml
 !plugins/*/Cargo.toml
+!plugins/*/README.md
 !plugins/*/manifest.ts
 !plugins/*/src/
 !plugins/*/src/**/
@@ -90,3 +98,6 @@
 !web/plugins/platform-indicators/
 !web/plugins/platform-indicators/*.svg
 !web/plugins/platform-indicators/*.png
+
+# agent-runner's own files (already covered by *, kept explicit)
+.runner/

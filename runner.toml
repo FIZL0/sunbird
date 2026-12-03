@@ -1,0 +1,12 @@
+# agent-runner's settings for this repo (written by `agent-runner setup`). Every key is optional;
+# see docs/REFERENCE.md#runnertoml in agent-runner for all of them.
+
+[run]
+# the gate: `done` and every merge run it. plugins/ is its own wasm workspace (its .cargo/config.toml
+# applies only from inside it).
+test = "cargo test --locked --workspace && cd plugins && cargo build --release --locked"
+build = "cargo check --locked --workspace"
+rules = "AGENTS.md"
+slots = 2
+notes = ".runner"            # the runner's own files here: git-ignore it
+approve = false
