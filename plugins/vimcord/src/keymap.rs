@@ -1,0 +1,275 @@
+//! Vimcord's keymap as a pure function: what a held key does in a mode, with
+//! a prefix pending. No host calls, so it tests on the host. The plugins
+//! workspace builds std for wasm, which `cargo test` on the host can't, so run
+//! the tests from the repo root with
+//! `rustc --edition 2024 --test plugins/vimcord/src/keymap.rs -o <out> && <out>`.
+
+/// Who has the keyboard.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mode {
+   /// Vimcord holds its keys and turns them into Discord's own shortcuts.
+   Normal,
+   /// The person types: only Escape is held, to come back to NORMAL.
+   Insert,
+}
+
+/// A key vimcord holds, by its place on a US QWERTY keyboard.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Key {
+   I,
+   J,
+   K,
+   G,
+   ShiftG,
+   ShiftJ,
+   ShiftK,
+   T,
+   ShiftT,
+   Space,
+   Escape,
+}
+
+impl Key {
+   /// Every key, its tag being its index here.
+   pub const ALL: [Self; 11] = [
+      Self::I,
+      Self::J,
+      Self::K,
+      Self::G,
+      Self::ShiftG,
+      Self::ShiftJ,
+      Self::ShiftK,
+      Self::T,
+      Self::ShiftT,
+      Self::Space,
+      Self::Escape,
+   ];
+
+   /// The keys held in `mode`. Escape is not held in NORMAL, so it still
+   /// closes popups.
+   pub fn held(mode: Mode) -> &'static [Self] {
+      match mode {
+         Mode::Normal => &Self::ALL[..10],
+         Mode::Insert => &Self::ALL[10..],
+      }
+   }
+
+   /// The key's tag for `add-shortcut`.
+   pub fn tag(self) -> u32 {
+      Self::ALL.iter().position(|key| *key == self).unwrap_or(0) as u32
+   }
+
+   pub fn from_tag(tag: u32) -> Option<Self> {
+      Self::ALL.get(tag as usize).copied()
+   }
+
+   /// The key name and shift as `add-shortcut` takes them.
+   pub const fn shortcut(self) -> (&'static str, bool) {
+      match self {
+         Self::I => ("I", false),
+         Self::J => ("J", false),
+         Self::K => ("K", false),
+         Self::G => ("G", false),
+         Self::ShiftG => ("G", true),
+         Self::ShiftJ => ("J", true),
+         Self::ShiftK => ("K", true),
+         Self::T => ("T", false),
+         Self::ShiftT => ("T", true),
+         Self::Space => ("Space", false),
+         Self::Escape => ("Escape", false),
+      }
+   }
+}
+
+/// The first key of a two-key sequence.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Prefix {
+   G,
+   Space,
+}
+
+/// A key press vimcord sends to Discord.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Press {
+   pub key:  &'static str,
+   pub ctrl: bool,
+   pub alt:  bool,
+}
+
+const fn plain(key: &'static str) -> Press {
+   Press {
+      key,
+      ctrl: false,
+      alt: false,
+   }
+}
+
+const fn alt(key: &'static str) -> Press {
+   Press {
+      key,
+      ctrl: false,
+      alt: true,
+   }
+}
+
+const fn ctrl_alt(key: &'static str) -> Press {
+   Press {
+      key,
+      ctrl: true,
+      alt: true,
+   }
+}
+
+/// What a key leaves behind: the mode, the prefix still pending, and the
+/// presses to send, in order.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Step {
+   pub mode:    Mode,
+   pub pending: Option<Prefix>,
+   pub sends:   Vec<Press>,
+}
+
+impl Step {
+   fn normal(sends: Vec<Press>) -> Self {
+      Self {
+         mode: Mode::Normal,
+         pending: None,
+         sends,
+      }
+   }
+
+   fn wait(prefix: Prefix) -> Self {
+      Self {
+         mode:    Mode::Normal,
+         pending: Some(prefix),
+         sends:   Vec::new(),
+      }
+   }
+}
+
+/// What `key` does in `mode` with `pending`. A key that does not finish a
+/// pending sequence clears it and does nothing else, as in vimcord.
+pub fn step(mode: Mode, pending: Option<Prefix>, key: Key) -> Step {
+   if mode == Mode::Insert {
+      return match key {
+         Key::Escape => Step::normal(vec![plain("Escape")]),
+         _ => Step {
+            mode:    Mode::Insert,
+            pending: None,
+            sends:   Vec::new(),
+         },
+      };
+   }
+   match (pending, key) {
+      (Some(Prefix::G), Key::G) => Step::normal(vec![plain("Home")]),
+      (Some(Prefix::G), Key::T) => Step::normal(vec![ctrl_alt("Down")]),
+      (Some(Prefix::G), Key::ShiftT) => Step::normal(vec![ctrl_alt("Up")]),
+      (Some(Prefix::Space), Key::Space) => Step {
+         mode:    Mode::Insert,
+         pending: None,
+         sends:   vec![Press {
+            key:  "K",
+            ctrl: true,
+            alt:  false,
+         }],
+      },
+      (Some(_), _) => Step::normal(Vec::new()),
+      (None, Key::I) => Step {
+         mode:    Mode::Insert,
+         pending: None,
+         sends:   Vec::new(),
+      },
+      (None, Key::J) => Step::normal(vec![plain("Down")]),
+      (None, Key::K) => Step::normal(vec![plain("Up")]),
+      (None, Key::ShiftG) => Step::normal(vec![plain("End")]),
+      (None, Key::ShiftJ) => Step::normal(vec![alt("Down")]),
+      (None, Key::ShiftK) => Step::normal(vec![alt("Up")]),
+      (None, Key::G) => Step::wait(Prefix::G),
+      (None, Key::Space) => Step::wait(Prefix::Space),
+      (None, Key::T | Key::ShiftT | Key::Escape) => Step::normal(Vec::new()),
+   }
+}
+
+#[cfg(test)]
+mod tests {
+   use super::*;
+
+   /// Runs `keys` from NORMAL with nothing pending.
+   fn run(keys: &[Key]) -> Step {
+      let mut state = Step::normal(Vec::new());
+      for key in keys {
+         state = step(state.mode, state.pending, *key);
+      }
+      state
+   }
+
+   #[test]
+   fn gg_goes_home() {
+      assert_eq!(run(&[Key::G]), Step::wait(Prefix::G));
+      assert_eq!(run(&[Key::G, Key::G]), Step::normal(vec![plain("Home")]));
+   }
+
+   #[test]
+   fn big_g_goes_to_the_end() {
+      assert_eq!(run(&[Key::ShiftG]), Step::normal(vec![plain("End")]));
+   }
+
+   #[test]
+   fn gt_and_big_gt_switch_servers() {
+      assert_eq!(run(&[Key::G, Key::T]), Step::normal(vec![ctrl_alt("Down")]));
+      assert_eq!(run(&[Key::G, Key::ShiftT]), Step::normal(vec![ctrl_alt("Up")]));
+   }
+
+   #[test]
+   fn j_k_and_shifted_move() {
+      assert_eq!(run(&[Key::J]).sends, vec![plain("Down")]);
+      assert_eq!(run(&[Key::K]).sends, vec![plain("Up")]);
+      assert_eq!(run(&[Key::ShiftJ]).sends, vec![alt("Down")]);
+      assert_eq!(run(&[Key::ShiftK]).sends, vec![alt("Up")]);
+   }
+
+   #[test]
+   fn space_space_opens_the_quick_switcher_in_insert() {
+      assert_eq!(run(&[Key::Space]), Step::wait(Prefix::Space));
+      let step = run(&[Key::Space, Key::Space]);
+      assert_eq!(step.mode, Mode::Insert);
+      assert_eq!(step.pending, None);
+      assert_eq!(step.sends, vec![Press {
+         key:  "K",
+         ctrl: true,
+         alt:  false,
+      }]);
+   }
+
+   #[test]
+   fn i_then_escape_comes_back_and_forwards_escape() {
+      let insert = run(&[Key::I]);
+      assert_eq!(insert.mode, Mode::Insert);
+      assert!(insert.sends.is_empty());
+      assert_eq!(run(&[Key::I, Key::Escape]), Step::normal(vec![plain("Escape")]));
+   }
+
+   #[test]
+   fn an_unknown_key_clears_the_prefix() {
+      assert_eq!(run(&[Key::G, Key::J]), Step::normal(Vec::new()));
+      assert_eq!(run(&[Key::Space, Key::G]), Step::normal(Vec::new()));
+      assert_eq!(run(&[Key::G, Key::Space]), Step::normal(Vec::new()));
+      // and the next key works as usual again
+      assert_eq!(run(&[Key::G, Key::J, Key::J]).sends, vec![plain("Down")]);
+   }
+
+   #[test]
+   fn t_alone_does_nothing() {
+      assert_eq!(run(&[Key::T]), Step::normal(Vec::new()));
+   }
+
+   #[test]
+   fn held_keys_match_the_mode() {
+      assert!(!Key::held(Mode::Normal).contains(&Key::Escape));
+      assert_eq!(Key::held(Mode::Normal).len(), 10);
+      assert_eq!(Key::held(Mode::Insert), &[Key::Escape]);
+      for key in Key::ALL {
+         assert_eq!(Key::from_tag(key.tag()), Some(key));
+      }
+   }
+}

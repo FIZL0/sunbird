@@ -50,6 +50,7 @@ members  = [
   "valid-user",
   "view-icons",
   "view-raw",
+  "vimcord",
   "voice-download",
 ]
 resolver = "3"

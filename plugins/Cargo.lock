@@ -590,6 +590,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "vimcord"
+version = "0.1.0"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
 name = "voice-download"
 version = "1.0.0"
 dependencies = [
