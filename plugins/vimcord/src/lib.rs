@@ -37,7 +37,8 @@ thread_local! {
    static HELD: RefCell<Vec<Mounted>> = const { RefCell::new(Vec::new()) };
 }
 
-/// Drops the keys held now and holds the ones `mode` takes.
+/// Drops the keys held now and holds the ones `mode` takes. INSERT that cannot
+/// hold Escape would have no way back, so it falls back to NORMAL.
 fn hold(mode: Mode) {
    HELD.with_borrow_mut(Vec::clear);
    let held = Key::held(mode)
@@ -56,7 +57,11 @@ fn hold(mode: Mode) {
             })
             .ok()
       })
-      .collect();
+      .collect::<Vec<_>>();
+   if mode == Mode::Insert && held.is_empty() {
+      hold(Mode::Normal);
+      return;
+   }
    HELD.set(held);
    MODE.set(mode);
 }
