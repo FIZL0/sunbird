@@ -348,6 +348,13 @@ pub mod linux {
       let display = DISPLAY.load(Ordering::Acquire);
       if !display.is_null() && !KEYBOARD_PROXY.load(Ordering::Acquire).is_null() {
          let wake = WAYLAND_WAKE.get().ok_or(UiRefusal::Failed)?;
+         // The dispatcher gets each event's `wl_message`, known once a real
+         // key and modifiers event came through.
+         if KEY_MESSAGE.load(Ordering::Relaxed).is_null()
+            || MODIFIERS_MESSAGE.load(Ordering::Relaxed).is_null()
+         {
+            return Err(UiRefusal::Failed);
+         }
          WAYLAND_SENT
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
