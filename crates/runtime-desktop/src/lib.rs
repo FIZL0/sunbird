@@ -799,6 +799,16 @@ impl Platform for Desktop {
       shortcuts::release_wasm(id);
    }
 
+   #[cfg(target_os = "linux")]
+   fn send_key(&self, key: &phoenix_runtime::SentKey) -> Result<(), UiRefusal> {
+      shortcuts::linux::send_key(key)
+   }
+
+   #[cfg(not(target_os = "linux"))]
+   fn send_key(&self, _key: &phoenix_runtime::SentKey) -> Result<(), UiRefusal> {
+      Err(UiRefusal::Invalid)
+   }
+
    fn user_panels(&self) -> Result<(), UiRefusal> {
       if user_panel::hooked() {
          Ok(())

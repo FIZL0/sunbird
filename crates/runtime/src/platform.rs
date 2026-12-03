@@ -101,6 +101,8 @@ pub enum UiRefusal {
    NotOnThisPlatform,
    NotFoundInThisBuild,
    Failed,
+   /// An argument the platform can't use.
+   Invalid,
 }
 
 /// A switch that stays on while any plugin holds it.
@@ -240,6 +242,17 @@ pub struct WasmDecorator {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ShortcutSpec {
    pub key:   u8,
+   pub ctrl:  bool,
+   pub shift: bool,
+   pub alt:   bool,
+}
+
+/// A key a wasm plugin sends to Discord as if pressed: its name as
+/// `ui.send-key` takes it (a letter, a digit, `Escape`, `Space`, `Up`,
+/// `Down`, `Home`, `End`, `PageUp` or `PageDown`) and the modifiers held.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SentKey {
+   pub key:   String,
    pub ctrl:  bool,
    pub shift: bool,
    pub alt:   bool,
@@ -632,6 +645,12 @@ pub trait Platform: Sync {
    }
 
    fn remove_shortcut(&self, _id: u64) {}
+
+   /// Presses and releases `key` in Discord's focused window. Sent keys
+   /// pass held shortcuts by, so a plugin can forward a key it holds.
+   fn send_key(&self, _key: &SentKey) -> Result<(), UiRefusal> {
+      Err(UiRefusal::NotOnThisPlatform)
+   }
 
    /// Whether this platform can draw wasm user panels now.
    fn user_panels(&self) -> Result<(), UiRefusal> {
