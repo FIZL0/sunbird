@@ -86,6 +86,7 @@ pub use platform::{
    Platform,
    ProgressSpec,
    Rendered,
+   SentKey,
    ShortcutSpec,
    Space,
    TapModifiers,

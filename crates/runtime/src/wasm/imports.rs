@@ -1968,6 +1968,7 @@ pub(crate) const fn refusal(refused: UiRefusal) -> ui::UiError {
       UiRefusal::NotOnThisPlatform => ui::UiError::NotOnThisPlatform,
       UiRefusal::NotFoundInThisBuild => ui::UiError::NotFoundInThisBuild,
       UiRefusal::Failed => ui::UiError::Failed,
+      UiRefusal::Invalid => ui::UiError::Invalid,
    }
 }
 
@@ -2259,6 +2260,18 @@ impl ui::Host for Guest {
 
    fn current_place(&mut self) -> Place {
       place_here()
+   }
+
+   fn send_key(&mut self, key: ui::Shortcut) -> Result<(), ui::UiError> {
+      crate::platform()
+         .ok_or(ui::UiError::NotOnThisPlatform)?
+         .send_key(&crate::platform::SentKey {
+            key:   key.key,
+            ctrl:  key.ctrl,
+            shift: key.shift,
+            alt:   key.alt,
+         })
+         .map_err(refusal)
    }
 
    fn insert_composer(&mut self, text: String) -> Result<(), ui::UiError> {

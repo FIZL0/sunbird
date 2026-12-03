@@ -98,10 +98,12 @@ fn worker() -> &'static mpsc::Sender<Shortcut> {
 #[cfg(target_os = "linux")]
 pub mod linux {
    use std::{
+      collections::VecDeque,
       ffi::{
          CStr,
          c_char,
          c_int,
+         c_uint,
          c_void,
       },
       ptr::{
@@ -109,8 +111,11 @@ pub mod linux {
          NonNull,
       },
       sync::{
+         Mutex,
          OnceLock,
+         PoisonError,
          atomic::{
+            AtomicBool,
             AtomicPtr,
             AtomicU32,
             Ordering,
@@ -119,6 +124,10 @@ pub mod linux {
    };
 
    use phoenix_hook::Inline;
+   use phoenix_runtime::{
+      SentKey,
+      UiRefusal,
+   };
    use phoenix_ui_desktop::Shortcut;
 
    /// libwayland-client's `wl_dispatcher_func_t`, with `union wl_argument`
@@ -146,6 +155,70 @@ pub mod linux {
    /// The evdev code of the taken key still held down, 0 for none.
    static HELD: AtomicU32 = AtomicU32::new(0);
 
+   type DispatchQueue = unsafe extern "C" fn(*mut c_void, *mut c_void) -> c_int;
+   type DispatchPending = unsafe extern "C" fn(*mut c_void) -> c_int;
+   type MarshalFlags =
+      unsafe extern "C" fn(*mut c_void, u32, *const c_void, u32, u32, ...) -> *mut c_void;
+   type ProxyVersion = unsafe extern "C" fn(*mut c_void) -> u32;
+   type ProxyDestroy = unsafe extern "C" fn(*mut c_void);
+   type DisplayFlush = unsafe extern "C" fn(*mut c_void) -> c_int;
+   type GetInputFocus = unsafe extern "C" fn(*mut c_void) -> c_uint;
+   type DiscardReply = unsafe extern "C" fn(*mut c_void, c_uint);
+   type XcbFlush = unsafe extern "C" fn(*mut c_void) -> c_int;
+
+   /// What wakes GPUI's Wayland loop from another thread: a `wl_display.sync`
+   /// whose answer makes the socket readable.
+   struct WaylandWake {
+      marshal:  MarshalFlags,
+      callback: *const c_void,
+      version:  ProxyVersion,
+      destroy:  ProxyDestroy,
+      flush:    DisplayFlush,
+   }
+
+   // SAFETY: `callback` is libwayland's static `wl_callback_interface`.
+   unsafe impl Send for WaylandWake {}
+   // SAFETY: as above, never written.
+   unsafe impl Sync for WaylandWake {}
+
+   /// What wakes GPUI's `X11` loop from another thread: a request whose reply
+   /// makes the socket readable.
+   struct X11Wake {
+      get_input_focus: GetInputFocus,
+      discard_reply:   DiscardReply,
+      flush:           XcbFlush,
+   }
+
+   static DISPATCH_QUEUE: AtomicPtr<c_void> = AtomicPtr::new(ptr::null_mut());
+   static DISPATCH_PENDING: AtomicPtr<c_void> = AtomicPtr::new(ptr::null_mut());
+   static WAYLAND_WAKE: OnceLock<WaylandWake> = OnceLock::new();
+   static X11_WAKE: OnceLock<X11Wake> = OnceLock::new();
+   /// The `wl_display` GPUI dispatches on its thread.
+   static DISPLAY: AtomicPtr<c_void> = AtomicPtr::new(ptr::null_mut());
+   /// The `wl_keyboard` and its implementation, as [`KEYBOARD`] last got them.
+   static KEYBOARD_PROXY: AtomicPtr<c_void> = AtomicPtr::new(ptr::null_mut());
+   static KEYBOARD_IMPL: AtomicPtr<c_void> = AtomicPtr::new(ptr::null_mut());
+   /// `wl_keyboard`'s `wl_message`s for `key` and `modifiers`, once seen.
+   static KEY_MESSAGE: AtomicPtr<c_void> = AtomicPtr::new(ptr::null_mut());
+   static MODIFIERS_MESSAGE: AtomicPtr<c_void> = AtomicPtr::new(ptr::null_mut());
+   /// The last keyboard serial and key time the compositor sent.
+   static SERIAL: AtomicU32 = AtomicU32::new(0);
+   static TIME: AtomicU32 = AtomicU32::new(0);
+   /// The last `wl_keyboard.modifiers`: depressed, latched, locked, group.
+   static MODIFIER_STATE: [AtomicU32; 4] = [const { AtomicU32::new(0) }; 4];
+   /// Sent keys waiting for GPUI's Wayland thread, as evdev code and
+   /// modifier mask.
+   static WAYLAND_SENT: Mutex<VecDeque<(u32, u32)>> = Mutex::new(VecDeque::new());
+   static WAYLAND_PENDING: AtomicBool = AtomicBool::new(false);
+   /// The `xcb_connection_t` GPUI reads events from.
+   static CONNECTION: AtomicPtr<c_void> = AtomicPtr::new(ptr::null_mut());
+   /// The last `X11` key, button or motion event, whose windows, time and
+   /// place sent keys copy.
+   static X11_TEMPLATE: Mutex<Option<[u8; 32]>> = Mutex::new(None);
+   /// Sent key events waiting for [`next_event`] to hand them out.
+   static X11_SENT: Mutex<VecDeque<[u8; 32]>> = Mutex::new(VecDeque::new());
+   static X11_PENDING: AtomicBool = AtomicBool::new(false);
+
    pub fn tap_modifiers() -> phoenix_runtime::TapModifiers {
       let state = MODIFIERS.load(Ordering::Relaxed);
       phoenix_runtime::TapModifiers {
@@ -161,6 +234,21 @@ pub mod linux {
       if let Some(xcb) = open(c"libxcb.so.1") {
          attach(xcb, c"xcb_poll_for_event", poll_detour as *const (), &POLL);
          attach(xcb, c"xcb_wait_for_event", wait_detour as *const (), &WAIT);
+         if let (Some(focus), Some(discard), Some(flush)) = (
+            sym(xcb, c"xcb_get_input_focus"),
+            sym(xcb, c"xcb_discard_reply"),
+            sym(xcb, c"xcb_flush"),
+         ) {
+            // SAFETY: libxcb's functions with these signatures; a cookie is
+            // a struct of one `unsigned int`, returned as one.
+            let _ = X11_WAKE.set(unsafe {
+               X11Wake {
+                  get_input_focus: std::mem::transmute::<*mut c_void, GetInputFocus>(focus),
+                  discard_reply:   std::mem::transmute::<*mut c_void, DiscardReply>(discard),
+                  flush:           std::mem::transmute::<*mut c_void, XcbFlush>(flush),
+               }
+            });
+         }
       }
       let Some(wayland) = open(c"libwayland-client.so.0") else {
          log::info!("shortcuts: no libwayland-client, X11 keys only");
@@ -180,6 +268,233 @@ pub mod linux {
          add_dispatcher_detour as *const (),
          &ADD_DISPATCHER,
       );
+      attach(
+         wayland,
+         c"wl_display_dispatch_queue_pending",
+         dispatch_queue_detour as *const (),
+         &DISPATCH_QUEUE,
+      );
+      attach(
+         wayland,
+         c"wl_display_dispatch_pending",
+         dispatch_pending_detour as *const (),
+         &DISPATCH_PENDING,
+      );
+      if let (Some(marshal), Some(callback), Some(version), Some(destroy), Some(flush)) = (
+         sym(wayland, c"wl_proxy_marshal_flags"),
+         sym(wayland, c"wl_callback_interface"),
+         sym(wayland, c"wl_proxy_get_version"),
+         sym(wayland, c"wl_proxy_destroy"),
+         sym(wayland, c"wl_display_flush"),
+      ) {
+         // SAFETY: libwayland-client's functions with these signatures, and
+         // its static interface.
+         let _ = WAYLAND_WAKE.set(unsafe {
+            WaylandWake {
+               marshal: std::mem::transmute::<*mut c_void, MarshalFlags>(marshal),
+               callback: callback.cast_const(),
+               version: std::mem::transmute::<*mut c_void, ProxyVersion>(version),
+               destroy: std::mem::transmute::<*mut c_void, ProxyDestroy>(destroy),
+               flush: std::mem::transmute::<*mut c_void, DisplayFlush>(flush),
+            }
+         });
+      }
+   }
+
+   fn sym(lib: *mut c_void, name: &CStr) -> Option<*mut c_void> {
+      // SAFETY: a live handle and a NUL-terminated name.
+      let found = unsafe { libc::dlsym(lib, name.as_ptr()) };
+      (!found.is_null()).then_some(found)
+   }
+
+   /// The evdev code for a key name `ui.send-key` takes: a letter, a digit,
+   /// `Escape`, `Space`, `Up`, `Down`, `Home`, `End`, `PageUp` or
+   /// `PageDown`.
+   fn evdev(name: &str) -> Option<u32> {
+      const NAMED: [(&str, u32); 8] = [
+         ("Escape", 1),
+         ("Space", 57),
+         ("Home", 102),
+         ("Up", 103),
+         ("PageUp", 104),
+         ("End", 107),
+         ("Down", 108),
+         ("PageDown", 109),
+      ];
+
+      if let Some(&(_, code)) = NAMED.iter().find(|(named, _)| *named == name) {
+         return Some(code);
+      }
+      let [letter] = name.as_bytes() else {
+         return None;
+      };
+      let letter = letter.to_ascii_uppercase();
+      if !letter.is_ascii_alphanumeric() {
+         return None;
+      }
+      (2..58).find(|&code| key(code) == Some(letter))
+   }
+
+   /// The modifier mask, in `X11` state and Wayland keymap bits alike.
+   const fn mask(ctrl: bool, shift: bool, alt: bool) -> u32 {
+      (if ctrl { CONTROL } else { 0 }) | (if shift { SHIFT } else { 0 }) | (if alt { ALT } else { 0 })
+   }
+
+   /// Queues a press and a release of `key` for GPUI's thread and wakes it.
+   /// They go to GPUI's own dispatcher, never through [`filter`].
+   pub fn send_key(key: &SentKey) -> Result<(), UiRefusal> {
+      let code = evdev(&key.key).ok_or(UiRefusal::Invalid)?;
+      let mods = mask(key.ctrl, key.shift, key.alt);
+      let display = DISPLAY.load(Ordering::Acquire);
+      if !display.is_null() && !KEYBOARD_PROXY.load(Ordering::Acquire).is_null() {
+         let wake = WAYLAND_WAKE.get().ok_or(UiRefusal::Failed)?;
+         // The dispatcher gets each event's `wl_message`, known once a real
+         // key and modifiers event came through.
+         if KEY_MESSAGE.load(Ordering::Relaxed).is_null()
+            || MODIFIERS_MESSAGE.load(Ordering::Relaxed).is_null()
+         {
+            return Err(UiRefusal::Failed);
+         }
+         WAYLAND_SENT
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push_back((code, mods));
+         WAYLAND_PENDING.store(true, Ordering::Release);
+         // SAFETY: `display` is GPUI's live `wl_display`; libwayland locks
+         // it, so another thread may send. The callback is destroyed at
+         // once, and libwayland drops its answer.
+         unsafe {
+            let callback = (wake.marshal)(
+               display,
+               0,
+               wake.callback,
+               (wake.version)(display),
+               0,
+               ptr::null_mut::<c_void>(),
+            );
+            if !callback.is_null() {
+               (wake.destroy)(callback);
+            }
+            (wake.flush)(display);
+         }
+         return Ok(());
+      }
+      let connection = CONNECTION.load(Ordering::Acquire);
+      let template = *X11_TEMPLATE.lock().unwrap_or_else(PoisonError::into_inner);
+      let (false, Some(template), Some(wake)) = (connection.is_null(), template, X11_WAKE.get())
+      else {
+         return Err(UiRefusal::Failed);
+      };
+      {
+         let mut sent = X11_SENT.lock().unwrap_or_else(PoisonError::into_inner);
+         sent.push_back(x11_key(template, code, mods, true));
+         sent.push_back(x11_key(template, code, mods, false));
+      }
+      X11_PENDING.store(true, Ordering::Release);
+      // SAFETY: `connection` is GPUI's live connection, which libxcb locks
+      // for each call.
+      unsafe {
+         let cookie = (wake.get_input_focus)(connection);
+         (wake.discard_reply)(connection, cookie);
+         (wake.flush)(connection);
+      }
+      Ok(())
+   }
+
+   /// An `X11` key press or release of evdev `code` with modifier mask
+   /// `mods`, copying the windows, time and place of `template`.
+   fn x11_key(template: [u8; 32], code: u32, mods: u32, pressed: bool) -> [u8; 32] {
+      const EVDEV: u32 = 8;
+      let mut event = template;
+      event[0] = if pressed { 2 } else { 3 };
+      event[1] = u8::try_from(code + EVDEV).unwrap_or(0);
+      let state = u16::from_ne_bytes([template[28], template[29]]);
+      let held = u16::try_from(mods).unwrap_or(0);
+      let state = (state & !u16::try_from(SHIFT | CONTROL | ALT).unwrap_or(0)) | held;
+      event[28..30].copy_from_slice(&state.to_ne_bytes());
+      event
+   }
+
+   /// On GPUI's thread, inside a dispatch: hands the sent keys to the
+   /// `wl_keyboard` dispatcher, each a press and a release, with
+   /// `wl_keyboard.modifiers` around them when their modifiers differ from
+   /// those held. Returns how many events it dispatched.
+   fn dispatch_sent() -> c_int {
+      const KEY: u32 = 3;
+      const MODIFIERS_EVENT: u32 = 4;
+
+      if !WAYLAND_PENDING.swap(false, Ordering::AcqRel) {
+         return 0;
+      }
+      let keys = std::mem::take(&mut *WAYLAND_SENT.lock().unwrap_or_else(PoisonError::into_inner));
+      let proxy = KEYBOARD_PROXY.load(Ordering::Acquire);
+      let implementation = KEYBOARD_IMPL.load(Ordering::Acquire);
+      let Some(&dispatcher) = KEYBOARD.get() else {
+         return 0;
+      };
+      if proxy.is_null() {
+         return 0;
+      }
+      let serial = SERIAL.load(Ordering::Relaxed);
+      let time = TIME.load(Ordering::Relaxed);
+      let [depressed, latched, locked, group] =
+         MODIFIER_STATE.each_ref().map(|word| word.load(Ordering::Relaxed));
+      let send = |opcode: u32, message: &AtomicPtr<c_void>, words: &[u32]| {
+         let args = words.iter().map(|&word| u64::from(word)).collect::<Vec<_>>();
+         // SAFETY: the dispatcher libwayland would call for this event on
+         // this `wl_keyboard`, with its arguments as `wl_argument` words.
+         unsafe {
+            dispatcher(
+               implementation.cast_const(),
+               proxy,
+               opcode,
+               message.load(Ordering::Relaxed).cast_const(),
+               args.as_ptr(),
+            )
+         };
+      };
+      let mut count = 0;
+      for (code, mods) in keys {
+         let differs = mods != depressed || latched != 0;
+         if differs {
+            send(MODIFIERS_EVENT, &MODIFIERS_MESSAGE, &[serial, mods, 0, locked, group]);
+         }
+         send(KEY, &KEY_MESSAGE, &[serial, time, code, 1]);
+         send(KEY, &KEY_MESSAGE, &[serial, time, code, 0]);
+         if differs {
+            send(MODIFIERS_EVENT, &MODIFIERS_MESSAGE, &[
+               serial, depressed, latched, locked, group,
+            ]);
+         }
+         count += if differs { 4 } else { 2 };
+      }
+      count
+   }
+
+   unsafe extern "C" fn dispatch_queue_detour(display: *mut c_void, queue: *mut c_void) -> c_int {
+      DISPLAY.store(display, Ordering::Release);
+      let sent = dispatch_sent();
+      // SAFETY: sunhook filled the slot with the original before hooking.
+      let original = unsafe {
+         std::mem::transmute::<*mut c_void, DispatchQueue>(DISPATCH_QUEUE.load(Ordering::Acquire))
+      };
+      // SAFETY: forwards the caller's arguments.
+      let dispatched = unsafe { original(display, queue) };
+      if dispatched < 0 { dispatched } else { dispatched + sent }
+   }
+
+   unsafe extern "C" fn dispatch_pending_detour(display: *mut c_void) -> c_int {
+      DISPLAY.store(display, Ordering::Release);
+      let sent = dispatch_sent();
+      // SAFETY: sunhook filled the slot with the original before hooking.
+      let original = unsafe {
+         std::mem::transmute::<*mut c_void, DispatchPending>(
+            DISPATCH_PENDING.load(Ordering::Acquire),
+         )
+      };
+      // SAFETY: forwards the caller's argument.
+      let dispatched = unsafe { original(display) };
+      if dispatched < 0 { dispatched } else { dispatched + sent }
    }
 
    fn open(name: &CStr) -> Option<*mut c_void> {
@@ -265,6 +580,10 @@ pub mod linux {
       // SAFETY: sunhook filled `slot` with the original before hooking.
       let next =
          unsafe { std::mem::transmute::<*mut c_void, NextEvent>(slot.load(Ordering::Acquire)) };
+      CONNECTION.store(connection, Ordering::Release);
+      if let Some(sent) = next_sent() {
+         return sent;
+      }
       loop {
          // SAFETY: forwards the caller's connection.
          let event = unsafe { next(connection) };
@@ -287,12 +606,41 @@ pub mod linux {
          if matches!(kind, 4..=8) {
             MODIFIERS.store(state, Ordering::Relaxed);
          }
+         if matches!(kind, KEY_PRESS..=6) {
+            let mut template = [0; 32];
+            // SAFETY: as above, 32 readable bytes.
+            unsafe { ptr::copy_nonoverlapping(event, template.as_mut_ptr(), 32) };
+            *X11_TEMPLATE.lock().unwrap_or_else(PoisonError::into_inner) = Some(template);
+         }
          if !key {
             return event;
          }
          // SAFETY: xcb hands the caller each event to free.
          unsafe { libc::free(event.cast()) };
       }
+   }
+
+   /// The next sent key event as xcb hands events out, in memory the caller
+   /// frees.
+   fn next_sent() -> Option<*mut u8> {
+      if !X11_PENDING.load(Ordering::Acquire) {
+         return None;
+      }
+      let mut sent = X11_SENT.lock().unwrap_or_else(PoisonError::into_inner);
+      let event = sent.pop_front();
+      if sent.is_empty() {
+         X11_PENDING.store(false, Ordering::Release);
+      }
+      drop(sent);
+      let event = event?;
+      // SAFETY: a plain allocation, which xcb's callers free with `free`.
+      let out = unsafe { libc::malloc(event.len()) }.cast::<u8>();
+      if out.is_null() {
+         return None;
+      }
+      // SAFETY: `out` holds `event.len()` bytes.
+      unsafe { ptr::copy_nonoverlapping(event.as_ptr(), out, event.len()) };
+      Some(out)
    }
 
    unsafe extern "C" fn poll_detour(connection: *mut c_void) -> *mut u8 {
@@ -338,19 +686,39 @@ pub mod linux {
       message: *const c_void,
       args: *const u64,
    ) -> c_int {
+      const ENTER: u32 = 1;
       const LEAVE: u32 = 2;
       const KEY: u32 = 3;
       const MODIFIERS_EVENT: u32 = 4;
 
-      // SAFETY: libwayland passes the event's arguments, `key(serial, time,
-      // key, state)` or `modifiers(serial, depressed, latched, locked,
-      // group)`, each a word whose low half is the `u32`.
+      KEYBOARD_PROXY.store(proxy, Ordering::Release);
+      KEYBOARD_IMPL.store(implementation.cast_mut(), Ordering::Release);
+      // SAFETY: libwayland passes the event's arguments, `enter(serial, ..)`,
+      // `key(serial, time, key, state)` or `modifiers(serial, depressed,
+      // latched, locked, group)`, each a word whose low half is the `u32`.
       let word = |at: usize| unsafe { args.add(at).cast::<u32>().read() };
       match opcode {
-         MODIFIERS_EVENT => MODIFIERS.store(word(1) | word(2), Ordering::Relaxed),
-         LEAVE => MODIFIERS.store(0, Ordering::Relaxed),
-         KEY if filter(word(2), word(3) != 0, MODIFIERS.load(Ordering::Relaxed)) => {
-            return 0;
+         MODIFIERS_EVENT => {
+            MODIFIERS_MESSAGE.store(message.cast_mut(), Ordering::Relaxed);
+            SERIAL.store(word(0), Ordering::Relaxed);
+            for (at, state) in MODIFIER_STATE.iter().enumerate() {
+               state.store(word(at + 1), Ordering::Relaxed);
+            }
+            MODIFIERS.store(word(1) | word(2), Ordering::Relaxed);
+         },
+         ENTER => SERIAL.store(word(0), Ordering::Relaxed),
+         LEAVE => {
+            MODIFIERS.store(0, Ordering::Relaxed);
+            MODIFIER_STATE[0].store(0, Ordering::Relaxed);
+            MODIFIER_STATE[1].store(0, Ordering::Relaxed);
+         },
+         KEY => {
+            KEY_MESSAGE.store(message.cast_mut(), Ordering::Relaxed);
+            SERIAL.store(word(0), Ordering::Relaxed);
+            TIME.store(word(1), Ordering::Relaxed);
+            if filter(word(2), word(3) != 0, MODIFIERS.load(Ordering::Relaxed)) {
+               return 0;
+            }
          },
          _ => {},
       }
@@ -374,6 +742,51 @@ pub mod linux {
          assert_eq!(key(0), None);
          assert_eq!(key(14), None);
          assert_eq!(key(200), None);
+      }
+
+      #[test]
+      fn sent_key_names_map_to_evdev_codes() {
+         assert_eq!(evdev("Escape"), Some(1));
+         assert_eq!(evdev("Space"), Some(57));
+         assert_eq!(evdev("Up"), Some(103));
+         assert_eq!(evdev("Down"), Some(108));
+         assert_eq!(evdev("Home"), Some(102));
+         assert_eq!(evdev("End"), Some(107));
+         assert_eq!(evdev("PageUp"), Some(104));
+         assert_eq!(evdev("PageDown"), Some(109));
+         assert_eq!(evdev("J"), Some(36));
+         assert_eq!(evdev("j"), Some(36));
+         assert_eq!(evdev("Q"), Some(16));
+         assert_eq!(evdev("M"), Some(50));
+         assert_eq!(evdev("1"), Some(2));
+         assert_eq!(evdev("0"), Some(11));
+         for name in ["", "up", "Left", "F1", "JJ", "-", " "] {
+            assert_eq!(evdev(name), None, "{name:?}");
+         }
+      }
+
+      #[test]
+      fn sent_key_modifiers_map_to_mask_bits() {
+         assert_eq!(mask(false, false, false), 0);
+         assert_eq!(mask(true, false, false), CONTROL);
+         assert_eq!(mask(false, true, false), SHIFT);
+         assert_eq!(mask(false, false, true), ALT);
+         assert_eq!(mask(true, true, true), 0b1101);
+      }
+
+      #[test]
+      fn x11_sent_key_copies_its_template() {
+         let mut template = [7; 32];
+         template[0] = 6;
+         // Lock (bit 1) and Shift held in the template's state.
+         template[28..30].copy_from_slice(&0b11_u16.to_ne_bytes());
+         let press = x11_key(template, 36, CONTROL, true);
+         assert_eq!(press[0], 2);
+         assert_eq!(press[1], 44);
+         assert_eq!(u16::from_ne_bytes([press[28], press[29]]), 0b110);
+         assert_eq!(press[2..28], template[2..28]);
+         assert_eq!(press[30..], template[30..]);
+         assert_eq!(x11_key(template, 36, 0, false)[0], 3);
       }
 
       #[test]
