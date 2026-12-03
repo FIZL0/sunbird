@@ -2002,7 +2002,8 @@ pub fn press_server_list_button(engine: &Engine, id: u64) {
 }
 
 /// `phoenix.ui.addShortcut`: `run` for a letter or digit pressed with Ctrl or
-/// Alt while Discord is focused, which Discord then never sees.
+/// Alt while Discord is focused, which Discord then never sees. On Linux the
+/// modifier is optional and `Escape` and `Space` work too.
 fn add_shortcut<'js>(
    ctx: &Ctx<'js>,
    plugin: &str,
@@ -2014,9 +2015,12 @@ fn add_shortcut<'js>(
    let flag = |name: &str| -> rquickjs::Result<bool> {
       Ok(options.get::<_, Option<bool>>(name)?.unwrap_or(false))
    };
+   let linux = cfg!(target_os = "linux");
    let shortcut = Shortcut {
-      key:   match key.as_bytes() {
-         [key] if key.is_ascii_alphanumeric() => key.to_ascii_uppercase(),
+      key:   match (key.as_str(), key.as_bytes()) {
+         ("Escape", _) if linux => 0x1B,
+         ("Space", _) if linux => b' ',
+         (_, [key]) if key.is_ascii_alphanumeric() => key.to_ascii_uppercase(),
          _ => {
             return Err(Exception::throw_type(
                ctx,
@@ -2028,7 +2032,8 @@ fn add_shortcut<'js>(
       shift: flag("shift")?,
       alt:   flag("alt")?,
    };
-   if !shortcut.ctrl && !shortcut.alt {
+   // Linux takes plain keys; macOS and Windows hooks still need a modifier.
+   if !linux && !shortcut.ctrl && !shortcut.alt {
       return Err(Exception::throw_type(
          ctx,
          "a shortcut needs ctrl or alt, or it would take typed text",

@@ -76,12 +76,15 @@ interface ui {
       wrong-kind,
       /// The platform tried and the OS refused, for example a clipboard in use.
       failed,
-      /// An argument the host can't use, like a shortcut without ctrl or alt.
+      /// An argument the host can't use, like a shortcut without ctrl or alt off Linux.
       invalid,
    }
 
-   /// A letter or digit `key` held with modifiers. It needs `ctrl` or `alt`, or it would take
-   /// typed text.
+   /// A letter or digit `key` held with modifiers, matched exactly (`J` with `shift` is not `J`).
+   /// On Linux `key` may also be `Escape` or `Space`, and needs no modifier: a plain key is taken
+   /// from typing too, so a plugin drops it while the user types and adds it again after. Elsewhere
+   /// it needs `ctrl` or `alt`. Keys follow their place on a US QWERTY keyboard, whatever the
+   /// layout.
    record shortcut {
       key: string,
       ctrl: bool,
