@@ -8,7 +8,6 @@ Goal: Fork of Sunbird for vimcord: a slim, upstreamable key-binding API in the d
 ### Follow-ups
 
 - [~] **F6** (follow-up, normal) Plugins can tell whether the message box has focus (a composer-focused query and event for wasm plugins), found by R1 in docs/research/vimcord-spike.md section c, so vimcord enters INSERT on a mouse click. | files: crates/runtime-desktop/src/composer.rs, wit/ui.wit | after: R1 BLOCKED: shelved: BLOCKED: Allow an agent to restart Discord Phoenix here; finding message-box focus needs a live test build (asked 2026-12-03 17:41)
-- [ ] **T2** (follow-up, low) Run vimcord keymap unit tests in the test gate: plugins/ builds std for wasm, so cargo test there fails on the host (duplicate lang item); run them via rustc --test plugins/vimcord/src/keymap.rs or a host-only crate | files: plugins/vimcord/**, scripts/**
 
 ### Parked
 
