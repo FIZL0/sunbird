@@ -149,8 +149,10 @@ gt and gT, a screenshot for j, k, G, gg and Space Space. Titles are never
 printed. It types abc into the message box (never sent, emptied after) to
 show NORMAL's keys leave the box alone, and saves a screenshot after each
 step in VIMCORD_CHECK_SHOTS (default: a new /tmp/vimcord-shots.* folder) to
-look at: the status line's mode, the box reading abcx, no message opened to
-edit. They show your chats, so delete them after.
+look at: the status bar's mode along the window's bottom, the box reading
+abcx, no message opened to edit. They show your chats, so delete them after.
+It also checks that the status bar changes on i, Escape, a lone g and the key
+after it.
 
 Needs sway, swaymsg, wtype, grim and jq, and Discord Phoenix logged in. Refuses
 to run while Discord Phoenix or another debug shell is already running.
@@ -195,7 +197,7 @@ check_shot() {
 }
 
 # Saves what the headless output shows after a step as NN-<what>.png in
-# SHOT_DIR, to look at afterwards: the status line's mode, the message box.
+# SHOT_DIR, to look at afterwards: the status bar's mode, the message box.
 check_snap() {
    SHOT_N=$((SHOT_N + 1))
    name=$(printf '%02d-%s' "$SHOT_N" "$1" | tr -c 'A-Za-z0-9-' '_')
@@ -248,6 +250,29 @@ check_title_changes() {
       check_fail "'$what' left the window title as it was"
    else
       echo "   title changed"
+   fi
+}
+
+# The headless output's size, which check_bar's strip follows.
+CHECK_W=1280
+CHECK_H=800
+
+# A checksum of the window's bottom 20 pixels, where vimcord's status bar lies.
+check_bar() {
+   # grim takes -o or -g, not both; HEADLESS-1 is the only output, at 0,0.
+   grim -g "0,$((CHECK_H - 20)) ${CHECK_W}x20" - 2>/dev/null | cksum | cut -d ' ' -f 1
+}
+
+check_bar_changes() {
+   what="$1"
+   shift
+   before=$(check_bar)
+   check_step "$what" "$@" || return 1
+   after=$(check_bar)
+   if [ "$before" = "$after" ]; then
+      check_fail "'$what' left the status bar as it was"
+   else
+      echo "   status bar changed"
    fi
 }
 
@@ -308,7 +333,7 @@ vimcord_check() {
    trap vimcord_check_cleanup EXIT
    trap 'exit 1' INT TERM
    cat >"$CHECK_DIR/config" <<EOF
-output HEADLESS-1 resolution 1280x800
+output HEADLESS-1 resolution ${CHECK_W}x${CHECK_H}
 exec sh -c 'printf "%s %s\\n" "\$WAYLAND_DISPLAY" "\$SWAYSOCK" >"$CHECK_DIR/env.part" && mv "$CHECK_DIR/env.part" "$CHECK_DIR/env"'
 EOF
    # Headless and with no input devices: nothing here reaches the desktop.
@@ -361,17 +386,17 @@ EOF
    # The message box has focus now, as it has by default. With text in it,
    # NORMAL's keys must leave it alone: k must not open the last message to
    # edit, gg and G must not move the cursor, so x lands after abc. Look at
-   # the screenshots: the status line shows the mode, the box reads abcx.
+   # the screenshots: the status bar shows the mode, the box reads abcx.
    # Nothing is sent: no Return, and the box is emptied after.
    check_step "i abc Escape in the message box" -k i -k a -k b -k c -s 300 -k Escape || exit 1
    check_step "gg with text in the message box" -k g -k g || exit 1
    check_step "G with text in the message box" -M shift -k g -m shift || exit 1
    check_step "k with text in the message box" -k k || exit 1
    check_step "j with text in the message box" -k j || exit 1
-   check_step "i: the status line shows INSERT" -k i || exit 1
-   check_step "x Escape: the box reads abcx" -k x -s 300 -k Escape || exit 1
-   check_step "g: the status line shows g pending" -k g || exit 1
-   check_step "j clears the pending g" -k j || exit 1
+   check_bar_changes "i: the status bar shows INSERT" -k i || exit 1
+   check_bar_changes "x Escape: the box reads abcx, the bar NORMAL" -k x -s 300 -k Escape || exit 1
+   check_bar_changes "g: the status bar shows g pending" -k g || exit 1
+   check_bar_changes "j clears the pending g" -k j || exit 1
    check_step "empty the message box" -k i -M ctrl -k a -m ctrl -k BackSpace -s 300 -k Escape || exit 1
    # Starts at the newest message: k scrolls up first, j back down.
    check_screen_changes "k" -k k -k k -k k || exit 1

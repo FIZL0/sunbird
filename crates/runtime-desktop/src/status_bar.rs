@@ -1,0 +1,138 @@
+//! The status bar along the window's bottom that wasm plugins fill through the
+//! `status-bar` slot, pushed onto the overlays [`crate::modal`] hooks.
+//!
+//! It lies over the window's last pixels rather than pushing the workspace up,
+//! since only the overlays are hooked. Linux only for now: it is the platform
+//! vimcord is tried on.
+
+use std::{
+   collections::BTreeMap,
+   sync::{
+      Mutex,
+      MutexGuard,
+      PoisonError,
+   },
+};
+
+use phoenix_runtime::{
+   StatusBarSpec,
+   StatusSegment,
+};
+
+use crate::{
+   gpui::{
+      self,
+      RawDiv,
+      argb_to_hsla,
+      gpui_px,
+   },
+   mana_theme::{
+      color_to_argb,
+      color_to_hsla,
+      sunbird_palette,
+   },
+};
+
+const HEIGHT: f32 = 20.0;
+const FONT_PX: f32 = 12.0;
+const POSITION_ABSOLUTE: u8 = 1;
+const SEMIBOLD: f32 = 600.0;
+
+/// Each plugin's part, by mount id, drawn in mount order.
+static BARS: Mutex<BTreeMap<u64, StatusBarSpec>> = Mutex::new(BTreeMap::new());
+
+fn bars() -> MutexGuard<'static, BTreeMap<u64, StatusBarSpec>> {
+   BARS.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Shows or redraws part `id`, or returns `false` when the bar cannot be drawn
+/// here.
+pub fn show(id: u64, bar: &StatusBarSpec) -> bool {
+   if !crate::modal::hooked() {
+      return false;
+   }
+   let changed = bars().insert(id, bar.clone()).as_ref() != Some(bar);
+   if changed {
+      crate::modal::force_redraw();
+   }
+   true
+}
+
+pub fn remove(id: u64) {
+   if bars().remove(&id).is_some() {
+      crate::modal::force_redraw();
+   }
+}
+
+/// Every part's left segments, then every part's right ones.
+fn segments() -> (Vec<StatusSegment>, Vec<StatusSegment>) {
+   let bars = bars();
+   let left = bars.values().flat_map(|bar| bar.left.iter().cloned()).collect();
+   let right = bars.values().flat_map(|bar| bar.right.iter().cloned()).collect();
+   drop(bars);
+   (left, right)
+}
+
+/// `0xRRGGBB` as opaque ARGB.
+const fn opaque(rgb: u32) -> u32 {
+   0xFF00_0000 | (rgb & 0x00FF_FFFF)
+}
+
+fn segment(segment: &StatusSegment) -> Option<RawDiv> {
+   let pal = sunbird_palette();
+   let color = segment.color.map(opaque);
+   let (text, fill) = if segment.block {
+      (color_to_argb(pal.bg_code), Some(color.unwrap_or_else(|| color_to_argb(pal.accent))))
+   } else {
+      (color.unwrap_or_else(|| color_to_argb(pal.text_muted)), None)
+   };
+   let mut div = gpui::h_row(0.0, false)?;
+   gpui::style_div(&mut div, |s| {
+      s.pad_xy(8.0, 0.0);
+      s.length(s.at.font_size, gpui_px(FONT_PX));
+      // The bar's top border takes a pixel.
+      s.length(s.at.line_height, gpui_px(HEIGHT - 1.0));
+      s.hsla(s.at.text_color, argb_to_hsla(text));
+      if let Some(fill) = fill {
+         s.solid_background(argb_to_hsla(fill));
+         if let Some(field) = s.at.font_weight {
+            // `Some(FontWeight(weight))`, laid out as `Some(f32)`.
+            s.float(field, SEMIBOLD);
+         }
+      }
+   });
+   let mut any = gpui::str_to_any(&segment.text)?;
+   gpui::push_any(&mut div, &mut any).then_some(div)
+}
+
+fn side(segments: &[StatusSegment]) -> Option<RawDiv> {
+   let mut row = gpui::h_row(0.0, false)?;
+   for one in segments {
+      if let Some(div) = segment(one) {
+         row = gpui::push_div(row, div);
+      }
+   }
+   Some(row)
+}
+
+/// The bar across the window's bottom, or `None` while no plugin fills it.
+pub fn build() -> Option<RawDiv> {
+   let (left, right) = segments();
+   if left.is_empty() && right.is_empty() {
+      return None;
+   }
+   let pal = sunbird_palette();
+   let mut bar = gpui::h_row(0.0, true)?;
+   gpui::style_div(&mut bar, |s| {
+      s.set(s.at.position, POSITION_ABSOLUTE);
+      s.lengths(&[s.at.inset[1], s.at.inset[2], s.at.inset[3]], gpui_px(0.0));
+      s.length(s.at.size[1], gpui_px(HEIGHT));
+      s.length(s.at.border_widths[0], gpui_px(1.0));
+      s.hsla(s.at.border_color, color_to_hsla(pal.border, None));
+      s.solid_background(color_to_hsla(pal.bg_code, None));
+   });
+   // A press on the bar stays on it instead of reaching what lies under it.
+   crate::modal::swallow_presses(&mut bar);
+   bar = gpui::push_div(bar, side(&left)?);
+   Some(gpui::push_div(bar, side(&right)?))
+}

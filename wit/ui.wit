@@ -224,7 +224,10 @@ interface ui {
 
    /// `root` in the place named `slot`, like `composer-actions`, which the SDK's `Slot` names.
    /// Slot and decoration names stay strings so a new one never changes this interface. A name this
-   /// host doesn't know is `not-found-in-this-build`.
+   /// host doesn't know is `not-found-in-this-build`. In `status-bar`, a strip along the window's
+   /// bottom on Linux Desktop, the root is a row whose texts are drawn left to right, a divider
+   /// sends the texts after it to the right end, and a `label` text is a block filled with its
+   /// color; a root that is not a row is `wrong-kind`.
    mount: func(slot: string, root: borrow<node>) -> result<mounted, ui-error>;
    /// `root` and everything under it as a page of its own, redrawn as nodes change. The root's
    /// tag gets `dismissed` when the user closes it.

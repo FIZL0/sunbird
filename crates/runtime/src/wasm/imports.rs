@@ -123,6 +123,7 @@ use crate::{
          exec,
          off_thread,
       },
+      status_bar,
       tabs::ProfileTab,
    },
 };
@@ -1648,6 +1649,7 @@ pub enum Mounted {
    DoubleTap(u64),
    Page(u64),
    FolderIcon(u64),
+   StatusBar(u64),
 }
 
 impl Mounted {
@@ -1678,6 +1680,7 @@ impl Drop for Mounted {
                platform.unmount(id);
             }
          },
+         Self::StatusBar(id) => status_bar::unmount(id),
       }
    }
 }
@@ -1995,6 +1998,7 @@ impl ui::HostNode for Guest {
          platform.update_button(id, &button);
       }
       pages::redraw(&tree);
+      status_bar::redraw(&tree);
       Ok(())
    }
 
@@ -2027,6 +2031,7 @@ impl ui::HostNode for Guest {
       if let Some(old) = old {
          lock(&old).children.retain(|known| !Arc::ptr_eq(known, &child));
          pages::redraw(&old);
+         status_bar::redraw(&old);
       }
       lock(&child).parent = Arc::downgrade(&parent);
       let mut data = lock(&parent);
@@ -2036,6 +2041,7 @@ impl ui::HostNode for Guest {
       data.children.insert(at, child);
       drop(data);
       pages::redraw(&parent);
+      status_bar::redraw(&parent);
    }
 
    fn remove(&mut self, node: Resource<Node>, child: Resource<Node>) {
@@ -2050,6 +2056,7 @@ impl ui::HostNode for Guest {
       if removed {
          lock(&child).parent = Weak::new();
          pages::redraw(&parent);
+         status_bar::redraw(&parent);
       }
    }
 
@@ -2095,6 +2102,13 @@ impl ui::Host for Guest {
          "account-actions" => MountSlot::AccountActions,
          "header-actions" => MountSlot::HeaderActions,
          "server-list" => MountSlot::ServerList,
+         "status-bar" => {
+            let id = status_bar::mount(&self.plugin.name, &self.tree(&root)?)?;
+            return self
+               .table
+               .push(Mounted::StatusBar(id))
+               .map_err(|_| ui::UiError::NotOnThisPlatform);
+         },
          "settings-page" => return Err(ui::UiError::NotOnThisPlatform),
          _ => return Err(ui::UiError::NotFoundInThisBuild),
       };

@@ -60,6 +60,7 @@ mod shortcuts;
 mod sidebar;
 mod spotify;
 mod staff;
+mod status_bar;
 mod sticker;
 mod stream;
 mod toolbar;
@@ -104,6 +105,7 @@ use phoenix_runtime::{
    Plugin,
    ShortcutSpec,
    Started,
+   StatusBarSpec,
    ThemeInfo,
    Tweak,
    UiRefusal,
@@ -775,6 +777,26 @@ impl Platform for Desktop {
          Some(MountSlot::ServerList) => server_list::remove(&[id]),
          None => folder_icons::remove(id),
       }
+   }
+
+   fn show_status_bar(
+      &self,
+      _plugin: &str,
+      id: u64,
+      bar: &StatusBarSpec,
+   ) -> Result<(), UiRefusal> {
+      if !cfg!(target_os = "linux") {
+         return Err(UiRefusal::NotOnThisPlatform);
+      }
+      if status_bar::show(id, bar) {
+         Ok(())
+      } else {
+         Err(UiRefusal::NotFoundInThisBuild)
+      }
+   }
+
+   fn unmount_status_bar(&self, id: u64) {
+      status_bar::remove(id);
    }
 
    fn set_folder_icon(&self, id: u64, folder: u64, url: &str) -> Result<(), UiRefusal> {

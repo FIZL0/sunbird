@@ -89,6 +89,8 @@ pub use platform::{
    SentKey,
    ShortcutSpec,
    Space,
+   StatusBarSpec,
+   StatusSegment,
    TapModifiers,
    TextStyle,
    ThemeInfo,

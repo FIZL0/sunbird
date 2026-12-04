@@ -17,14 +17,21 @@ held, INSERT falls back to NORMAL, so you are never locked out of the keyboard.
 
 Keys follow their place on a US QWERTY keyboard, whatever the layout.
 
-## Status line
+## Status bar
 
-The mode shows as text among the buttons beside the message box, like Vim's mode line:
-`-- NORMAL --` or `-- INSERT --`, then a pending `g` or
-`Space` after it, as in `-- NORMAL --  g`. It is redrawn on every mode or prefix change.
-Click it to switch mode: NORMAL to INSERT, or INSERT to NORMAL (without sending Escape).
-It shows wherever the message box shows; if Sunbird cannot put it there, vimcord works
-without it and logs `no status line`.
+The mode shows in a status bar along the very bottom of the Discord Phoenix window, like
+Neovim's lualine. It is a full-width strip, 20 pixels tall. The mode is a colored block at
+the left end: `-- NORMAL --` on a blue fill, or `-- INSERT --` on a green fill. A pending
+`g` or `Space` shows as separate text right after the block, as in `-- NORMAL --` then `g`.
+It is redrawn on every mode or prefix change.
+
+The right end is empty for now. The plugin API gives only the open channel's and server's
+ids, not their names, so the channel or server name is not shown. Clicking the bar does
+nothing. The bar lies over the window's last 20 pixels and does not push Discord's layout
+up. Sunbird's own dialogs draw over it.
+
+This works on Linux desktop only. On Windows and macOS, and if Sunbird cannot draw it on
+this Discord build, vimcord works without it and logs `no status bar`.
 
 ## Keymap
 
