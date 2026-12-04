@@ -27,6 +27,10 @@ pub enum Key {
    ShiftT,
    Space,
    Escape,
+   /// Any other printable key, held in NORMAL only so it does not type into
+   /// the message box. Not in [`Key::ALL`]: its shortcuts are
+   /// [`unbound`]'s, all under [`UNBOUND_TAG`].
+   Unbound,
 }
 
 impl Key {
@@ -56,10 +60,16 @@ impl Key {
 
    /// The key's tag for `add-shortcut`.
    pub fn tag(self) -> u32 {
+      if self == Self::Unbound {
+         return UNBOUND_TAG;
+      }
       Self::ALL.iter().position(|key| *key == self).unwrap_or(0) as u32
    }
 
    pub fn from_tag(tag: u32) -> Option<Self> {
+      if tag == UNBOUND_TAG {
+         return Some(Self::Unbound);
+      }
       Self::ALL.get(tag as usize).copied()
    }
 
@@ -77,8 +87,35 @@ impl Key {
          Self::ShiftT => ("T", true),
          Self::Space => ("Space", false),
          Self::Escape => ("Escape", false),
+         // Many keys, held through [`unbound`]; no one shortcut.
+         Self::Unbound => ("", false),
       }
    }
+}
+
+/// Every printable key `add-shortcut` takes, by its place on a US QWERTY
+/// keyboard: letters, digits and punctuation. Space is apart.
+pub const PRINTABLE: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-=[];'`\\,./";
+
+/// The tag of every key [`unbound`] lists, past the status bar's.
+pub const UNBOUND_TAG: u32 = 200;
+
+/// The keys held in `mode` that do nothing, as `add-shortcut`'s key name and
+/// shift: in NORMAL every printable key, plain and with Shift, and Shift+Space,
+/// that is not one of [`Key::held`]. A key not held would type into the
+/// message box, which has focus by default. INSERT holds none. Escape, Enter,
+/// Tab, arrows and Ctrl or Alt chords are never held.
+pub fn unbound(mode: Mode) -> Vec<(&'static str, bool)> {
+   if mode == Mode::Insert {
+      return Vec::new();
+   }
+   let bound = Key::held(mode).iter().map(|key| key.shortcut()).collect::<Vec<_>>();
+   (0..PRINTABLE.len())
+      .map(|at| &PRINTABLE[at..=at])
+      .chain(["Space"])
+      .flat_map(|name| [(name, false), (name, true)])
+      .filter(|key| !bound.contains(key))
+      .collect()
 }
 
 /// The first key of a two-key sequence.
@@ -196,7 +233,7 @@ pub fn step(mode: Mode, pending: Option<Prefix>, key: Key) -> Step {
       (None, Key::ShiftK) => Step::normal(vec![alt("Up")]),
       (None, Key::G) => Step::wait(Prefix::G),
       (None, Key::Space) => Step::wait(Prefix::Space),
-      (None, Key::T | Key::ShiftT | Key::Escape) => Step::normal(Vec::new()),
+      (None, Key::T | Key::ShiftT | Key::Escape | Key::Unbound) => Step::normal(Vec::new()),
    }
 }
 
@@ -345,6 +382,46 @@ mod tests {
    fn status_bar_tags_are_no_keys() {
       assert_eq!(Key::from_tag(STATUS_TAG), None);
       assert_eq!(Key::from_tag(STATUS_TAG + 2), None);
+   }
+
+   #[test]
+   fn normal_holds_every_printable_key_and_unbound_ones_do_nothing() {
+      let unbound = unbound(Mode::Normal);
+      let held = Key::held(Mode::Normal)
+         .iter()
+         .map(|key| key.shortcut())
+         .chain(unbound.iter().copied())
+         .collect::<Vec<_>>();
+      for at in 0..PRINTABLE.len() {
+         let name = &PRINTABLE[at..=at];
+         for shift in [false, true] {
+            assert!(held.contains(&(name, shift)), "{name:?} shift {shift} not held");
+         }
+      }
+      for key in ["X", "Y", "Z", "1", "2", "3", ";"] {
+         assert!(unbound.contains(&(key, false)), "{key:?}");
+      }
+      assert!(unbound.contains(&("X", true)));
+      assert!(unbound.contains(&("1", true)));
+      assert!(unbound.contains(&("Space", true)));
+      // bound keys stay under their own tags, held once
+      assert!(!unbound.contains(&("J", false)));
+      assert!(!unbound.contains(&("G", true)));
+      assert!(!unbound.contains(&("Space", false)));
+      // Escape, Enter, Tab and arrows pass through
+      for name in ["Escape", "Enter", "Return", "Tab", "Up", "Down", "Left", "Right"] {
+         assert!(!held.iter().any(|(held, _)| *held == name), "{name:?}");
+      }
+      assert_eq!(Key::from_tag(UNBOUND_TAG), Some(Key::Unbound));
+      assert_eq!(Key::Unbound.tag(), UNBOUND_TAG);
+      assert_eq!(run(&[Key::Unbound]), Step::normal(Vec::new()));
+      assert_eq!(run(&[Key::G, Key::Unbound]), Step::normal(Vec::new()));
+      assert_eq!(run(&[Key::Unbound, Key::J]).sends, vec![plain("PageDown")]);
+   }
+
+   #[test]
+   fn insert_holds_no_unbound_key() {
+      assert!(unbound(Mode::Insert).is_empty());
    }
 
    #[test]

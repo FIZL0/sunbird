@@ -2157,13 +2157,14 @@ impl ui::Host for Guest {
       shortcut: ui::Shortcut,
    ) -> Result<Resource<Mounted>, ui::UiError> {
       let platform = crate::platform().ok_or(ui::UiError::NotOnThisPlatform)?;
-      // Linux desktop takes plain keys, Escape and Space; macOS and Windows
-      // hooks still need a modifier and a letter or digit.
+      // Linux desktop takes plain keys, Escape, Space and US punctuation;
+      // macOS and Windows hooks still need a modifier and a letter or digit.
       let linux = cfg!(target_os = "linux");
       let key = match (shortcut.key.as_str(), shortcut.key.as_bytes()) {
          ("Escape", _) if linux => 0x1B,
          ("Space", _) if linux => b' ',
          (_, [key]) if key.is_ascii_alphanumeric() => key.to_ascii_uppercase(),
+         (_, [key]) if linux && b"-=[];'`\\,./".contains(key) => *key,
          _ => return Err(ui::UiError::Invalid),
       };
       if !linux && !shortcut.ctrl && !shortcut.alt {

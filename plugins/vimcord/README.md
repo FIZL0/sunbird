@@ -8,7 +8,9 @@ The plugin ships disabled and unlisted. Enable it in the plugin settings.
 ## Modes
 
 - **NORMAL** (the start): vimcord holds the keys below, so Discord never sees them,
-  and turns them into Discord's own shortcuts. Escape is not held, so it still closes popups.
+  and turns them into Discord's own shortcuts. It also holds every other printable key and
+  drops it, so nothing typed in NORMAL reaches the message box. Escape is not held, so it
+  still closes popups. Enter, Tab, the arrows and Ctrl or Alt chords still pass through.
 - **INSERT**: only Escape is held, so you can type. Escape sends Escape to Discord and
   returns to NORMAL.
 
@@ -50,8 +52,13 @@ this Discord build, vimcord works without it and logs `no status bar`.
 | `g` `T` (`g` then Shift+t) | Ctrl+Alt+Up | previous server |
 | `Space` `Space` | Ctrl+K | opens the quick switcher and enters INSERT |
 
+Every other printable key is held and dropped too: letters, digits, the US punctuation keys
+(`-`, `=`, `[`, `]`, `;`, `'`, ``` ` ```, `\`, `,`, `.`, `/`), each plain and with Shift, and
+Shift+Space. Nothing typed in NORMAL reaches the message box. Escape, Enter, Tab, the arrows
+and Ctrl or Alt chords still pass through to Discord.
+
 A key that does not finish a pending `g` or `Space` clears it and does nothing else. `t` and
-`T` alone do nothing; Escape in NORMAL is not held.
+`T` alone do nothing; Escape in NORMAL is not held. Any other printable key does nothing too.
 
 The message box has focus by default, so NORMAL sends no key that acts on its text. Up there
 opens your last message to edit it, and Down, Home and End move the cursor; Ctrl+Home and

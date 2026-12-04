@@ -81,7 +81,8 @@ interface ui {
    }
 
    /// A letter or digit `key` held with modifiers, matched exactly (`J` with `shift` is not `J`).
-   /// On Linux `key` may also be `Escape` or `Space`, and needs no modifier: a plain key is taken
+   /// On Linux `key` may also be `Escape`, `Space` or one of the US punctuation keys
+   /// `` -=[];'`\,./ `` (by its unshifted character), and needs no modifier: a plain key is taken
    /// from typing too, so a plugin drops it while the user types and adds it again after. Elsewhere
    /// it needs `ctrl` or `alt`. Keys follow their place on a US QWERTY keyboard, whatever the
    /// layout.

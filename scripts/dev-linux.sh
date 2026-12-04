@@ -151,6 +151,8 @@ show NORMAL's keys leave the box alone, and saves a screenshot after each
 step in VIMCORD_CHECK_SHOTS (default: a new /tmp/vimcord-shots.* folder) to
 look at: the status bar's mode along the window's bottom, the box reading
 abcx, no message opened to edit. They show your chats, so delete them after.
+It also types xyz123; X ! in NORMAL into the empty message box and fails if the
+screen changes, then checks that i and text still type (the box is emptied after).
 It also checks that the status bar changes on i, Escape, a lone g and the key
 after it.
 
@@ -289,6 +291,34 @@ check_screen_changes() {
    fi
 }
 
+# Checksums of the headless output, one every 0.2 s for 1.6 s, so a blinking
+# cursor shows in both of its states.
+check_shots() {
+   for _ in 1 2 3 4 5 6 7 8; do
+      check_shot
+      sleep 0.2
+   done
+}
+
+# Fails when the keys change what the screen shows: no checksum after them
+# matches one from before, blinking cursor or not.
+check_screen_same() {
+   what="$1"
+   shift
+   before=$(check_shots)
+   check_step "$what" "$@" || return 1
+   after=$(check_shots)
+   for shot in $after; do
+      case " $(echo $before) " in
+         *" $shot "*)
+            echo "   screen unchanged"
+            return 0
+            ;;
+      esac
+   done
+   check_fail "'$what' changed the screen"
+}
+
 vimcord_check_cleanup() {
    if [ -n "${DISCORD_PID:-}" ]; then
       kill "$DISCORD_PID" 2>/dev/null || true
@@ -398,6 +428,13 @@ EOF
    check_bar_changes "g: the status bar shows g pending" -k g || exit 1
    check_bar_changes "j clears the pending g" -k j || exit 1
    check_step "empty the message box" -k i -M ctrl -k a -m ctrl -k BackSpace -s 300 -k Escape || exit 1
+   # NORMAL holds every printable key, bound or not, so none of them types
+   # into the empty message box: the screen stays as it was. INSERT still
+   # types, and the box is emptied again after.
+   check_screen_same "xyz123; X ! in NORMAL: the box stays empty" -k x -k y -k z -k 1 -k 2 -k 3 \
+      -k semicolon -M shift -k x -k 1 -m shift || exit 1
+   check_screen_changes "i def: INSERT still types" -k i -k d -k e -k f || exit 1
+   check_step "empty the message box again" -M ctrl -k a -m ctrl -k BackSpace -s 300 -k Escape || exit 1
    # Starts at the newest message: k scrolls up first, j back down.
    check_screen_changes "k" -k k -k k -k k || exit 1
    check_screen_changes "j" -k j -k j -k j || exit 1

@@ -559,16 +559,17 @@ pub mod linux {
       }
    }
 
-   /// The [`Shortcut::key`] for evdev `code`: `A`-`Z`, `0`-`9`, Escape as
-   /// `0x1B` and Space as `b' '`. Codes name physical keys, so keys follow
-   /// their place on a US QWERTY keyboard whatever the layout.
+   /// The [`Shortcut::key`] for evdev `code`: `A`-`Z`, `0`-`9`, the US
+   /// punctuation keys as their unshifted character, Escape as `0x1B` and
+   /// Space as `b' '`. Codes name physical keys, so keys follow their place
+   /// on a US QWERTY keyboard whatever the layout.
    fn key(code: u32) -> Option<u8> {
       const ROWS: [(u32, &[u8]); 6] = [
          (1, b"\x1B"),
-         (2, b"1234567890"),
-         (16, b"QWERTYUIOP"),
-         (30, b"ASDFGHJKL"),
-         (44, b"ZXCVBNM"),
+         (2, b"1234567890-="),
+         (16, b"QWERTYUIOP[]"),
+         (30, b"ASDFGHJKL;'`"),
+         (43, b"\\ZXCVBNM,./"),
          (57, b" "),
       ];
 
@@ -788,6 +789,16 @@ pub mod linux {
          assert_eq!(key(57), Some(b' '));
          assert_eq!(key(36), Some(b'J'));
          assert_eq!(key(11), Some(b'0'));
+         assert_eq!(key(12), Some(b'-'));
+         assert_eq!(key(27), Some(b']'));
+         assert_eq!(key(39), Some(b';'));
+         assert_eq!(key(41), Some(b'`'));
+         assert_eq!(key(43), Some(b'\\'));
+         assert_eq!(key(44), Some(b'Z'));
+         assert_eq!(key(53), Some(b'/'));
+         assert_eq!(key(28), None);
+         assert_eq!(key(42), None);
+         assert_eq!(key(54), None);
          assert_eq!(key(0), None);
          assert_eq!(key(14), None);
          assert_eq!(key(200), None);

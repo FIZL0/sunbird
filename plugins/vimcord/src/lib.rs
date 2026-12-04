@@ -143,6 +143,22 @@ fn hold(mode: Mode) {
             .ok()
       })
       .collect::<Vec<_>>();
+   // The rest of the printable keys, held so they do not type; refused ones
+   // only warn, as they still type.
+   let unbound = keymap::unbound(mode).into_iter().filter_map(|(name, shift)| {
+      let shortcut = Shortcut {
+         key: name.to_owned(),
+         ctrl: false,
+         shift,
+         alt: false,
+      };
+      add_shortcut(keymap::UNBOUND_TAG, &shortcut)
+         .inspect_err(|err| {
+            write(Level::Warn, &format!("cannot hold {name:?}: {}", err.name()));
+         })
+         .ok()
+   });
+   let held = held.into_iter().chain(unbound).collect::<Vec<_>>();
    if mode == Mode::Insert && held.is_empty() {
       hold(Mode::Normal);
       return;
