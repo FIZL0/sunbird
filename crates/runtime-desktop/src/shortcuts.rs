@@ -369,9 +369,11 @@ pub mod linux {
       if !display.is_null() && !KEYBOARD_PROXY.load(Ordering::Acquire).is_null() {
          let wake = WAYLAND_WAKE.get().ok_or(UiRefusal::Failed)?;
          // The dispatcher gets each event's `wl_message`, known once a real
-         // key and modifiers event came through.
+         // key and modifiers event came through, and only in a dispatch of
+         // the queue they came in on, known once one came in a hooked one.
          if KEY_MESSAGE.load(Ordering::Relaxed).is_null()
             || MODIFIERS_MESSAGE.load(Ordering::Relaxed).is_null()
+            || KEYBOARD_QUEUE.load(Ordering::Acquire) == 0
          {
             return Err(UiRefusal::Failed);
          }
@@ -518,8 +520,10 @@ pub mod linux {
 
    unsafe extern "C" fn dispatch_pending_detour(display: *mut c_void) -> c_int {
       DISPLAY.store(display, Ordering::Release);
-      // libwayland may call the hooked `wl_display_dispatch_queue_pending`
-      // inside, which then names the default queue by its own address.
+      // Should libwayland go through the hooked
+      // `wl_display_dispatch_queue_pending` inside, that detour names the
+      // default queue by its address instead; the innermost name is the one
+      // `keyboard_detour` records, so the gate matches either way.
       dispatching(display as usize | 1, || {
          let sent = dispatch_sent();
          // SAFETY: sunhook filled the slot with the original before hooking.
