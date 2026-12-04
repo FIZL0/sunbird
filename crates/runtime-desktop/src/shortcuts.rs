@@ -806,5 +806,275 @@ pub mod linux {
          crate::shortcuts::release(plain);
          assert!(!filter(J, true, 0));
       }
+
+      /// What GPUI's `wl_keyboard` dispatcher got: opcode, `wl_message`,
+      /// and the event's words.
+      static DISPATCHED: Mutex<Vec<(u32, usize, Vec<u32>)>> = Mutex::new(Vec::new());
+      /// Events the fake `xcb_poll_for_event` hands out.
+      static XCB_QUEUE: Mutex<VecDeque<[u8; 32]>> = Mutex::new(VecDeque::new());
+      /// How many times `send_key` woke each fake library.
+      static X11_WAKES: AtomicU32 = AtomicU32::new(0);
+      static WAYLAND_WAKES: AtomicU32 = AtomicU32::new(0);
+      static WAYLAND_FLUSHES: AtomicU32 = AtomicU32::new(0);
+      /// Stand-ins for libwayland's `wl_message`s and objects, by address.
+      static KEY_MSG: u8 = 0;
+      static MODIFIERS_MSG: u8 = 0;
+      static ENTER_MSG: u8 = 0;
+      static CALLBACK: u8 = 0;
+
+      fn addr(at: &'static u8) -> *mut c_void {
+         ptr::from_ref(at).cast_mut().cast()
+      }
+
+      unsafe extern "C" fn fake_keyboard(
+         _implementation: *const c_void,
+         _proxy: *mut c_void,
+         opcode: u32,
+         message: *const c_void,
+         args: *const u64,
+      ) -> c_int {
+         let words = match opcode {
+            3 => 4,
+            4 => 5,
+            _ => 1,
+         };
+         // SAFETY: the test passes at least `words` arguments for each opcode.
+         let words = (0..words)
+            .map(|at| unsafe { args.add(at).cast::<u32>().read() })
+            .collect();
+         DISPATCHED
+            .lock()
+            .unwrap()
+            .push((opcode, message as usize, words));
+         0
+      }
+
+      unsafe extern "C" fn fake_poll(_connection: *mut c_void) -> *mut u8 {
+         let Some(event) = XCB_QUEUE.lock().unwrap().pop_front() else {
+            return ptr::null_mut();
+         };
+         // SAFETY: a plain allocation of 32 bytes, filled at once.
+         unsafe {
+            let out = libc::malloc(32).cast::<u8>();
+            ptr::copy_nonoverlapping(event.as_ptr(), out, 32);
+            out
+         }
+      }
+
+      unsafe extern "C" fn fake_pending(_display: *mut c_void) -> c_int {
+         0
+      }
+
+      unsafe extern "C" fn fake_get_input_focus(_connection: *mut c_void) -> c_uint {
+         X11_WAKES.fetch_add(1, Ordering::Relaxed);
+         9
+      }
+
+      unsafe extern "C" fn fake_discard_reply(_connection: *mut c_void, cookie: c_uint) {
+         assert_eq!(cookie, 9);
+      }
+
+      unsafe extern "C" fn fake_xcb_flush(_connection: *mut c_void) -> c_int {
+         1
+      }
+
+      /// `wl_proxy_marshal_flags` without its variadic tail, which the
+      /// test's one call fills with a single null pointer.
+      unsafe extern "C" fn fake_marshal(
+         display: *mut c_void,
+         opcode: u32,
+         interface: *const c_void,
+         version: u32,
+         flags: u32,
+         _arg: *mut c_void,
+      ) -> *mut c_void {
+         assert!(!display.is_null());
+         assert_eq!((opcode, version, flags), (0, 4, 0), "wl_display.sync");
+         assert_eq!(interface, addr(&CALLBACK).cast_const());
+         WAYLAND_WAKES.fetch_add(1, Ordering::Relaxed);
+         addr(&CALLBACK)
+      }
+
+      unsafe extern "C" fn fake_version(_proxy: *mut c_void) -> u32 {
+         4
+      }
+
+      unsafe extern "C" fn fake_destroy(proxy: *mut c_void) {
+         assert_eq!(proxy, addr(&CALLBACK));
+      }
+
+      unsafe extern "C" fn fake_display_flush(_display: *mut c_void) -> c_int {
+         WAYLAND_FLUSHES.fetch_add(1, Ordering::Relaxed);
+         0
+      }
+
+      /// `send_key`'s answer as text, as [`UiRefusal`] has no `PartialEq`.
+      fn sent(key: &str, ctrl: bool, shift: bool, alt: bool) -> String {
+         format!(
+            "{:?}",
+            send_key(&SentKey {
+               key: key.to_owned(),
+               ctrl,
+               shift,
+               alt,
+            })
+         )
+      }
+
+      /// Drives `send_key` through the same detours GPUI's event loops call,
+      /// with libxcb and libwayland-client faked at the edges: X11 first,
+      /// then Wayland, which takes over once GPUI dispatches on a display.
+      /// One test, as both paths share the hooks' statics.
+      #[test]
+      #[allow(clippy::too_many_lines, reason = "one ordered walk over shared statics")]
+      fn sent_keys_reach_gpui_on_x11_then_wayland() {
+         const A: u32 = 30;
+         const J: u32 = 36;
+         const K: u32 = 37;
+         const DOWN: u32 = 108;
+         const LOCK: u16 = 1 << 1;
+
+         let connection = addr(&ENTER_MSG);
+         POLL.store(fake_poll as *mut c_void, Ordering::Release);
+         let _ = X11_WAKE.set(X11Wake {
+            get_input_focus: fake_get_input_focus,
+            discard_reply:   fake_discard_reply,
+            flush:           fake_xcb_flush,
+         });
+
+         assert_eq!(sent("Left", false, false, false), "Err(Invalid)");
+         assert_eq!(
+            sent("j", false, false, false),
+            "Err(Failed)",
+            "no X11 event seen yet to copy"
+         );
+
+         // A real key press of A, with Caps Lock on, passes through.
+         let mut real = [0x5A; 32];
+         real[0] = 2;
+         real[1] = u8::try_from(A + 8).unwrap();
+         real[28..30].copy_from_slice(&LOCK.to_ne_bytes());
+         XCB_QUEUE.lock().unwrap().push_back(real);
+         // SAFETY: the fake libxcb takes any connection.
+         let event = unsafe { poll_detour(connection) };
+         // SAFETY: 32 bytes from the fake, freed after.
+         assert_eq!(unsafe { *event.add(1) }, real[1]);
+         unsafe { libc::free(event.cast()) };
+
+         // A plugin may forward a key it holds itself: sent keys skip filter.
+         let held = Shortcut {
+            key:   b'J',
+            ctrl:  true,
+            shift: false,
+            alt:   false,
+         };
+         crate::shortcuts::hold(held);
+         assert_eq!(sent("j", true, false, false), "Ok(())");
+         assert_eq!(X11_WAKES.load(Ordering::Relaxed), 1);
+         let mut got = Vec::new();
+         for _ in 0..3 {
+            // SAFETY: as above.
+            let event = unsafe { poll_detour(connection) };
+            if event.is_null() {
+               break;
+            }
+            let mut bytes = [0; 32];
+            // SAFETY: a 32-byte event this hook handed out, freed after.
+            unsafe {
+               ptr::copy_nonoverlapping(event, bytes.as_mut_ptr(), 32);
+               libc::free(event.cast());
+            }
+            got.push(bytes);
+         }
+         crate::shortcuts::release(held);
+         assert_eq!(got.len(), 2, "a press and a release, then the real queue");
+         for (event, kind) in got.iter().zip([2, 3]) {
+            assert_eq!(event[0], kind);
+            assert_eq!(u32::from(event[1]), J + 8);
+            assert_eq!(
+               u16::from_ne_bytes([event[28], event[29]]),
+               LOCK | u16::try_from(CONTROL).unwrap()
+            );
+            assert_eq!(event[2..28], real[2..28], "the real event's windows and time");
+         }
+
+         // Wayland: GPUI's keyboard dispatcher, saved as the hook saves it.
+         let display = addr(&CALLBACK);
+         let proxy = addr(&KEY_MSG);
+         let implementation = addr(&MODIFIERS_MSG).cast_const();
+         let _ = KEYBOARD.set(fake_keyboard);
+         DISPATCH_PENDING.store(fake_pending as *mut c_void, Ordering::Release);
+         let _ = WAYLAND_WAKE.set(WaylandWake {
+            // SAFETY: on x86-64 and aarch64 Linux a variadic call passes
+            // these arguments as a fixed one does; the fake reads no more.
+            marshal:  unsafe {
+               std::mem::transmute::<
+                  unsafe extern "C" fn(
+                     *mut c_void,
+                     u32,
+                     *const c_void,
+                     u32,
+                     u32,
+                     *mut c_void,
+                  ) -> *mut c_void,
+                  MarshalFlags,
+               >(fake_marshal)
+            },
+            callback: addr(&CALLBACK).cast_const(),
+            version:  fake_version,
+            destroy:  fake_destroy,
+            flush:    fake_display_flush,
+         });
+         let event = |opcode: u32, message: &'static u8, words: &[u32]| {
+            let args = words.iter().map(|&word| u64::from(word)).collect::<Vec<_>>();
+            // SAFETY: the words this opcode's event carries.
+            unsafe {
+               keyboard_detour(implementation, proxy, opcode, addr(message), args.as_ptr())
+            };
+         };
+         // SAFETY: the fake dispatch takes any display.
+         assert_eq!(unsafe { dispatch_pending_detour(display) }, 0);
+         event(1, &ENTER_MSG, &[5]);
+         assert_eq!(
+            sent("Down", false, false, false),
+            "Err(Failed)",
+            "no wl_keyboard key and modifiers events seen yet"
+         );
+         assert_eq!(WAYLAND_WAKES.load(Ordering::Relaxed), 0);
+         // Caps Lock locked; a real A pressed and released.
+         event(4, &MODIFIERS_MSG, &[6, 0, 0, u32::from(LOCK), 0]);
+         event(3, &KEY_MSG, &[7, 1000, A, 1]);
+         event(3, &KEY_MSG, &[7, 1010, A, 0]);
+         assert_eq!(DISPATCHED.lock().unwrap().len(), 4, "real events pass through");
+         DISPATCHED.lock().unwrap().clear();
+
+         assert_eq!(sent("Down", false, false, false), "Ok(())");
+         assert_eq!(sent("k", true, false, true), "Ok(())");
+         assert_eq!(WAYLAND_WAKES.load(Ordering::Relaxed), 2);
+         assert_eq!(WAYLAND_FLUSHES.load(Ordering::Relaxed), 2);
+         assert_eq!(X11_WAKES.load(Ordering::Relaxed), 1, "Wayland took over");
+         assert!(
+            DISPATCHED.lock().unwrap().is_empty(),
+            "sent keys wait for GPUI's thread"
+         );
+
+         // SAFETY: as above.
+         assert_eq!(unsafe { dispatch_pending_detour(display) }, 6);
+         let key = ptr::from_ref(&KEY_MSG) as usize;
+         let modifiers = ptr::from_ref(&MODIFIERS_MSG) as usize;
+         let lock = u32::from(LOCK);
+         assert_eq!(*DISPATCHED.lock().unwrap(), [
+            (3, key, vec![7, 1010, DOWN, 1]),
+            (3, key, vec![7, 1010, DOWN, 0]),
+            // Ctrl+Alt held around the key, then the real modifiers back.
+            (4, modifiers, vec![7, CONTROL | ALT, 0, lock, 0]),
+            (3, key, vec![7, 1010, K, 1]),
+            (3, key, vec![7, 1010, K, 0]),
+            (4, modifiers, vec![7, 0, 0, lock, 0]),
+         ]);
+         // SAFETY: as above.
+         assert_eq!(unsafe { dispatch_pending_detour(display) }, 0, "sent once");
+         assert_eq!(DISPATCHED.lock().unwrap().len(), 6);
+      }
    }
 }
