@@ -10,6 +10,7 @@ use keymap::{
    Key,
    Mode,
    Prefix,
+   STATUS_TAG,
    status,
    step,
    toggled,
@@ -47,17 +48,13 @@ thread_local! {
    static STATUS: RefCell<Option<(Node, Mounted)>> = const { RefCell::new(None) };
 }
 
-/// The status line's tag, past every key's.
-const STATUS_TAG: u32 = 100;
-
-/// The status line as a text button, in the accent color while in INSERT.
+/// The status line as a text button.
 fn status_line() -> Component {
-   let mode = MODE.get();
    Component::Button(Button {
-      label:    status(mode, PENDING.get()),
+      label:    status(MODE.get(), PENDING.get()),
       icon:     None,
       style:    ButtonStyle::Ghost,
-      active:   mode == Mode::Insert,
+      active:   false,
       disabled: false,
    })
 }

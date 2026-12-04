@@ -20,7 +20,7 @@ Keys follow their place on a US QWERTY keyboard, whatever the layout.
 ## Status line
 
 The mode shows as text among the buttons beside the message box, like Vim's mode line:
-`-- NORMAL --` or `-- INSERT --` (INSERT in the accent color), then a pending `g` or
+`-- NORMAL --` or `-- INSERT --`, then a pending `g` or
 `Space` after it, as in `-- NORMAL --  g`. It is redrawn on every mode or prefix change.
 Click it to switch mode: NORMAL to INSERT, or INSERT to NORMAL (without sending Escape).
 It shows wherever the message box shows; if Sunbird cannot put it there, vimcord works

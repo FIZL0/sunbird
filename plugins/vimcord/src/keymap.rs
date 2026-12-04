@@ -214,6 +214,9 @@ pub fn status(mode: Mode, pending: Option<Prefix>) -> String {
    }
 }
 
+/// The status line's tag, past every key's.
+pub const STATUS_TAG: u32 = 100;
+
 /// What a press on the status line leaves: the other mode, nothing pending.
 pub const fn toggled(mode: Mode) -> Mode {
    match mode {
@@ -337,6 +340,7 @@ mod tests {
    fn a_press_on_the_status_line_toggles_the_mode() {
       assert_eq!(toggled(Mode::Normal), Mode::Insert);
       assert_eq!(toggled(Mode::Insert), Mode::Normal);
+      assert_eq!(Key::from_tag(STATUS_TAG), None);
    }
 
    #[test]

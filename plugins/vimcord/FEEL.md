@@ -19,7 +19,7 @@ vimcord starts in NORMAL. `i` means you are about to type (INSERT), and Escape b
 ## Status line
 
 - [ ] Open a channel. Beside the message box's own buttons, the text `-- NORMAL --` shows.
-- [ ] Press `i`. It reads `-- INSERT --`, in the accent color. Press Escape: `-- NORMAL --` again.
+- [ ] Press `i`. It reads `-- INSERT --`. Press Escape: `-- NORMAL --` again.
 - [ ] Press `g` once. It reads `-- NORMAL --  g`. Press `j`: back to `-- NORMAL --`. Same for Space (`-- NORMAL --  Space`).
 - [ ] Click it. It switches to `-- INSERT --` and you can type. Click it again: `-- NORMAL --`, and `j` scrolls.
 
