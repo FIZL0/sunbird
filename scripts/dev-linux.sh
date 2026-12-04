@@ -253,10 +253,14 @@ check_title_changes() {
    fi
 }
 
+# The headless output's size, which check_bar's strip follows.
+CHECK_W=1280
+CHECK_H=800
+
 # A checksum of the window's bottom 20 pixels, where vimcord's status bar lies.
 check_bar() {
    # grim takes -o or -g, not both; HEADLESS-1 is the only output, at 0,0.
-   grim -g "0,780 1280x20" - 2>/dev/null | cksum | cut -d ' ' -f 1
+   grim -g "0,$((CHECK_H - 20)) ${CHECK_W}x20" - 2>/dev/null | cksum | cut -d ' ' -f 1
 }
 
 check_bar_changes() {
@@ -329,7 +333,7 @@ vimcord_check() {
    trap vimcord_check_cleanup EXIT
    trap 'exit 1' INT TERM
    cat >"$CHECK_DIR/config" <<EOF
-output HEADLESS-1 resolution 1280x800
+output HEADLESS-1 resolution ${CHECK_W}x${CHECK_H}
 exec sh -c 'printf "%s %s\\n" "\$WAYLAND_DISPLAY" "\$SWAYSOCK" >"$CHECK_DIR/env.part" && mv "$CHECK_DIR/env.part" "$CHECK_DIR/env"'
 EOF
    # Headless and with no input devices: nothing here reaches the desktop.

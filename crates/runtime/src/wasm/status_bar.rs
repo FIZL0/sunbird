@@ -24,8 +24,11 @@ use crate::{
    },
 };
 
-/// Each shown bar's root node, by platform id.
-static BARS: Mutex<BTreeMap<u64, Weak<Mutex<NodeData>>>> = Mutex::new(BTreeMap::new());
+/// A shown bar's plugin and root node.
+type Shown = (String, Weak<Mutex<NodeData>>);
+
+/// Each shown bar by platform id.
+static BARS: Mutex<BTreeMap<u64, Shown>> = Mutex::new(BTreeMap::new());
 
 /// The segments a status bar row's children make: each text is one, left to
 /// right, and a divider sends the texts after it to the right end. A `label`
@@ -71,7 +74,7 @@ pub(crate) fn mount(plugin: &str, root: &Arc<Mutex<NodeData>>) -> Result<u64, ui
    let bar = spec(root).ok_or(ui::UiError::WrongKind)?;
    let id = next_id();
    platform.show_status_bar(plugin, id, &bar).map_err(refusal)?;
-   lock(&BARS).insert(id, Arc::downgrade(root));
+   lock(&BARS).insert(id, (plugin.to_owned(), Arc::downgrade(root)));
    Ok(id)
 }
 
@@ -85,19 +88,19 @@ pub(crate) fn redraw(node: &Arc<Mutex<NodeData>>) {
          None => break,
       }
    }
-   let ids = lock(&BARS)
+   let shown = lock(&BARS)
       .iter()
-      .filter(|(_, shown)| shown.upgrade().is_some_and(|shown| Arc::ptr_eq(&shown, &root)))
-      .map(|(id, _)| *id)
+      .filter(|(_, (_, shown))| shown.upgrade().is_some_and(|shown| Arc::ptr_eq(&shown, &root)))
+      .map(|(id, (plugin, _))| (*id, plugin.clone()))
       .collect::<Vec<_>>();
-   if ids.is_empty() {
+   if shown.is_empty() {
       return;
    }
    let (Some(bar), Some(platform)) = (spec(&root), crate::platform()) else {
       return;
    };
-   for id in ids {
-      let _ = platform.show_status_bar("", id, &bar);
+   for (id, plugin) in shown {
+      let _ = platform.show_status_bar(&plugin, id, &bar);
    }
 }
 
@@ -157,6 +160,6 @@ mod tests {
          text("a", ui::TextStyle::Body, None),
       ]);
       assert_eq!(bar.left.len(), 1);
-      assert!(bar.right.is_empty());
+      assert_eq!(bar.right, Vec::new());
    }
 }
