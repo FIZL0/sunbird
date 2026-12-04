@@ -4,7 +4,6 @@ Goal: Fork of Sunbird for vimcord: a slim, upstreamable key-binding API in the d
 
 ### Next
 
-- [ ] **T5** Run scripts/dev-linux.sh vimcord-check with Discord Phoenix closed and look at the numbered screenshots: the status line beside the message box shows -- NORMAL --, -- INSERT -- after i, -- NORMAL --  g after a lone g; k (Page Up) never opens the last message to edit; after gg/G the box reads abcx. If Page Up/Down move the message box cursor, pick another scroll key. Check: scripts/dev-linux.sh vimcord-check passes and the shots show the above. | files: plugins/vimcord/src/keymap.rs, scripts/dev-linux.sh | after: F9
 ### Follow-ups
 
 - [~] **F6** (follow-up, normal) Plugins can tell whether the message box has focus (a composer-focused query and event for wasm plugins), found by R1 in docs/research/vimcord-spike.md section c, so vimcord enters INSERT on a mouse click. | files: crates/runtime-desktop/src/composer.rs, wit/ui.wit | after: R1 BLOCKED: shelved: BLOCKED: Allow an agent to restart Discord Phoenix here; finding message-box focus needs a live test build (asked 2026-12-03 17:41)
