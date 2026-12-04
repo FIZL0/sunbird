@@ -1,8 +1,8 @@
 //! Vimcord's keymap as a pure function: what a held key does in a mode, with
 //! a prefix pending. No host calls, so it tests on the host. The plugins
-//! workspace builds std for wasm, which `cargo test` on the host can't, so run
-//! the tests from the repo root with
-//! `rustc --edition 2024 --test plugins/vimcord/src/keymap.rs -o <out> && <out>`.
+//! workspace builds std for wasm, which `cargo test` on the host can't, so the
+//! tests run from the repo root through `plugins/vimcord/host-tests`
+//! (`cargo test -p vimcord-host-tests`), part of the gate.
 
 /// Who has the keyboard.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
