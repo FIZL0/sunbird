@@ -1,6 +1,6 @@
 # vimcord feel check
 
-Start with `scripts/dev-linux.sh vimcord` (add `release` for a release build). It turns vimcord on through the debug shell. If that fails, turn it on in Discord's User Settings, on Sunbird's plugins page.
+Start with `scripts/dev-linux.sh vimcord` (add `release` for a release build). It closes a running Discord Phoenix, builds and installs vimcord, and starts Discord again with it. It turns vimcord on through the debug shell and checks Sunbird's plugin list that vimcord is really on. When it is, it prints "Turned vimcord on". If it warns instead, run `scripts/dev-linux.sh logs` and turn vimcord on in Discord's User Settings, on Sunbird's plugins page.
 
 vimcord starts in NORMAL. It shows no mode, so keep count yourself. `i` means you are about to type (INSERT), and Escape brings you back to NORMAL. vimcord has no focus check yet, so it does not know when the message box has focus.
 

@@ -90,10 +90,16 @@ enable_plugin() {
       sleep 1
    done
    tok=$(cat "$DATA/debug-shell-token" 2>/dev/null || true)
-   if curl -fsS -X POST -H "X-Sunbird-Token: $tok" "http://127.0.0.1:4242/plugins/$name/enable" >/dev/null; then
+   if ! curl -fsS -X POST -H "X-Sunbird-Token: $tok" "http://127.0.0.1:4242/plugins/$name/enable" >/dev/null; then
+      echo "Could not turn $name on; turn it on in Settings -> Sunbird (log: $LOG)" >&2
+      return 1
+   fi
+   # The shell answers OK even for a plugin that did not load, so check the
+   # list it keeps.
+   if api /plugins 2>/dev/null | tr -d ' \n' | grep -q "\"name\":\"$name\",\"enabled\":true"; then
       echo "Turned $name on"
    else
-      echo "Could not turn $name on; turn it on in Settings -> Sunbird (log: $LOG)" >&2
+      echo "$name is not on after enabling; see '$0 logs' and Settings -> Sunbird (log: $LOG)" >&2
       return 1
    fi
 }
