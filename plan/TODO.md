@@ -4,7 +4,6 @@ Goal: Fork of Sunbird for vimcord: a slim, upstreamable key-binding API in the d
 
 ### Next
 
-- [ ] **F7** Next try at Send-key for plugins, wasm only: wit/ui.wit send-key: func(key: shortcut) -> result<_, ui-error> (F2): another way, after it ended check skipped | files: crates/runtime-desktop/src/shortcuts.rs, crates/runtime-desktop/src/lib.rs, crates/runtime/src/platform.rs, crates/runtime/src/wasm/imports.rs, wit/ui.wit, crates/sdk/src/lib.rs
 ### Follow-ups
 
 - [~] **F6** (follow-up, normal) Plugins can tell whether the message box has focus (a composer-focused query and event for wasm plugins), found by R1 in docs/research/vimcord-spike.md section c, so vimcord enters INSERT on a mouse click. | files: crates/runtime-desktop/src/composer.rs, wit/ui.wit | after: R1 BLOCKED: shelved: BLOCKED: Allow an agent to restart Discord Phoenix here; finding message-box focus needs a live test build (asked 2026-12-03 17:41)
