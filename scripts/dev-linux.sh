@@ -255,7 +255,8 @@ check_title_changes() {
 
 # A checksum of the window's bottom 20 pixels, where vimcord's status bar lies.
 check_bar() {
-   grim -o HEADLESS-1 -g "0,780 1280x20" - 2>/dev/null | cksum | cut -d ' ' -f 1
+   # grim takes -o or -g, not both; HEADLESS-1 is the only output, at 0,0.
+   grim -g "0,780 1280x20" - 2>/dev/null | cksum | cut -d ' ' -f 1
 }
 
 check_bar_changes() {

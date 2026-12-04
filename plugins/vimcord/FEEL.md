@@ -10,18 +10,19 @@ It opens your most recent channel with Ctrl+K and Return. With the message box f
 
 Where it can, it checks the effect. It reads the window title for `J`, `K`, `gt` and `gT`. It compares screenshots for `j`, `k`, `gg`, `G` and Space Space. A screenshot change is a weak sign: an animated avatar also changes the screen.
 
-It also saves a screenshot after every step, numbered in order, in a new `/tmp/vimcord-shots.*` folder (set `VIMCORD_CHECK_SHOTS` to choose it), and prints the folder at the end. Look at them: the status line beside the message box reads `-- NORMAL --`, `-- INSERT --` after `i`, `-- NORMAL --  g` after a lone `g`; `k` never opens your last message to edit; after `gg`, `G` and `x` the box reads `abcx`, not `xabc`. The screenshots show your chats, so delete the folder when done.
+It also saves a screenshot after every step, numbered in order, in a new `/tmp/vimcord-shots.*` folder (set `VIMCORD_CHECK_SHOTS` to choose it), and prints the folder at the end. Look at them: the status bar along the window's bottom edge reads `-- NORMAL --`, `-- INSERT --` after `i`, and `-- NORMAL --` then `g` after a lone `g`; `k` never opens your last message to edit; after `gg`, `G` and `x` the box reads `abcx`, not `xabc`. vimcord-check also fails by itself if the bottom 20 pixels do not change after `i`, after Escape, after a lone `g`, and after the `j` that clears it. The screenshots show your chats, so delete the folder when done.
 
 It needs sway, swaymsg, wtype, grim and jq, and a logged-in Discord Phoenix. Its log is `/tmp/sunbird-vimcord-check.log` (set `SUNBIRD_LOG` to change it). It does not replace the hands-on checklist below. Feel, focus and popups still need a person.
 
 vimcord starts in NORMAL. `i` means you are about to type (INSERT), and Escape brings you back to NORMAL. vimcord has no focus check yet, so it does not know when the message box has focus.
 
-## Status line
+## Status bar
 
-- [ ] Open a channel. Beside the message box's own buttons, the text `-- NORMAL --` shows.
-- [ ] Press `i`. It reads `-- INSERT --`. Press Escape: `-- NORMAL --` again.
-- [ ] Press `g` once. It reads `-- NORMAL --  g`. Press `j`: back to `-- NORMAL --`. Same for Space (`-- NORMAL --  Space`).
-- [ ] Click it. It switches to `-- INSERT --` and you can type. Click it again: `-- NORMAL --`, and `j` scrolls.
+- [ ] Open a channel. Along the window's bottom edge, the status bar shows a blue `-- NORMAL --` block.
+- [ ] Press `i`: green `-- INSERT --`. Escape: blue `-- NORMAL --` again.
+- [ ] Press `g` once. The bar reads `-- NORMAL --` then `g`. Press `j`: back to the plain `-- NORMAL --` block. Same for Space (`Space` after the block).
+- [ ] The bar covers nothing you need: the account row and the message box stay readable above it.
+- [ ] Open Settings. Note whether the bar shows over it; it is back as it was when Settings closes.
 
 ## Scrolling and lists (NORMAL)
 
