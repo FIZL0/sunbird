@@ -4,6 +4,7 @@ Goal: Fork of Sunbird for vimcord: a slim, upstreamable key-binding API in the d
 
 ### Next
 
+- [ ] **T3** Next try at scripts/dev-linux.sh vimcord: build plugins/vimcord, install it into the dev data dir and relaunch Discord Phoenix with it, so a person can try the keys in one command (T1): another way, after it ended check skipped | files: scripts/dev-linux.sh, plugins/vimcord/FEEL.md
 - [ ] **F8** Next try at plugins/vimcord, first version: a wasm plugin like plugins/example, on F1's plain-key add-shortcut and F2's send-key (F3): another way, after it ended check skipped | files: plugins/vimcord/**, plugins/Cargo.toml, plugins/Cargo.lock
 - [ ] **F7** Next try at Send-key for plugins, wasm only: wit/ui.wit send-key: func(key: shortcut) -> result<_, ui-error> (F2): another way, after it ended check skipped | files: crates/runtime-desktop/src/shortcuts.rs, crates/runtime-desktop/src/lib.rs, crates/runtime/src/platform.rs, crates/runtime/src/wasm/imports.rs, wit/ui.wit, crates/sdk/src/lib.rs
 ### Follow-ups
