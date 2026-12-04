@@ -118,6 +118,7 @@ pub mod linux {
             AtomicBool,
             AtomicPtr,
             AtomicU32,
+            AtomicUsize,
             Ordering,
          },
       },
@@ -218,6 +219,25 @@ pub mod linux {
    /// Sent key events waiting for [`next_event`] to hand them out.
    static X11_SENT: Mutex<VecDeque<[u8; 32]>> = Mutex::new(VecDeque::new());
    static X11_PENDING: AtomicBool = AtomicBool::new(false);
+   /// The event queue GPUI's `wl_keyboard` events come in on, named as
+   /// [`DISPATCHING`] names it; 0 until one came.
+   static KEYBOARD_QUEUE: AtomicUsize = AtomicUsize::new(0);
+
+   thread_local! {
+      /// The queue the innermost dispatch detour on this thread is
+      /// dispatching, 0 outside them: a `wl_event_queue`'s address, or for
+      /// `wl_display_dispatch_pending` its display's address with the low
+      /// bit set.
+      static DISPATCHING: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+   }
+
+   /// Runs `dispatch` with [`DISPATCHING`] naming `queue`.
+   fn dispatching(queue: usize, dispatch: impl FnOnce() -> c_int) -> c_int {
+      let outer = DISPATCHING.replace(queue);
+      let dispatched = dispatch();
+      DISPATCHING.set(outer);
+      dispatched
+   }
 
    pub fn tap_modifiers() -> phoenix_runtime::TapModifiers {
       let state = MODIFIERS.load(Ordering::Relaxed);
@@ -415,14 +435,23 @@ pub mod linux {
       event
    }
 
-   /// On GPUI's thread, inside a dispatch: hands the sent keys to the
-   /// `wl_keyboard` dispatcher, each a press and a release, with
+   /// Inside a dispatch of the `wl_keyboard`'s own queue: hands the sent
+   /// keys to its dispatcher, each a press and a release, with
    /// `wl_keyboard.modifiers` around them when their modifiers differ from
    /// those held. Returns how many events it dispatched.
+   ///
+   /// Any other dispatch leaves them waiting: Mesa's Vulkan WSI dispatches
+   /// its own queue on GPUI's thread, outside wayland-backend's dispatch,
+   /// whose dispatcher panics there ("cannot access a scoped thread local
+   /// variable without calling `set` first").
    fn dispatch_sent() -> c_int {
       const KEY: u32 = 3;
       const MODIFIERS_EVENT: u32 = 4;
 
+      let queue = DISPATCHING.get();
+      if queue == 0 || queue != KEYBOARD_QUEUE.load(Ordering::Acquire) {
+         return 0;
+      }
       if !WAYLAND_PENDING.swap(false, Ordering::AcqRel) {
          return 0;
       }
@@ -473,28 +502,36 @@ pub mod linux {
 
    unsafe extern "C" fn dispatch_queue_detour(display: *mut c_void, queue: *mut c_void) -> c_int {
       DISPLAY.store(display, Ordering::Release);
-      let sent = dispatch_sent();
-      // SAFETY: sunhook filled the slot with the original before hooking.
-      let original = unsafe {
-         std::mem::transmute::<*mut c_void, DispatchQueue>(DISPATCH_QUEUE.load(Ordering::Acquire))
-      };
-      // SAFETY: forwards the caller's arguments.
-      let dispatched = unsafe { original(display, queue) };
-      if dispatched < 0 { dispatched } else { dispatched + sent }
+      dispatching(queue as usize, || {
+         let sent = dispatch_sent();
+         // SAFETY: sunhook filled the slot with the original before hooking.
+         let original = unsafe {
+            std::mem::transmute::<*mut c_void, DispatchQueue>(
+               DISPATCH_QUEUE.load(Ordering::Acquire),
+            )
+         };
+         // SAFETY: forwards the caller's arguments.
+         let dispatched = unsafe { original(display, queue) };
+         if dispatched < 0 { dispatched } else { dispatched + sent }
+      })
    }
 
    unsafe extern "C" fn dispatch_pending_detour(display: *mut c_void) -> c_int {
       DISPLAY.store(display, Ordering::Release);
-      let sent = dispatch_sent();
-      // SAFETY: sunhook filled the slot with the original before hooking.
-      let original = unsafe {
-         std::mem::transmute::<*mut c_void, DispatchPending>(
-            DISPATCH_PENDING.load(Ordering::Acquire),
-         )
-      };
-      // SAFETY: forwards the caller's argument.
-      let dispatched = unsafe { original(display) };
-      if dispatched < 0 { dispatched } else { dispatched + sent }
+      // libwayland may call the hooked `wl_display_dispatch_queue_pending`
+      // inside, which then names the default queue by its own address.
+      dispatching(display as usize | 1, || {
+         let sent = dispatch_sent();
+         // SAFETY: sunhook filled the slot with the original before hooking.
+         let original = unsafe {
+            std::mem::transmute::<*mut c_void, DispatchPending>(
+               DISPATCH_PENDING.load(Ordering::Acquire),
+            )
+         };
+         // SAFETY: forwards the caller's argument.
+         let dispatched = unsafe { original(display) };
+         if dispatched < 0 { dispatched } else { dispatched + sent }
+      })
    }
 
    fn open(name: &CStr) -> Option<*mut c_void> {
@@ -580,8 +617,11 @@ pub mod linux {
       // SAFETY: sunhook filled `slot` with the original before hooking.
       let next =
          unsafe { std::mem::transmute::<*mut c_void, NextEvent>(slot.load(Ordering::Acquire)) };
-      CONNECTION.store(connection, Ordering::Release);
-      if let Some(sent) = next_sent() {
+      // Sent keys go only to the connection real keys come in on, GPUI's,
+      // not to another one Discord reads (its global keys listener).
+      if connection == CONNECTION.load(Ordering::Acquire)
+         && let Some(sent) = next_sent()
+      {
          return sent;
       }
       loop {
@@ -611,6 +651,7 @@ pub mod linux {
             // SAFETY: as above, 32 readable bytes.
             unsafe { ptr::copy_nonoverlapping(event, template.as_mut_ptr(), 32) };
             *X11_TEMPLATE.lock().unwrap_or_else(PoisonError::into_inner) = Some(template);
+            CONNECTION.store(connection, Ordering::Release);
          }
          if !key {
             return event;
@@ -693,6 +734,10 @@ pub mod linux {
 
       KEYBOARD_PROXY.store(proxy, Ordering::Release);
       KEYBOARD_IMPL.store(implementation.cast_mut(), Ordering::Release);
+      let queue = DISPATCHING.get();
+      if queue != 0 {
+         KEYBOARD_QUEUE.store(queue, Ordering::Release);
+      }
       // SAFETY: libwayland passes the event's arguments, `enter(serial, ..)`,
       // `key(serial, time, key, state)` or `modifiers(serial, depressed,
       // latched, locked, group)`, each a word whose low half is the `u32`.
@@ -825,9 +870,67 @@ pub mod linux {
       static DISPLAY_OBJ: u8 = 0;
       static PROXY_OBJ: u8 = 0;
       static IMPL_OBJ: u8 = 0;
+      /// wayland-backend's event queue, which GPUI's `wl_keyboard` is on,
+      /// and the one Mesa's Vulkan WSI dispatches by itself.
+      static GPUI_QUEUE: u8 = 0;
+      static MESA_QUEUE: u8 = 0;
+      /// Real `wl_keyboard` events waiting on [`GPUI_QUEUE`]: opcode,
+      /// `wl_message` and words.
+      static GPUI_EVENTS: Mutex<VecDeque<(u32, usize, Vec<u32>)>> = Mutex::new(VecDeque::new());
+      /// Dispatcher calls made outside wayland-backend's scope, where the
+      /// real dispatcher panics with "cannot access a scoped thread local
+      /// variable without calling `set` first".
+      static OUT_OF_SCOPE: AtomicU32 = AtomicU32::new(0);
+
+      thread_local! {
+         /// wayland-backend's `BACKEND` scoped thread local, set only
+         /// around its own `wl_display_dispatch_queue_pending` call.
+         static IN_SCOPE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+      }
 
       fn addr(at: &'static u8) -> *mut c_void {
          ptr::from_ref(at).cast_mut().cast()
+      }
+
+      /// wayland-backend's `Dispatcher::dispatch_pending`: sets its scope,
+      /// then dispatches its own queue.
+      fn backend_dispatch(display: *mut c_void) -> c_int {
+         IN_SCOPE.with(|scope| scope.set(true));
+         // SAFETY: the fake dispatch takes any display and queue.
+         let dispatched = unsafe { dispatch_queue_detour(display, addr(&GPUI_QUEUE)) };
+         IN_SCOPE.with(|scope| scope.set(false));
+         dispatched
+      }
+
+      /// Mesa's Vulkan WSI: dispatches its own queue on GPUI's thread while
+      /// presenting, with no wayland-backend scope.
+      fn mesa_dispatch(display: *mut c_void) -> c_int {
+         // SAFETY: as above.
+         unsafe { dispatch_queue_detour(display, addr(&MESA_QUEUE)) }
+      }
+
+      /// `wl_display_dispatch_queue_pending`: hands [`GPUI_QUEUE`]'s real
+      /// events to the `wl_keyboard`'s dispatcher, as libwayland does.
+      unsafe extern "C" fn fake_queue(_display: *mut c_void, queue: *mut c_void) -> c_int {
+         if queue != addr(&GPUI_QUEUE) {
+            return 0;
+         }
+         let events = std::mem::take(&mut *GPUI_EVENTS.lock().unwrap());
+         let count = c_int::try_from(events.len()).unwrap();
+         for (opcode, message, words) in events {
+            let args = words.iter().map(|&word| u64::from(word)).collect::<Vec<_>>();
+            // SAFETY: the words this opcode's event carries.
+            unsafe {
+               keyboard_detour(
+                  addr(&IMPL_OBJ).cast_const(),
+                  addr(&PROXY_OBJ),
+                  opcode,
+                  message as *const c_void,
+                  args.as_ptr(),
+               )
+            };
+         }
+         count
       }
 
       unsafe extern "C" fn fake_keyboard(
@@ -837,6 +940,9 @@ pub mod linux {
          message: *const c_void,
          args: *const u64,
       ) -> c_int {
+         if !IN_SCOPE.with(std::cell::Cell::get) {
+            OUT_OF_SCOPE.fetch_add(1, Ordering::Relaxed);
+         }
          let words = match opcode {
             3 => 4,
             4 => 5,
@@ -983,6 +1089,9 @@ pub mod linux {
          crate::shortcuts::hold(held);
          assert_eq!(sent("j", true, false, false), "Ok(())");
          assert_eq!(X11_WAKES.load(Ordering::Relaxed), 1);
+         // SAFETY: as above; another connection, which no key came in on.
+         let other = unsafe { poll_detour(addr(&DISPLAY_OBJ)) };
+         assert!(other.is_null(), "sent keys stay on GPUI's connection");
          let mut got = Vec::new();
          for _ in 0..3 {
             // SAFETY: as above.
@@ -1012,10 +1121,9 @@ pub mod linux {
 
          // Wayland: GPUI's keyboard dispatcher, saved as the hook saves it.
          let display = addr(&DISPLAY_OBJ);
-         let proxy = addr(&PROXY_OBJ);
-         let implementation = addr(&IMPL_OBJ).cast_const();
          assert!(KEYBOARD.set(fake_keyboard).is_ok(), "only this test sets the hooks");
          DISPATCH_PENDING.store(fake_pending as *mut c_void, Ordering::Release);
+         DISPATCH_QUEUE.store(fake_queue as *mut c_void, Ordering::Release);
          let wake = WAYLAND_WAKE.set(WaylandWake {
             // SAFETY: on x86-64 and aarch64 Linux a variadic call passes
             // these arguments as a fixed one does; the fake reads no more.
@@ -1038,15 +1146,18 @@ pub mod linux {
             flush:    fake_display_flush,
          });
          assert!(wake.is_ok(), "only this test sets the hooks");
-         let event =|opcode: u32, message: &'static u8, words: &[u32]| {
-            let args = words.iter().map(|&word| u64::from(word)).collect::<Vec<_>>();
-            // SAFETY: the words this opcode's event carries.
-            unsafe {
-               keyboard_detour(implementation, proxy, opcode, addr(message), args.as_ptr())
-            };
+         // Each real event comes in on GPUI's queue, in wayland-backend's
+         // dispatch.
+         let event = |opcode: u32, message: &'static u8, words: &[u32]| {
+            GPUI_EVENTS.lock().unwrap().push_back((
+               opcode,
+               ptr::from_ref(message) as usize,
+               words.to_vec(),
+            ));
+            assert_eq!(backend_dispatch(display), 1);
          };
-         // SAFETY: the fake dispatch takes any display.
-         assert_eq!(unsafe { dispatch_pending_detour(display) }, 0);
+         assert_eq!(backend_dispatch(display), 0);
+         assert_eq!(mesa_dispatch(display), 0);
          event(1, &ENTER_MSG, &[5]);
          assert_eq!(
             sent("Down", false, false, false),
@@ -1071,8 +1182,15 @@ pub mod linux {
             "sent keys wait for GPUI's thread"
          );
 
-         // SAFETY: as above.
-         assert_eq!(unsafe { dispatch_pending_detour(display) }, 6);
+         // Mesa presents first, dispatching its own queue on GPUI's thread:
+         // the sent keys wait for wayland-backend's dispatch of GPUI's queue.
+         assert_eq!(mesa_dispatch(display), 0, "not on Mesa's queue");
+         // SAFETY: the fake dispatch takes any display.
+         assert_eq!(unsafe { dispatch_pending_detour(display) }, 0, "nor the default one");
+         assert_eq!(OUT_OF_SCOPE.load(Ordering::Relaxed), 0, "no dispatch outside its scope");
+         assert!(DISPATCHED.lock().unwrap().is_empty());
+         assert_eq!(backend_dispatch(display), 6);
+         assert_eq!(OUT_OF_SCOPE.load(Ordering::Relaxed), 0);
          let key = ptr::from_ref(&KEY_MSG) as usize;
          let modifiers = ptr::from_ref(&MODIFIERS_MSG) as usize;
          let lock = u32::from(LOCK);
@@ -1085,8 +1203,7 @@ pub mod linux {
             (3, key, vec![7, 1010, K, 0]),
             (4, modifiers, vec![7, 0, 0, lock, 0]),
          ]);
-         // SAFETY: as above.
-         assert_eq!(unsafe { dispatch_pending_detour(display) }, 0, "sent once");
+         assert_eq!(backend_dispatch(display), 0, "sent once");
          assert_eq!(DISPATCHED.lock().unwrap().len(), 6);
       }
    }
