@@ -2,6 +2,16 @@
 
 Start with `scripts/dev-linux.sh vimcord` (add `release` for a release build). It closes a running Discord Phoenix, builds and installs vimcord, and starts Discord again with it. It turns vimcord on through the debug shell and checks Sunbird's plugin list that vimcord is really on. When it is, it prints "Turned vimcord on". If it warns instead, run `scripts/dev-linux.sh logs` and turn vimcord on in Discord's User Settings, on Sunbird's plugins page.
 
+## Without a person: vimcord-check
+
+`scripts/dev-linux.sh vimcord-check [profile]` runs the keys of this checklist in live Discord Phoenix with nobody at the keyboard. It starts a headless sway with its own Wayland display. Nothing shows on your desktop and nothing reads your keyboard. It refuses to start while Discord Phoenix is already running, and it never closes yours.
+
+It opens your most recent channel with Ctrl+K and Return. Then it sends `j`, `k`, `gg`, `G`, `J`, `K`, `gt`, `gT`, Space Space and Escape. It also types `i` + text + Escape into the quick switcher, so nothing is typed into a message box or sent. It fails on any `panicked` line in the log, or when Discord exits.
+
+Where it can, it checks the effect. It reads the window title for `J`, `K`, `gt` and `gT`. It compares screenshots for `j`, `k`, `gg`, `G` and Space Space. A screenshot change is a weak sign: an animated avatar also changes the screen.
+
+It needs sway, swaymsg, wtype, grim and jq, and a logged-in Discord Phoenix. Its log is `/tmp/sunbird-vimcord-check.log` (set `SUNBIRD_LOG` to change it). It does not replace the hands-on checklist below. Feel, focus and popups still need a person.
+
 vimcord starts in NORMAL. It shows no mode, so keep count yourself. `i` means you are about to type (INSERT), and Escape brings you back to NORMAL. vimcord has no focus check yet, so it does not know when the message box has focus.
 
 ## Scrolling and lists (NORMAL)
