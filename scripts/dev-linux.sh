@@ -52,7 +52,12 @@ launch() {
    if [ -z "${WAYLAND_DISPLAY:-}" ] && [ -S "$XDG_RUNTIME_DIR/wayland-0" ]; then
       export WAYLAND_DISPLAY="wayland-0"
    fi
-   export DISPLAY="${DISPLAY:-:0}"
+   if [ -n "${SUNBIRD_NO_X11:-}" ]; then
+      # vimcord-check: keep Discord off the person's X display.
+      unset DISPLAY
+   else
+      export DISPLAY="${DISPLAY:-:0}"
+   fi
    if [ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ] && [ -S "$XDG_RUNTIME_DIR/bus" ]; then
       export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
    fi
@@ -129,6 +134,231 @@ vimcord() {
    enable_plugin vimcord || true
 }
 
+vimcord_check_usage() {
+   cat <<HELP
+Usage: $0 vimcord-check [profile]
+
+Tests vimcord in live Discord Phoenix with nobody at the keyboard. Starts a
+headless sway with its own WAYLAND_DISPLAY (never your desktop), runs
+'$0 vimcord [profile]' inside it, sends the keys from
+plugins/vimcord/FEEL.md with wtype, and fails on any 'panicked' line in the
+log or when Discord exits. It opens the most recent channel with Ctrl+K and
+Return first, and types INSERT text only into the quick switcher, so nothing
+is ever sent. Where it can, it checks the effect: the window title for J, K,
+gt and gT, a screenshot for j, k, G, gg and Space Space. Titles are never
+printed.
+
+Needs sway, swaymsg, wtype, grim and jq, and Discord Phoenix logged in. Refuses
+to run while Discord Phoenix or another debug shell is already running.
+Log: SUNBIRD_LOG (default: /tmp/sunbird-vimcord-check.log).
+HELP
+}
+
+# wtype gives each key it types the next keycode in a keymap of its own, but
+# vimcord matches evdev codes (the physical key). Releasing keys that are not
+# down first fills wtype's keymap so each key below lands on its US-layout
+# evdev code: Escape on 1, j on 36, Space on 57, Down on 108. sway drops
+# those releases. Modifiers and locks take F13-F29 in their slots so nothing
+# can latch. The keymap must reach Down: Discord reads the Up and Down that
+# vimcord sends through it.
+WTYPE_US="-p Escape -p 1 -p 2 -p 3 -p 4 -p 5 -p 6 -p 7 -p 8 -p 9 -p 0 -p minus
+   -p equal -p BackSpace -p Tab -p q -p w -p e -p r -p t -p y -p u -p i -p o -p p
+   -p bracketleft -p bracketright -p Return -p F13 -p a -p s -p d -p f -p g -p h
+   -p j -p k -p l -p semicolon -p apostrophe -p grave -p F14 -p backslash -p z
+   -p x -p c -p v -p b -p n -p m -p comma -p period -p slash -p F15 -p KP_Multiply
+   -p F16 -p space -p F17 -p F1 -p F2 -p F3 -p F4 -p F5 -p F6 -p F7 -p F8 -p F9
+   -p F10 -p F18 -p F19 -p KP_7 -p KP_8 -p KP_9 -p KP_Subtract -p KP_4 -p KP_5
+   -p KP_6 -p KP_Add -p KP_1 -p KP_2 -p KP_3 -p KP_0 -p KP_Decimal -p F20 -p F21
+   -p less -p F11 -p F12 -p F22 -p F23 -p F24 -p F25 -p F26 -p F27 -p KP_Separator
+   -p KP_Enter -p F28 -p KP_Divide -p Print -p F29 -p Linefeed -p Home -p Up
+   -p Prior -p Left -p Right -p End -p Down"
+
+# Sends wtype commands (e.g. -k j, or -M shift -k g -m shift) on US evdev codes.
+check_keys() {
+   # shellcheck disable=SC2086 # WTYPE_US is a word list on purpose.
+   timeout 10 wtype $WTYPE_US -d 40 "$@"
+}
+
+# The focused window's title in the headless sway.
+check_title() {
+   swaymsg -t get_tree 2>/dev/null \
+      | jq -r '[.. | objects | select(.focused? == true) | .name // ""][0] // ""'
+}
+
+# A checksum of what the headless output shows now.
+check_shot() {
+   grim -o HEADLESS-1 - 2>/dev/null | cksum | cut -d ' ' -f 1
+}
+
+check_fail() {
+   echo "FAIL: $*" >&2
+   CHECK_FAILED=1
+}
+
+# Fails the check when the log has a panic or Discord is gone. Returns 1 then.
+check_alive() {
+   if grep -n 'panicked' "$LOG" >/dev/null 2>&1; then
+      check_fail "panic after '$1':"
+      grep -n 'panicked' "$LOG" | head -n 3 | cut -c 1-300 >&2
+      return 1
+   fi
+   if ! kill -0 "$DISCORD_PID" 2>/dev/null; then
+      check_fail "Discord exited after '$1' (log: $LOG)"
+      tail -n 20 "$LOG" >&2
+      return 1
+   fi
+}
+
+# Sends keys, waits for Discord to react, and checks it is still alive.
+# Usage: check_step <what> <wtype commands...>
+check_step() {
+   what="$1"
+   shift
+   echo "-- $what"
+   if ! check_keys "$@"; then
+      check_fail "wtype could not send '$what'"
+      return 1
+   fi
+   sleep 1.5
+   check_alive "$what"
+}
+
+# Effect checks. A changed title or screen shows the key did something.
+# Titles name the person's channels and servers, so they are never printed.
+check_title_changes() {
+   what="$1"
+   shift
+   before=$(check_title)
+   check_step "$what" "$@" || return 1
+   after=$(check_title)
+   if [ "$before" = "$after" ]; then
+      check_fail "'$what' left the window title as it was"
+   else
+      echo "   title changed"
+   fi
+}
+
+check_screen_changes() {
+   what="$1"
+   shift
+   before=$(check_shot)
+   check_step "$what" "$@" || return 1
+   after=$(check_shot)
+   if [ "$before" = "$after" ]; then
+      check_fail "'$what' changed nothing on screen"
+   else
+      echo "   screen changed"
+   fi
+}
+
+vimcord_check_cleanup() {
+   if [ -n "${DISCORD_PID:-}" ]; then
+      kill "$DISCORD_PID" 2>/dev/null || true
+      sleep 2
+   fi
+   [ -n "${HOLD_PID:-}" ] && kill "$HOLD_PID" 2>/dev/null
+   [ -n "${SWAY_PID:-}" ] && kill "$SWAY_PID" 2>/dev/null
+   [ -n "${CHECK_DIR:-}" ] && rm -f "$CHECK_DIR/config" "$CHECK_DIR/env" "$CHECK_DIR/sway.log"
+   [ -n "${CHECK_DIR:-}" ] && rmdir "$CHECK_DIR" 2>/dev/null
+   return 0
+}
+
+vimcord_check() {
+   case "${1:-}" in
+      -h|--help|help)
+         vimcord_check_usage
+         return
+         ;;
+   esac
+   for tool in sway swaymsg wtype grim jq; do
+      if ! command -v "$tool" >/dev/null 2>&1; then
+         echo "vimcord-check needs $tool" >&2
+         exit 1
+      fi
+   done
+   if pgrep -x discord-phoenix >/dev/null 2>&1 || api /health >/dev/null 2>&1; then
+      echo "Discord Phoenix is running; close it first (vimcord-check never closes yours)" >&2
+      exit 1
+   fi
+   LOG="${SUNBIRD_LOG:-/tmp/sunbird-vimcord-check.log}"
+   CHECK_FAILED=0
+   CHECK_DIR=$(mktemp -d "${TMPDIR:-/tmp}/vimcord-check.XXXXXX")
+   trap vimcord_check_cleanup EXIT
+   trap 'exit 1' INT TERM
+   cat >"$CHECK_DIR/config" <<EOF
+output HEADLESS-1 resolution 1280x800
+exec sh -c 'printf "%s %s\\n" "\$WAYLAND_DISPLAY" "\$SWAYSOCK" >"$CHECK_DIR/env.part" && mv "$CHECK_DIR/env.part" "$CHECK_DIR/env"'
+EOF
+   # Headless and with no input devices: nothing here reaches the desktop.
+   env -u WAYLAND_DISPLAY -u DISPLAY -u SWAYSOCK WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 \
+      sway -c "$CHECK_DIR/config" >"$CHECK_DIR/sway.log" 2>&1 &
+   SWAY_PID=$!
+   deadline=$(($(date +%s) + 20))
+   while [ ! -s "$CHECK_DIR/env" ]; do
+      if [ "$(date +%s)" -ge "$deadline" ] || ! kill -0 "$SWAY_PID" 2>/dev/null; then
+         echo "Headless sway did not start:" >&2
+         cat "$CHECK_DIR/sway.log" >&2
+         exit 1
+      fi
+      sleep 0.2
+   done
+   read -r WAYLAND_DISPLAY SWAYSOCK <"$CHECK_DIR/env"
+   export WAYLAND_DISPLAY SWAYSOCK
+   echo "Headless sway on $WAYLAND_DISPLAY"
+   # A virtual keyboard held for the whole check, so the seat keeps one and
+   # Discord's wl_keyboard lives between the wtype runs.
+   # shellcheck disable=SC2086 # WTYPE_US is a word list on purpose.
+   timeout 3600 wtype $WTYPE_US -s 3600000 &
+   HOLD_PID=$!
+
+   SUNBIRD_NO_X11=1 vimcord "${1:-}"
+   if ! api /plugins 2>/dev/null | tr -d ' \n' | grep -q '"name":"vimcord","enabled":true'; then
+      echo "FAIL: vimcord is not on (log: $LOG)" >&2
+      exit 1
+   fi
+   # Discord's pid from its window: the AppImage hands Discord to init, so
+   # the launched pid is not Discord's.
+   deadline=$(($(date +%s) + 60))
+   DISCORD_PID=""
+   while [ -z "$DISCORD_PID" ]; do
+      if [ "$(date +%s)" -ge "$deadline" ]; then
+         echo "FAIL: no Discord window in the headless sway in 60 s (log: $LOG)" >&2
+         exit 1
+      fi
+      sleep 1
+      DISCORD_PID=$(swaymsg -t get_tree 2>/dev/null \
+         | jq -r '[.. | objects | select(.app_id? // "" | length > 0) | .pid][0] // ""')
+   done
+   # Let Discord load before the keys.
+   sleep "${VIMCORD_CHECK_SETTLE:-10}"
+   check_alive "start" || exit 1
+
+   # Ctrl+K and Return are not vimcord's: they open the most recent channel
+   # from the quick switcher, so J/K and j/k have a channel to act on.
+   check_title_changes "open a channel (Ctrl+K Return)" -M ctrl -k k -m ctrl -s 800 -k Return || exit 1
+   # Starts at the newest message: k scrolls up first, j back down.
+   check_screen_changes "k" -k k -k k -k k || exit 1
+   check_screen_changes "j" -k j -k j -k j || exit 1
+   check_screen_changes "gg" -k g -k g || exit 1
+   check_screen_changes "G" -M shift -k g -m shift || exit 1
+   check_title_changes "J" -M shift -k j -m shift || exit 1
+   check_title_changes "K" -M shift -k k -m shift || exit 1
+   check_title_changes "gt" -k g -k t || exit 1
+   check_title_changes "gT" -k g -M shift -k t -m shift || exit 1
+   check_screen_changes "Space Space" -k space -k space || exit 1
+   check_screen_changes "Escape" -k Escape || exit 1
+   # The text goes into the quick switcher's search, never a message box.
+   check_step "Ctrl+K, i hello Escape" -M ctrl -k k -m ctrl -s 800 \
+      -k i -k h -k e -k l -k l -k o -s 300 -k Escape || exit 1
+   check_screen_changes "j after Escape" -k j -k j -k j || exit 1
+
+   if [ "$CHECK_FAILED" -ne 0 ]; then
+      echo "vimcord-check failed (log: $LOG)" >&2
+      exit 1
+   fi
+   echo "vimcord-check passed: no panic, every key had its effect"
+}
+
 cmd="${1:-run}"
 case "$cmd" in
    run)
@@ -165,6 +395,9 @@ case "$cmd" in
    vimcord)
       vimcord "${2:-}"
       ;;
+   vimcord-check)
+      vimcord_check "${2:-}"
+      ;;
    test)
       (cd "$REPO" && cargo test -p phoenix-ui-desktop -p phoenix-runtime -p phoenix-runtime-desktop)
       ;;
@@ -187,6 +420,8 @@ Usage: $0 <command>
   logs [n]          Show last n runtime log lines (default: 40)
   status            Show running PIDs, launcher.conf, and autostart entry
   vimcord [profile] Build and install vimcord, relaunch Discord, turn it on
+  vimcord-check [profile]
+                    Test vimcord's keys in Discord in a headless sway
   test              Run Rust unit tests
   install-launcher  Install ~/.local/share/sunbird/sunbird from local script
   uninstall         Uninstall launcher and autostart entry
