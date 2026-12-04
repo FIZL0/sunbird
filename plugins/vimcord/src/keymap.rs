@@ -200,30 +200,34 @@ pub fn step(mode: Mode, pending: Option<Prefix>, key: Key) -> Step {
    }
 }
 
-/// The status line's text, like Vim's mode line with the pending keys after
-/// it: `-- NORMAL --`, `-- NORMAL --  g`, `-- INSERT --`.
-pub fn status(mode: Mode, pending: Option<Prefix>) -> String {
-   let mode = match mode {
+/// The mode's block on the status bar, like Vim's mode line.
+pub const fn mode_label(mode: Mode) -> &'static str {
+   match mode {
       Mode::Normal => "-- NORMAL --",
       Mode::Insert => "-- INSERT --",
-   };
-   match pending {
-      None => mode.to_owned(),
-      Some(Prefix::G) => format!("{mode}  g"),
-      Some(Prefix::Space) => format!("{mode}  Space"),
    }
 }
 
-/// The status line's tag, past every key's.
-pub const STATUS_TAG: u32 = 100;
-
-/// What a press on the status line leaves: the other mode, nothing pending.
-pub const fn toggled(mode: Mode) -> Mode {
+/// The mode block's fill, 0xRRGGBB: blue for NORMAL and green for INSERT, as
+/// lualine's default theme has them.
+pub const fn mode_color(mode: Mode) -> u32 {
    match mode {
-      Mode::Normal => Mode::Insert,
-      Mode::Insert => Mode::Normal,
+      Mode::Normal => 0x61_AF_EF,
+      Mode::Insert => 0x98_C3_79,
    }
 }
+
+/// The pending keys after the mode block, if any.
+pub const fn pending_label(pending: Option<Prefix>) -> Option<&'static str> {
+   match pending {
+      None => None,
+      Some(Prefix::G) => Some("g"),
+      Some(Prefix::Space) => Some("Space"),
+   }
+}
+
+/// The status bar's tags, past every key's.
+pub const STATUS_TAG: u32 = 100;
 
 #[cfg(test)]
 mod tests {
@@ -325,22 +329,22 @@ mod tests {
    }
 
    #[test]
-   fn status_shows_the_mode_and_the_pending_keys() {
-      assert_eq!(status(Mode::Normal, None), "-- NORMAL --");
-      assert_eq!(status(Mode::Insert, None), "-- INSERT --");
-      assert_eq!(status(Mode::Normal, Some(Prefix::G)), "-- NORMAL --  g");
-      assert_eq!(status(Mode::Normal, Some(Prefix::Space)), "-- NORMAL --  Space");
+   fn status_bar_shows_the_mode_and_the_pending_keys() {
+      assert_eq!(mode_label(Mode::Normal), "-- NORMAL --");
+      assert_eq!(mode_label(Mode::Insert), "-- INSERT --");
+      assert_ne!(mode_color(Mode::Normal), mode_color(Mode::Insert));
+      assert_eq!(pending_label(None), None);
+      assert_eq!(pending_label(Some(Prefix::Space)), Some("Space"));
       let after_g = run(&[Key::G]);
-      assert_eq!(status(after_g.mode, after_g.pending), "-- NORMAL --  g");
+      assert_eq!(pending_label(after_g.pending), Some("g"));
       let after_gg = run(&[Key::G, Key::G]);
-      assert_eq!(status(after_gg.mode, after_gg.pending), "-- NORMAL --");
+      assert_eq!(pending_label(after_gg.pending), None);
    }
 
    #[test]
-   fn a_press_on_the_status_line_toggles_the_mode() {
-      assert_eq!(toggled(Mode::Normal), Mode::Insert);
-      assert_eq!(toggled(Mode::Insert), Mode::Normal);
+   fn status_bar_tags_are_no_keys() {
       assert_eq!(Key::from_tag(STATUS_TAG), None);
+      assert_eq!(Key::from_tag(STATUS_TAG + 2), None);
    }
 
    #[test]

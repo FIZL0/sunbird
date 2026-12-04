@@ -151,6 +151,10 @@ names! {
       HeaderActions = "header-actions",
       ServerList = "server-list",
       SettingsPage = "settings-page",
+      /// A strip along the window's bottom, on Linux Desktop. The root is a row of texts, left
+      /// to right; a divider sends the texts after it to the right end, and a `label` text is
+      /// a block filled with its color, like an editor's mode tag.
+      StatusBar = "status-bar",
    }
 }
 

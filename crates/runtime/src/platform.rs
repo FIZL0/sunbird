@@ -66,6 +66,23 @@ pub struct ButtonSpec {
    pub disabled: bool,
 }
 
+/// One run of text on the status bar.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StatusSegment {
+   pub text:  String,
+   /// 0xRRGGBB, or the theme's muted text color.
+   pub color: Option<u32>,
+   /// Drawn as a block filled with `color`, like an editor's mode tag.
+   pub block: bool,
+}
+
+/// What one plugin shows on the status bar along the window's bottom.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct StatusBarSpec {
+   pub left:  Vec<StatusSegment>,
+   pub right: Vec<StatusSegment>,
+}
+
 /// A bar filled to `value` (0 to 1), with `start` and `end` under its ends.
 #[derive(Clone, Debug)]
 pub struct ProgressSpec {
@@ -629,6 +646,20 @@ pub trait Platform: Sync {
    fn update_button(&self, _id: u64, _button: &ButtonSpec) {}
 
    fn unmount(&self, _id: u64) {}
+
+   /// Shows `bar` as plugin `plugin`'s part `id` of the status bar along the
+   /// window's bottom, or redraws it. [`Self::unmount_status_bar`] takes it
+   /// down.
+   fn show_status_bar(
+      &self,
+      _plugin: &str,
+      _id: u64,
+      _bar: &StatusBarSpec,
+   ) -> Result<(), UiRefusal> {
+      Err(UiRefusal::NotOnThisPlatform)
+   }
+
+   fn unmount_status_bar(&self, _id: u64) {}
 
    /// Draws the picture at `url`, an `http(s)` URL the plugin may load, in
    /// place of server folder `folder`'s icons as picture `id`, until

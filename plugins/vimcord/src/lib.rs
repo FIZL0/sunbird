@@ -11,9 +11,10 @@ use keymap::{
    Mode,
    Prefix,
    STATUS_TAG,
-   status,
+   mode_color,
+   mode_label,
+   pending_label,
    step,
-   toggled,
 };
 use sunbird::plugin::{
    log::{
@@ -22,12 +23,15 @@ use sunbird::plugin::{
    },
    types::Place,
    ui::{
-      Button,
-      ButtonStyle,
+      Align,
       Component,
       Mounted,
       Node,
       Shortcut,
+      Space,
+      Stack,
+      Text,
+      TextStyle,
       add_shortcut,
       mount,
       send_key,
@@ -39,42 +43,81 @@ use sunbird_sdk::Slot;
 // keeps the mode itself: it does not yet see where focus is, so `i` is how the
 // person says they are about to type.
 
+/// The status bar's nodes: its row, the mode block, and the pending keys,
+/// which are in the row only while a prefix waits.
+struct StatusBar {
+   row:     Node,
+   mode:    Node,
+   pending: Node,
+   _shown:  Mounted,
+}
+
 thread_local! {
    static MODE: Cell<Mode> = const { Cell::new(Mode::Normal) };
    static PENDING: Cell<Option<Prefix>> = const { Cell::new(None) };
    /// The shortcuts held for the current mode. Dropping one lets the key through.
    static HELD: RefCell<Vec<Mounted>> = const { RefCell::new(Vec::new()) };
-   /// The status line beside the message box, and its mount.
-   static STATUS: RefCell<Option<(Node, Mounted)>> = const { RefCell::new(None) };
+   static STATUS: RefCell<Option<StatusBar>> = const { RefCell::new(None) };
 }
 
-/// The status line as a text button.
-fn status_line() -> Component {
-   Component::Button(Button {
-      label:    status(MODE.get(), PENDING.get()),
-      icon:     None,
-      style:    ButtonStyle::Ghost,
-      active:   false,
-      disabled: false,
+/// The mode as a block filled with its color.
+fn mode_block() -> Component {
+   let mode = MODE.get();
+   Component::Text(Text {
+      value: mode_label(mode).to_owned(),
+      style: TextStyle::Label,
+      color: Some(mode_color(mode)),
    })
 }
 
-/// Puts the status line in the `composer-actions` slot, beside the message
-/// box's own buttons. Without it vimcord still works, unseen.
+fn pending_text(label: &str) -> Component {
+   Component::Text(Text {
+      value: label.to_owned(),
+      style: TextStyle::Body,
+      color: None,
+   })
+}
+
+/// Puts the status bar along the window's bottom, like lualine. Without it
+/// vimcord still works, unseen.
 fn show_status() {
-   let shown = Node::create(STATUS_TAG, &status_line())
-      .and_then(|node| Ok((mount(Slot::ComposerActions.name(), &node)?, node)));
+   let row = Component::Row(Stack {
+      gap:   Space::None,
+      align: Align::Center,
+      wrap:  false,
+   });
+   let shown = (|| {
+      let row = Node::create(STATUS_TAG, &row)?;
+      let mode = Node::create(STATUS_TAG + 1, &mode_block())?;
+      let pending = Node::create(STATUS_TAG + 2, &pending_text(""))?;
+      row.insert(&mode, None);
+      let shown = mount(Slot::StatusBar.name(), &row)?;
+      Ok::<_, sunbird::plugin::ui::UiError>(StatusBar {
+         row,
+         mode,
+         pending,
+         _shown: shown,
+      })
+   })();
    match shown {
-      Ok((mounted, node)) => STATUS.set(Some((node, mounted))),
-      Err(err) => write(Level::Info, &format!("no status line: {}", err.name())),
+      Ok(bar) => STATUS.set(Some(bar)),
+      Err(err) => write(Level::Info, &format!("no status bar: {}", err.name())),
    }
 }
 
-/// Draws the status line anew after a mode or prefix change.
+/// Draws the status bar anew after a mode or prefix change.
 fn redraw() {
    STATUS.with_borrow(|shown| {
-      if let Some((node, _)) = shown {
-         let _ = node.update(&status_line());
+      let Some(bar) = shown else {
+         return;
+      };
+      let _ = bar.mode.update(&mode_block());
+      match pending_label(PENDING.get()) {
+         Some(label) => {
+            let _ = bar.pending.update(&pending_text(label));
+            bar.row.insert(&bar.pending, None);
+         },
+         None => bar.row.remove(&bar.pending),
       }
    });
 }
@@ -128,12 +171,6 @@ impl Plugin for Vimcord {
 
    async fn ui_event(tag: u32, event: Event, _place: Place) {
       if !matches!(event, Event::Press) {
-         return;
-      }
-      if tag == STATUS_TAG {
-         PENDING.set(None);
-         hold(toggled(MODE.get()));
-         redraw();
          return;
       }
       let Some(key) = Key::from_tag(tag) else {

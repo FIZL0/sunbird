@@ -24,6 +24,7 @@ pub mod pages;
 pub mod picks;
 pub mod regex;
 pub mod session;
+pub mod status_bar;
 pub mod tabs;
 
 use std::{
