@@ -821,6 +821,10 @@ pub mod linux {
       static MODIFIERS_MSG: u8 = 0;
       static ENTER_MSG: u8 = 0;
       static CALLBACK: u8 = 0;
+      static CONNECTION_OBJ: u8 = 0;
+      static DISPLAY_OBJ: u8 = 0;
+      static PROXY_OBJ: u8 = 0;
+      static IMPL_OBJ: u8 = 0;
 
       fn addr(at: &'static u8) -> *mut c_void {
          ptr::from_ref(at).cast_mut().cast()
@@ -924,8 +928,11 @@ pub mod linux {
       /// Drives `send_key` through the same detours GPUI's event loops call,
       /// with libxcb and libwayland-client faked at the edges: X11 first,
       /// then Wayland, which takes over once GPUI dispatches on a display.
-      /// One test, as both paths share the hooks' statics.
+      /// One test, as both paths share the hooks' statics: no other test may
+      /// set them. The fake `wl_proxy_marshal_flags` is sound only where a
+      /// variadic call passes its arguments as a fixed one does.
       #[test]
+      #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
       #[allow(clippy::too_many_lines, reason = "one ordered walk over shared statics")]
       fn sent_keys_reach_gpui_on_x11_then_wayland() {
          const A: u32 = 30;
@@ -934,13 +941,18 @@ pub mod linux {
          const DOWN: u32 = 108;
          const LOCK: u16 = 1 << 1;
 
-         let connection = addr(&ENTER_MSG);
+         let connection = addr(&CONNECTION_OBJ);
          POLL.store(fake_poll as *mut c_void, Ordering::Release);
-         let _ = X11_WAKE.set(X11Wake {
-            get_input_focus: fake_get_input_focus,
-            discard_reply:   fake_discard_reply,
-            flush:           fake_xcb_flush,
-         });
+         assert!(
+            X11_WAKE
+               .set(X11Wake {
+                  get_input_focus: fake_get_input_focus,
+                  discard_reply:   fake_discard_reply,
+                  flush:           fake_xcb_flush,
+               })
+               .is_ok(),
+            "only this test sets the hooks"
+         );
 
          assert_eq!(sent("Left", false, false, false), "Err(Invalid)");
          assert_eq!(
@@ -999,12 +1011,12 @@ pub mod linux {
          }
 
          // Wayland: GPUI's keyboard dispatcher, saved as the hook saves it.
-         let display = addr(&CALLBACK);
-         let proxy = addr(&KEY_MSG);
-         let implementation = addr(&MODIFIERS_MSG).cast_const();
-         let _ = KEYBOARD.set(fake_keyboard);
+         let display = addr(&DISPLAY_OBJ);
+         let proxy = addr(&PROXY_OBJ);
+         let implementation = addr(&IMPL_OBJ).cast_const();
+         assert!(KEYBOARD.set(fake_keyboard).is_ok(), "only this test sets the hooks");
          DISPATCH_PENDING.store(fake_pending as *mut c_void, Ordering::Release);
-         let _ = WAYLAND_WAKE.set(WaylandWake {
+         let wake = WAYLAND_WAKE.set(WaylandWake {
             // SAFETY: on x86-64 and aarch64 Linux a variadic call passes
             // these arguments as a fixed one does; the fake reads no more.
             marshal:  unsafe {
@@ -1025,7 +1037,8 @@ pub mod linux {
             destroy:  fake_destroy,
             flush:    fake_display_flush,
          });
-         let event = |opcode: u32, message: &'static u8, words: &[u32]| {
+         assert!(wake.is_ok(), "only this test sets the hooks");
+         let event =|opcode: u32, message: &'static u8, words: &[u32]| {
             let args = words.iter().map(|&word| u64::from(word)).collect::<Vec<_>>();
             // SAFETY: the words this opcode's event carries.
             unsafe {
