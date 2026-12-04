@@ -147,8 +147,18 @@ impl Step {
    }
 }
 
+/// How many pages `gg` and `G` scroll. Phoenix has no key for the top or the
+/// bottom of the message list that leaves the message box alone (Home, End,
+/// Ctrl+Home and Ctrl+End move its cursor), so they page instead.
+pub const JUMP_PAGES: usize = 10;
+
 /// What `key` does in `mode` with `pending`. A key that does not finish a
 /// pending sequence clears it and does nothing else, as in vimcord.
+///
+/// The message box has focus by default, so NORMAL sends no key that acts on
+/// text there: Up opens the last message to edit it, Down, Home and End move
+/// the cursor. Page Up and Page Down are Phoenix's `SCROLL_UP` and
+/// `SCROLL_DOWN`, a page of the message list wherever focus is.
 pub fn step(mode: Mode, pending: Option<Prefix>, key: Key) -> Step {
    if mode == Mode::Insert {
       return match key {
@@ -161,7 +171,7 @@ pub fn step(mode: Mode, pending: Option<Prefix>, key: Key) -> Step {
       };
    }
    match (pending, key) {
-      (Some(Prefix::G), Key::G) => Step::normal(vec![plain("Home")]),
+      (Some(Prefix::G), Key::G) => Step::normal(vec![plain("PageUp"); JUMP_PAGES]),
       (Some(Prefix::G), Key::T) => Step::normal(vec![ctrl_alt("Down")]),
       (Some(Prefix::G), Key::ShiftT) => Step::normal(vec![ctrl_alt("Up")]),
       (Some(Prefix::Space), Key::Space) => Step {
@@ -179,14 +189,36 @@ pub fn step(mode: Mode, pending: Option<Prefix>, key: Key) -> Step {
          pending: None,
          sends:   Vec::new(),
       },
-      (None, Key::J) => Step::normal(vec![plain("Down")]),
-      (None, Key::K) => Step::normal(vec![plain("Up")]),
-      (None, Key::ShiftG) => Step::normal(vec![plain("End")]),
+      (None, Key::J) => Step::normal(vec![plain("PageDown")]),
+      (None, Key::K) => Step::normal(vec![plain("PageUp")]),
+      (None, Key::ShiftG) => Step::normal(vec![plain("PageDown"); JUMP_PAGES]),
       (None, Key::ShiftJ) => Step::normal(vec![alt("Down")]),
       (None, Key::ShiftK) => Step::normal(vec![alt("Up")]),
       (None, Key::G) => Step::wait(Prefix::G),
       (None, Key::Space) => Step::wait(Prefix::Space),
       (None, Key::T | Key::ShiftT | Key::Escape) => Step::normal(Vec::new()),
+   }
+}
+
+/// The status line's text, like Vim's mode line with the pending keys after
+/// it: `-- NORMAL --`, `-- NORMAL --  g`, `-- INSERT --`.
+pub fn status(mode: Mode, pending: Option<Prefix>) -> String {
+   let mode = match mode {
+      Mode::Normal => "-- NORMAL --",
+      Mode::Insert => "-- INSERT --",
+   };
+   match pending {
+      None => mode.to_owned(),
+      Some(Prefix::G) => format!("{mode}  g"),
+      Some(Prefix::Space) => format!("{mode}  Space"),
+   }
+}
+
+/// What a press on the status line leaves: the other mode, nothing pending.
+pub const fn toggled(mode: Mode) -> Mode {
+   match mode {
+      Mode::Normal => Mode::Insert,
+      Mode::Insert => Mode::Normal,
    }
 }
 
@@ -203,15 +235,41 @@ mod tests {
       state
    }
 
-   #[test]
-   fn gg_goes_home() {
-      assert_eq!(run(&[Key::G]), Step::wait(Prefix::G));
-      assert_eq!(run(&[Key::G, Key::G]), Step::normal(vec![plain("Home")]));
+   /// Keys that act on the text when the message box has focus: Up edits
+   /// the last message, the others move the cursor.
+   fn edits_text(press: &Press) -> bool {
+      matches!(press.key, "Up" | "Down" | "Home" | "End") && !press.alt
    }
 
    #[test]
-   fn big_g_goes_to_the_end() {
-      assert_eq!(run(&[Key::ShiftG]), Step::normal(vec![plain("End")]));
+   fn gg_pages_up() {
+      assert_eq!(run(&[Key::G]), Step::wait(Prefix::G));
+      assert_eq!(
+         run(&[Key::G, Key::G]),
+         Step::normal(vec![plain("PageUp"); JUMP_PAGES])
+      );
+   }
+
+   #[test]
+   fn big_g_pages_down() {
+      assert_eq!(
+         run(&[Key::ShiftG]),
+         Step::normal(vec![plain("PageDown"); JUMP_PAGES])
+      );
+   }
+
+   #[test]
+   fn normal_never_edits_the_message_box() {
+      for first in Key::held(Mode::Normal) {
+         for second in Key::held(Mode::Normal) {
+            let step = run(&[*first, *second]);
+            assert!(
+               !step.sends.iter().any(edits_text),
+               "{first:?} {second:?} sends {:?}",
+               step.sends
+            );
+         }
+      }
    }
 
    #[test]
@@ -222,8 +280,8 @@ mod tests {
 
    #[test]
    fn j_k_and_shifted_move() {
-      assert_eq!(run(&[Key::J]).sends, vec![plain("Down")]);
-      assert_eq!(run(&[Key::K]).sends, vec![plain("Up")]);
+      assert_eq!(run(&[Key::J]).sends, vec![plain("PageDown")]);
+      assert_eq!(run(&[Key::K]).sends, vec![plain("PageUp")]);
       assert_eq!(run(&[Key::ShiftJ]).sends, vec![alt("Down")]);
       assert_eq!(run(&[Key::ShiftK]).sends, vec![alt("Up")]);
    }
@@ -255,12 +313,30 @@ mod tests {
       assert_eq!(run(&[Key::Space, Key::G]), Step::normal(Vec::new()));
       assert_eq!(run(&[Key::G, Key::Space]), Step::normal(Vec::new()));
       // and the next key works as usual again
-      assert_eq!(run(&[Key::G, Key::J, Key::J]).sends, vec![plain("Down")]);
+      assert_eq!(run(&[Key::G, Key::J, Key::J]).sends, vec![plain("PageDown")]);
    }
 
    #[test]
    fn t_alone_does_nothing() {
       assert_eq!(run(&[Key::T]), Step::normal(Vec::new()));
+   }
+
+   #[test]
+   fn status_shows_the_mode_and_the_pending_keys() {
+      assert_eq!(status(Mode::Normal, None), "-- NORMAL --");
+      assert_eq!(status(Mode::Insert, None), "-- INSERT --");
+      assert_eq!(status(Mode::Normal, Some(Prefix::G)), "-- NORMAL --  g");
+      assert_eq!(status(Mode::Normal, Some(Prefix::Space)), "-- NORMAL --  Space");
+      let after_g = run(&[Key::G]);
+      assert_eq!(status(after_g.mode, after_g.pending), "-- NORMAL --  g");
+      let after_gg = run(&[Key::G, Key::G]);
+      assert_eq!(status(after_gg.mode, after_gg.pending), "-- NORMAL --");
+   }
+
+   #[test]
+   fn a_press_on_the_status_line_toggles_the_mode() {
+      assert_eq!(toggled(Mode::Normal), Mode::Insert);
+      assert_eq!(toggled(Mode::Insert), Mode::Normal);
    }
 
    #[test]

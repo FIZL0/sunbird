@@ -6,20 +6,31 @@ Start with `scripts/dev-linux.sh vimcord` (add `release` for a release build). I
 
 `scripts/dev-linux.sh vimcord-check [profile]` runs the keys of this checklist in live Discord Phoenix with nobody at the keyboard. It starts a headless sway with its own Wayland display. Nothing shows on your desktop and nothing reads your keyboard. It refuses to start while Discord Phoenix is already running, and it never closes yours.
 
-It opens your most recent channel with Ctrl+K and Return. Then it sends `j`, `k`, `gg`, `G`, `J`, `K`, `gt`, `gT`, Space Space and Escape. It also types `i` + text + Escape into the quick switcher, so nothing is typed into a message box or sent. It fails on any `panicked` line in the log, or when Discord exits.
+It opens your most recent channel with Ctrl+K and Return. With the message box focused, it types `i` `abc` Escape into it, then sends `gg`, `G`, `k`, `j`, then `i` `x` Escape, so the box should read `abcx`. Then `g` alone (pending) and `j` (clears it), and it empties the box with `i` Ctrl+A Backspace Escape. Nothing is sent: it never presses Return there. Then it sends `j`, `k`, `gg`, `G`, `J`, `K`, `gt`, `gT`, Space Space and Escape, and types `i` + text + Escape into the quick switcher. It fails on any `panicked` line in the log, or when Discord exits.
 
 Where it can, it checks the effect. It reads the window title for `J`, `K`, `gt` and `gT`. It compares screenshots for `j`, `k`, `gg`, `G` and Space Space. A screenshot change is a weak sign: an animated avatar also changes the screen.
 
+It also saves a screenshot after every step, numbered in order, in a new `/tmp/vimcord-shots.*` folder (set `VIMCORD_CHECK_SHOTS` to choose it), and prints the folder at the end. Look at them: the status line beside the message box reads `-- NORMAL --`, `-- INSERT --` after `i`, `-- NORMAL --  g` after a lone `g`; `k` never opens your last message to edit; after `gg`, `G` and `x` the box reads `abcx`, not `xabc`. The screenshots show your chats, so delete the folder when done.
+
 It needs sway, swaymsg, wtype, grim and jq, and a logged-in Discord Phoenix. Its log is `/tmp/sunbird-vimcord-check.log` (set `SUNBIRD_LOG` to change it). It does not replace the hands-on checklist below. Feel, focus and popups still need a person.
 
-vimcord starts in NORMAL. It shows no mode, so keep count yourself. `i` means you are about to type (INSERT), and Escape brings you back to NORMAL. vimcord has no focus check yet, so it does not know when the message box has focus.
+vimcord starts in NORMAL. `i` means you are about to type (INSERT), and Escape brings you back to NORMAL. vimcord has no focus check yet, so it does not know when the message box has focus.
+
+## Status line
+
+- [ ] Open a channel. Beside the message box's own buttons, the text `-- NORMAL --` shows.
+- [ ] Press `i`. It reads `-- INSERT --`, in the accent color. Press Escape: `-- NORMAL --` again.
+- [ ] Press `g` once. It reads `-- NORMAL --  g`. Press `j`: back to `-- NORMAL --`. Same for Space (`-- NORMAL --  Space`).
+- [ ] Click it. It switches to `-- INSERT --` and you can type. Click it again: `-- NORMAL --`, and `j` scrolls.
 
 ## Scrolling and lists (NORMAL)
 
-- [ ] Press `j` a few times in a channel. The message list scrolls down. In a list, the highlight moves down.
-- [ ] Press `k` a few times. The message list scrolls up. In a list, the highlight moves up.
-- [ ] Press `G`. The message list jumps to the newest message at the bottom.
-- [ ] Press `g` then `g`. The message list jumps to the top, toward the oldest loaded messages.
+- [ ] Type some text into the message box (`i`, text, Escape) and leave the cursor at its end. The steps below must leave the text and the cursor as they are.
+- [ ] Press `j` a few times in a channel. The message list scrolls down a page each time.
+- [ ] Press `k` a few times. The message list scrolls up a page each time. Your last message never opens to edit.
+- [ ] Press `G`. The message list scrolls 10 pages down, toward the newest message.
+- [ ] Press `g` then `g`. The message list scrolls 10 pages up, toward the oldest loaded messages.
+- [ ] Press `i` and type `x`. It lands at the end of your text, so `gg` and `G` did not move the cursor. Empty the box and press Escape.
 
 ## Channels and servers (NORMAL)
 

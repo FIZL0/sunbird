@@ -17,6 +17,15 @@ held, INSERT falls back to NORMAL, so you are never locked out of the keyboard.
 
 Keys follow their place on a US QWERTY keyboard, whatever the layout.
 
+## Status line
+
+The mode shows as text among the buttons beside the message box, like Vim's mode line:
+`-- NORMAL --` or `-- INSERT --` (INSERT in the accent color), then a pending `g` or
+`Space` after it, as in `-- NORMAL --  g`. It is redrawn on every mode or prefix change.
+Click it to switch mode: NORMAL to INSERT, or INSERT to NORMAL (without sending Escape).
+It shows wherever the message box shows; if Sunbird cannot put it there, vimcord works
+without it and logs `no status line`.
+
 ## Keymap
 
 ### NORMAL
@@ -24,18 +33,25 @@ Keys follow their place on a US QWERTY keyboard, whatever the layout.
 | Keys | Sends to Discord | Does |
 | --- | --- | --- |
 | `i` | nothing | enters INSERT |
-| `j` | Down | moves down |
-| `k` | Up | moves up |
+| `j` | Page Down | scrolls the messages down a page |
+| `k` | Page Up | scrolls the messages up a page |
 | `J` (Shift+j) | Alt+Down | next channel |
 | `K` (Shift+k) | Alt+Up | previous channel |
-| `g` `g` | Home | goes to the top |
-| `G` (Shift+g) | End | goes to the bottom |
+| `g` `g` | Page Up, 10 times | scrolls 10 pages up, toward the oldest messages |
+| `G` (Shift+g) | Page Down, 10 times | scrolls 10 pages down, toward the newest message |
 | `g` `t` | Ctrl+Alt+Down | next server |
 | `g` `T` (`g` then Shift+t) | Ctrl+Alt+Up | previous server |
 | `Space` `Space` | Ctrl+K | opens the quick switcher and enters INSERT |
 
 A key that does not finish a pending `g` or `Space` clears it and does nothing else. `t` and
 `T` alone do nothing; Escape in NORMAL is not held.
+
+The message box has focus by default, so NORMAL sends no key that acts on its text. Up there
+opens your last message to edit it, and Down, Home and End move the cursor; Ctrl+Home and
+Ctrl+End move it too. Page Up and Page Down are Phoenix's own "scroll chat up / down" (its
+keyboard shortcuts list names them `SCROLL_UP` and `SCROLL_DOWN`), which scroll the messages a
+page wherever focus is. Phoenix has no key for the top or bottom of the messages that leaves
+the message box alone, so `gg` and `G` page 10 times; press again to go further.
 
 ### INSERT
 

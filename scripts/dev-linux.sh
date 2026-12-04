@@ -146,7 +146,11 @@ log or when Discord exits. It opens the most recent channel with Ctrl+K and
 Return first, and types INSERT text only into the quick switcher, so nothing
 is ever sent. Where it can, it checks the effect: the window title for J, K,
 gt and gT, a screenshot for j, k, G, gg and Space Space. Titles are never
-printed.
+printed. It types abc into the message box (never sent, emptied after) to
+show NORMAL's keys leave the box alone, and saves a screenshot after each
+step in VIMCORD_CHECK_SHOTS (default: a new /tmp/vimcord-shots.* folder) to
+look at: the status line's mode, the box reading abcx, no message opened to
+edit. They show your chats, so delete them after.
 
 Needs sway, swaymsg, wtype, grim and jq, and Discord Phoenix logged in. Refuses
 to run while Discord Phoenix or another debug shell is already running.
@@ -190,6 +194,14 @@ check_shot() {
    grim -o HEADLESS-1 - 2>/dev/null | cksum | cut -d ' ' -f 1
 }
 
+# Saves what the headless output shows after a step as NN-<what>.png in
+# SHOT_DIR, to look at afterwards: the status line's mode, the message box.
+check_snap() {
+   SHOT_N=$((SHOT_N + 1))
+   name=$(printf '%02d-%s' "$SHOT_N" "$1" | tr -c 'A-Za-z0-9-' '_')
+   grim -o HEADLESS-1 "$SHOT_DIR/$name.png" 2>/dev/null || true
+}
+
 check_fail() {
    echo "FAIL: $*" >&2
    CHECK_FAILED=1
@@ -220,6 +232,7 @@ check_step() {
       return 1
    fi
    sleep 1.5
+   check_snap "$what"
    check_alive "$what"
 }
 
@@ -260,6 +273,9 @@ vimcord_check_cleanup() {
    [ -n "${SWAY_PID:-}" ] && kill "$SWAY_PID" 2>/dev/null
    [ -n "${CHECK_DIR:-}" ] && rm -f "$CHECK_DIR/config" "$CHECK_DIR/env" "$CHECK_DIR/sway.log"
    [ -n "${CHECK_DIR:-}" ] && rmdir "$CHECK_DIR" 2>/dev/null
+   if [ "${SHOT_N:-0}" -gt 0 ]; then
+      echo "Screenshots: $SHOT_DIR (they show your chats: delete them once you have looked)"
+   fi
    return 0
 }
 
@@ -283,6 +299,12 @@ vimcord_check() {
    LOG="${SUNBIRD_LOG:-/tmp/sunbird-vimcord-check.log}"
    CHECK_FAILED=0
    CHECK_DIR=$(mktemp -d "${TMPDIR:-/tmp}/vimcord-check.XXXXXX")
+   SHOT_DIR="${VIMCORD_CHECK_SHOTS:-}"
+   if [ -z "$SHOT_DIR" ]; then
+      SHOT_DIR=$(mktemp -d "${TMPDIR:-/tmp}/vimcord-shots.XXXXXX")
+   fi
+   mkdir -p "$SHOT_DIR"
+   SHOT_N=0
    trap vimcord_check_cleanup EXIT
    trap 'exit 1' INT TERM
    cat >"$CHECK_DIR/config" <<EOF
@@ -336,6 +358,21 @@ EOF
    # Ctrl+K and Return are not vimcord's: they open the most recent channel
    # from the quick switcher, so J/K and j/k have a channel to act on.
    check_title_changes "open a channel (Ctrl+K Return)" -M ctrl -k k -m ctrl -s 800 -k Return || exit 1
+   # The message box has focus now, as it has by default. With text in it,
+   # NORMAL's keys must leave it alone: k must not open the last message to
+   # edit, gg and G must not move the cursor, so x lands after abc. Look at
+   # the screenshots: the status line shows the mode, the box reads abcx.
+   # Nothing is sent: no Return, and the box is emptied after.
+   check_step "i abc Escape in the message box" -k i -k a -k b -k c -s 300 -k Escape || exit 1
+   check_step "gg with text in the message box" -k g -k g || exit 1
+   check_step "G with text in the message box" -M shift -k g -m shift || exit 1
+   check_step "k with text in the message box" -k k || exit 1
+   check_step "j with text in the message box" -k j || exit 1
+   check_step "i: the status line shows INSERT" -k i || exit 1
+   check_step "x Escape: the box reads abcx" -k x -s 300 -k Escape || exit 1
+   check_step "g: the status line shows g pending" -k g || exit 1
+   check_step "j clears the pending g" -k j || exit 1
+   check_step "empty the message box" -k i -M ctrl -k a -m ctrl -k BackSpace -s 300 -k Escape || exit 1
    # Starts at the newest message: k scrolls up first, j back down.
    check_screen_changes "k" -k k -k k -k k || exit 1
    check_screen_changes "j" -k j -k j -k j || exit 1
