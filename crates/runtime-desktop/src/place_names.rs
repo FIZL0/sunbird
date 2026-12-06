@@ -105,7 +105,14 @@ fn read(database: &Path, selected: &Selected) -> HereNames {
 
 /// The channel open now.
 fn selected(database: &Path) -> Option<Selected> {
-   serde_json::from_str(&meta(database, "selected")?).ok()
+   meta(database, "selected")
+      .and_then(|raw| serde_json::from_str(&raw).ok())
+      .or_else(|| serde_json::from_str(&store::meta(database, "selected").ok()??).ok())
+}
+
+/// The id of the channel open now, read as the names are, so the two agree.
+pub fn selected_channel(database: &Path) -> Option<String> {
+   selected(database).map(|selected| selected.channel_id)
 }
 
 /// The names of the channel open now and of its server.
@@ -136,7 +143,7 @@ pub fn here_names() -> HereNames {
 /// A `meta` row as Phoenix last committed it. The store reads only what
 /// Phoenix has checkpointed, up to a minute behind, so the row comes from the
 /// write-ahead log when it is there, else from the store.
-pub fn meta(database: &Path, key: &str) -> Option<String> {
+fn meta(database: &Path, key: &str) -> Option<String> {
    meta_from(database, meta_root(database), key, || {
       store::meta(database, key).ok().flatten()
    })

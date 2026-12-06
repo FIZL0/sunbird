@@ -975,22 +975,15 @@ impl Platform for Desktop {
          id: String,
       }
 
-      #[derive(serde::Deserialize)]
-      struct Selected {
-         channel_id: String,
-      }
-
       let Some(database) = phoenix_runtime::state()
          .and_then(|state| store::database(&state.files_dir()).ok())
       else {
          return Here::default();
       };
-      // Through the write-ahead log, as the names are, so ids and names agree.
-      let meta = |key| place_names::meta(&database, key);
+      let meta = |key| store::meta(&database, key).ok().flatten();
       Here {
-         channel: meta("selected")
-            .and_then(|raw| serde_json::from_str::<Selected>(&raw).ok())
-            .map(|selected| selected.channel_id),
+         // Through the write-ahead log, as the names are, so ids and names agree.
+         channel: place_names::selected_channel(&database),
          guild:   None,
          me:      meta("me")
             .and_then(|raw| serde_json::from_str::<Me>(&raw).ok())
