@@ -107,7 +107,8 @@ names! {
       /// Wheel scrolling in the message and DM lists goes as far per line as in Settings,
       /// following Discord's zoom. Linux only.
       WheelLineHeight = "wheel-line-height",
-      /// Page Up and Page Down in the message list jump in place of a glide. Linux only.
+      /// Page Up and Page Down in the message list and the other virtual lists jump in place
+      /// of a glide. Linux only.
       NoPageGlide = "no-page-glide",
    }
 }
