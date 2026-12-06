@@ -6,9 +6,9 @@ Start with `scripts/dev-linux.sh vimcord` (add `release` for a release build). I
 
 `scripts/dev-linux.sh vimcord-check [profile]` runs the keys of this checklist in live Discord Phoenix with nobody at the keyboard. It starts a headless sway with its own Wayland display. Nothing shows on your desktop and nothing reads your keyboard. It refuses to start while Discord Phoenix is already running, and it never closes yours.
 
-It opens your most recent channel with Ctrl+K and Return. With the message box focused, it types `i` `abc` Escape into it, then sends `gg`, `G`, `k`, `j`, then `i` `x` Escape, so the box should read `abcx`. Then `g` alone (pending) and `j` (clears it), and it empties the box with `i` Ctrl+A Backspace Escape. Nothing is sent: it never presses Return there. Then it sends `j`, `k`, `gg` and `G`. Next it finds a channel long enough to page, opening the next channel with `J` if needed, sends `u` and `d`, and says for each whether the page jumped or glided; a `u` or `d` that does not move the list only warns for now (after `G`, Discord's Page Down can stop working: task B8). Then it sends `J`, `K`, `gt`, `gT`, Space Space and Escape, types `i` + text + Escape into the quick switcher, and sends `j` after Escape. It fails on any `panicked` line in the log, or when Discord exits.
+It opens your most recent channel with Ctrl+K and Return. With the message box focused, it types `i` `abc` Escape into it, then sends `gg`, `G`, `k`, `j`, then `i` `x` Escape, so the box should read `abcx`. Then `g` alone (pending) and `j` (clears it), and it empties the box with `i` Ctrl+A Backspace Escape. Nothing is sent: it never presses Return there. Then it sends `j`, `k`, `gg` and `G`. Next it finds a channel long enough to page, opening the next channel with `J` if needed, sends `u` and `d`, and says for each whether the page jumped or glided; a `u` or `d` that does not move the list only warns for now (after `G`, Discord's Page Down can stop working: task B8). Then it sends `J`, `K`, `gt`, `gT`, Space Space and Escape, types `i` + text + Escape into the quick switcher, and sends `j` after Escape. It also sends Ctrl+o and Ctrl+i after `gT` and checks that the window title changes for each. Then it closes the quick switcher with Escape and sends `]u` and `[u` (it only says whether the title changed, since the account may have no unread channel), `Space i` (inbox), `Space p` (pins) and `?` (vimcord's keys page), each followed by Escape, and checks that the screen changes left of the member list for each. It never sends mute, deafen, disconnect or mark-read. It fails on any `panicked` line in the log, or when Discord exits.
 
-Where it can, it checks the effect. It reads the window title for `J`, `K`, `gt` and `gT`. It compares screenshots for `j`, `k`, `gg`, `G` and Space Space. A screenshot change is a weak sign: an animated avatar also changes the screen.
+Where it can, it checks the effect. It reads the window title for `J`, `K`, `gt`, `gT`, Ctrl+o, Ctrl+i, `]u` and `[u`. It compares screenshots for `j`, `k`, `gg`, `G` and Space Space. A screenshot change is a weak sign: an animated avatar also changes the screen. The "box stays empty" check and the new screen checks compare only the area left of the member list (0,0 to 1010x780), because the member list's activity timers tick every second.
 
 It also saves a screenshot after every step, numbered in order, in a new `/tmp/vimcord-shots.*` folder (set `VIMCORD_CHECK_SHOTS` to choose it), and prints the folder at the end. Look at them: the status bar along the window's bottom edge reads `-- NORMAL --`, `-- INSERT --` after `i`, and `-- NORMAL --` then `g` after a lone `g`; `k` never opens your last message to edit; after `gg`, `G` and `x` the box reads `abcx`, not `xabc`. vimcord-check also fails by itself if the bottom 20 pixels do not change after `i`, after Escape, after a lone `g`, and after the `j` that clears it. The screenshots show your chats, so delete the folder when done.
 
@@ -67,6 +67,20 @@ vimcord starts in NORMAL. `i` means you are about to type (INSERT), and Escape b
 
 - [ ] Press `g` then `j`. Nothing scrolls. The `j` is dropped and the `g` is cleared. Press `j` on its own: it scrolls.
 - [ ] Press Space then `g`. The quick switcher does not open.
+
+## More keys (NORMAL)
+
+- [ ] Press `]` then `u`. Discord opens the next unread channel. Press `[` then `u` for the previous one.
+- [ ] Press `]` then `m`, and `[` then `m`. They open the next and previous unread channel with a mention.
+- [ ] After switching channels, press Ctrl+o. Discord goes back. Ctrl+i goes forward.
+- [ ] Press `/`. Search opens and vimcord is in INSERT. Escape goes back to NORMAL. `Space` `s` `s` does the same.
+- [ ] Press `Space` `i`. The inbox opens. Escape closes it. Press `Space` `p`. The pins open. Escape closes them.
+- [ ] Press `Space` `a`. The file picker opens. Cancel it.
+- [ ] Press `Space` `,`. Discord's settings open.
+- [ ] Press `Space` then `` ` ``. Discord switches between the last server and your DMs.
+- [ ] Press `?`. vimcord's keys page lists every binding. Escape closes it.
+- [ ] Only during a voice call you are fine changing: `Space` `v` `m` mutes, and `Space` `v` `d` deafens. Press each again to undo.
+- [ ] Press `Space` `r` only on a server where marking the whole server read is fine. It marks the whole server read.
 
 ## If something feels wrong
 

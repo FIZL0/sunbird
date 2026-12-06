@@ -85,7 +85,7 @@ fn show_help() {
          wrap:  false,
       }))?;
       let intro = "In NORMAL. Every other printable key does nothing; Escape, Enter, Tab, the arrows \
-                   and Ctrl or Alt chords reach Discord.";
+                   and Ctrl or Alt chords other than Ctrl-o and Ctrl-i reach Discord.";
       root.insert(&Node::create(HELP_TAG + 1, &text(intro.to_owned(), TextStyle::Body))?, None);
       for (at, (keys, does)) in (HELP_TAG + 2..).zip(keymap::BINDINGS) {
          let row = text(format!("{keys}    {does}"), TextStyle::Code);

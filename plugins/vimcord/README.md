@@ -10,7 +10,8 @@ The plugin ships disabled and unlisted. Enable it in the plugin settings.
 - **NORMAL** (the start): vimcord holds the keys below, so Discord never sees them,
   and turns them into Discord's own shortcuts. It also holds every other printable key and
   drops it, so nothing typed in NORMAL reaches the message box. Escape is not held, so it
-  still closes popups. Enter, Tab, the arrows and Ctrl or Alt chords still pass through.
+  still closes popups. Enter, Tab, the arrows and Ctrl or Alt chords still pass through,
+  except Ctrl+o and Ctrl+i, which NORMAL holds.
 - **INSERT**: only Escape is held, so you can type. Escape sends Escape to Discord and
   returns to NORMAL.
 
@@ -24,7 +25,8 @@ Keys follow their place on a US QWERTY keyboard, whatever the layout.
 The mode shows in a status bar along the very bottom of the Discord Phoenix window, like
 Neovim's lualine. It is a full-width strip, 20 pixels tall. The mode is a colored block at
 the left end: `-- NORMAL --` on a blue fill, or `-- INSERT --` on a green fill. A pending
-`g` or `Space` shows as separate text right after the block, as in `-- NORMAL --` then `g`.
+`g`, `Space`, `]`, `[`, `Space v` or `Space s` shows as separate text right after the block,
+as in `-- NORMAL --` then `g`.
 It is redrawn on every mode or prefix change.
 
 The right end is empty for now. The plugin API gives only the open channel's and server's
@@ -53,11 +55,38 @@ this Discord build, vimcord works without it and logs `no status bar`.
 | `g` `t` | Ctrl+Alt+Down | next server |
 | `g` `T` (`g` then Shift+t) | Ctrl+Alt+Up | previous server |
 | `Space` `Space` | Ctrl+K | opens the quick switcher and enters INSERT |
+| `]` `u` | Alt+Shift+Down | next unread channel |
+| `[` `u` | Alt+Shift+Up | previous unread channel |
+| `]` `m` | Ctrl+Alt+Shift+Down | next unread channel with a mention |
+| `[` `m` | Ctrl+Alt+Shift+Up | previous unread channel with a mention |
+| `Ctrl+o` | Alt+Left | back (page history) |
+| `Ctrl+i` | Alt+Right | forward |
+| `/` | Ctrl+F | search this channel, and enters INSERT |
+| `Space` `s` `s` | Ctrl+F | same as `/` |
+| `Space` `i` | Ctrl+I | opens the inbox |
+| `Space` `p` | Ctrl+P | opens the pins |
+| `Space` `a` | Ctrl+Shift+U | attach a file (opens the file picker) |
+| `Space` `r` | Shift+Escape | marks the server read |
+| `Space` `v` `m` | Ctrl+Shift+M | mute |
+| `Space` `v` `d` | Ctrl+Shift+D | deafen |
+| `Space` `,` | Ctrl+, | Discord's user settings |
+| `Space` then `` ` `` | Ctrl+Alt+Right | switches between the last server and your DMs (Phoenix's TOGGLE_PREVIOUS_GUILD) |
+| `?` (Shift+/) | nothing | opens a page listing every binding; Escape or its Close button closes it |
+
+The new keys are Phoenix's own defaults, read from its keyboard shortcuts list in the Linux
+build of 2026-11-23 (UNREAD_NEXT/PREV, MENTION_CHANNEL_NEXT/PREV, NAVIGATE_BACK/FORWARD,
+FOCUS_SEARCH, TOGGLE_INBOX, TOGGLE_CHANNEL_PINS, UPLOAD_FILE, MARK_SERVER_READ, TOGGLE_MUTE,
+TOGGLE_DEAFEN, USER_SETTINGS, TOGGLE_PREVIOUS_GUILD). Ctrl+o and Ctrl+i are held with Ctrl in
+NORMAL, so Discord's own Ctrl+I (inbox) is reached through `Space` `i` there. A pending `]`,
+`[`, `Space` `v` or `Space` `s` shows in the status bar like `g`; any key that does not finish
+it clears it. The mute and deafen keys are untested (vimcord-check never sends them, as they
+change the account's voice state). Phoenix's list also has Ctrl+Shift+D near a bug-report
+entry, so if `Space` `v` `d` opens something else, report it.
 
 Every other printable key is held and dropped too: letters, digits, the US punctuation keys
 (`-`, `=`, `[`, `]`, `;`, `'`, ``` ` ```, `\`, `,`, `.`, `/`), each plain and with Shift, and
 Shift+Space. Nothing typed in NORMAL reaches the message box. Escape, Enter, Tab, the arrows
-and Ctrl or Alt chords still pass through to Discord.
+and Ctrl or Alt chords still pass through to Discord, except Ctrl+o and Ctrl+i, which are held.
 
 A key that does not finish a pending `g` or `Space` clears it and does nothing else. `t` and
 `T` alone do nothing; Escape in NORMAL is not held. Any other printable key does nothing too.
@@ -83,6 +112,11 @@ pages down.
 | `Escape` | Escape | returns to NORMAL |
 
 Every other key reaches Discord as typed.
+
+### Not yet
+
+- `Space` `v` `x` (disconnect from voice): Phoenix's "Disconnect From Voice Channel" keybind
+  has no default key, so vimcord cannot send one. The key is held and does nothing.
 
 ## Build
 

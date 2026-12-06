@@ -156,6 +156,10 @@ screen changes, then checks that i and text still type (the box is emptied after
 It also checks that the status bar changes on i, Escape, a lone g and the key
 after it, and that u and d page the messages (opening the next channel with J
 until one is long enough), saying for each whether the page jumped or glided.
+Then Ctrl-o and Ctrl-i (the title changes), ]u and [u (says whether the title
+changed), and Space i, Space p and ? (the screen left of the member list
+changes), each closed with Escape. It never sends mute, deafen, disconnect or
+mark-read, which change the account.
 
 Needs sway, swaymsg, wtype, grim and jq, and Discord Phoenix logged in. Refuses
 to run while Discord Phoenix or another debug shell is already running.
@@ -306,11 +310,32 @@ check_screen_changes() {
    fi
 }
 
-# Checksums of the headless output, one every 0.2 s for 1.6 s, so a blinking
-# cursor shows in both of its states.
+# Everything left of the member list and above the status bar: the member
+# list's activity timers tick every second, which no key causes.
+CHECK_MAIN="0,0 1010x780"
+
+# A checksum of the window without the member list and the status bar.
+check_main() {
+   grim -g "$CHECK_MAIN" - 2>/dev/null | cksum | cut -d ' ' -f 1
+}
+
+check_main_changes() {
+   what="$1"
+   shift
+   before=$(check_main)
+   check_step "$what" "$@" || return 1
+   if [ "$before" = "$(check_main)" ]; then
+      check_fail "'$what' changed nothing on screen"
+   else
+      echo "   screen changed"
+   fi
+}
+
+# Checksums of the window without the member list, one every 0.2 s for
+# 1.6 s, so a blinking cursor shows in both of its states.
 check_shots() {
    for _ in 1 2 3 4 5 6 7 8; do
-      check_shot
+      check_main
       sleep 0.2
    done
 }
@@ -565,17 +590,20 @@ EOF
    check_step "Ctrl+K, i hello Escape" -M ctrl -k k -m ctrl -s 800 \
       -k i -k h -k e -k l -k l -k o -s 300 -k Escape || exit 1
    check_screen_changes "j after Escape" -k j -k j -k j || exit 1
+   # The Escape above only emptied the quick switcher's search; this one
+   # closes it.
+   check_step "Escape closes the quick switcher" -k Escape || exit 1
    # Discord's own panels. ]u needs an unread channel, which the account may
    # not have, so it only says what it saw. Mute, deafen, disconnect and
    # mark-read change the account and are never sent here.
    check_title_note "]u: next unread channel" -k bracketright -k u || exit 1
    check_title_note "[u: back to the previous unread channel" -k bracketleft -k u || exit 1
-   check_screen_changes "Space i: the inbox opens" -k space -k i || exit 1
-   check_step "Escape closes the inbox" -k Escape || exit 1
-   check_screen_changes "Space p: the pins open" -k space -k p || exit 1
-   check_step "Escape closes the pins" -k Escape || exit 1
-   check_screen_changes "?: the vimcord keys page opens" -M shift -k slash -m shift || exit 1
-   check_screen_changes "Escape closes the keys page" -k Escape || exit 1
+   check_main_changes "Space i: the inbox opens" -k space -k i || exit 1
+   check_main_changes "Escape closes the inbox" -k Escape || exit 1
+   check_main_changes "Space p: the pins open" -k space -k p || exit 1
+   check_main_changes "Escape closes the pins" -k Escape || exit 1
+   check_main_changes "?: the vimcord keys page opens" -M shift -k slash -m shift || exit 1
+   check_main_changes "Escape closes the keys page" -k Escape || exit 1
 
    if [ "$CHECK_FAILED" -ne 0 ]; then
       echo "vimcord-check failed (log: $LOG)" >&2
