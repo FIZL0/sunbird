@@ -84,8 +84,6 @@ pub mod video;
 pub mod views;
 #[cfg(desktop_locators)]
 pub mod wheel;
-#[cfg(desktop_locators)]
-pub mod page_scroll;
 
 #[cfg(desktop_locators)]
 pub mod gpui;
@@ -756,18 +754,6 @@ pub const LOCATORS: &[Locator] = &[
             wheel::wheel(ix).map(|found| format!("{found:x?}"))
          } else {
             Ok(wheel::LINUX_ONLY.to_owned())
-         }
-      },
-   },
-   #[cfg(desktop_locators)]
-   Locator {
-      name:     "page scroll",
-      families: DESKTOP,
-      run:      |ix| {
-         if ix.image.format == phoenix_hook::image::Format::Elf {
-            page_scroll::page_scroll(ix).map(|found| format!("{found:x?}"))
-         } else {
-            Ok(page_scroll::LINUX_ONLY.to_owned())
          }
       },
    },

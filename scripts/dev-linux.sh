@@ -351,9 +351,11 @@ check_list_frames() {
    n=0
    end=$(($(date +%s%N) + 1200000000))
    while [ "$(date +%s%N)" -lt "$end" ]; do
+      frame="$SHOT_DIR/jump-$tag-$(printf %03d "$((n + 1))").png"
+      # A failed grab is skipped, not counted as a frame.
+      grim -g "$CHECK_LIST" "$frame" 2>/dev/null || continue
       n=$((n + 1))
-      grim -g "$CHECK_LIST" "$SHOT_DIR/jump-$tag-$(printf %03d "$n").png" 2>/dev/null || true
-      frames="$frames $(cksum <"$SHOT_DIR/jump-$tag-$(printf %03d "$n").png" | cut -d ' ' -f 1)"
+      frames="$frames $(cksum <"$frame" | cut -d ' ' -f 1)"
    done
    last=$before
    for frame in $frames; do
@@ -365,8 +367,8 @@ check_list_frames() {
    echo "   $n frames, $CHANGES changes"
 }
 
-# Fails when a page scroll does not move the list, and says whether it
-# jumped or glided. The first frames after a jump already show the list a
+# Says whether a page scroll jumped or glided, and warns when it did not
+# move the list (task B8). The first frames after a jump already show the list a
 # page on; a glide passes through frames between, each a change. Phoenix
 # glides for now, so a glide only warns; its frames stay in SHOT_DIR.
 check_list_jumps() {
