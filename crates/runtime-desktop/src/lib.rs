@@ -45,6 +45,7 @@ mod modal;
 mod notices;
 mod onboarding;
 mod os;
+#[cfg(target_os = "linux")] mod page_jump;
 mod reactions;
 mod ready;
 mod recovery;
@@ -399,6 +400,8 @@ pub fn prepare(home: &Path) -> Result<(), Error> {
    feature("stream", || stream::install(&image, &ix));
    #[cfg(target_os = "linux")]
    feature("wheel", || wheel::install(&image, &ix));
+   #[cfg(target_os = "linux")]
+   feature("page_jump", || page_jump::install(&image, &ix));
    feature("call_buttons", || call_buttons::install(&image, &ix));
    feature("call_idle_dm", || call_idle::install_dm(&image, &ix));
    feature("call_idle_afk", || call_idle::install_guild_afk(&image, &ix));
@@ -929,7 +932,10 @@ impl Platform for Desktop {
             Hold::QuickReactions(count)
          },
          Tweak::QuickReactions(_) => return Err(UiRefusal::Failed),
-         Tweak::NoHaptics | Tweak::WheelLineHeight => return Err(UiRefusal::NotOnThisPlatform),
+         Tweak::NoPageGlide if cfg!(target_os = "linux") => Hold::NoPageGlide,
+         Tweak::NoHaptics | Tweak::WheelLineHeight | Tweak::NoPageGlide => {
+            return Err(UiRefusal::NotOnThisPlatform);
+         },
       };
       holds::take(plugin, hold)
          .map(Holding::Tweak)
