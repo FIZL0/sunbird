@@ -23,3 +23,4 @@
 
 ### Follow-ups
 - [x] **T2** (follow-up, low) Run vimcord keymap unit tests in the test gate: plugins/ builds std for wasm, so cargo test there fails on the host (duplicate lang item); run them via rustc --test plugins/vimcord/src/keymap.rs or a host-only crate | files: plugins/vimcord/**, scripts/**
+- [x] **F13** (follow-up, normal) Let wasm plugins read the open channel's and server's names (current-place gives only ids), then show them on the right of vimcord's status bar | files: wit/types.wit, wit/ui.wit, crates/runtime/src/wasm/imports.rs, crates/runtime/src/platform.rs, crates/runtime-desktop/src/lib.rs, plugins/vimcord/src/lib.rs | after: F10

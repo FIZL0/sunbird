@@ -10,7 +10,7 @@ Goal: Fork of Sunbird for vimcord: a slim, upstreamable key-binding API in the d
 ### Follow-ups
 
 - [~] **F6** (follow-up, normal) Plugins can tell whether the message box has focus (a composer-focused query and event for wasm plugins), found by R1 in docs/research/vimcord-spike.md section c, so vimcord enters INSERT on a mouse click. | files: crates/runtime-desktop/src/composer.rs, wit/ui.wit | after: R1 BLOCKED: shelved: BLOCKED: Allow an agent to restart Discord Phoenix here; finding message-box focus needs a live test build (asked 2026-12-03 17:41)
-- [ ] **F13** (follow-up, normal) Let wasm plugins read the open channel's and server's names (current-place gives only ids), then show them on the right of vimcord's status bar | files: wit/types.wit, wit/ui.wit, crates/runtime/src/wasm/imports.rs, crates/runtime/src/platform.rs, crates/runtime-desktop/src/lib.rs, plugins/vimcord/src/lib.rs | after: F10
+- [ ] **B13** (follow-up, normal) Desktop current-place ids lag the open channel by up to a minute: Platform::here reads meta 'selected' through the immutable store, which sees only checkpointed writes. Read it through wal_meta (as place_names does) so ids and names agree. Check: unit test in wal_meta plus vimcord-check; a composer button's place matches the window title right after J. | files: crates/runtime-desktop/src/lib.rs, crates/runtime-desktop/src/place_names.rs
 
 ### Parked
 
