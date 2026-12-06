@@ -10,6 +10,7 @@ use std::sync::{
    },
 };
 
+#[cfg(target_os = "linux")] use crate::page_jump;
 #[cfg(target_os = "linux")] use crate::wheel;
 use crate::{
    avatar_viewer,
@@ -49,6 +50,7 @@ pub enum Hold {
    HiddenCalls,
    Spotify(Tweak),
    WheelLineHeight,
+   NoPageGlide,
 }
 
 struct Held {
@@ -70,6 +72,10 @@ pub fn take(owner: &str, hold: Hold) -> Option<u64> {
       Hold::WheelLineHeight => wheel::acquire(),
       #[cfg(not(target_os = "linux"))]
       Hold::WheelLineHeight => false,
+      #[cfg(target_os = "linux")]
+      Hold::NoPageGlide => page_jump::acquire(),
+      #[cfg(not(target_os = "linux"))]
+      Hold::NoPageGlide => false,
       Hold::QuickReactions(_) => reactions::ready(),
       Hold::HiddenGift => composer::hide_gift(true),
       Hold::Spotify(tweak) => spotify::acquire(tweak),
@@ -130,6 +136,10 @@ fn drop_where(gone: impl Fn(&Held) -> bool) {
          Hold::WheelLineHeight => wheel::release(),
          #[cfg(not(target_os = "linux"))]
          Hold::WheelLineHeight => {},
+         #[cfg(target_os = "linux")]
+         Hold::NoPageGlide => page_jump::release(),
+         #[cfg(not(target_os = "linux"))]
+         Hold::NoPageGlide => {},
          Hold::HiddenGift => {
             composer::hide_gift(false);
          },
