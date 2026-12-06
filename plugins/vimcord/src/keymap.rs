@@ -230,13 +230,18 @@ const fn ctrl_alt(key: &'static str) -> Press {
 }
 
 /// What a key leaves behind: the mode, the prefix still pending, the presses
-/// to send, in order, and whether to open the page of every binding.
+/// to send, in order, whether to open the page of every binding, and whether
+/// INSERT came with something vimcord opened.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Step {
    pub mode:    Mode,
    pub pending: Option<Prefix>,
    pub sends:   Vec<Press>,
    pub help:    bool,
+   /// In INSERT, whether vimcord opened something to type into (the quick
+   /// switcher, search), which Escape must close. False after `i`, and in
+   /// NORMAL.
+   pub opened:  bool,
 }
 
 impl Step {
@@ -246,14 +251,18 @@ impl Step {
          pending: None,
          sends,
          help: false,
+         opened: false,
       }
    }
 
    /// Sends `sends`, then lets the person type: the box they open has focus.
+   /// Sending something means it opened a box, which Escape later closes;
+   /// `i` sends nothing.
    fn insert(sends: Vec<Press>) -> Self {
       Self {
          mode: Mode::Insert,
          pending: None,
+         opened: !sends.is_empty(),
          sends,
          help: false,
       }
@@ -265,6 +274,7 @@ impl Step {
          pending: Some(prefix),
          sends:   Vec::new(),
          help:    false,
+         opened:  false,
       }
    }
 }
@@ -291,11 +301,21 @@ pub const JUMP_PAGES: usize = 10;
 /// `TOGGLE_DEAFEN` Ctrl+Shift+D, `USER_SETTINGS` Ctrl+, and
 /// `TOGGLE_PREVIOUS_GUILD` Ctrl+Alt+Right. Disconnecting from voice has no
 /// default key, so `Space v x` does nothing yet.
-pub fn step(mode: Mode, pending: Option<Prefix>, key: Key) -> Step {
+///
+/// In INSERT, `opened` says whether vimcord opened what the person types
+/// into. Escape then goes to Discord too, to close it. After `i` it only
+/// comes back to NORMAL: Discord's Escape would jump the message list to the
+/// newest message and drop a reply or edit, and a second Escape, in NORMAL,
+/// still reaches Discord.
+pub fn step(mode: Mode, pending: Option<Prefix>, opened: bool, key: Key) -> Step {
    if mode == Mode::Insert {
       return match key {
-         Key::Escape => Step::normal(vec![plain("Escape")]),
-         _ => Step::insert(Vec::new()),
+         Key::Escape if opened => Step::normal(vec![plain("Escape")]),
+         Key::Escape => Step::normal(Vec::new()),
+         _ => Step {
+            opened,
+            ..Step::insert(Vec::new())
+         },
       };
    }
    match (pending, key) {
@@ -438,7 +458,7 @@ mod tests {
    fn run(keys: &[Key]) -> Step {
       let mut state = Step::normal(Vec::new());
       for key in keys {
-         state = step(state.mode, state.pending, *key);
+         state = step(state.mode, state.pending, state.opened, *key);
       }
       state
    }
@@ -663,11 +683,39 @@ mod tests {
    }
 
    #[test]
-   fn i_then_escape_comes_back_and_forwards_escape() {
+   fn i_enters_insert_with_nothing_opened() {
       let insert = run(&[Key::I]);
       assert_eq!(insert.mode, Mode::Insert);
       assert!(insert.sends.is_empty());
-      assert_eq!(run(&[Key::I, Key::Escape]), Step::normal(vec![plain("Escape")]));
+      assert!(!insert.opened);
+      assert!(run(&[Key::Slash]).opened);
+   }
+
+   #[test]
+   fn escape_after_i_only_comes_back_and_sends_nothing() {
+      assert_eq!(run(&[Key::I, Key::Escape]), Step::normal(Vec::new()));
+      // After a pending prefix too, and with keys typed in between.
+      assert_eq!(run(&[Key::G, Key::J, Key::I, Key::Escape]), Step::normal(Vec::new()));
+      // The next Escape, in NORMAL, is not held, so it still reaches Discord.
+      assert!(!Key::held(Mode::Normal).contains(&Key::Escape));
+   }
+
+   #[test]
+   fn escape_after_what_vimcord_opened_still_closes_it() {
+      for keys in [
+         &[Key::Space, Key::Space][..],
+         &[Key::Slash],
+         &[Key::Space, Key::S, Key::S],
+      ] {
+         let mut sequence = keys.to_vec();
+         sequence.push(Key::Escape);
+         assert_eq!(run(&sequence), Step::normal(vec![plain("Escape")]), "{keys:?}");
+      }
+      // What was opened is forgotten once back in NORMAL.
+      assert_eq!(
+         run(&[Key::Slash, Key::Escape, Key::I, Key::Escape]),
+         Step::normal(Vec::new())
+      );
    }
 
    #[test]
