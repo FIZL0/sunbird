@@ -1,5 +1,5 @@
-//! The page scroll of `mana-gpui`'s virtual lists, which `no-page-glide`
-//! makes jump.
+//! The page scroll of `mana-gpui`'s virtual lists, for a switch that makes
+//! Page Up and Page Down jump in place of a glide (not built yet).
 //!
 //! Page Up and Page Down in the message list (Phoenix's `SCROLL_UP` and
 //! `SCROLL_DOWN`, the `nav::ScrollChatUp` and `nav::ScrollChatDown` actions)
@@ -9,6 +9,11 @@
 //! With `animate` it starts a glide of about 450 ms toward it, else it sets
 //! the offset at once. Callers pass `!reduced_motion`, so the list glides
 //! unless Discord's Reduced Motion is on.
+//!
+//! Clearing `animate` here alone is not enough: the chat pane's caller reads
+//! Reduced Motion too, and when it is off it keeps pending scroll state that
+//! only the glide clears, so the next Page Down after a jump did nothing.
+//! A switch has to make that caller's own Reduced Motion read come out true.
 //!
 //! It is the one small function that loads that 0.9: the other two loaders
 //! on the Linux build of 2026-11-23 run past 1000 bytes. Linux only: the
