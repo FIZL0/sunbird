@@ -883,10 +883,11 @@ pub mod linux {
             TIME.store(word(1), Ordering::Relaxed);
             let (code, state) = (word(2), word(3));
             let mods = MODIFIERS.load(Ordering::Relaxed);
-            if state == 0 {
+            // State 2, wl_keyboard 10's compositor repeat, is a repeat: the
+            // compositor repeats this key, so the hook's own repeat stops.
+            if state != 1 {
                stop_repeat(Some(code));
             }
-            // State 2, wl_keyboard 10's compositor repeat, is a repeat.
             let fresh = state == 1 && HELD.load(Ordering::Relaxed) != code;
             if filter(code, state != 0, mods) {
                if fresh
@@ -1114,6 +1115,15 @@ pub mod linux {
          // Back in Discord, K pressed again runs its handlers.
          wl_event(3, &[3, 300, K, 1]);
          assert_eq!(fired_k(), fired + 1, "the next press is not lost");
+         // A compositor that repeats keys itself (wl_keyboard 10, state 2)
+         // takes over: each of its repeats fires, the hook's repeat stops.
+         assert!(REPEAT.lock().unwrap_or_else(PoisonError::into_inner).is_some());
+         wl_event(3, &[3, 350, K, 2]);
+         assert!(fired_k() >= fired + 2, "the compositor's repeat fires");
+         assert!(
+            REPEAT.lock().unwrap_or_else(PoisonError::into_inner).is_none(),
+            "no repeat of the hook's own beside it"
+         );
          wl_event(3, &[3, 400, K, 0]);
          crate::shortcuts::release(PLAIN_K);
          wl_event(REPEAT_INFO, &[25, 600]);
