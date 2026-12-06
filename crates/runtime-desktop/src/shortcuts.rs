@@ -111,6 +111,7 @@ pub mod linux {
          NonNull,
       },
       sync::{
+         Condvar,
          Mutex,
          OnceLock,
          PoisonError,
@@ -121,6 +122,10 @@ pub mod linux {
             AtomicUsize,
             Ordering,
          },
+      },
+      time::{
+         Duration,
+         Instant,
       },
    };
 
@@ -155,6 +160,23 @@ pub mod linux {
    static MODIFIERS: AtomicU32 = AtomicU32::new(0);
    /// The evdev code of the taken key still held down, 0 for none.
    static HELD: AtomicU32 = AtomicU32::new(0);
+   /// The compositor's key repeat from `wl_keyboard.repeat_info`: keys a
+   /// second (0 for none) and the delay before the first, in ms.
+   static REPEAT_RATE: AtomicU32 = AtomicU32::new(25);
+   static REPEAT_DELAY: AtomicU32 = AtomicU32::new(600);
+   /// The taken key [`repeater`] repeats on Wayland, if any.
+   static REPEAT: Mutex<Option<Repeat>> = Mutex::new(None);
+   static REPEAT_WAKE: Condvar = Condvar::new();
+   static REPEATER: OnceLock<()> = OnceLock::new();
+
+   /// A held key's repeat: its evdev code, its shortcut, when it next fires
+   /// and how often.
+   struct Repeat {
+      code:     u32,
+      shortcut: Shortcut,
+      next:     Instant,
+      every:    Duration,
+   }
 
    type DispatchQueue = unsafe extern "C" fn(*mut c_void, *mut c_void) -> c_int;
    type DispatchPending = unsafe extern "C" fn(*mut c_void) -> c_int;
@@ -581,38 +603,124 @@ pub mod linux {
       })
    }
 
+   /// The shortcut evdev `code` makes with modifier mask `mods`.
+   fn shortcut(code: u32, mods: u32) -> Option<Shortcut> {
+      Some(Shortcut {
+         key:   key(code)?,
+         ctrl:  mods & CONTROL != 0,
+         shift: mods & SHIFT != 0,
+         alt:   mods & ALT != 0,
+      })
+   }
+
+   /// Ctrl+Shift+C, which opens the devtools rather than a plugin's handlers.
+   const fn devtools(shortcut: Shortcut) -> bool {
+      shortcut.key == b'C' && shortcut.ctrl && shortcut.shift && !shortcut.alt
+   }
+
    /// Whether Discord loses the key with evdev `code`. Releases and repeats of
-   /// a taken key go with it, so GPUI never sees half a key.
+   /// a taken key go with it, so GPUI never sees half a key; each repeat runs
+   /// the handlers again, as holding a key repeats it.
    fn filter(code: u32, pressed: bool, mods: u32) -> bool {
       if !pressed {
          return HELD
             .compare_exchange(code, 0, Ordering::Relaxed, Ordering::Relaxed)
             .is_ok();
       }
-      if HELD.load(Ordering::Relaxed) == code {
-         return true;
-      }
-      let Some(key) = key(code) else {
+      let Some(shortcut) = shortcut(code, mods) else {
          return false;
       };
-      let shortcut = Shortcut {
-         key,
-         ctrl: mods & CONTROL != 0,
-         shift: mods & SHIFT != 0,
-         alt: mods & ALT != 0,
-      };
-      let taken = if key == b'C' && shortcut.ctrl && shortcut.shift && !shortcut.alt {
+      if HELD.load(Ordering::Relaxed) == code {
+         if !devtools(shortcut) {
+            fire(shortcut);
+         }
+         return true;
+      }
+      let taken = if devtools(shortcut) {
          // Opening spawns a browser, which must not block GPUI's thread.
          std::thread::spawn(phoenix_ui_desktop::open_devtools);
          true
       } else {
          // Plain keys too: a plugin that holds one takes it from typing.
-         crate::shortcuts::take(shortcut)
+         fire(shortcut)
       };
       if taken {
          HELD.store(code, Ordering::Relaxed);
       }
       taken
+   }
+
+   /// Runs the handlers of `shortcut` when a plugin holds it, as
+   /// [`crate::shortcuts::take`]; tests also see each call.
+   fn fire(shortcut: Shortcut) -> bool {
+      #[cfg(test)]
+      tests::FIRED
+         .lock()
+         .unwrap_or_else(PoisonError::into_inner)
+         .push((shortcut, std::time::Instant::now()));
+      crate::shortcuts::take(shortcut)
+   }
+
+   /// Starts repeating `shortcut`, taken with evdev `code` on Wayland, at the
+   /// compositor's delay and rate. Wayland compositors never repeat keys:
+   /// GPUI repeats them itself, and never sees a taken key.
+   fn start_repeat(code: u32, shortcut: Shortcut) {
+      let rate = REPEAT_RATE.load(Ordering::Relaxed);
+      if rate == 0 {
+         return;
+      }
+      let delay = Duration::from_millis(u64::from(REPEAT_DELAY.load(Ordering::Relaxed)));
+      *REPEAT.lock().unwrap_or_else(PoisonError::into_inner) = Some(Repeat {
+         code,
+         shortcut,
+         next: Instant::now() + delay,
+         every: Duration::from_secs(1) / rate,
+      });
+      REPEATER.get_or_init(|| {
+         if let Err(err) = std::thread::Builder::new()
+            .name("sunbird-key-repeat".to_owned())
+            .spawn(repeater)
+         {
+            log::warn!("shortcuts: no key repeat: {err}");
+         }
+      });
+      REPEAT_WAKE.notify_one();
+   }
+
+   /// Stops the repeat of evdev `code`, or of any key for `None`. No repeat
+   /// runs after it returns.
+   fn stop_repeat(code: Option<u32>) {
+      let mut repeat = REPEAT.lock().unwrap_or_else(PoisonError::into_inner);
+      if repeat.as_ref().is_some_and(|held| code.is_none_or(|code| held.code == code)) {
+         *repeat = None;
+      }
+   }
+
+   /// Runs the repeating key's handlers when each repeat is due. Fires with
+   /// [`REPEAT`] locked, so [`stop_repeat`] waits out a repeat under way.
+   fn repeater() {
+      let mut repeat = REPEAT.lock().unwrap_or_else(PoisonError::into_inner);
+      loop {
+         let Some(held) = repeat.as_mut() else {
+            repeat = REPEAT_WAKE.wait(repeat).unwrap_or_else(PoisonError::into_inner);
+            continue;
+         };
+         let now = Instant::now();
+         if now < held.next {
+            let wait = held.next - now;
+            repeat = REPEAT_WAKE
+               .wait_timeout(repeat, wait)
+               .unwrap_or_else(PoisonError::into_inner)
+               .0;
+            continue;
+         }
+         if fire(held.shortcut) {
+            held.next = now + held.every;
+         } else {
+            // No plugin holds it any more.
+            *repeat = None;
+         }
+      }
    }
 
    /// Frees the key events [`filter`] takes and reads the next one.
@@ -738,6 +846,7 @@ pub mod linux {
       const LEAVE: u32 = 2;
       const KEY: u32 = 3;
       const MODIFIERS_EVENT: u32 = 4;
+      const REPEAT_INFO: u32 = 5;
 
       KEYBOARD_PROXY.store(proxy, Ordering::Release);
       KEYBOARD_IMPL.store(implementation.cast_mut(), Ordering::Release);
@@ -746,8 +855,9 @@ pub mod linux {
          KEYBOARD_QUEUE.store(queue, Ordering::Release);
       }
       // SAFETY: libwayland passes the event's arguments, `enter(serial, ..)`,
-      // `key(serial, time, key, state)` or `modifiers(serial, depressed,
-      // latched, locked, group)`, each a word whose low half is the `u32`.
+      // `key(serial, time, key, state)`, `modifiers(serial, depressed,
+      // latched, locked, group)` or `repeat_info(rate, delay)`, each a word
+      // whose low half is the `u32` or `i32`.
       let word = |at: usize| unsafe { args.add(at).cast::<u32>().read() };
       match opcode {
          MODIFIERS_EVENT => {
@@ -763,14 +873,36 @@ pub mod linux {
             MODIFIERS.store(0, Ordering::Relaxed);
             MODIFIER_STATE[0].store(0, Ordering::Relaxed);
             MODIFIER_STATE[1].store(0, Ordering::Relaxed);
+            // A key still down goes with focus, and its release never comes.
+            HELD.store(0, Ordering::Relaxed);
+            stop_repeat(None);
          },
          KEY => {
             KEY_MESSAGE.store(message.cast_mut(), Ordering::Relaxed);
             SERIAL.store(word(0), Ordering::Relaxed);
             TIME.store(word(1), Ordering::Relaxed);
-            if filter(word(2), word(3) != 0, MODIFIERS.load(Ordering::Relaxed)) {
+            let (code, state) = (word(2), word(3));
+            let mods = MODIFIERS.load(Ordering::Relaxed);
+            if state == 0 {
+               stop_repeat(Some(code));
+            }
+            // State 2, wl_keyboard 10's compositor repeat, is a repeat.
+            let fresh = state == 1 && HELD.load(Ordering::Relaxed) != code;
+            if filter(code, state != 0, mods) {
+               if fresh
+                  && let Some(shortcut) = shortcut(code, mods)
+                  && !devtools(shortcut)
+               {
+                  start_repeat(code, shortcut);
+               }
                return 0;
             }
+         },
+         REPEAT_INFO => {
+            // `repeat_info(rate, delay)`, both `int`; a negative one is none.
+            let int = |at: usize| u32::try_from(word(at).cast_signed()).unwrap_or(0);
+            REPEAT_RATE.store(int(0), Ordering::Relaxed);
+            REPEAT_DELAY.store(int(1), Ordering::Relaxed);
          },
          _ => {},
       }
@@ -857,9 +989,140 @@ pub mod linux {
          assert_eq!(x11_key(template, 36, 0, false)[0], 3);
       }
 
+      /// Each [`fire`]: the shortcut and when.
+      pub(super) static FIRED: Mutex<Vec<(Shortcut, std::time::Instant)>> = Mutex::new(Vec::new());
+      /// Held by each test that presses keys through [`filter`] or the
+      /// hooks, as they share [`HELD`], the repeat and [`FIRED`].
+      static HOOKS: Mutex<()> = Mutex::new(());
+
+      fn hooks() -> std::sync::MutexGuard<'static, ()> {
+         let guard = HOOKS.lock().unwrap_or_else(PoisonError::into_inner);
+         FIRED.lock().unwrap_or_else(PoisonError::into_inner).clear();
+         guard
+      }
+
+      const K: u32 = 37;
+      const PLAIN_K: Shortcut = Shortcut {
+         key:   b'K',
+         ctrl:  false,
+         shift: false,
+         alt:   false,
+      };
+
+      /// How often [`fire`] ran for plain K.
+      fn fired_k() -> usize {
+         FIRED
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+            .filter(|(shortcut, _)| *shortcut == PLAIN_K)
+            .count()
+      }
+
+      /// Hands `wl_keyboard` event `opcode` with `words` to the hook, as
+      /// libwayland does.
+      fn wl_event(opcode: u32, words: &[u32]) {
+         let args = words.iter().map(|&word| u64::from(word)).collect::<Vec<_>>();
+         // SAFETY: the words this opcode's event carries; with no keyboard
+         // dispatcher saved the hook forwards nothing.
+         unsafe {
+            keyboard_detour(
+               addr(&IMPL_OBJ).cast_const(),
+               addr(&PROXY_OBJ),
+               opcode,
+               addr(&KEY_MSG).cast_const(),
+               args.as_ptr(),
+            )
+         };
+      }
+
+      /// Waits up to 20 s, robust under load, for plain K to have fired
+      /// `count` times.
+      fn wait_for_k(count: usize) {
+         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+         while fired_k() < count {
+            assert!(
+               std::time::Instant::now() < deadline,
+               "K fired {} times, not {count}",
+               fired_k()
+            );
+            std::thread::sleep(std::time::Duration::from_millis(5));
+         }
+      }
+
+      #[test]
+      fn x11_repeats_of_held_key_run_its_handlers() {
+         let _hooks = hooks();
+         crate::shortcuts::hold(PLAIN_K);
+         assert!(filter(K, true, 0));
+         // X11 repeats a held key as more presses.
+         assert!(filter(K, true, 0), "a repeat is taken");
+         assert!(filter(K, true, 0));
+         assert!(filter(K, false, 0), "its release goes with it");
+         crate::shortcuts::release(PLAIN_K);
+         assert_eq!(fired_k(), 3, "each repeat runs the handlers");
+      }
+
+      #[test]
+      fn wayland_held_key_repeats_at_compositor_rate_until_release() {
+         const REPEAT_INFO: u32 = 5;
+         let _hooks = hooks();
+         crate::shortcuts::hold(PLAIN_K);
+         // 100 keys a second after 40 ms.
+         wl_event(REPEAT_INFO, &[100, 40]);
+         let pressed = std::time::Instant::now();
+         wl_event(3, &[1, 100, K, 1]);
+         wait_for_k(4);
+         wl_event(3, &[1, 200, K, 0]);
+         let fired = fired_k();
+         std::thread::sleep(std::time::Duration::from_millis(150));
+         assert_eq!(fired_k(), fired, "the release stops the repeat");
+         let times = FIRED
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+            .map(|&(_, at)| at)
+            .collect::<Vec<_>>();
+         assert!(times[1] - pressed >= std::time::Duration::from_millis(40), "the delay first");
+         for pair in times[1..].windows(2) {
+            assert!(pair[1] - pair[0] >= std::time::Duration::from_millis(10), "then the rate");
+         }
+         // A rate of 0 turns repeat off.
+         wl_event(REPEAT_INFO, &[0, 40]);
+         wl_event(3, &[1, 300, K, 1]);
+         std::thread::sleep(std::time::Duration::from_millis(150));
+         wl_event(3, &[1, 400, K, 0]);
+         crate::shortcuts::release(PLAIN_K);
+         assert_eq!(fired_k(), fired + 1, "one press, no repeat");
+         wl_event(REPEAT_INFO, &[25, 600]);
+      }
+
+      #[test]
+      fn wayland_leave_frees_held_key() {
+         const LEAVE: u32 = 2;
+         const REPEAT_INFO: u32 = 5;
+         let _hooks = hooks();
+         crate::shortcuts::hold(PLAIN_K);
+         wl_event(REPEAT_INFO, &[100, 40]);
+         wl_event(3, &[1, 100, K, 1]);
+         wait_for_k(2);
+         // Focus goes with K still down: its release never comes.
+         wl_event(LEAVE, &[2]);
+         let fired = fired_k();
+         std::thread::sleep(std::time::Duration::from_millis(150));
+         assert_eq!(fired_k(), fired, "leaving stops the repeat");
+         // Back in Discord, K pressed again runs its handlers.
+         wl_event(3, &[3, 300, K, 1]);
+         assert_eq!(fired_k(), fired + 1, "the next press is not lost");
+         wl_event(3, &[3, 400, K, 0]);
+         crate::shortcuts::release(PLAIN_K);
+         wl_event(REPEAT_INFO, &[25, 600]);
+      }
+
       #[test]
       fn plain_held_key_is_taken() {
          const J: u32 = 36;
+         let _hooks = hooks();
          assert!(!filter(J, true, 0));
          let plain = Shortcut {
             key:   b'J',
@@ -1070,6 +1333,7 @@ pub mod linux {
          const DOWN: u32 = 108;
          const LOCK: u16 = 1 << 1;
 
+         let _hooks = hooks();
          let connection = addr(&CONNECTION_OBJ);
          POLL.store(fake_poll as *mut c_void, Ordering::Release);
          assert!(
