@@ -134,11 +134,14 @@ newer Sunbird"). To use vimcord day to day, install this fork's loader beside it
 It builds the release loader and vimcord from this checkout, copies the loader and a launcher
 into `~/.local/share/sunbird-vimcord/` (a folder of its own, which the site launcher's
 auto-update never writes over), copies `vimcord.wasm` into Sunbird's plugins folder, and adds
-a "Sunbird (vimcord)" entry to the app menu. It honours `XDG_DATA_HOME` and does not start or
-close Discord. Open "Sunbird (vimcord)" from the menu (it restarts a Discord running without
-this loader), and the first time turn vimcord on in User Settings -> Sunbird. Run the command
-again after pulling to update. `scripts/dev-linux.sh vimcord-uninstall` removes the folder,
-the menu entry and `vimcord.wasm`, and leaves the site's Sunbird launcher as it is.
+a "Sunbird (vimcord)" entry to the app menu. It honours `XDG_DATA_HOME`, and the command itself
+does not start or close Discord. Open "Sunbird (vimcord)" from the menu; like the site's entry,
+it restarts a Discord that is running without its loader. The first time, turn vimcord on in
+User Settings -> Sunbird. Run the command again after pulling to update. The plugins folder is
+shared, so the site's Sunbird still finds `vimcord.wasm` and only notes in its log that it
+refuses it. `scripts/dev-linux.sh vimcord-uninstall` removes the folder, the menu entry and
+`vimcord.wasm` (also the copy `scripts/dev-linux.sh vimcord` installed), and leaves the site's
+Sunbird launcher as it is.
 
 ## Build
 
