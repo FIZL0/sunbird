@@ -17,6 +17,12 @@ interface types {
       guild: option<snowflake>,
    }
 
+   /// What the channel and server lists call a `place`.
+   record place-names {
+      channel: option<string>,
+      guild: option<string>,
+   }
+
    enum platform { android, ios, windows, linux, macos }
 }
 

@@ -69,6 +69,7 @@ pub use platform::{
    Gesture,
    Glyph,
    Here,
+   HereNames,
    Holding,
    IconSpec,
    Look,

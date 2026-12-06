@@ -17,6 +17,10 @@ use keymap::{
    step,
 };
 use sunbird::plugin::{
+   host::{
+      defer,
+      sleep,
+   },
    log::{
       Level,
       write,
@@ -33,6 +37,7 @@ use sunbird::plugin::{
       Text,
       TextStyle,
       add_shortcut,
+      current_place_names,
       mount,
       open_page,
       send_key,
@@ -44,14 +49,21 @@ use sunbird_sdk::Slot;
 // keeps the mode itself: it does not yet see where focus is, so `i` is how the
 // person says they are about to type.
 
-/// The status bar's nodes: its row, the mode block, and the pending keys,
-/// which are in the row only while a prefix waits.
+/// The status bar's nodes: its row, the mode block, the pending keys, which
+/// are in the row only while a prefix waits, and on the right, past the
+/// divider, the open channel and server.
 struct StatusBar {
    row:     Node,
    mode:    Node,
    pending: Node,
+   divider: Node,
+   place:   Node,
    _shown:  Mounted,
 }
+
+/// How often the status bar looks for another open channel, which a click
+/// can change without a key vimcord sees.
+const PLACE_POLL_MS: u32 = 1000;
 
 thread_local! {
    static MODE: Cell<Mode> = const { Cell::new(Mode::Normal) };
@@ -59,6 +71,8 @@ thread_local! {
    /// The shortcuts held for the current mode. Dropping one lets the key through.
    static HELD: RefCell<Vec<Mounted>> = const { RefCell::new(Vec::new()) };
    static STATUS: RefCell<Option<StatusBar>> = const { RefCell::new(None) };
+   /// What the status bar's right end shows now.
+   static PLACE: RefCell<String> = const { RefCell::new(String::new()) };
    /// The bindings page while it is open.
    static HELP: RefCell<Option<Mounted>> = const { RefCell::new(None) };
 }
@@ -129,12 +143,18 @@ fn show_status() {
       let row = Node::create(STATUS_TAG, &row)?;
       let mode = Node::create(STATUS_TAG + 1, &mode_block())?;
       let pending = Node::create(STATUS_TAG + 2, &pending_text(""))?;
+      let divider = Node::create(STATUS_TAG + 3, &Component::Divider)?;
+      let place = Node::create(STATUS_TAG + 4, &pending_text(""))?;
       row.insert(&mode, None);
+      row.insert(&divider, None);
+      row.insert(&place, None);
       let shown = mount(Slot::StatusBar.name(), &row)?;
       Ok::<_, sunbird::plugin::ui::UiError>(StatusBar {
          row,
          mode,
          pending,
+         divider,
+         place,
          _shown: shown,
       })
    })();
@@ -154,11 +174,37 @@ fn redraw() {
       match pending_label(PENDING.get()) {
          Some(label) => {
             let _ = bar.pending.update(&pending_text(label));
-            bar.row.insert(&bar.pending, None);
+            bar.row.insert(&bar.pending, Some(&bar.divider));
          },
          None => bar.row.remove(&bar.pending),
       }
    });
+}
+
+/// The open channel as the status bar names it: `#channel  server`, or a
+/// DM's people, or nothing where the host cannot tell.
+fn place_label() -> String {
+   let names = current_place_names();
+   match (names.channel, names.guild) {
+      (Some(channel), Some(guild)) => format!("#{channel}  {guild}"),
+      (Some(channel), None) => channel,
+      (None, Some(guild)) => guild,
+      (None, None) => String::new(),
+   }
+}
+
+/// Puts the open channel's name on the status bar's right when it changed.
+fn show_place() {
+   let label = place_label();
+   if PLACE.with_borrow(|shown| *shown == label) {
+      return;
+   }
+   STATUS.with_borrow(|shown| {
+      if let Some(bar) = shown {
+         let _ = bar.place.update(&pending_text(&label));
+      }
+   });
+   PLACE.set(label);
 }
 
 /// Drops the keys held now and holds the ones `mode` takes. INSERT that cannot
@@ -221,7 +267,17 @@ impl Plugin for Vimcord {
       PENDING.set(None);
       hold(Mode::Normal);
       show_status();
+      if STATUS.with_borrow(Option::is_some) {
+         defer(STATUS_TAG + 4, 0);
+      }
       Ok(())
+   }
+
+   async fn deferred(_tag: u32, _id: u64) {
+      loop {
+         show_place();
+         sleep(PLACE_POLL_MS).await;
+      }
    }
 
    async fn ui_event(tag: u32, event: Event, _place: Place) {

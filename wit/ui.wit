@@ -2,7 +2,7 @@ package sunbird:plugin@0.1.0;
 
 /// Handlers name the node, list or decorator that fired by the `tag` it was created with.
 interface ui {
-   use types.{icon, rgb, snowflake, place};
+   use types.{icon, rgb, snowflake, place, place-names};
 
    enum space { none, xs, sm, md, lg, xl }
    enum align { start, center, end, stretch }
@@ -247,6 +247,9 @@ interface ui {
 
    /// The channel open on screen, which composer and header buttons act on.
    current-place: func() -> place;
+   /// The names of the channel open on screen and of its server. A DM, which has no server, is
+   /// named for the people in it. Both are `none` where the host cannot tell (phones for now).
+   current-place-names: func() -> place-names;
    /// Types `text` at the cursor in the open channel's message box.
    insert-composer: func(text: string) -> result<_, ui-error>;
    /// Sends `press` to `tag` when `shortcut` is pressed while Discord is focused, which Discord then
