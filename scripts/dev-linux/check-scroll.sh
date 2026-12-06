@@ -25,7 +25,8 @@ check_list_frames() {
    rm -f "$SHOT_DIR/jump-$tag"-*.png
    before=$(check_list)
    CHANGES=0
-   if ! check_keys "$@"; then
+   # With no keys it only watches, for check_list_still.
+   if [ "$#" -gt 0 ] && ! check_keys "$@"; then
       check_fail "wtype could not send '$what'"
       return 1
    fi
@@ -63,7 +64,18 @@ check_list_jumps() {
    if [ "$CHANGES" -eq 0 ]; then
       check_fail "'$what' did not scroll the messages"
    elif [ "$CHANGES" -gt "$CHECK_MOST_CHANGES" ]; then
-      check_fail "'$what' glided: the list changed $CHANGES times (jump-$tag-*.png in $SHOT_DIR)"
+      # check_list_still sets what, tag and CHANGES again: keep them.
+      moved=$CHANGES
+      paged=$what
+      frames_of="jump-$tag-*.png"
+      # Something animating in the list (a GIF, an image fading in) changes
+      # it every frame too: watch it with no key to tell that from a glide.
+      if check_list_still "after '$paged'"; then
+         check_fail "'$paged' glided: the list changed $moved times ($frames_of in $SHOT_DIR)"
+      else
+         check_fail "'$paged' changed the list $moved times, but the list also moves with no key pressed, so a glide cannot be told from an animation ($frames_of in $SHOT_DIR)"
+      fi
+      what=$paged
    else
       echo "   jumped"
       rm -f "$SHOT_DIR/jump-$tag"-*.png
@@ -71,21 +83,35 @@ check_list_jumps() {
    check_alive "$what"
 }
 
-# Opens the next channel (J) until one is long enough that u scrolls it, at
-# most 6 tries, so u and d have pages to move. Returns 1 when none was.
+# Watches the list for about a second with no key pressed. Returns 0 when it
+# held still (at most one change, an image that finishes loading), 1 when
+# something in it animates (task B15: a GIF in view changes every frame,
+# which check_list_jumps would read as a glide).
+check_list_still() {
+   echo "-- is the list still $1?"
+   check_list_frames "still" || return 1
+   rm -f "$SHOT_DIR"/jump-still-*.png
+   [ "$CHANGES" -le 1 ]
+}
+
+# Opens the next channel (J) until one is long enough that u scrolls it and
+# its newest messages hold still, at most 6 tries, so u and d have pages to
+# move and a glide shows as one. Returns 1 when none was.
 check_long_channel() {
    for _ in 1 2 3 4 5 6; do
       echo "-- u: is this channel longer than a page?"
       check_list_frames "u probe" -k u || return 1
+      rm -f "$SHOT_DIR"/jump-u_probe-*.png
       if [ "$CHANGES" -gt 0 ]; then
-         rm -f "$SHOT_DIR"/jump-u_probe-*.png
          check_step "d back to the newest" -k d || return 1
-         return 0
+         if check_list_still "at the newest"; then
+            return 0
+         fi
+         echo "   it moves by itself (something animates); trying the next channel"
       fi
       check_step "J: try the next channel" -M shift -k j -m shift -s 1500 || return 1
    done
-   rm -f "$SHOT_DIR"/jump-u_probe-*.png
-   check_fail "no channel of 6 was long enough to page with u and d"
+   check_fail "no channel of 6 was long enough to page with u and d and held still"
    return 1
 }
 
