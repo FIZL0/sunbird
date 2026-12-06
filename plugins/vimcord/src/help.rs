@@ -28,7 +28,7 @@ thread_local! {
    static HELP: RefCell<Option<Mounted>> = const { RefCell::new(None) };
 }
 
-/// The bindings page's root tag, which gets `dismissed`; its rows follow it.
+/// The bindings page's root tag, which gets `dismissed`; its intro and code block follow it.
 pub const HELP_TAG: u32 = 300;
 
 /// Opens a page listing every binding (`?`), or leaves the open one be.
@@ -52,10 +52,9 @@ pub fn show_help() {
       let intro = "In NORMAL. Every other printable key does nothing; Escape, Enter, Tab, the arrows \
                    and Ctrl or Alt chords other than Ctrl-o and Ctrl-i reach Discord.";
       root.insert(&Node::create(HELP_TAG + 1, &text(intro.to_owned(), TextStyle::Body))?, None);
-      for (at, (keys, does)) in (HELP_TAG + 2..).zip(keymap::BINDINGS) {
-         let row = text(format!("{keys}    {does}"), TextStyle::Code);
-         root.insert(&Node::create(at, &row)?, None);
-      }
+      // One code block, the keys in a column, so every binding fits at once.
+      let block = text(keymap::bindings_text(), TextStyle::Code);
+      root.insert(&Node::create(HELP_TAG + 2, &block)?, None);
       open_page("vimcord keys", &root)
    })();
    match shown {

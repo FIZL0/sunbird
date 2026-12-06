@@ -382,6 +382,21 @@ pub const BINDINGS: &[(&str, &str)] = &[
    ("?", "this page"),
 ];
 
+/// [`BINDINGS`] as one block of lines, the keys padded to one width so what
+/// each does lines up in a column, for one code block on the page `?` opens.
+pub fn bindings_text() -> String {
+   let width = BINDINGS
+      .iter()
+      .map(|(keys, _)| keys.chars().count())
+      .max()
+      .unwrap_or(0);
+   BINDINGS
+      .iter()
+      .map(|(keys, does)| format!("{keys:<width$}   {does}"))
+      .collect::<Vec<_>>()
+      .join("\n")
+}
+
 /// The mode's block on the status bar, like Vim's mode line.
 pub const fn mode_label(mode: Mode) -> &'static str {
    match mode {
@@ -612,6 +627,22 @@ mod tests {
       for keys in ["] u / [ u", "] m / [ m", "Space i", "Space p", "?"] {
          assert!(BINDINGS.iter().any(|(bound, _)| *bound == keys), "{keys:?}");
       }
+   }
+
+   #[test]
+   fn bindings_text_lines_up_every_binding_and_ends_with_question_mark() {
+      let text = bindings_text();
+      let lines = text.lines().collect::<Vec<_>>();
+      assert_eq!(lines.len(), BINDINGS.len());
+      let column = lines[0].find(BINDINGS[0].1).expect("first line's text");
+      for (line, (keys, does)) in lines.iter().zip(BINDINGS) {
+         assert!(line.starts_with(keys), "{line:?}");
+         assert_eq!(line.find(does), Some(column), "{line:?} not aligned");
+         assert!(line.ends_with(does), "{line:?}");
+      }
+      assert_eq!(lines.last().map(|line| line.split_whitespace().collect::<Vec<_>>()), Some(vec![
+         "?", "this", "page"
+      ]));
    }
 
    #[test]
