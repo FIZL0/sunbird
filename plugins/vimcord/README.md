@@ -124,6 +124,22 @@ Every other key reaches Discord as typed.
 - `Space` `v` `x` (disconnect from voice): Phoenix's "Disconnect From Voice Channel" keybind
   has no default key, so vimcord cannot send one. The key is held and does nothing.
 
+## Install for everyday use
+
+The site's Sunbird launcher downloads the upstream loader, which refuses vimcord ("needs a
+newer Sunbird"). To use vimcord day to day, install this fork's loader beside it:
+
+    scripts/dev-linux.sh vimcord-install
+
+It builds the release loader and vimcord from this checkout, copies the loader and a launcher
+into `~/.local/share/sunbird-vimcord/` (a folder of its own, which the site launcher's
+auto-update never writes over), copies `vimcord.wasm` into Sunbird's plugins folder, and adds
+a "Sunbird (vimcord)" entry to the app menu. It honours `XDG_DATA_HOME` and does not start or
+close Discord. Open "Sunbird (vimcord)" from the menu (it restarts a Discord running without
+this loader), and the first time turn vimcord on in User Settings -> Sunbird. Run the command
+again after pulling to update. `scripts/dev-linux.sh vimcord-uninstall` removes the folder,
+the menu entry and `vimcord.wasm`, and leaves the site's Sunbird launcher as it is.
+
 ## Build
 
 From `plugins/`: `cargo build --release --locked`. The keymap is a pure function in

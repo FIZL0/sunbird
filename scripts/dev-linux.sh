@@ -112,6 +112,12 @@ case "$cmd" in
    vimcord-check)
       vimcord_check "${2:-}"
       ;;
+   vimcord-install)
+      vimcord_install "${2:-}"
+      ;;
+   vimcord-uninstall)
+      vimcord_uninstall
+      ;;
    test)
       (cd "$REPO" && cargo test -p phoenix-ui-desktop -p phoenix-runtime -p phoenix-runtime-desktop)
       ;;
@@ -136,6 +142,9 @@ Usage: $0 <command>
   vimcord [profile] Build and install vimcord, relaunch Discord, turn it on
   vimcord-check [profile]
                     Test vimcord's keys in Discord in a headless sway
+  vimcord-install   Install this fork's release loader and vimcord with a
+                    "Sunbird (vimcord)" menu entry, for everyday use
+  vimcord-uninstall Remove what vimcord-install added
   test              Run Rust unit tests
   install-launcher  Install ~/.local/share/sunbird/sunbird from local script
   uninstall         Uninstall launcher and autostart entry
