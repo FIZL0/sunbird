@@ -500,6 +500,13 @@ pub struct Here {
    pub me:      Option<String>,
 }
 
+/// The names of what the user has open, as the channel and server lists show them.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct HereNames {
+   pub channel: Option<String>,
+   pub guild:   Option<String>,
+}
+
 /// Something the user should hear about outside the settings page.
 pub enum Notice<'a> {
    /// The site has a newer loader or newer plugins.
@@ -711,6 +718,10 @@ pub trait Platform: Sync {
 
    fn here(&self) -> Here {
       Here::default()
+   }
+
+   fn here_names(&self) -> HereNames {
+      HereNames::default()
    }
 
    fn insert_composer(&self, _text: &str) -> Result<(), UiRefusal> {

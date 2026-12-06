@@ -2277,6 +2277,14 @@ impl ui::Host for Guest {
       place_here()
    }
 
+   fn current_place_names(&mut self) -> types::PlaceNames {
+      let names = crate::platform().map_or_default(crate::Platform::here_names);
+      types::PlaceNames {
+         channel: names.channel,
+         guild:   names.guild,
+      }
+   }
+
    fn send_key(&mut self, key: ui::Shortcut) -> Result<(), ui::UiError> {
       crate::platform()
          .ok_or(ui::UiError::NotOnThisPlatform)?

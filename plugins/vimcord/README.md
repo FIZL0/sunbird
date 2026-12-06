@@ -29,9 +29,9 @@ the left end: `-- NORMAL --` on a blue fill, or `-- INSERT --` on a green fill. 
 as in `-- NORMAL --` then `g`.
 It is redrawn on every mode or prefix change.
 
-The right end is empty for now. The plugin API gives only the open channel's and server's
-ids, not their names, so the channel or server name is not shown. Clicking the bar does
-nothing. The bar lies over the window's last 20 pixels and does not push Discord's layout
+The right end shows the open channel and its server as `#channel  server`, or a DM's people
+when the chat has no name. It follows a channel opened with the mouse within a second.
+Clicking the bar does nothing. The bar lies over the window's last 20 pixels and does not push Discord's layout
 up. Sunbird's own dialogs draw over it.
 
 This works on Linux desktop only. On Windows and macOS, and if Sunbird cannot draw it on

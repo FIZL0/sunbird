@@ -46,6 +46,8 @@ mod notices;
 mod onboarding;
 mod os;
 #[cfg(target_os = "linux")] mod page_jump;
+mod place_names;
+mod wal_meta;
 mod reactions;
 mod ready;
 mod recovery;
@@ -92,6 +94,7 @@ use phoenix_runtime::{
    Decoration,
    Error,
    Here,
+   HereNames,
    Holding,
    IconSpec,
    Look,
@@ -992,6 +995,10 @@ impl Platform for Desktop {
             .and_then(|raw| serde_json::from_str::<Me>(&raw).ok())
             .map(|me| me.id),
       }
+   }
+
+   fn here_names(&self) -> HereNames {
+      place_names::here_names()
    }
 
    fn double_taps(&self, on: bool) -> Result<(), UiRefusal> {

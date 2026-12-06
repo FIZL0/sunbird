@@ -1192,6 +1192,7 @@ dependencies = [
  "phoenix-themes",
  "phoenix-ui-desktop",
  "rquickjs",
+ "rusqlite",
  "serde",
  "serde_json",
 ]
