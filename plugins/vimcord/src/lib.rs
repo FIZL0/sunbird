@@ -34,6 +34,7 @@ use sunbird::plugin::{
       TextStyle,
       add_shortcut,
       mount,
+      open_page,
       send_key,
    },
 };
@@ -58,6 +59,44 @@ thread_local! {
    /// The shortcuts held for the current mode. Dropping one lets the key through.
    static HELD: RefCell<Vec<Mounted>> = const { RefCell::new(Vec::new()) };
    static STATUS: RefCell<Option<StatusBar>> = const { RefCell::new(None) };
+   /// The bindings page while it is open.
+   static HELP: RefCell<Option<Mounted>> = const { RefCell::new(None) };
+}
+
+/// The bindings page's root tag, which gets `dismissed`; its rows follow it.
+const HELP_TAG: u32 = 300;
+
+/// Opens a page listing every binding (`?`), or leaves the open one be.
+fn show_help() {
+   if HELP.with_borrow(Option::is_some) {
+      return;
+   }
+   let text = |value: String, style| {
+      Component::Text(Text {
+         value,
+         style,
+         color: None,
+      })
+   };
+   let shown = (|| {
+      let root = Node::create(HELP_TAG, &Component::Column(Stack {
+         gap:   Space::Sm,
+         align: Align::Stretch,
+         wrap:  false,
+      }))?;
+      let intro = "In NORMAL. Every other printable key does nothing; Escape, Enter, Tab, the arrows \
+                   and Ctrl or Alt chords reach Discord.";
+      root.insert(&Node::create(HELP_TAG + 1, &text(intro.to_owned(), TextStyle::Body))?, None);
+      for (at, (keys, does)) in (HELP_TAG + 2..).zip(keymap::BINDINGS) {
+         let row = text(format!("{keys}    {does}"), TextStyle::Code);
+         root.insert(&Node::create(at, &row)?, None);
+      }
+      open_page("vimcord keys", &root)
+   })();
+   match shown {
+      Ok(page) => HELP.set(Some(page)),
+      Err(err) => write(Level::Warn, &format!("cannot open the keys page: {}", err.name())),
+   }
 }
 
 /// The mode as a block filled with its color.
@@ -132,7 +171,7 @@ fn hold(mode: Mode) {
          let (name, shift) = key.shortcut();
          let shortcut = Shortcut {
             key: name.to_owned(),
-            ctrl: false,
+            ctrl: key.ctrl(),
             shift,
             alt: false,
          };
@@ -171,7 +210,7 @@ struct Vimcord;
 
 #[sunbird_sdk::plugin(
    grants: [],
-   description: "Vim keys for Discord: j/k or u/d to page, gg/G, J/K for channels, gt/gT for servers, Space Space for the quick switcher (Linux desktop)",
+   description: "Vim keys for Discord: j/k or u/d to page, gg/G, J/K for channels, gt/gT for servers, ]u/[u unread, Space Space for the quick switcher, ? for every key (Linux desktop)",
    version: "0.1.0",
    author: "RyanAHayden",
    enabled: false,
@@ -186,6 +225,10 @@ impl Plugin for Vimcord {
    }
 
    async fn ui_event(tag: u32, event: Event, _place: Place) {
+      if matches!(event, Event::Dismissed) && tag == HELP_TAG {
+         HELP.set(None);
+         return;
+      }
       if !matches!(event, Event::Press) {
          return;
       }
@@ -199,11 +242,14 @@ impl Plugin for Vimcord {
          hold(next.mode);
       }
       redraw();
+      if next.help {
+         show_help();
+      }
       for press in next.sends {
          let shortcut = Shortcut {
             key:   press.key.to_owned(),
             ctrl:  press.ctrl,
-            shift: false,
+            shift: press.shift,
             alt:   press.alt,
          };
          if let Err(err) = send_key(&shortcut) {

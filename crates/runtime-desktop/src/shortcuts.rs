@@ -328,15 +328,17 @@ pub mod linux {
    }
 
    /// The evdev code for a key name `ui.send-key` takes: a letter, a digit,
-   /// `Escape`, `Space`, `Up`, `Down`, `Home`, `End`, `PageUp` or
-   /// `PageDown`.
+   /// a US punctuation key, `Escape`, `Space`, `Up`, `Down`, `Left`,
+   /// `Right`, `Home`, `End`, `PageUp` or `PageDown`.
    fn evdev(name: &str) -> Option<u32> {
-      const NAMED: [(&str, u32); 8] = [
+      const NAMED: [(&str, u32); 10] = [
          ("Escape", 1),
          ("Space", 57),
          ("Home", 102),
          ("Up", 103),
          ("PageUp", 104),
+         ("Left", 105),
+         ("Right", 106),
          ("End", 107),
          ("Down", 108),
          ("PageDown", 109),
@@ -349,7 +351,7 @@ pub mod linux {
          return None;
       };
       let letter = letter.to_ascii_uppercase();
-      if !letter.is_ascii_alphanumeric() {
+      if !letter.is_ascii_graphic() {
          return None;
       }
       (2..58).find(|&code| key(code) == Some(letter))
@@ -820,7 +822,13 @@ pub mod linux {
          assert_eq!(evdev("M"), Some(50));
          assert_eq!(evdev("1"), Some(2));
          assert_eq!(evdev("0"), Some(11));
-         for name in ["", "up", "Left", "F1", "JJ", "-", " "] {
+         assert_eq!(evdev("Left"), Some(105));
+         assert_eq!(evdev("Right"), Some(106));
+         assert_eq!(evdev(","), Some(51));
+         assert_eq!(evdev("/"), Some(53));
+         assert_eq!(evdev("`"), Some(41));
+         assert_eq!(evdev("-"), Some(12));
+         for name in ["", "up", "left", "F1", "Tab", "JJ", " ", "\u{1b}"] {
             assert_eq!(evdev(name), None, "{name:?}");
          }
       }
@@ -1075,7 +1083,7 @@ pub mod linux {
             "only this test sets the hooks"
          );
 
-         assert_eq!(sent("Left", false, false, false), "Err(Invalid)");
+         assert_eq!(sent("Tab", false, false, false), "Err(Invalid)");
          assert_eq!(
             sent("j", false, false, false),
             "Err(Failed)",

@@ -256,6 +256,20 @@ check_title_changes() {
    fi
 }
 
+# As check_title_changes, for a key whose effect depends on the account
+# (an unread channel to go to): says what it saw and never fails on it.
+check_title_note() {
+   what="$1"
+   shift
+   before=$(check_title)
+   check_step "$what" "$@" || return 1
+   if [ "$before" = "$(check_title)" ]; then
+      echo "   title unchanged (no unread channel?)"
+   else
+      echo "   title changed"
+   fi
+}
+
 # The headless output's size, which check_bar's strip follows.
 CHECK_W=1280
 CHECK_H=800
@@ -542,12 +556,26 @@ EOF
    check_title_changes "K" -M shift -k k -m shift || exit 1
    check_title_changes "gt" -k g -k t || exit 1
    check_title_changes "gT" -k g -M shift -k t -m shift || exit 1
+   # Back to the server gt left, then forward again.
+   check_title_changes "Ctrl-o: back" -M ctrl -k o -m ctrl || exit 1
+   check_title_changes "Ctrl-i: forward" -M ctrl -k i -m ctrl || exit 1
    check_screen_changes "Space Space" -k space -k space || exit 1
    check_screen_changes "Escape" -k Escape || exit 1
    # The text goes into the quick switcher's search, never a message box.
    check_step "Ctrl+K, i hello Escape" -M ctrl -k k -m ctrl -s 800 \
       -k i -k h -k e -k l -k l -k o -s 300 -k Escape || exit 1
    check_screen_changes "j after Escape" -k j -k j -k j || exit 1
+   # Discord's own panels. ]u needs an unread channel, which the account may
+   # not have, so it only says what it saw. Mute, deafen, disconnect and
+   # mark-read change the account and are never sent here.
+   check_title_note "]u: next unread channel" -k bracketright -k u || exit 1
+   check_title_note "[u: back to the previous unread channel" -k bracketleft -k u || exit 1
+   check_screen_changes "Space i: the inbox opens" -k space -k i || exit 1
+   check_step "Escape closes the inbox" -k Escape || exit 1
+   check_screen_changes "Space p: the pins open" -k space -k p || exit 1
+   check_step "Escape closes the pins" -k Escape || exit 1
+   check_screen_changes "?: the vimcord keys page opens" -M shift -k slash -m shift || exit 1
+   check_screen_changes "Escape closes the keys page" -k Escape || exit 1
 
    if [ "$CHECK_FAILED" -ne 0 ]; then
       echo "vimcord-check failed (log: $LOG)" >&2

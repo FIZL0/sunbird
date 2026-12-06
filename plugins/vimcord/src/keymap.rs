@@ -28,6 +28,22 @@ pub enum Key {
    Space,
    U,
    D,
+   BracketRight,
+   BracketLeft,
+   M,
+   R,
+   P,
+   A,
+   S,
+   V,
+   X,
+   Comma,
+   Backtick,
+   Slash,
+   /// Shift+/.
+   Question,
+   CtrlO,
+   CtrlI,
    Escape,
    /// Any other printable key, held in NORMAL only so it does not type into
    /// the message box. Not in [`Key::ALL`]: its shortcuts are
@@ -37,7 +53,7 @@ pub enum Key {
 
 impl Key {
    /// Every key, its tag being its index here.
-   pub const ALL: [Self; 13] = [
+   pub const ALL: [Self; 28] = [
       Self::I,
       Self::J,
       Self::K,
@@ -50,16 +66,37 @@ impl Key {
       Self::Space,
       Self::U,
       Self::D,
+      Self::BracketRight,
+      Self::BracketLeft,
+      Self::M,
+      Self::R,
+      Self::P,
+      Self::A,
+      Self::S,
+      Self::V,
+      Self::X,
+      Self::Comma,
+      Self::Backtick,
+      Self::Slash,
+      Self::Question,
+      Self::CtrlO,
+      Self::CtrlI,
       Self::Escape,
    ];
 
    /// The keys held in `mode`. Escape is not held in NORMAL, so it still
-   /// closes popups.
+   /// closes popups. Escape is last in [`Key::ALL`].
    pub fn held(mode: Mode) -> &'static [Self] {
+      let escape = Self::ALL.len() - 1;
       match mode {
-         Mode::Normal => &Self::ALL[..12],
-         Mode::Insert => &Self::ALL[12..],
+         Mode::Normal => &Self::ALL[..escape],
+         Mode::Insert => &Self::ALL[escape..],
       }
+   }
+
+   /// Whether the key is held with Ctrl.
+   pub const fn ctrl(self) -> bool {
+      matches!(self, Self::CtrlO | Self::CtrlI)
    }
 
    /// The key's tag for `add-shortcut`.
@@ -92,6 +129,21 @@ impl Key {
          Self::Space => ("Space", false),
          Self::U => ("U", false),
          Self::D => ("D", false),
+         Self::BracketRight => ("]", false),
+         Self::BracketLeft => ("[", false),
+         Self::M => ("M", false),
+         Self::R => ("R", false),
+         Self::P => ("P", false),
+         Self::A => ("A", false),
+         Self::S => ("S", false),
+         Self::V => ("V", false),
+         Self::X => ("X", false),
+         Self::Comma => (",", false),
+         Self::Backtick => ("`", false),
+         Self::Slash => ("/", false),
+         Self::Question => ("/", true),
+         Self::CtrlO => ("O", false),
+         Self::CtrlI => ("I", false),
          Self::Escape => ("Escape", false),
          // Many keys, held through [`unbound`]; no one shortcut.
          Self::Unbound => ("", false),
@@ -115,7 +167,11 @@ pub fn unbound(mode: Mode) -> Vec<(&'static str, bool)> {
    if mode == Mode::Insert {
       return Vec::new();
    }
-   let bound = Key::held(mode).iter().map(|key| key.shortcut()).collect::<Vec<_>>();
+   let bound = Key::held(mode)
+      .iter()
+      .filter(|key| !key.ctrl())
+      .map(|key| key.shortcut())
+      .collect::<Vec<_>>();
    (0..PRINTABLE.len())
       .map(|at| &PRINTABLE[at..=at])
       .chain(["Space"])
@@ -124,52 +180,63 @@ pub fn unbound(mode: Mode) -> Vec<(&'static str, bool)> {
       .collect()
 }
 
-/// The first key of a two-key sequence.
+/// The keys of a sequence typed so far, waiting for the next.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Prefix {
    G,
    Space,
+   /// `]`: the next of something.
+   Next,
+   /// `[`: the previous of something.
+   Prev,
+   /// `Space v`: voice.
+   SpaceV,
+   /// `Space s`: search.
+   SpaceS,
 }
 
 /// A key press vimcord sends to Discord.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Press {
-   pub key:  &'static str,
-   pub ctrl: bool,
-   pub alt:  bool,
+   pub key:   &'static str,
+   pub ctrl:  bool,
+   pub shift: bool,
+   pub alt:   bool,
+}
+
+const fn press(key: &'static str, ctrl: bool, shift: bool, alt: bool) -> Press {
+   Press {
+      key,
+      ctrl,
+      shift,
+      alt,
+   }
 }
 
 const fn plain(key: &'static str) -> Press {
-   Press {
-      key,
-      ctrl: false,
-      alt: false,
-   }
+   press(key, false, false, false)
 }
 
 const fn alt(key: &'static str) -> Press {
-   Press {
-      key,
-      ctrl: false,
-      alt: true,
-   }
+   press(key, false, false, true)
+}
+
+const fn ctrl(key: &'static str) -> Press {
+   press(key, true, false, false)
 }
 
 const fn ctrl_alt(key: &'static str) -> Press {
-   Press {
-      key,
-      ctrl: true,
-      alt: true,
-   }
+   press(key, true, false, true)
 }
 
-/// What a key leaves behind: the mode, the prefix still pending, and the
-/// presses to send, in order.
+/// What a key leaves behind: the mode, the prefix still pending, the presses
+/// to send, in order, and whether to open the page of every binding.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Step {
    pub mode:    Mode,
    pub pending: Option<Prefix>,
    pub sends:   Vec<Press>,
+   pub help:    bool,
 }
 
 impl Step {
@@ -178,6 +245,17 @@ impl Step {
          mode: Mode::Normal,
          pending: None,
          sends,
+         help: false,
+      }
+   }
+
+   /// Sends `sends`, then lets the person type: the box they open has focus.
+   fn insert(sends: Vec<Press>) -> Self {
+      Self {
+         mode: Mode::Insert,
+         pending: None,
+         sends,
+         help: false,
       }
    }
 
@@ -186,6 +264,7 @@ impl Step {
          mode:    Mode::Normal,
          pending: Some(prefix),
          sends:   Vec::new(),
+         help:    false,
       }
    }
 }
@@ -202,35 +281,53 @@ pub const JUMP_PAGES: usize = 10;
 /// text there: Up opens the last message to edit it, Down, Home and End move
 /// the cursor. Page Up and Page Down are Phoenix's `SCROLL_UP` and
 /// `SCROLL_DOWN`, a page of the message list wherever focus is.
+///
+/// The other keys sent are Phoenix's defaults from its keyboard shortcuts
+/// list (Linux desktop build of 2026-11-23): `UNREAD_NEXT`/`_PREV`
+/// Alt+Shift+Down/Up, `MENTION_CHANNEL_NEXT`/`_PREV` Ctrl+Alt+Shift+Down/Up,
+/// `NAVIGATE_BACK`/`_FORWARD` Alt+Left/Right, `MARK_SERVER_READ` Shift+Escape,
+/// `TOGGLE_INBOX` Ctrl+I, `TOGGLE_CHANNEL_PINS` Ctrl+P, `UPLOAD_FILE`
+/// Ctrl+Shift+U, `FOCUS_SEARCH` Ctrl+F, `TOGGLE_MUTE` Ctrl+Shift+M,
+/// `TOGGLE_DEAFEN` Ctrl+Shift+D, `USER_SETTINGS` Ctrl+, and
+/// `TOGGLE_PREVIOUS_GUILD` Ctrl+Alt+Right. Disconnecting from voice has no
+/// default key, so `Space v x` does nothing yet.
 pub fn step(mode: Mode, pending: Option<Prefix>, key: Key) -> Step {
    if mode == Mode::Insert {
       return match key {
          Key::Escape => Step::normal(vec![plain("Escape")]),
-         _ => Step {
-            mode:    Mode::Insert,
-            pending: None,
-            sends:   Vec::new(),
-         },
+         _ => Step::insert(Vec::new()),
       };
    }
    match (pending, key) {
       (Some(Prefix::G), Key::G) => Step::normal(vec![plain("PageUp"); JUMP_PAGES]),
       (Some(Prefix::G), Key::T) => Step::normal(vec![ctrl_alt("Down")]),
       (Some(Prefix::G), Key::ShiftT) => Step::normal(vec![ctrl_alt("Up")]),
-      (Some(Prefix::Space), Key::Space) => Step {
-         mode:    Mode::Insert,
-         pending: None,
-         sends:   vec![Press {
-            key:  "K",
-            ctrl: true,
-            alt:  false,
-         }],
-      },
+      (Some(Prefix::Space), Key::Space) => Step::insert(vec![ctrl("K")]),
+      (Some(Prefix::Space), Key::R) => Step::normal(vec![press("Escape", false, true, false)]),
+      (Some(Prefix::Space), Key::I) => Step::normal(vec![ctrl("I")]),
+      (Some(Prefix::Space), Key::P) => Step::normal(vec![ctrl("P")]),
+      (Some(Prefix::Space), Key::A) => Step::normal(vec![press("U", true, true, false)]),
+      (Some(Prefix::Space), Key::Comma) => Step::normal(vec![ctrl(",")]),
+      (Some(Prefix::Space), Key::Backtick) => Step::normal(vec![ctrl_alt("Right")]),
+      (Some(Prefix::Space), Key::S) => Step::wait(Prefix::SpaceS),
+      (Some(Prefix::Space), Key::V) => Step::wait(Prefix::SpaceV),
+      (Some(Prefix::SpaceS), Key::S) => Step::insert(vec![ctrl("F")]),
+      (Some(Prefix::SpaceV), Key::M) => Step::normal(vec![press("M", true, true, false)]),
+      (Some(Prefix::SpaceV), Key::D) => Step::normal(vec![press("D", true, true, false)]),
+      (Some(Prefix::Next), Key::U) => Step::normal(vec![press("Down", false, true, true)]),
+      (Some(Prefix::Prev), Key::U) => Step::normal(vec![press("Up", false, true, true)]),
+      (Some(Prefix::Next), Key::M) => Step::normal(vec![press("Down", true, true, true)]),
+      (Some(Prefix::Prev), Key::M) => Step::normal(vec![press("Up", true, true, true)]),
       (Some(_), _) => Step::normal(Vec::new()),
-      (None, Key::I) => Step {
-         mode:    Mode::Insert,
-         pending: None,
-         sends:   Vec::new(),
+      (None, Key::I) => Step::insert(Vec::new()),
+      (None, Key::BracketRight) => Step::wait(Prefix::Next),
+      (None, Key::BracketLeft) => Step::wait(Prefix::Prev),
+      (None, Key::CtrlO) => Step::normal(vec![alt("Left")]),
+      (None, Key::CtrlI) => Step::normal(vec![alt("Right")]),
+      (None, Key::Slash) => Step::insert(vec![ctrl("F")]),
+      (None, Key::Question) => Step {
+         help: true,
+         ..Step::normal(Vec::new())
       },
       (None, Key::J) => Step::normal(vec![plain("PageDown")]),
       (None, Key::K) => Step::normal(vec![plain("PageUp")]),
@@ -242,9 +339,48 @@ pub fn step(mode: Mode, pending: Option<Prefix>, key: Key) -> Step {
       (None, Key::ShiftK) => Step::normal(vec![alt("Up")]),
       (None, Key::G) => Step::wait(Prefix::G),
       (None, Key::Space) => Step::wait(Prefix::Space),
-      (None, Key::T | Key::ShiftT | Key::Escape | Key::Unbound) => Step::normal(Vec::new()),
+      (
+         None,
+         Key::T
+         | Key::ShiftT
+         | Key::M
+         | Key::R
+         | Key::P
+         | Key::A
+         | Key::S
+         | Key::V
+         | Key::X
+         | Key::Comma
+         | Key::Backtick
+         | Key::Escape
+         | Key::Unbound,
+      ) => Step::normal(Vec::new()),
    }
 }
+
+/// Every binding in NORMAL, for the page `?` opens: its keys as typed, and
+/// what it does.
+pub const BINDINGS: &[(&str, &str)] = &[
+   ("i", "type (INSERT); Escape comes back"),
+   ("j / k", "scroll the messages down / up a page"),
+   ("d / u", "scroll the messages down / up a page"),
+   ("G / g g", "scroll 10 pages down / up"),
+   ("J / K", "next / previous channel"),
+   ("g t / g T", "next / previous server"),
+   ("] u / [ u", "next / previous unread channel"),
+   ("] m / [ m", "next / previous channel with a mention"),
+   ("Ctrl-i / Ctrl-o", "forward / back"),
+   ("Space Space", "quick switcher (then type)"),
+   ("/ or Space s s", "search (then type)"),
+   ("Space i", "inbox"),
+   ("Space p", "pins"),
+   ("Space a", "attach a file"),
+   ("Space r", "mark the server read"),
+   ("Space v m / Space v d", "mute / deafen"),
+   ("Space ,", "Discord settings"),
+   ("Space `", "between the last server and your DMs"),
+   ("?", "this page"),
+];
 
 /// The mode's block on the status bar, like Vim's mode line.
 pub const fn mode_label(mode: Mode) -> &'static str {
@@ -269,6 +405,10 @@ pub const fn pending_label(pending: Option<Prefix>) -> Option<&'static str> {
       None => None,
       Some(Prefix::G) => Some("g"),
       Some(Prefix::Space) => Some("Space"),
+      Some(Prefix::Next) => Some("]"),
+      Some(Prefix::Prev) => Some("["),
+      Some(Prefix::SpaceV) => Some("Space v"),
+      Some(Prefix::SpaceS) => Some("Space s"),
    }
 }
 
@@ -365,10 +505,130 @@ mod tests {
       assert_eq!(step.mode, Mode::Insert);
       assert_eq!(step.pending, None);
       assert_eq!(step.sends, vec![Press {
-         key:  "K",
-         ctrl: true,
-         alt:  false,
+         key:   "K",
+         ctrl:  true,
+         shift: false,
+         alt:   false,
       }]);
+   }
+
+   #[test]
+   fn brackets_go_to_unread_and_mentioned_channels() {
+      assert_eq!(run(&[Key::BracketRight]), Step::wait(Prefix::Next));
+      assert_eq!(run(&[Key::BracketLeft]), Step::wait(Prefix::Prev));
+      assert_eq!(
+         run(&[Key::BracketRight, Key::U]),
+         Step::normal(vec![press("Down", false, true, true)])
+      );
+      assert_eq!(
+         run(&[Key::BracketLeft, Key::U]),
+         Step::normal(vec![press("Up", false, true, true)])
+      );
+      assert_eq!(
+         run(&[Key::BracketRight, Key::M]),
+         Step::normal(vec![press("Down", true, true, true)])
+      );
+      assert_eq!(
+         run(&[Key::BracketLeft, Key::M]),
+         Step::normal(vec![press("Up", true, true, true)])
+      );
+      // Any other key clears the bracket.
+      assert_eq!(run(&[Key::BracketRight, Key::J]), Step::normal(Vec::new()));
+      assert_eq!(pending_label(Some(Prefix::Next)), Some("]"));
+      assert_eq!(pending_label(Some(Prefix::Prev)), Some("["));
+      assert_eq!(Key::BracketRight.shortcut(), ("]", false));
+      assert_eq!(Key::BracketLeft.shortcut(), ("[", false));
+   }
+
+   #[test]
+   fn ctrl_o_and_ctrl_i_go_back_and_forward() {
+      assert_eq!(run(&[Key::CtrlO]), Step::normal(vec![alt("Left")]));
+      assert_eq!(run(&[Key::CtrlI]), Step::normal(vec![alt("Right")]));
+      assert!(Key::CtrlO.ctrl() && Key::CtrlI.ctrl());
+      assert!(!Key::I.ctrl());
+      assert_eq!(Key::CtrlO.shortcut(), ("O", false));
+      assert_eq!(Key::CtrlI.shortcut(), ("I", false));
+      // Held with Ctrl, so plain o and i stay held as before.
+      assert!(unbound(Mode::Normal).contains(&("O", false)));
+      assert!(!unbound(Mode::Normal).contains(&("I", false)));
+      // INSERT holds neither.
+      assert!(!Key::held(Mode::Insert).contains(&Key::CtrlO));
+   }
+
+   #[test]
+   fn space_keys_open_discord_panels() {
+      assert_eq!(
+         run(&[Key::Space, Key::R]),
+         Step::normal(vec![press("Escape", false, true, false)])
+      );
+      assert_eq!(run(&[Key::Space, Key::I]), Step::normal(vec![ctrl("I")]));
+      assert_eq!(run(&[Key::Space, Key::P]), Step::normal(vec![ctrl("P")]));
+      assert_eq!(
+         run(&[Key::Space, Key::A]),
+         Step::normal(vec![press("U", true, true, false)])
+      );
+      assert_eq!(run(&[Key::Space, Key::Comma]), Step::normal(vec![ctrl(",")]));
+      assert_eq!(run(&[Key::Space, Key::Backtick]), Step::normal(vec![ctrl_alt("Right")]));
+      // Space i is the inbox, not INSERT.
+      assert_eq!(run(&[Key::Space, Key::I]).mode, Mode::Normal);
+   }
+
+   #[test]
+   fn slash_and_space_s_s_search_in_insert() {
+      assert_eq!(run(&[Key::Slash]), Step::insert(vec![ctrl("F")]));
+      assert_eq!(run(&[Key::Space, Key::S]), Step::wait(Prefix::SpaceS));
+      assert_eq!(run(&[Key::Space, Key::S, Key::S]), Step::insert(vec![ctrl("F")]));
+      assert_eq!(run(&[Key::Space, Key::S, Key::J]), Step::normal(Vec::new()));
+      assert_eq!(pending_label(Some(Prefix::SpaceS)), Some("Space s"));
+      assert_eq!(Key::Slash.shortcut(), ("/", false));
+   }
+
+   #[test]
+   fn space_v_mutes_and_deafens_and_x_waits() {
+      assert_eq!(run(&[Key::Space, Key::V]), Step::wait(Prefix::SpaceV));
+      assert_eq!(
+         run(&[Key::Space, Key::V, Key::M]),
+         Step::normal(vec![press("M", true, true, false)])
+      );
+      assert_eq!(
+         run(&[Key::Space, Key::V, Key::D]),
+         Step::normal(vec![press("D", true, true, false)])
+      );
+      // Phoenix has no default key to disconnect.
+      assert_eq!(run(&[Key::Space, Key::V, Key::X]), Step::normal(Vec::new()));
+      assert_eq!(pending_label(Some(Prefix::SpaceV)), Some("Space v"));
+   }
+
+   #[test]
+   fn question_mark_opens_the_bindings_page() {
+      let step = run(&[Key::Question]);
+      assert!(step.help);
+      assert!(step.sends.is_empty());
+      assert_eq!(step.mode, Mode::Normal);
+      assert_eq!(Key::Question.shortcut(), ("/", true));
+      assert!(!unbound(Mode::Normal).contains(&("/", true)));
+      assert!(!run(&[Key::G, Key::Question]).help);
+      assert!(!run(&[Key::Slash]).help);
+      for keys in ["] u / [ u", "] m / [ m", "Space i", "Space p", "?"] {
+         assert!(BINDINGS.iter().any(|(bound, _)| *bound == keys), "{keys:?}");
+      }
+   }
+
+   #[test]
+   fn new_keys_alone_do_nothing() {
+      for key in [
+         Key::M,
+         Key::R,
+         Key::P,
+         Key::A,
+         Key::S,
+         Key::V,
+         Key::X,
+         Key::Comma,
+         Key::Backtick,
+      ] {
+         assert_eq!(run(&[key]), Step::normal(Vec::new()), "{key:?}");
+      }
    }
 
    #[test]
@@ -426,9 +686,10 @@ mod tests {
             assert!(held.contains(&(name, shift)), "{name:?} shift {shift} not held");
          }
       }
-      for key in ["X", "Y", "Z", "1", "2", "3", ";"] {
+      for key in ["Y", "Z", "1", "2", "3", ";", "O"] {
          assert!(unbound.contains(&(key, false)), "{key:?}");
       }
+      assert!(!unbound.contains(&("X", false)));
       assert!(unbound.contains(&("X", true)));
       assert!(unbound.contains(&("1", true)));
       assert!(unbound.contains(&("Space", true)));
@@ -455,7 +716,7 @@ mod tests {
    #[test]
    fn held_keys_match_the_mode() {
       assert!(!Key::held(Mode::Normal).contains(&Key::Escape));
-      assert_eq!(Key::held(Mode::Normal).len(), 12);
+      assert_eq!(Key::held(Mode::Normal).len(), Key::ALL.len() - 1);
       assert_eq!(Key::held(Mode::Insert), &[Key::Escape]);
       for key in Key::ALL {
          assert_eq!(Key::from_tag(key.tag()), Some(key));
