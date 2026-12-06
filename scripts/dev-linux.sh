@@ -154,7 +154,8 @@ abcx, no message opened to edit. They show your chats, so delete them after.
 It also types xyz123; X ! in NORMAL into the empty message box and fails if the
 screen changes, then checks that i and text still type (the box is emptied after).
 It also checks that the status bar changes on i, Escape, a lone g and the key
-after it.
+after it, and that u and d page the messages (opening the next channel with J
+until one is long enough), saying for each whether the page jumped or glided.
 
 Needs sway, swaymsg, wtype, grim and jq, and Discord Phoenix logged in. Refuses
 to run while Discord Phoenix or another debug shell is already running.
@@ -319,6 +320,98 @@ check_screen_same() {
    check_fail "'$what' changed the screen"
 }
 
+# The message list's middle, clear of the sidebars, the header and the
+# message box with its blinking cursor.
+CHECK_LIST="340,90 560x480"
+
+# A checksum of the message list's middle now.
+check_list() {
+   grim -g "$CHECK_LIST" - 2>/dev/null | cksum | cut -d ' ' -f 1
+}
+
+# A page glide takes about 450 ms, some 17 grabs at grim's pace; a jump
+# changes the list once, plus up to 4 frames while an image fades in.
+CHECK_MOST_CHANGES=8
+
+# Sends the keys, then takes the list's checksum as fast as grim allows for
+# about a second, keeping the frames as jump-<what>-N.png. Sets CHANGES to
+# how often it changed: 0 when the list did not move.
+check_list_frames() {
+   what="$1"
+   shift
+   tag=$(printf '%s' "$what" | tr -c 'A-Za-z0-9' '_')
+   rm -f "$SHOT_DIR/jump-$tag"-*.png
+   before=$(check_list)
+   CHANGES=0
+   if ! check_keys "$@"; then
+      check_fail "wtype could not send '$what'"
+      return 1
+   fi
+   frames=""
+   n=0
+   end=$(($(date +%s%N) + 1200000000))
+   while [ "$(date +%s%N)" -lt "$end" ]; do
+      frame="$SHOT_DIR/jump-$tag-$(printf %03d "$((n + 1))").png"
+      # A failed grab is skipped, not counted as a frame.
+      grim -g "$CHECK_LIST" "$frame" 2>/dev/null || continue
+      n=$((n + 1))
+      frames="$frames $(cksum <"$frame" | cut -d ' ' -f 1)"
+   done
+   last=$before
+   for frame in $frames; do
+      if [ "$frame" != "$last" ]; then
+         CHANGES=$((CHANGES + 1))
+         last=$frame
+      fi
+   done
+   echo "   $n frames, $CHANGES changes"
+}
+
+# Says whether a page scroll jumped or glided, and warns when it did not
+# move the list (task B8). The first frames after a jump already show the list a
+# page on; a glide passes through frames between, each a change. Phoenix
+# glides for now, so a glide only warns; its frames stay in SHOT_DIR.
+check_list_jumps() {
+   what="$1"
+   shift
+   echo "-- $what"
+   check_list_frames "$what" "$@" || return 1
+   check_snap "$what"
+   tag=$(printf '%s' "$what" | tr -c 'A-Za-z0-9' '_')
+   if [ "$CHANGES" -eq 0 ]; then
+      # Warns for now: after a Page Down that finds the list at the bottom
+      # (G does ten), Phoenix's later Page Downs can do nothing (task B8).
+      echo "   WARN: '$what' did not scroll the messages"
+   elif [ "$CHANGES" -gt "$CHECK_MOST_CHANGES" ]; then
+      echo "   glided: the list changed $CHANGES times (jump-$tag-*.png in $SHOT_DIR)"
+   else
+      echo "   jumped"
+      rm -f "$SHOT_DIR/jump-$tag"-*.png
+   fi
+   check_alive "$what"
+}
+
+# Opens the next channel (J) until one is long enough that u scrolls it, at
+# most 6 tries, so u and d have pages to move. Returns 1 when none was.
+check_long_channel() {
+   for _ in 1 2 3 4 5 6; do
+      echo "-- u: is this channel longer than a page?"
+      check_list_frames "u probe" -k u || return 1
+      if [ "$CHANGES" -gt 0 ]; then
+         rm -f "$SHOT_DIR"/jump-u_probe-*.png
+         # Back to the newest message, so u has a page to go up. One d only:
+         # a Page Down that finds the list already at the bottom can leave
+         # later ones doing nothing.
+         check_step "d back to the newest" -k d || return 1
+         return 0
+      fi
+      check_step "J: try the next channel" -M shift -k j -m shift -s 1500 || return 1
+   done
+   rm -f "$SHOT_DIR"/jump-u_probe-*.png
+   check_fail "no channel of 6 was long enough to page with u and d"
+   return 1
+}
+
 vimcord_check_cleanup() {
    if [ -n "${DISCORD_PID:-}" ]; then
       kill "$DISCORD_PID" 2>/dev/null || true
@@ -440,6 +533,11 @@ EOF
    check_screen_changes "j" -k j -k j -k j || exit 1
    check_screen_changes "gg" -k g -k g || exit 1
    check_screen_changes "G" -M shift -k g -m shift || exit 1
+   # u pages up from the newest message, d back down.
+   if check_long_channel; then
+      check_list_jumps "u" -k u || exit 1
+      check_list_jumps "d" -k d || exit 1
+   fi
    check_title_changes "J" -M shift -k j -m shift || exit 1
    check_title_changes "K" -M shift -k k -m shift || exit 1
    check_title_changes "gt" -k g -k t || exit 1

@@ -44,6 +44,8 @@ this Discord build, vimcord works without it and logs `no status bar`.
 | `i` | nothing | enters INSERT |
 | `j` | Page Down | scrolls the messages down a page |
 | `k` | Page Up | scrolls the messages up a page |
+| `u` | Page Up | scrolls the messages up a page |
+| `d` | Page Down | scrolls the messages down a page |
 | `J` (Shift+j) | Alt+Down | next channel |
 | `K` (Shift+k) | Alt+Up | previous channel |
 | `g` `g` | Page Up, 10 times | scrolls 10 pages up, toward the oldest messages |
@@ -66,6 +68,13 @@ Ctrl+End move it too. Page Up and Page Down are Phoenix's own "scroll chat up / 
 keyboard shortcuts list names them `SCROLL_UP` and `SCROLL_DOWN`), which scroll the messages a
 page wherever focus is. Phoenix has no key for the top or bottom of the messages that leaves
 the message box alone, so `gg` and `G` page 10 times; press again to go further.
+
+`u` and `d` page like `k` and `j`, a page each. Phoenix has no half-page scroll, so there is
+no smaller step. Pages still glide for about half a second: Phoenix animates the page scroll
+unless Discord's Reduced Motion is on, and vimcord does not turn that account setting on. A
+switch that makes pages jump is planned (follow-up task F11a). `d` also clashes with the
+planned `dd` (delete message) from task F4: F4 has to bind delete to another key, as `d` now
+pages down.
 
 ### INSERT
 

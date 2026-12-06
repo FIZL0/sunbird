@@ -6,7 +6,7 @@ Start with `scripts/dev-linux.sh vimcord` (add `release` for a release build). I
 
 `scripts/dev-linux.sh vimcord-check [profile]` runs the keys of this checklist in live Discord Phoenix with nobody at the keyboard. It starts a headless sway with its own Wayland display. Nothing shows on your desktop and nothing reads your keyboard. It refuses to start while Discord Phoenix is already running, and it never closes yours.
 
-It opens your most recent channel with Ctrl+K and Return. With the message box focused, it types `i` `abc` Escape into it, then sends `gg`, `G`, `k`, `j`, then `i` `x` Escape, so the box should read `abcx`. Then `g` alone (pending) and `j` (clears it), and it empties the box with `i` Ctrl+A Backspace Escape. Nothing is sent: it never presses Return there. Then it sends `j`, `k`, `gg`, `G`, `J`, `K`, `gt`, `gT`, Space Space and Escape, and types `i` + text + Escape into the quick switcher. It fails on any `panicked` line in the log, or when Discord exits.
+It opens your most recent channel with Ctrl+K and Return. With the message box focused, it types `i` `abc` Escape into it, then sends `gg`, `G`, `k`, `j`, then `i` `x` Escape, so the box should read `abcx`. Then `g` alone (pending) and `j` (clears it), and it empties the box with `i` Ctrl+A Backspace Escape. Nothing is sent: it never presses Return there. Then it sends `j`, `k`, `gg` and `G`. Next it finds a channel long enough to page, opening the next channel with `J` if needed, sends `u` and `d`, and says for each whether the page jumped or glided; a `u` or `d` that does not move the list only warns for now (after `G`, Discord's Page Down can stop working: task B8). Then it sends `J`, `K`, `gt`, `gT`, Space Space and Escape, types `i` + text + Escape into the quick switcher, and sends `j` after Escape. It fails on any `panicked` line in the log, or when Discord exits.
 
 Where it can, it checks the effect. It reads the window title for `J`, `K`, `gt` and `gT`. It compares screenshots for `j`, `k`, `gg`, `G` and Space Space. A screenshot change is a weak sign: an animated avatar also changes the screen.
 
@@ -29,6 +29,7 @@ vimcord starts in NORMAL. `i` means you are about to type (INSERT), and Escape b
 - [ ] Type some text into the message box (`i`, text, Escape) and leave the cursor at its end. The steps below must leave the text and the cursor as they are.
 - [ ] Press `j` a few times in a channel. The message list scrolls down a page each time.
 - [ ] Press `k` a few times. The message list scrolls up a page each time. Your last message never opens to edit.
+- [ ] Press `d` a few times, then `u`. The message list moves down, then up, a page each time, like `j` and `k`. Note how the glide feels: pages still glide for about half a second.
 - [ ] Press `G`. The message list scrolls 10 pages down, toward the newest message.
 - [ ] Press `g` then `g`. The message list scrolls 10 pages up, toward the oldest loaded messages.
 - [ ] Press `i` and type `x`. It lands at the end of your text, so `gg` and `G` did not move the cursor. Empty the box and press Escape.

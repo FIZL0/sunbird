@@ -171,7 +171,7 @@ struct Vimcord;
 
 #[sunbird_sdk::plugin(
    grants: [],
-   description: "Vim keys for Discord: j/k to scroll, gg/G, J/K for channels, gt/gT for servers, Space Space for the quick switcher (Linux desktop)",
+   description: "Vim keys for Discord: j/k or u/d to page, gg/G, J/K for channels, gt/gT for servers, Space Space for the quick switcher (Linux desktop)",
    version: "0.1.0",
    author: "RyanAHayden",
    enabled: false,

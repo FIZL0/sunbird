@@ -26,6 +26,8 @@ pub enum Key {
    T,
    ShiftT,
    Space,
+   U,
+   D,
    Escape,
    /// Any other printable key, held in NORMAL only so it does not type into
    /// the message box. Not in [`Key::ALL`]: its shortcuts are
@@ -35,7 +37,7 @@ pub enum Key {
 
 impl Key {
    /// Every key, its tag being its index here.
-   pub const ALL: [Self; 11] = [
+   pub const ALL: [Self; 13] = [
       Self::I,
       Self::J,
       Self::K,
@@ -46,6 +48,8 @@ impl Key {
       Self::T,
       Self::ShiftT,
       Self::Space,
+      Self::U,
+      Self::D,
       Self::Escape,
    ];
 
@@ -53,8 +57,8 @@ impl Key {
    /// closes popups.
    pub fn held(mode: Mode) -> &'static [Self] {
       match mode {
-         Mode::Normal => &Self::ALL[..10],
-         Mode::Insert => &Self::ALL[10..],
+         Mode::Normal => &Self::ALL[..12],
+         Mode::Insert => &Self::ALL[12..],
       }
    }
 
@@ -86,6 +90,8 @@ impl Key {
          Self::T => ("T", false),
          Self::ShiftT => ("T", true),
          Self::Space => ("Space", false),
+         Self::U => ("U", false),
+         Self::D => ("D", false),
          Self::Escape => ("Escape", false),
          // Many keys, held through [`unbound`]; no one shortcut.
          Self::Unbound => ("", false),
@@ -228,6 +234,9 @@ pub fn step(mode: Mode, pending: Option<Prefix>, key: Key) -> Step {
       },
       (None, Key::J) => Step::normal(vec![plain("PageDown")]),
       (None, Key::K) => Step::normal(vec![plain("PageUp")]),
+      // As j and k: Phoenix has no half-page scroll, so a page each.
+      (None, Key::U) => Step::normal(vec![plain("PageUp")]),
+      (None, Key::D) => Step::normal(vec![plain("PageDown")]),
       (None, Key::ShiftG) => Step::normal(vec![plain("PageDown"); JUMP_PAGES]),
       (None, Key::ShiftJ) => Step::normal(vec![alt("Down")]),
       (None, Key::ShiftK) => Step::normal(vec![alt("Up")]),
@@ -331,6 +340,25 @@ mod tests {
    }
 
    #[test]
+   fn u_and_d_page_the_messages() {
+      assert_eq!(run(&[Key::U]), Step::normal(vec![plain("PageUp")]));
+      assert_eq!(run(&[Key::D]), Step::normal(vec![plain("PageDown")]));
+      assert_eq!(Key::U.shortcut(), ("U", false));
+      assert_eq!(Key::D.shortcut(), ("D", false));
+      assert!(Key::held(Mode::Normal).contains(&Key::U));
+      assert!(Key::held(Mode::Normal).contains(&Key::D));
+      assert!(!unbound(Mode::Normal).contains(&("U", false)));
+      assert!(!unbound(Mode::Normal).contains(&("D", false)));
+      // Shifted, they are still held and do nothing.
+      assert!(unbound(Mode::Normal).contains(&("D", true)));
+      // A pending prefix eats them, as any other key.
+      assert_eq!(run(&[Key::G, Key::D]), Step::normal(Vec::new()));
+      // INSERT types them.
+      assert!(!Key::held(Mode::Insert).contains(&Key::D));
+      assert_eq!(run(&[Key::I, Key::D]).sends, Vec::new());
+   }
+
+   #[test]
    fn space_space_opens_the_quick_switcher_in_insert() {
       assert_eq!(run(&[Key::Space]), Step::wait(Prefix::Space));
       let step = run(&[Key::Space, Key::Space]);
@@ -427,7 +455,7 @@ mod tests {
    #[test]
    fn held_keys_match_the_mode() {
       assert!(!Key::held(Mode::Normal).contains(&Key::Escape));
-      assert_eq!(Key::held(Mode::Normal).len(), 10);
+      assert_eq!(Key::held(Mode::Normal).len(), 12);
       assert_eq!(Key::held(Mode::Insert), &[Key::Escape]);
       for key in Key::ALL {
          assert_eq!(Key::from_tag(key.tag()), Some(key));
