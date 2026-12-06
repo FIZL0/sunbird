@@ -170,10 +170,11 @@ HELP
 # wtype gives each key it types the next keycode in a keymap of its own, but
 # vimcord matches evdev codes (the physical key). Releasing keys that are not
 # down first fills wtype's keymap so each key below lands on its US-layout
-# evdev code: Escape on 1, j on 36, Space on 57, Down on 108. sway drops
-# those releases. Modifiers and locks take F13-F29 in their slots so nothing
-# can latch. The keymap must reach Down: Discord reads the Up and Down that
-# vimcord sends through it.
+# evdev code: Escape on 1, j on 36, Space on 57, Down on 108, Page Down
+# (Next) on 109. sway drops those releases. Modifiers and locks take F13-F29
+# in their slots so nothing can latch. The keymap must reach Page Down:
+# Discord reads the keys vimcord sends through it, and a Page Down past its
+# end has no keysym, so j, d and G did nothing here (task B8).
 WTYPE_US="-p Escape -p 1 -p 2 -p 3 -p 4 -p 5 -p 6 -p 7 -p 8 -p 9 -p 0 -p minus
    -p equal -p BackSpace -p Tab -p q -p w -p e -p r -p t -p y -p u -p i -p o -p p
    -p bracketleft -p bracketright -p Return -p F13 -p a -p s -p d -p f -p g -p h
@@ -184,7 +185,7 @@ WTYPE_US="-p Escape -p 1 -p 2 -p 3 -p 4 -p 5 -p 6 -p 7 -p 8 -p 9 -p 0 -p minus
    -p KP_6 -p KP_Add -p KP_1 -p KP_2 -p KP_3 -p KP_0 -p KP_Decimal -p F20 -p F21
    -p less -p F11 -p F12 -p F22 -p F23 -p F24 -p F25 -p F26 -p F27 -p KP_Separator
    -p KP_Enter -p F28 -p KP_Divide -p Print -p F29 -p Linefeed -p Home -p Up
-   -p Prior -p Left -p Right -p End -p Down"
+   -p Prior -p Left -p Right -p End -p Down -p Next"
 
 # Sends wtype commands (e.g. -k j, or -M shift -k g -m shift) on US evdev codes.
 check_keys() {
@@ -406,10 +407,10 @@ check_list_frames() {
    echo "   $n frames, $CHANGES changes"
 }
 
-# Says whether a page scroll jumped or glided, and warns when it did not
-# move the list (task B8). The first frames after a jump already show the list a
-# page on; a glide passes through frames between, each a change. Phoenix
-# glides for now, so a glide only warns; its frames stay in SHOT_DIR.
+# Says whether a page scroll jumped or glided, and fails when it did not
+# move the list. The first frames after a jump already show the list a page
+# on; a glide passes through frames between, each a change. Phoenix glides
+# for now, so a glide only says so; its frames stay in SHOT_DIR.
 check_list_jumps() {
    what="$1"
    shift
@@ -418,9 +419,7 @@ check_list_jumps() {
    check_snap "$what"
    tag=$(printf '%s' "$what" | tr -c 'A-Za-z0-9' '_')
    if [ "$CHANGES" -eq 0 ]; then
-      # Warns for now: after a Page Down that finds the list at the bottom
-      # (G does ten), Phoenix's later Page Downs can do nothing (task B8).
-      echo "   WARN: '$what' did not scroll the messages"
+      check_fail "'$what' did not scroll the messages"
    elif [ "$CHANGES" -gt "$CHECK_MOST_CHANGES" ]; then
       echo "   glided: the list changed $CHANGES times (jump-$tag-*.png in $SHOT_DIR)"
    else
@@ -438,9 +437,6 @@ check_long_channel() {
       check_list_frames "u probe" -k u || return 1
       if [ "$CHANGES" -gt 0 ]; then
          rm -f "$SHOT_DIR"/jump-u_probe-*.png
-         # Back to the newest message, so u has a page to go up. One d only:
-         # a Page Down that finds the list already at the bottom can leave
-         # later ones doing nothing.
          check_step "d back to the newest" -k d || return 1
          return 0
       fi
@@ -572,10 +568,12 @@ EOF
    check_screen_changes "j" -k j -k j -k j || exit 1
    check_screen_changes "gg" -k g -k g || exit 1
    check_screen_changes "G" -M shift -k g -m shift || exit 1
-   # u pages up from the newest message, d back down.
+   # From the newest message (G pages down past it), u pages up and d back
+   # down: both must move the list.
    if check_long_channel; then
-      check_list_jumps "u" -k u || exit 1
-      check_list_jumps "d" -k d || exit 1
+      check_step "G: to the newest message" -M shift -k g -m shift || exit 1
+      check_list_jumps "u after G" -k u || exit 1
+      check_list_jumps "d after u" -k d || exit 1
    fi
    check_title_changes "J" -M shift -k j -m shift || exit 1
    check_title_changes "K" -M shift -k k -m shift || exit 1
@@ -589,10 +587,12 @@ EOF
    # The text goes into the quick switcher's search, never a message box.
    check_step "Ctrl+K, i hello Escape" -M ctrl -k k -m ctrl -s 800 \
       -k i -k h -k e -k l -k l -k o -s 300 -k Escape || exit 1
-   check_screen_changes "j after Escape" -k j -k j -k j || exit 1
    # The Escape above only emptied the quick switcher's search; this one
    # closes it.
    check_step "Escape closes the quick switcher" -k Escape || exit 1
+   # Back in NORMAL, k scrolls and types nothing. Not j: the channel opens at
+   # its newest message, where Page Down has nowhere to go.
+   check_screen_changes "k after Escape" -k k -k k -k k || exit 1
    # Discord's own panels. ]u needs an unread channel, which the account may
    # not have, so it only says what it saw. Mute, deafen, disconnect and
    # mark-read change the account and are never sent here.
