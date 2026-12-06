@@ -89,6 +89,29 @@ check_long_channel() {
    return 1
 }
 
+# Holding k must scroll on past the page one k press scrolls (task B12):
+# from the newest message, the list one k leaves is compared with the list
+# k held for 1.5 s leaves. Without key repeat both show the same page.
+check_hold_k() {
+   echo "-- k held for 1.5 s scrolls past one page"
+   check_step "G: to the newest message" -M shift -k g -m shift || return 1
+   newest=$(check_list)
+   check_step "k once" -k k || return 1
+   one=$(check_list)
+   check_step "G: back to the newest message" -M shift -k g -m shift || return 1
+   check_step "k held" -P k -s 1500 -p k || return 1
+   held=$(check_list)
+   if [ "$one" = "$newest" ]; then
+      check_fail "one k did not scroll the messages"
+   elif [ "$held" = "$one" ]; then
+      check_fail "k held scrolled only as far as one k"
+   elif [ "$held" = "$newest" ]; then
+      check_fail "k held did not scroll the messages"
+   else
+      echo "   held k scrolled past one page"
+   fi
+}
+
 check_scroll_steps() {
    # Starts at the newest message: k scrolls up first, j back down.
    check_screen_changes "k" -k k -k k -k k || exit 1
@@ -101,5 +124,7 @@ check_scroll_steps() {
       check_step "G: to the newest message" -M shift -k g -m shift || exit 1
       check_list_jumps "u after G" -k u || exit 1
       check_list_jumps "d after u" -k d || exit 1
+      check_hold_k || exit 1
+      check_step "G: to the newest message" -M shift -k g -m shift || exit 1
    fi
 }
