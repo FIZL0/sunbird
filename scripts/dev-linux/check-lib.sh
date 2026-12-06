@@ -1,0 +1,197 @@
+# shellcheck shell=sh
+# What vimcord-check's steps are written with: sending keys, screenshots and
+# effect checks. Sourced by vimcord-check.sh. The steps themselves are in the
+# check-<area>.sh files beside this one.
+
+# wtype gives each key it types the next keycode in a keymap of its own, but
+# vimcord matches evdev codes (the physical key). Releasing keys that are not
+# down first fills wtype's keymap so each key below lands on its US-layout
+# evdev code: Escape on 1, j on 36, Space on 57, Down on 108, Page Down
+# (Next) on 109. sway drops those releases. Modifiers and locks take F13-F29
+# in their slots so nothing can latch. The keymap must reach Page Down:
+# Discord reads the keys vimcord sends through it, and a Page Down past its
+# end has no keysym, so j, d and G did nothing here (task B8).
+WTYPE_US="-p Escape -p 1 -p 2 -p 3 -p 4 -p 5 -p 6 -p 7 -p 8 -p 9 -p 0 -p minus
+   -p equal -p BackSpace -p Tab -p q -p w -p e -p r -p t -p y -p u -p i -p o -p p
+   -p bracketleft -p bracketright -p Return -p F13 -p a -p s -p d -p f -p g -p h
+   -p j -p k -p l -p semicolon -p apostrophe -p grave -p F14 -p backslash -p z
+   -p x -p c -p v -p b -p n -p m -p comma -p period -p slash -p F15 -p KP_Multiply
+   -p F16 -p space -p F17 -p F1 -p F2 -p F3 -p F4 -p F5 -p F6 -p F7 -p F8 -p F9
+   -p F10 -p F18 -p F19 -p KP_7 -p KP_8 -p KP_9 -p KP_Subtract -p KP_4 -p KP_5
+   -p KP_6 -p KP_Add -p KP_1 -p KP_2 -p KP_3 -p KP_0 -p KP_Decimal -p F20 -p F21
+   -p less -p F11 -p F12 -p F22 -p F23 -p F24 -p F25 -p F26 -p F27 -p KP_Separator
+   -p KP_Enter -p F28 -p KP_Divide -p Print -p F29 -p Linefeed -p Home -p Up
+   -p Prior -p Left -p Right -p End -p Down -p Next"
+
+# Sends wtype commands (e.g. -k j, or -M shift -k g -m shift) on US evdev codes.
+check_keys() {
+   # shellcheck disable=SC2086 # WTYPE_US is a word list on purpose.
+   timeout 10 wtype $WTYPE_US -d 40 "$@"
+}
+
+# The focused window's title in the headless sway.
+check_title() {
+   swaymsg -t get_tree 2>/dev/null \
+      | jq -r '[.. | objects | select(.focused? == true) | .name // ""][0] // ""'
+}
+
+# A checksum of what the headless output shows now.
+check_shot() {
+   grim -o HEADLESS-1 - 2>/dev/null | cksum | cut -d ' ' -f 1
+}
+
+# Saves what the headless output shows after a step as NN-<what>.png in
+# SHOT_DIR, to look at afterwards: the status bar's mode, the message box.
+check_snap() {
+   SHOT_N=$((SHOT_N + 1))
+   name=$(printf '%02d-%s' "$SHOT_N" "$1" | tr -c 'A-Za-z0-9-' '_')
+   grim -o HEADLESS-1 "$SHOT_DIR/$name.png" 2>/dev/null || true
+}
+
+check_fail() {
+   echo "FAIL: $*" >&2
+   CHECK_FAILED=1
+}
+
+# Fails the check when the log has a panic or Discord is gone. Returns 1 then.
+check_alive() {
+   if grep -n 'panicked' "$LOG" >/dev/null 2>&1; then
+      check_fail "panic after '$1':"
+      grep -n 'panicked' "$LOG" | head -n 3 | cut -c 1-300 >&2
+      return 1
+   fi
+   if ! kill -0 "$DISCORD_PID" 2>/dev/null; then
+      check_fail "Discord exited after '$1' (log: $LOG)"
+      tail -n 20 "$LOG" >&2
+      return 1
+   fi
+}
+
+# Sends keys, waits for Discord to react, and checks it is still alive.
+# Usage: check_step <what> <wtype commands...>
+check_step() {
+   what="$1"
+   shift
+   echo "-- $what"
+   if ! check_keys "$@"; then
+      check_fail "wtype could not send '$what'"
+      return 1
+   fi
+   sleep 1.5
+   check_snap "$what"
+   check_alive "$what"
+}
+
+# Effect checks. A changed title or screen shows the key did something.
+# Titles name the person's channels and servers, so they are never printed.
+check_title_changes() {
+   what="$1"
+   shift
+   before=$(check_title)
+   check_step "$what" "$@" || return 1
+   after=$(check_title)
+   if [ "$before" = "$after" ]; then
+      check_fail "'$what' left the window title as it was"
+   else
+      echo "   title changed"
+   fi
+}
+
+# As check_title_changes, for a key whose effect depends on the account
+# (an unread channel to go to): says what it saw and never fails on it.
+check_title_note() {
+   what="$1"
+   shift
+   before=$(check_title)
+   check_step "$what" "$@" || return 1
+   if [ "$before" = "$(check_title)" ]; then
+      echo "   title unchanged (no unread channel?)"
+   else
+      echo "   title changed"
+   fi
+}
+
+# The headless output's size, which check_bar's strip follows.
+CHECK_W=1280
+CHECK_H=800
+
+# A checksum of the window's bottom 20 pixels, where vimcord's status bar lies.
+check_bar() {
+   # grim takes -o or -g, not both; HEADLESS-1 is the only output, at 0,0.
+   grim -g "0,$((CHECK_H - 20)) ${CHECK_W}x20" - 2>/dev/null | cksum | cut -d ' ' -f 1
+}
+
+check_bar_changes() {
+   what="$1"
+   shift
+   before=$(check_bar)
+   check_step "$what" "$@" || return 1
+   after=$(check_bar)
+   if [ "$before" = "$after" ]; then
+      check_fail "'$what' left the status bar as it was"
+   else
+      echo "   status bar changed"
+   fi
+}
+
+check_screen_changes() {
+   what="$1"
+   shift
+   before=$(check_shot)
+   check_step "$what" "$@" || return 1
+   after=$(check_shot)
+   if [ "$before" = "$after" ]; then
+      check_fail "'$what' changed nothing on screen"
+   else
+      echo "   screen changed"
+   fi
+}
+
+# Everything left of the member list and above the status bar: the member
+# list's activity timers tick every second, which no key causes.
+CHECK_MAIN="0,0 1010x780"
+
+# A checksum of the window without the member list and the status bar.
+check_main() {
+   grim -g "$CHECK_MAIN" - 2>/dev/null | cksum | cut -d ' ' -f 1
+}
+
+check_main_changes() {
+   what="$1"
+   shift
+   before=$(check_main)
+   check_step "$what" "$@" || return 1
+   if [ "$before" = "$(check_main)" ]; then
+      check_fail "'$what' changed nothing on screen"
+   else
+      echo "   screen changed"
+   fi
+}
+
+# Checksums of the window without the member list, one every 0.2 s for
+# 1.6 s, so a blinking cursor shows in both of its states.
+check_shots() {
+   for _ in 1 2 3 4 5 6 7 8; do
+      check_main
+      sleep 0.2
+   done
+}
+
+# Fails when the keys change what the screen shows: no checksum after them
+# matches one from before, blinking cursor or not.
+check_screen_same() {
+   what="$1"
+   shift
+   before=$(check_shots)
+   check_step "$what" "$@" || return 1
+   after=$(check_shots)
+   for shot in $after; do
+      case " $(echo $before) " in
+         *" $shot "*)
+            echo "   screen unchanged"
+            return 0
+            ;;
+      esac
+   done
+   check_fail "'$what' changed the screen"
+}

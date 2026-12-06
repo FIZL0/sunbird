@@ -1,0 +1,162 @@
+# shellcheck shell=sh
+# '../dev-linux.sh vimcord-check': vimcord in live Discord Phoenix in a
+# headless sway. This file sets that up and runs each area's steps in order;
+# check-lib.sh holds what the steps are written with. Sourced by dev-linux.sh.
+
+# shellcheck source=check-lib.sh
+. "$REPO/scripts/dev-linux/check-lib.sh"
+# shellcheck source=check-box.sh
+. "$REPO/scripts/dev-linux/check-box.sh"
+# shellcheck source=check-scroll.sh
+. "$REPO/scripts/dev-linux/check-scroll.sh"
+# shellcheck source=check-places.sh
+. "$REPO/scripts/dev-linux/check-places.sh"
+# shellcheck source=check-switcher.sh
+. "$REPO/scripts/dev-linux/check-switcher.sh"
+# shellcheck source=check-panels.sh
+. "$REPO/scripts/dev-linux/check-panels.sh"
+# shellcheck source=check-keys-page.sh
+. "$REPO/scripts/dev-linux/check-keys-page.sh"
+
+vimcord_check_usage() {
+   cat <<HELP
+Usage: $0 vimcord-check [profile]
+
+Tests vimcord in live Discord Phoenix with nobody at the keyboard. Starts a
+headless sway with its own WAYLAND_DISPLAY (never your desktop), runs
+'$0 vimcord [profile]' inside it, sends the keys from
+plugins/vimcord/FEEL.md with wtype, and fails on any 'panicked' line in the
+log or when Discord exits. It opens the most recent channel with Ctrl+K and
+Return first, and types INSERT text only into the quick switcher, so nothing
+is ever sent. Where it can, it checks the effect: the window title for J, K,
+gt and gT, a screenshot for j, k, G, gg and Space Space. Titles are never
+printed. It types abc into the message box (never sent, emptied after) to
+show NORMAL's keys leave the box alone, and saves a screenshot after each
+step in VIMCORD_CHECK_SHOTS (default: a new /tmp/vimcord-shots.* folder) to
+look at: the status bar's mode along the window's bottom, the box reading
+abcx, no message opened to edit. They show your chats, so delete them after.
+It also types xyz123; X ! in NORMAL into the empty message box and fails if the
+screen changes, then checks that i and text still type (the box is emptied after).
+It also checks that the status bar changes on i, Escape, a lone g and the key
+after it, and that u and d page the messages (opening the next channel with J
+until one is long enough), saying for each whether the page jumped or glided.
+Then Ctrl-o and Ctrl-i (the title changes), ]u and [u (says whether the title
+changed), and Space i, Space p and ? (the screen left of the member list
+changes), each closed with Escape. It never sends mute, deafen, disconnect or
+mark-read, which change the account.
+
+Needs sway, swaymsg, wtype, grim and jq, and Discord Phoenix logged in. Refuses
+to run while Discord Phoenix or another debug shell is already running.
+Log: SUNBIRD_LOG (default: /tmp/sunbird-vimcord-check.log).
+HELP
+}
+
+vimcord_check_cleanup() {
+   if [ -n "${DISCORD_PID:-}" ]; then
+      kill "$DISCORD_PID" 2>/dev/null || true
+      sleep 2
+   fi
+   [ -n "${HOLD_PID:-}" ] && kill "$HOLD_PID" 2>/dev/null
+   [ -n "${SWAY_PID:-}" ] && kill "$SWAY_PID" 2>/dev/null
+   [ -n "${CHECK_DIR:-}" ] && rm -f "$CHECK_DIR/config" "$CHECK_DIR/env" "$CHECK_DIR/sway.log"
+   [ -n "${CHECK_DIR:-}" ] && rmdir "$CHECK_DIR" 2>/dev/null
+   if [ "${SHOT_N:-0}" -gt 0 ]; then
+      echo "Screenshots: $SHOT_DIR (they show your chats: delete them once you have looked)"
+   fi
+   return 0
+}
+
+vimcord_check() {
+   case "${1:-}" in
+      -h|--help|help)
+         vimcord_check_usage
+         return
+         ;;
+   esac
+   for tool in sway swaymsg wtype grim jq; do
+      if ! command -v "$tool" >/dev/null 2>&1; then
+         echo "vimcord-check needs $tool" >&2
+         exit 1
+      fi
+   done
+   if pgrep -x discord-phoenix >/dev/null 2>&1 || api /health >/dev/null 2>&1; then
+      echo "Discord Phoenix is running; close it first (vimcord-check never closes yours)" >&2
+      exit 1
+   fi
+   LOG="${SUNBIRD_LOG:-/tmp/sunbird-vimcord-check.log}"
+   CHECK_FAILED=0
+   CHECK_DIR=$(mktemp -d "${TMPDIR:-/tmp}/vimcord-check.XXXXXX")
+   SHOT_DIR="${VIMCORD_CHECK_SHOTS:-}"
+   if [ -z "$SHOT_DIR" ]; then
+      SHOT_DIR=$(mktemp -d "${TMPDIR:-/tmp}/vimcord-shots.XXXXXX")
+   fi
+   mkdir -p "$SHOT_DIR"
+   SHOT_N=0
+   trap vimcord_check_cleanup EXIT
+   trap 'exit 1' INT TERM
+   cat >"$CHECK_DIR/config" <<EOF
+output HEADLESS-1 resolution ${CHECK_W}x${CHECK_H}
+exec sh -c 'printf "%s %s\\n" "\$WAYLAND_DISPLAY" "\$SWAYSOCK" >"$CHECK_DIR/env.part" && mv "$CHECK_DIR/env.part" "$CHECK_DIR/env"'
+EOF
+   # Headless and with no input devices: nothing here reaches the desktop.
+   env -u WAYLAND_DISPLAY -u DISPLAY -u SWAYSOCK WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 \
+      sway -c "$CHECK_DIR/config" >"$CHECK_DIR/sway.log" 2>&1 &
+   SWAY_PID=$!
+   deadline=$(($(date +%s) + 20))
+   while [ ! -s "$CHECK_DIR/env" ]; do
+      if [ "$(date +%s)" -ge "$deadline" ] || ! kill -0 "$SWAY_PID" 2>/dev/null; then
+         echo "Headless sway did not start:" >&2
+         cat "$CHECK_DIR/sway.log" >&2
+         exit 1
+      fi
+      sleep 0.2
+   done
+   read -r WAYLAND_DISPLAY SWAYSOCK <"$CHECK_DIR/env"
+   export WAYLAND_DISPLAY SWAYSOCK
+   echo "Headless sway on $WAYLAND_DISPLAY"
+   # A virtual keyboard held for the whole check, so the seat keeps one and
+   # Discord's wl_keyboard lives between the wtype runs.
+   # shellcheck disable=SC2086 # WTYPE_US is a word list on purpose.
+   timeout 3600 wtype $WTYPE_US -s 3600000 &
+   HOLD_PID=$!
+
+   SUNBIRD_NO_X11=1 vimcord "${1:-}"
+   if ! api /plugins 2>/dev/null | tr -d ' \n' | grep -q '"name":"vimcord","enabled":true'; then
+      echo "FAIL: vimcord is not on (log: $LOG)" >&2
+      exit 1
+   fi
+   # Discord's pid from its window: the AppImage hands Discord to init, so
+   # the launched pid is not Discord's.
+   deadline=$(($(date +%s) + 60))
+   DISCORD_PID=""
+   while [ -z "$DISCORD_PID" ]; do
+      if [ "$(date +%s)" -ge "$deadline" ]; then
+         echo "FAIL: no Discord window in the headless sway in 60 s (log: $LOG)" >&2
+         exit 1
+      fi
+      sleep 1
+      DISCORD_PID=$(swaymsg -t get_tree 2>/dev/null \
+         | jq -r '[.. | objects | select(.app_id? // "" | length > 0) | .pid][0] // ""')
+   done
+   # Let Discord load before the keys.
+   sleep "${VIMCORD_CHECK_SETTLE:-10}"
+   check_alive "start" || exit 1
+
+   # Ctrl+K and Return are not vimcord's: they open the most recent channel
+   # from the quick switcher, so J/K and j/k have a channel to act on.
+   check_title_changes "open a channel (Ctrl+K Return)" -M ctrl -k k -m ctrl -s 800 -k Return || exit 1
+   # The areas' steps, in this order: each starts where the one before left
+   # Discord.
+   check_box_steps
+   check_scroll_steps
+   check_places_steps
+   check_switcher_steps
+   check_panels_steps
+   check_keys_page_steps
+
+   if [ "$CHECK_FAILED" -ne 0 ]; then
+      echo "vimcord-check failed (log: $LOG)" >&2
+      exit 1
+   fi
+   echo "vimcord-check passed: no panic, every key had its effect"
+}

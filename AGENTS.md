@@ -21,7 +21,7 @@ Read this file before changing code. Every fact here cost someone hours to learn
 - This fork exists to build vimcord (Vim keys for Discord) on Phoenix desktop: a slim, upstreamable key API in the runtime, and vimcord as an ordinary plugin in `plugins/vimcord`. Keep runtime changes small and in Sunbird's style so they can go upstream as one PR.
 - Never open issues or PRs on `sunbird-tools/sunbird` (upstream); the person submits upstream PRs. Commits carry no Co-authored-by trailer.
 - Gate (agent-runner `[run] test`): `cargo test --locked --workspace`, then `cargo build --release --locked` inside `plugins/` (its own wasm workspace, nightly via `plugins/rust-toolchain.toml`). Quick subset: `cargo test -p phoenix-ui-desktop -p phoenix-runtime -p phoenix-runtime-desktop`.
-- Desktop runtime: `crates/runtime-desktop/src` (`shortcuts.rs`, `js/ui.rs`); plugin API types `crates/runtime/phoenix.d.ts`; wasm plugin interface `wit/*.wit`; Linux dev loop `scripts/dev-linux.sh`.
+- Desktop runtime: `crates/runtime-desktop/src` (`shortcuts.rs`, `js/ui.rs`); plugin API types `crates/runtime/phoenix.d.ts`; wasm plugin interface `wit/*.wit`; Linux dev loop `scripts/dev-linux.sh`; its vimcord and vimcord-check commands are in `scripts/dev-linux/`, with vimcord-check's steps in `check-<area>.sh` files there.
 - Windows-only code compiles only in CI's Windows job; keep `cfg` arms for Windows and macOS compiling.
 
 ## Layout

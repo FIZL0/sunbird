@@ -91,6 +91,8 @@
 !scripts/*.ps1
 !scripts/*.py
 !scripts/*.sh
+!scripts/dev-linux/
+!scripts/dev-linux/*.sh
 
 !web/
 !web/discord.json
