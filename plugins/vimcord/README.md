@@ -99,9 +99,10 @@ page wherever focus is. Phoenix has no key for the top or bottom of the messages
 the message box alone, so `gg` and `G` page 10 times; press again to go further.
 
 `u` and `d` page like `k` and `j`, a page each. Phoenix has no half-page scroll, so there is
-no smaller step. Pages still glide for about half a second: Phoenix animates the page scroll
-unless Discord's Reduced Motion is on, and vimcord does not turn that account setting on. A
-switch that makes pages jump is planned (follow-up task F11a). `d` also clashes with the
+no smaller step. Pages jump at once. On Linux, vimcord takes Sunbird's no-page-glide tweak when it starts, which
+skips Phoenix's page scroll animation for these keys only; Discord's Reduced Motion setting and
+other animations are not changed. On other platforms, or on a build where the tweak cannot be
+found, pages still glide for about half a second and vimcord works as before. `d` also clashes with the
 planned `dd` (delete message) from task F4: F4 has to bind delete to another key, as `d` now
 pages down.
 

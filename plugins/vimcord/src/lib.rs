@@ -25,6 +25,10 @@ use sunbird::plugin::{
       Level,
       write,
    },
+   tweaks::{
+      Held,
+      take,
+   },
    types::Place,
    ui::{
       Align,
@@ -43,7 +47,10 @@ use sunbird::plugin::{
       send_key,
    },
 };
-use sunbird_sdk::Slot;
+use sunbird_sdk::{
+   Slot,
+   Tweak,
+};
 
 // Vim keys for Discord, after ~/repos/vimcord's keymap and modes. The plugin
 // keeps the mode itself: it does not yet see where focus is, so `i` is how the
@@ -71,6 +78,8 @@ thread_local! {
    /// The shortcuts held for the current mode. Dropping one lets the key through.
    static HELD: RefCell<Vec<Mounted>> = const { RefCell::new(Vec::new()) };
    static STATUS: RefCell<Option<StatusBar>> = const { RefCell::new(None) };
+   /// Page Up and Page Down jumping in place of a glide, while held.
+   static NO_GLIDE: RefCell<Option<Held>> = const { RefCell::new(None) };
    /// What the status bar's right end shows now.
    static PLACE: RefCell<String> = const { RefCell::new(String::new()) };
    /// The bindings page while it is open.
@@ -267,6 +276,12 @@ impl Plugin for Vimcord {
       PENDING.set(None);
       hold(Mode::Normal);
       show_status();
+      // j/k/u/d/gg/G send Page Up and Page Down, which glide for about half a
+      // second unless this is held. Without it vimcord still pages.
+      match take(Tweak::NoPageGlide.name()) {
+         Ok(held) => NO_GLIDE.set(Some(held)),
+         Err(err) => write(Level::Info, &format!("pages glide on this build: {}", err.name())),
+      }
       if STATUS.with_borrow(Option::is_some) {
          defer(STATUS_TAG + 4, 0);
       }

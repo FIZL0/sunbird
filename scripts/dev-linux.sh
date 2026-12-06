@@ -155,7 +155,7 @@ It also types xyz123; X ! in NORMAL into the empty message box and fails if the
 screen changes, then checks that i and text still type (the box is emptied after).
 It also checks that the status bar changes on i, Escape, a lone g and the key
 after it, and that u and d page the messages (opening the next channel with J
-until one is long enough), saying for each whether the page jumped or glided.
+until one is long enough), and fails when a page glides in place of a jump.
 Then Ctrl-o and Ctrl-i (the title changes), ]u and [u (says whether the title
 changed), and Space i, Space p and ? (the screen left of the member list
 changes), each closed with Escape. It never sends mute, deafen, disconnect or
@@ -407,10 +407,11 @@ check_list_frames() {
    echo "   $n frames, $CHANGES changes"
 }
 
-# Says whether a page scroll jumped or glided, and fails when it did not
-# move the list. The first frames after a jump already show the list a page
-# on; a glide passes through frames between, each a change. Phoenix glides
-# for now, so a glide only says so; its frames stay in SHOT_DIR.
+# Says whether a page scroll jumped or glided, and fails when it glided or
+# did not move the list. The first frames after a jump already show the list
+# a page on; a glide passes through frames between, each a change. vimcord
+# holds the no-page-glide tweak, so pages must jump; a glide's frames stay in
+# SHOT_DIR.
 check_list_jumps() {
    what="$1"
    shift
@@ -421,7 +422,7 @@ check_list_jumps() {
    if [ "$CHANGES" -eq 0 ]; then
       check_fail "'$what' did not scroll the messages"
    elif [ "$CHANGES" -gt "$CHECK_MOST_CHANGES" ]; then
-      echo "   glided: the list changed $CHANGES times (jump-$tag-*.png in $SHOT_DIR)"
+      check_fail "'$what' glided: the list changed $CHANGES times (jump-$tag-*.png in $SHOT_DIR)"
    else
       echo "   jumped"
       rm -f "$SHOT_DIR/jump-$tag"-*.png
