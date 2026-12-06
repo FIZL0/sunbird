@@ -3,11 +3,17 @@
 # Sourced by vimcord-check.sh.
 
 # Whether the open place has a message box: i and q must change the box's
-# area (task B14: an announcements channel has a Follow bar there, where
-# typing changes nothing). The q is never sent and is deleted after.
+# area, and deleting the q must bring it back (task B14: an announcements
+# channel has a Follow bar there, where typing changes nothing). An area
+# that changes by itself (more than a blinking cursor's two looks) is no
+# box. The q is never sent and is deleted after.
 check_box_probe() {
    echo "-- i q: does this place have a message box?"
    before=$(check_box_shots)
+   if [ "$(echo "$before" | sort -u | wc -l)" -gt 2 ]; then
+      echo "   the box's area changes by itself"
+      return 1
+   fi
    if ! check_keys -k i -k q -s 300; then
       check_fail "wtype could not send 'i q'"
       return 2
@@ -17,7 +23,8 @@ check_box_probe() {
    check_keys -M ctrl -k a -m ctrl -k BackSpace -s 300 -k Escape || return 2
    sleep 1
    check_alive "i q" || return 2
-   ! check_shots_meet "$before" "$after"
+   check_shots_meet "$before" "$after" && return 1
+   check_shots_meet "$before" "$(check_box_shots)"
 }
 
 # Leaves Discord in a place with a message box: the open channel, else your
@@ -37,7 +44,10 @@ check_box_place() {
             ;;
          2) return 1 ;;
       esac
-      if [ "$try" -eq 1 ]; then
+      # No move after the last probe: nothing would look at that place.
+      if [ "$try" -eq 10 ]; then
+         break
+      elif [ "$try" -eq 1 ]; then
          echo "   no message box; trying your DMs"
          check_step "Space \`: to your DMs" -k space -k grave -s 1500 || return 1
       else
@@ -56,10 +66,14 @@ CHECK_BANDS_W=560
 CHECK_BANDS_H=480
 CHECK_BAND=40
 
-# One line: a checksum per band of the list's middle now.
+# One line: a checksum per band of the list's middle now, or "no-grab" when
+# grim could not take it.
 check_band_sums() {
    grab="$SHOT_DIR/bands.ppm"
-   grim -t ppm -g "$CHECK_BANDS_AT ${CHECK_BANDS_W}x$CHECK_BANDS_H" "$grab" 2>/dev/null || return 0
+   if ! grim -t ppm -g "$CHECK_BANDS_AT ${CHECK_BANDS_W}x$CHECK_BANDS_H" "$grab" 2>/dev/null; then
+      echo "no-grab"
+      return 0
+   fi
    row=$((CHECK_BANDS_W * 3))
    # The pixels end the file; what comes before them is the PPM header.
    head_len=$(($(wc -c <"$grab") - row * CHECK_BANDS_H))
@@ -88,7 +102,18 @@ check_list_put() {
       sleep 0.2
    done
    check_step "$what" "$@" || return 1
-   after=$(check_band_sums)
+   after=""
+   for _ in 1 2 3 4 5 6 7 8; do
+      after="$after$(check_band_sums)
+"
+      sleep 0.2
+   done
+   case "$before$after" in
+      *no-grab*)
+         check_fail "'$what': grim could not take the message list"
+         return 0
+         ;;
+   esac
    first=$(echo "$before" | head -n 1)
    bands=$((CHECK_BANDS_H / CHECK_BAND))
    still=0
@@ -97,9 +122,12 @@ check_list_put() {
    while [ "$band" -le "$bands" ]; do
       sum=$(echo "$first" | cut -d ' ' -f $((band + 1)))
       kinds=$(echo "$before" | grep -v '^$' | cut -d ' ' -f $((band + 1)) | sort -u | wc -l)
-      if [ "$kinds" -eq 1 ]; then
+      # A band counts only when it holds still both before and after the
+      # keys: one that starts moving later animates too slowly to tell.
+      later=$(echo "$after" | grep -v '^$' | cut -d ' ' -f $((band + 1)) | sort -u)
+      if [ "$kinds" -eq 1 ] && [ "$(echo "$later" | wc -l)" -eq 1 ]; then
          still=$((still + 1))
-         if [ "$(echo "$after" | cut -d ' ' -f $((band + 1)))" != "$sum" ]; then
+         if [ "$later" != "$sum" ]; then
             moved=$((moved + 1))
          fi
       fi
