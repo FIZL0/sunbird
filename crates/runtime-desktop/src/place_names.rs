@@ -103,28 +103,9 @@ fn read(database: &Path, selected: &Selected) -> HereNames {
    HereNames { channel, guild }
 }
 
-/// The channel open now. The store reads only what Phoenix has checkpointed,
-/// up to a minute behind, so the row comes from the write-ahead log when it
-/// is there.
+/// The channel open now.
 fn selected(database: &Path) -> Option<Selected> {
-   let root = store::query(
-      database,
-      "SELECT rootpage FROM sqlite_master WHERE name = 'meta'",
-      &[],
-   )
-   .ok()
-   .and_then(|rows| {
-      match rows.first("rootpage") {
-         Some(Cell::Integer(root)) => u32::try_from(*root).ok(),
-         _ => None,
-      }
-   });
-   if let Some(raw) = root.and_then(|root| wal_meta::row(database, root, "selected"))
-      && let Ok(selected) = serde_json::from_slice(&raw)
-   {
-      return Some(selected);
-   }
-   serde_json::from_str(&store::meta(database, "selected").ok()??).ok()
+   serde_json::from_str(&meta(database, "selected")?).ok()
 }
 
 /// The names of the channel open now and of its server.
@@ -152,9 +133,107 @@ pub fn here_names() -> HereNames {
    names
 }
 
+/// A `meta` row as Phoenix last committed it. The store reads only what
+/// Phoenix has checkpointed, up to a minute behind, so the row comes from the
+/// write-ahead log when it is there, else from the store.
+pub fn meta(database: &Path, key: &str) -> Option<String> {
+   meta_from(database, meta_root(database), key, || {
+      store::meta(database, key).ok().flatten()
+   })
+}
+
+/// `meta`'s root page in `sqlite_master`, which never moves.
+fn meta_root(database: &Path) -> Option<u32> {
+   let rows = store::query(
+      database,
+      "SELECT rootpage FROM sqlite_master WHERE name = 'meta'",
+      &[],
+   )
+   .ok()?;
+   match rows.first("rootpage") {
+      Some(Cell::Integer(root)) => u32::try_from(*root).ok(),
+      _ => None,
+   }
+}
+
+fn meta_from(
+   database: &Path,
+   root: Option<u32>,
+   key: &str,
+   store: impl FnOnce() -> Option<String>,
+) -> Option<String> {
+   root
+      .and_then(|root| wal_meta::row(database, root, key))
+      .and_then(|raw| String::from_utf8(raw).ok())
+      .or_else(store)
+}
+
 #[cfg(test)]
 mod tests {
-   use super::key;
+   use rusqlite::{
+      Connection,
+      OpenFlags,
+   };
+
+   use super::{
+      key,
+      meta_from,
+   };
+
+   /// The open channel's id agrees with Phoenix's newest commit, not the last
+   /// checkpoint the immutable store sees.
+   #[test]
+   fn selected_follows_the_log() {
+      let dir = std::env::temp_dir().join(format!("phoenix-place-meta-{}", std::process::id()));
+      let _ = std::fs::remove_dir_all(&dir);
+      std::fs::create_dir_all(&dir).unwrap();
+      let path = dir.join("cache.sqlite");
+      let conn = Connection::open(&path).unwrap();
+      conn
+         .execute_batch(
+            "PRAGMA journal_mode = WAL; PRAGMA wal_autocheckpoint = 0;
+             CREATE TABLE meta (k TEXT PRIMARY KEY NOT NULL, v BLOB NOT NULL) WITHOUT ROWID;",
+         )
+         .unwrap();
+      let put = |value: &[u8]| {
+         conn
+            .execute("INSERT OR REPLACE INTO meta (k, v) VALUES ('selected', ?1)", [value])
+            .unwrap();
+      };
+      put(br#"{"channel_id":"1"}"#);
+      conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);").unwrap();
+      let root: u32 = conn
+         .query_row("SELECT rootpage FROM sqlite_master WHERE name = 'meta'", [], |row| {
+            row.get(0)
+         })
+         .unwrap();
+      // J: Phoenix commits the new channel to the log only.
+      put(br#"{"channel_id":"2"}"#);
+      // What the store reads on Linux: the file alone, opened immutable.
+      let immutable = || {
+         let uri = format!("file:{}?immutable=1", path.display());
+         let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_URI;
+         Connection::open_with_flags(&uri, flags)
+            .unwrap()
+            .query_row("SELECT CAST(v AS TEXT) FROM meta WHERE k = 'selected'", [], |row| {
+               row.get::<_, String>(0)
+            })
+            .ok()
+      };
+      assert_eq!(immutable().as_deref(), Some(r#"{"channel_id":"1"}"#), "the store lags");
+      assert_eq!(
+         meta_from(&path, Some(root), "selected", immutable).as_deref(),
+         Some(r#"{"channel_id":"2"}"#),
+      );
+      // No root, or a row the log lacks: the store's answer.
+      assert_eq!(
+         meta_from(&path, None, "selected", immutable).as_deref(),
+         Some(r#"{"channel_id":"1"}"#),
+      );
+      assert_eq!(meta_from(&path, Some(root), "me", || Some("x".into())).as_deref(), Some("x"));
+      drop(conn);
+      std::fs::remove_dir_all(&dir).unwrap();
+   }
 
    #[test]
    fn ids_pad_to_row_keys() {

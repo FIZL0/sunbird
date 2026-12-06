@@ -985,7 +985,8 @@ impl Platform for Desktop {
       else {
          return Here::default();
       };
-      let meta = |key| store::meta(&database, key).ok().flatten();
+      // Through the write-ahead log, as the names are, so ids and names agree.
+      let meta = |key| place_names::meta(&database, key);
       Here {
          channel: meta("selected")
             .and_then(|raw| serde_json::from_str::<Selected>(&raw).ok())
