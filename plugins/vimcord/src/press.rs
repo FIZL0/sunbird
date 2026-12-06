@@ -33,6 +33,9 @@ use crate::{
 thread_local! {
    static MODE: Cell<Mode> = const { Cell::new(Mode::Normal) };
    static PENDING: Cell<Option<Prefix>> = const { Cell::new(None) };
+   /// In INSERT, whether vimcord opened what the person types into, so
+   /// Escape goes on to Discord to close it.
+   static OPENED: Cell<bool> = const { Cell::new(false) };
    /// The shortcuts held for the current mode. Dropping one lets the key through.
    static HELD: RefCell<Vec<Mounted>> = const { RefCell::new(Vec::new()) };
 }
@@ -45,6 +48,7 @@ pub fn mode() -> Mode {
 /// Starts over in NORMAL with no pending keys.
 pub fn start() {
    PENDING.set(None);
+   OPENED.set(false);
    hold(Mode::Normal);
 }
 
@@ -97,8 +101,9 @@ fn hold(mode: Mode) {
 /// keys.
 pub fn press(key: Key) {
    let mode = MODE.get();
-   let next = step(mode, PENDING.get(), key);
+   let next = step(mode, PENDING.get(), OPENED.get(), key);
    PENDING.set(next.pending);
+   OPENED.set(next.opened);
    if next.mode != mode {
       hold(next.mode);
    }

@@ -12,8 +12,11 @@ The plugin ships disabled and unlisted. Enable it in the plugin settings.
   drops it, so nothing typed in NORMAL reaches the message box. Escape is not held, so it
   still closes popups. Enter, Tab, the arrows and Ctrl or Alt chords still pass through,
   except Ctrl+o and Ctrl+i, which NORMAL holds.
-- **INSERT**: only Escape is held, so you can type. Escape sends Escape to Discord and
-  returns to NORMAL.
+- **INSERT**: only Escape is held, so you can type. After `i`, Escape only returns to
+  NORMAL and is not sent to Discord, so the draft, a reply and your place in the messages
+  stay. Discord's own Escape marks the channel read and jumps the messages to the newest one.
+  After Space Space, `/` or Space `s` `s`, Escape is sent, so it closes the quick switcher or
+  search that vimcord opened.
 
 The plugin does not see where focus is, so press `i` before you type. If Escape cannot be
 held, INSERT falls back to NORMAL, so you are never locked out of the keyboard.
@@ -110,7 +113,9 @@ pages down.
 
 | Keys | Sends to Discord | Does |
 | --- | --- | --- |
-| `Escape` | Escape | returns to NORMAL |
+| `Escape` | Escape only after Space Space, `/` or Space `s` `s`; nothing after `i` | returns to NORMAL |
+
+A second Escape, in NORMAL, is not held, so it reaches Discord as before.
 
 Every other key reaches Discord as typed.
 

@@ -25,4 +25,9 @@ check_box_steps() {
       -k semicolon -M shift -k x -k 1 -m shift || exit 1
    check_screen_changes "i def: INSERT still types" -k i -k d -k e -k f || exit 1
    check_step "empty the message box again" -M ctrl -k a -m ctrl -k BackSpace -s 300 -k Escape || exit 1
+   # Escape after i only comes back to NORMAL: Discord's own Escape would
+   # jump the scrolled-up message list back to the newest message.
+   check_step "k: scroll the messages up a page" -k k || exit 1
+   check_screen_same "i Escape after k: the message list stays put" -k i -s 300 -k Escape || exit 1
+   check_step "j: back down a page" -k j || exit 1
 }
