@@ -73,7 +73,18 @@ check_list_jumps() {
       if check_list_still "after '$paged'"; then
          check_fail "'$paged' glided: the list changed $moved times ($frames_of in $SHOT_DIR)"
       else
-         check_fail "'$paged' changed the list $moved times, but the list also moves with no key pressed, so a glide cannot be told from an animation ($frames_of in $SHOT_DIR)"
+         # Task B16: the page the keys land on animates (a GIF). Go back,
+         # send the keys again and count only the bands that hold still.
+         case "$*" in
+            "-k u") back="-M shift -k g -m shift" ;;
+            "-k d") back="-k u" ;;
+            *) back="" ;;
+         esac
+         if [ -n "$back" ]; then
+            check_list_jumps_past_animation "$paged" "$back" "$@"
+         else
+            check_fail "'$paged' changed the list $moved times, but the list also moves with no key pressed, so a glide cannot be told from an animation ($frames_of in $SHOT_DIR)"
+         fi
       fi
       what=$paged
    else
@@ -92,6 +103,135 @@ check_list_still() {
    check_list_frames "still" || return 1
    rm -f "$SHOT_DIR"/jump-still-*.png
    [ "$CHANGES" -le 1 ]
+}
+
+# The list's middle cut into bands this many px high, to leave out the parts
+# of a page that animate by themselves (task B16).
+CHECK_LIST_BAND=40
+
+# One line: a checksum per band of a PPM grab of CHECK_LIST.
+check_list_bands_of() {
+   b_size=${CHECK_LIST#* }
+   b_w=${b_size%x*}
+   b_h=${b_size#*x}
+   b_row=$((b_w * 3))
+   # The pixels end the file; what comes before them is the PPM header.
+   b_head=$(($(wc -c <"$1") - b_row * b_h))
+   b_sums=""
+   b_n=0
+   while [ "$b_n" -lt $((b_h / CHECK_LIST_BAND)) ]; do
+      b_sum=$(tail -c +$((b_head + 1 + b_n * CHECK_LIST_BAND * b_row)) "$1" \
+         | head -c $((CHECK_LIST_BAND * b_row)) | cksum | cut -d ' ' -f 1)
+      b_sums="$b_sums $b_sum"
+      b_n=$((b_n + 1))
+   done
+   echo "$b_sums"
+}
+
+# Prints how often the bands named in $1 (numbers from 1, top first, space
+# separated) change from each PPM grab to the next, the first grab being the
+# list before the keys.
+check_list_band_changes() {
+   c_bands="$1"
+   shift
+   c_last=""
+   c_changes=0
+   for c_file in "$@"; do
+      c_all=$(check_list_bands_of "$c_file")
+      c_kept=""
+      for c_band in $c_bands; do
+         c_kept="$c_kept $(echo "$c_all" | cut -d ' ' -f $((c_band + 1)))"
+      done
+      if [ -n "$c_last" ] && [ "$c_kept" != "$c_last" ]; then
+         c_changes=$((c_changes + 1))
+      fi
+      c_last=$c_kept
+   done
+   echo "$c_changes"
+}
+
+# Watches the list with no key pressed, 8 grabs over about 1.2 s, and sets
+# CHECK_STILL_BANDS to the bands that held still in all of them. Returns 1
+# when none did or grim could not take the list.
+check_list_still_bands() {
+   s_dir="$SHOT_DIR/still-bands"
+   mkdir -p "$s_dir"
+   s_grabs=""
+   for s_n in 1 2 3 4 5 6 7 8; do
+      if ! grim -t ppm -g "$CHECK_LIST" "$s_dir/$s_n.ppm" 2>/dev/null; then
+         rm -f "$s_dir"/*.ppm
+         rmdir "$s_dir"
+         check_fail "grim could not take the message list"
+         return 1
+      fi
+      s_grabs="$s_grabs $s_dir/$s_n.ppm"
+      sleep 0.15
+   done
+   s_size=${CHECK_LIST##*x}
+   s_bands=$((s_size / CHECK_LIST_BAND))
+   CHECK_STILL_BANDS=""
+   s_band=1
+   while [ "$s_band" -le "$s_bands" ]; do
+      # shellcheck disable=SC2086 # s_grabs is a word list on purpose.
+      if [ "$(check_list_band_changes "$s_band" $s_grabs)" -eq 0 ]; then
+         CHECK_STILL_BANDS="$CHECK_STILL_BANDS $s_band"
+      fi
+      s_band=$((s_band + 1))
+   done
+   rm -f "$s_dir"/*.ppm
+   rmdir "$s_dir"
+   echo "   bands that hold still:${CHECK_STILL_BANDS:- none} (of $s_bands)"
+   [ -n "$CHECK_STILL_BANDS" ]
+}
+
+# For a page that animates by itself where the keys land (task B16: a GIF on
+# the page above the newest): finds the bands of that page that hold still,
+# goes back with the keys in $2, sends the keys again and counts how often
+# only those bands change: a glide moves them every frame, a jump once (plus
+# an image fading in). Its frames stay in SHOT_DIR as jump-<what>-N.ppm when
+# it fails.
+check_list_jumps_past_animation() {
+   a_what="$1"
+   a_back="$2"
+   shift 2
+   a_tag=$(printf '%s' "$a_what" | tr -c 'A-Za-z0-9' '_')
+   echo "-- '$a_what' lands on a page that animates: count only the bands that hold still"
+   if ! check_list_still_bands; then
+      check_fail "'$a_what': every part of the page it lands on moves with no key pressed, so a glide cannot be told from an animation (jump-$a_tag-*.png in $SHOT_DIR)"
+      return 0
+   fi
+   a_bands=$CHECK_STILL_BANDS
+   # shellcheck disable=SC2086 # a_back is a word list on purpose.
+   check_step "back before '$a_what'" $a_back || return 1
+   rm -f "$SHOT_DIR/jump-$a_tag"-*.ppm
+   a_frames="$SHOT_DIR/jump-$a_tag-000.ppm"
+   if ! grim -t ppm -g "$CHECK_LIST" "$a_frames" 2>/dev/null; then
+      check_fail "grim could not take the message list"
+      return 0
+   fi
+   if ! check_keys "$@"; then
+      check_fail "wtype could not send '$a_what'"
+      return 1
+   fi
+   a_n=0
+   a_end=$(($(date +%s%N) + 1200000000))
+   while [ "$(date +%s%N)" -lt "$a_end" ]; do
+      a_frame="$SHOT_DIR/jump-$a_tag-$(printf %03d "$((a_n + 1))").ppm"
+      grim -t ppm -g "$CHECK_LIST" "$a_frame" 2>/dev/null || continue
+      a_n=$((a_n + 1))
+      a_frames="$a_frames $a_frame"
+   done
+   # shellcheck disable=SC2086 # a_frames is a word list on purpose.
+   a_changes=$(check_list_band_changes "$a_bands" $a_frames)
+   echo "   $a_n frames, $a_changes changes in the bands that hold still"
+   if [ "$a_changes" -eq 0 ]; then
+      check_fail "'$a_what' did not scroll the messages (the bands that hold still did not change; jump-$a_tag-*.ppm in $SHOT_DIR)"
+   elif [ "$a_changes" -gt "$CHECK_MOST_CHANGES" ]; then
+      check_fail "'$a_what' glided: the bands that hold still changed $a_changes times (jump-$a_tag-*.ppm in $SHOT_DIR)"
+   else
+      echo "   jumped"
+      rm -f "$SHOT_DIR/jump-$a_tag"-*.ppm "$SHOT_DIR/jump-$a_tag"-*.png
+   fi
 }
 
 # Opens the next channel (J) until one is long enough that u scrolls it and
