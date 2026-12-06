@@ -39,7 +39,7 @@ It also types xyz123; X ! in NORMAL into the empty message box and fails if the
 screen changes, then checks that i and text still type (the box is emptied after).
 It also checks that the status bar changes on i, Escape, a lone g and the key
 after it, and that u and d page the messages (opening the next channel with J
-until one is long enough), saying for each whether the page jumped or glided.
+until one is long enough), and fails when either page glides instead of jumping.
 Then Ctrl-o and Ctrl-i (the title changes), ]u and [u (says whether the title
 changed), and Space i, Space p and ? (the screen left of the member list
 changes), each closed with Escape. It never sends mute, deafen, disconnect or

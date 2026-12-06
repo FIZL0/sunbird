@@ -3,9 +3,27 @@ mod keymap;
 mod press;
 mod status;
 
+use std::cell::RefCell;
+
 use exports::sunbird::plugin::ui_handler::Event;
 use keymap::Key;
-use sunbird::plugin::types::Place;
+use sunbird::plugin::{
+   log::{
+      Level,
+      write,
+   },
+   tweaks::{
+      Held,
+      take,
+   },
+   types::Place,
+};
+use sunbird_sdk::Tweak;
+
+thread_local! {
+   // The no-page-glide tweak, held while vimcord runs so pages jump.
+   static PAGE_JUMP: RefCell<Option<Held>> = const { RefCell::new(None) };
+}
 
 // Vim keys for Discord, after ~/repos/vimcord's keymap and modes. The plugin
 // keeps the mode itself: it does not yet see where focus is, so `i` is how the
@@ -23,6 +41,12 @@ struct Vimcord;
 )]
 impl Plugin for Vimcord {
    async fn init() -> Result<(), String> {
+      // Pages jump instead of gliding; where the host cannot, they glide and
+      // the rest of vimcord still works.
+      match take(Tweak::NoPageGlide.name()) {
+         Ok(held) => PAGE_JUMP.set(Some(held)),
+         Err(err) => write(Level::Info, &format!("pages glide on this build: {}", err.name())),
+      }
       press::start();
       status::show_status(press::mode());
       Ok(())
