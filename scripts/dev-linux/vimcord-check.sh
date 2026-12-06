@@ -35,8 +35,10 @@ show NORMAL's keys leave the box alone, and saves a screenshot after each
 step in VIMCORD_CHECK_SHOTS (default: a new /tmp/vimcord-shots.* folder) to
 look at: the status bar's mode along the window's bottom, the box reading
 abcx, no message opened to edit. They show your chats, so delete them after.
-It also types xyz123; X ! in NORMAL into the empty message box and fails if the
-screen changes, then checks that i and text still type (the box is emptied after).
+When that channel has no message box (an announcements channel), it goes to
+your DMs (Space \`) and on with J until a place has one. It also types xyz123;
+X ! in NORMAL into the empty message box and fails if the box changes, then
+checks that i and text still type (the box is emptied after).
 It also checks that the status bar changes on i, Escape, a lone g and the key
 after it, and that u and d page the messages (opening the next channel with J
 until one is long enough), and fails when either page glides instead of jumping.

@@ -195,3 +195,55 @@ check_screen_same() {
    done
    check_fail "'$what' changed the screen"
 }
+
+# The message box at the bottom of the message list, inside its rounded
+# edge: none of the list above it (an animated emoji, a GIF), the typing
+# line below it or the member list. In a channel you cannot write in, a
+# notice (a Follow bar, no permission) sits here instead of the box.
+CHECK_BOX="392,740 606x38"
+
+# Checksums of the message box, one every 0.2 s for 1.6 s, so its blinking
+# cursor shows in both of its states.
+check_box_shots() {
+   for _ in 1 2 3 4 5 6 7 8; do
+      grim -g "$CHECK_BOX" - 2>/dev/null | cksum | cut -d ' ' -f 1
+      sleep 0.2
+   done
+}
+
+# Returns 0 when one of the checksums in $2 is among those in $1.
+check_shots_meet() {
+   for shot in $2; do
+      case " $(echo $1) " in
+         *" $shot "*) return 0 ;;
+      esac
+   done
+   return 1
+}
+
+# Fails when the keys change what the message box shows, blinking cursor or
+# not. Whatever moves above the box does not count.
+check_box_same() {
+   what="$1"
+   shift
+   before=$(check_box_shots)
+   check_step "$what" "$@" || return 1
+   if check_shots_meet "$before" "$(check_box_shots)"; then
+      echo "   message box unchanged"
+   else
+      check_fail "'$what' changed the message box"
+   fi
+}
+
+# Fails when the keys leave the message box as it was.
+check_box_changes() {
+   what="$1"
+   shift
+   before=$(check_box_shots)
+   check_step "$what" "$@" || return 1
+   if check_shots_meet "$before" "$(check_box_shots)"; then
+      check_fail "'$what' left the message box as it was"
+   else
+      echo "   message box changed"
+   fi
+}

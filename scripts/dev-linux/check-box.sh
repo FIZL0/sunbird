@@ -2,7 +2,120 @@
 # vimcord-check's steps for the message box and the modes (NORMAL, INSERT).
 # Sourced by vimcord-check.sh.
 
+# Whether the open place has a message box: i and q must change the box's
+# area (task B14: an announcements channel has a Follow bar there, where
+# typing changes nothing). The q is never sent and is deleted after.
+check_box_probe() {
+   echo "-- i q: does this place have a message box?"
+   before=$(check_box_shots)
+   if ! check_keys -k i -k q -s 300; then
+      check_fail "wtype could not send 'i q'"
+      return 2
+   fi
+   sleep 1
+   after=$(check_box_shots)
+   check_keys -M ctrl -k a -m ctrl -k BackSpace -s 300 -k Escape || return 2
+   sleep 1
+   check_alive "i q" || return 2
+   ! check_shots_meet "$before" "$after"
+}
+
+# Leaves Discord in a place with a message box: the open channel, else your
+# DMs (Space `), else the next place (J), at most 10 tries. Opening a place
+# sends nothing. Space ` can land on Friends, five places (Friends, Message
+# Requests, Nitro, Shop, Quests) above the first DM, so it takes up to 6 J.
+check_box_place() {
+   for try in 1 2 3 4 5 6 7 8 9 10; do
+      # dev-linux.sh runs under set -e: keep the probe's answer, not exit.
+      found=0
+      check_box_probe || found=$?
+      case $found in
+         0)
+            echo "   it has one"
+            check_snap "a place with a message box"
+            return 0
+            ;;
+         2) return 1 ;;
+      esac
+      if [ "$try" -eq 1 ]; then
+         echo "   no message box; trying your DMs"
+         check_step "Space \`: to your DMs" -k space -k grave -s 1500 || return 1
+      else
+         echo "   no message box; trying the next place"
+         check_step "J: try the next place" -M shift -k j -m shift -s 1500 || return 1
+      fi
+   done
+   check_fail "no place of 10 had a message box to type in"
+   return 1
+}
+
+# The message list's middle (left of the member list, above the box), cut
+# into bands 40 px high.
+CHECK_BANDS_AT="340,90"
+CHECK_BANDS_W=560
+CHECK_BANDS_H=480
+CHECK_BAND=40
+
+# One line: a checksum per band of the list's middle now.
+check_band_sums() {
+   grab="$SHOT_DIR/bands.ppm"
+   grim -t ppm -g "$CHECK_BANDS_AT ${CHECK_BANDS_W}x$CHECK_BANDS_H" "$grab" 2>/dev/null || return 0
+   row=$((CHECK_BANDS_W * 3))
+   # The pixels end the file; what comes before them is the PPM header.
+   head_len=$(($(wc -c <"$grab") - row * CHECK_BANDS_H))
+   sums=""
+   band=0
+   while [ "$band" -lt $((CHECK_BANDS_H / CHECK_BAND)) ]; do
+      sum=$(tail -c +$((head_len + 1 + band * CHECK_BAND * row)) "$grab" \
+         | head -c $((CHECK_BAND * row)) | cksum | cut -d ' ' -f 1)
+      sums="$sums $sum"
+      band=$((band + 1))
+   done
+   rm -f "$grab"
+   echo "$sums"
+}
+
+# Fails when the keys move the message list. Bands that change with no key
+# pressed (task B14: a GIF or an animated emoji in view) are left out; the
+# rest must stay as they were. Fails too when every band changes by itself.
+check_list_put() {
+   what="$1"
+   shift
+   before=""
+   for _ in 1 2 3 4 5 6 7 8; do
+      before="$before$(check_band_sums)
+"
+      sleep 0.2
+   done
+   check_step "$what" "$@" || return 1
+   after=$(check_band_sums)
+   first=$(echo "$before" | head -n 1)
+   bands=$((CHECK_BANDS_H / CHECK_BAND))
+   still=0
+   moved=0
+   band=1
+   while [ "$band" -le "$bands" ]; do
+      sum=$(echo "$first" | cut -d ' ' -f $((band + 1)))
+      kinds=$(echo "$before" | grep -v '^$' | cut -d ' ' -f $((band + 1)) | sort -u | wc -l)
+      if [ "$kinds" -eq 1 ]; then
+         still=$((still + 1))
+         if [ "$(echo "$after" | cut -d ' ' -f $((band + 1)))" != "$sum" ]; then
+            moved=$((moved + 1))
+         fi
+      fi
+      band=$((band + 1))
+   done
+   if [ "$still" -eq 0 ]; then
+      check_fail "'$what': every part of the message list moves with no key pressed, so whether it stayed put cannot be told"
+   elif [ "$moved" -gt 0 ]; then
+      check_fail "'$what' moved the message list ($moved of $still still bands changed)"
+   else
+      echo "   message list stayed put ($((bands - still)) of $bands bands animate and were left out)"
+   fi
+}
+
 check_box_steps() {
+   check_box_place || exit 1
    # The message box has focus now, as it has by default. With text in it,
    # NORMAL's keys must leave it alone: k must not open the last message to
    # edit, gg and G must not move the cursor, so x lands after abc. Look at
@@ -19,15 +132,16 @@ check_box_steps() {
    check_bar_changes "j clears the pending g" -k j || exit 1
    check_step "empty the message box" -k i -M ctrl -k a -m ctrl -k BackSpace -s 300 -k Escape || exit 1
    # NORMAL holds every printable key, bound or not, so none of them types
-   # into the empty message box: the screen stays as it was. INSERT still
-   # types, and the box is emptied again after.
-   check_screen_same "xyz123; X ! in NORMAL: the box stays empty" -k x -k y -k z -k 1 -k 2 -k 3 \
+   # into the empty message box: the box stays as it was, whatever animates
+   # in the messages above it. INSERT still types, and the box is emptied
+   # again after.
+   check_box_same "xyz123; X ! in NORMAL: the box stays empty" -k x -k y -k z -k 1 -k 2 -k 3 \
       -k semicolon -M shift -k x -k 1 -m shift || exit 1
-   check_screen_changes "i def: INSERT still types" -k i -k d -k e -k f || exit 1
+   check_box_changes "i def: INSERT still types" -k i -k d -k e -k f || exit 1
    check_step "empty the message box again" -M ctrl -k a -m ctrl -k BackSpace -s 300 -k Escape || exit 1
    # Escape after i only comes back to NORMAL: Discord's own Escape would
    # jump the scrolled-up message list back to the newest message.
    check_step "k: scroll the messages up a page" -k k || exit 1
-   check_screen_same "i Escape after k: the message list stays put" -k i -s 300 -k Escape || exit 1
+   check_list_put "i Escape after k: the message list stays put" -k i -s 300 -k Escape || exit 1
    check_step "j: back down a page" -k j || exit 1
 }
