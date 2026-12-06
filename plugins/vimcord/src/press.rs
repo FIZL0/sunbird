@@ -1,0 +1,120 @@
+//! The mode and pending keys, the keys held for the mode, and what a press of
+//! one does.
+
+use std::cell::{
+   Cell,
+   RefCell,
+};
+
+use crate::{
+   help::show_help,
+   keymap::{
+      self,
+      Key,
+      Mode,
+      Prefix,
+      step,
+   },
+   status::redraw,
+   sunbird::plugin::{
+      log::{
+         Level,
+         write,
+      },
+      ui::{
+         Mounted,
+         Shortcut,
+         add_shortcut,
+         send_key,
+      },
+   },
+};
+
+thread_local! {
+   static MODE: Cell<Mode> = const { Cell::new(Mode::Normal) };
+   static PENDING: Cell<Option<Prefix>> = const { Cell::new(None) };
+   /// The shortcuts held for the current mode. Dropping one lets the key through.
+   static HELD: RefCell<Vec<Mounted>> = const { RefCell::new(Vec::new()) };
+}
+
+/// The mode vimcord is in now.
+pub fn mode() -> Mode {
+   MODE.get()
+}
+
+/// Starts over in NORMAL with no pending keys.
+pub fn start() {
+   PENDING.set(None);
+   hold(Mode::Normal);
+}
+
+/// Drops the keys held now and holds the ones `mode` takes. INSERT that cannot
+/// hold Escape would have no way back, so it falls back to NORMAL.
+fn hold(mode: Mode) {
+   HELD.with_borrow_mut(Vec::clear);
+   let held = Key::held(mode)
+      .iter()
+      .filter_map(|key| {
+         let (name, shift) = key.shortcut();
+         let shortcut = Shortcut {
+            key: name.to_owned(),
+            ctrl: key.ctrl(),
+            shift,
+            alt: false,
+         };
+         add_shortcut(key.tag(), &shortcut)
+            .inspect_err(|err| {
+               write(Level::Warn, &format!("cannot hold {key:?}: {}", err.name()));
+            })
+            .ok()
+      })
+      .collect::<Vec<_>>();
+   // The rest of the printable keys, held so they do not type; refused ones
+   // only warn, as they still type.
+   let unbound = keymap::unbound(mode).into_iter().filter_map(|(name, shift)| {
+      let shortcut = Shortcut {
+         key: name.to_owned(),
+         ctrl: false,
+         shift,
+         alt: false,
+      };
+      add_shortcut(keymap::UNBOUND_TAG, &shortcut)
+         .inspect_err(|err| {
+            write(Level::Warn, &format!("cannot hold {name:?}: {}", err.name()));
+         })
+         .ok()
+   });
+   let held = held.into_iter().chain(unbound).collect::<Vec<_>>();
+   if mode == Mode::Insert && held.is_empty() {
+      hold(Mode::Normal);
+      return;
+   }
+   HELD.set(held);
+   MODE.set(mode);
+}
+
+/// Takes one press of a held key: changes mode, redraws and sends Discord's
+/// keys.
+pub fn press(key: Key) {
+   let mode = MODE.get();
+   let next = step(mode, PENDING.get(), key);
+   PENDING.set(next.pending);
+   if next.mode != mode {
+      hold(next.mode);
+   }
+   redraw(MODE.get(), PENDING.get());
+   if next.help {
+      show_help();
+   }
+   for press in next.sends {
+      let shortcut = Shortcut {
+         key:   press.key.to_owned(),
+         ctrl:  press.ctrl,
+         shift: press.shift,
+         alt:   press.alt,
+      };
+      if let Err(err) = send_key(&shortcut) {
+         write(Level::Warn, &format!("cannot send {}: {}", press.key, err.name()));
+      }
+   }
+}
