@@ -42,8 +42,12 @@ after it, and that u and d page the messages (opening the next channel with J
 until one is long enough), and fails when either page glides instead of jumping.
 Then Ctrl-o and Ctrl-i (the title changes), ]u and [u (says whether the title
 changed), and Space i, Space p and ? (the screen left of the member list
-changes), each closed with Escape. It never sends mute, deafen, disconnect or
-mark-read, which change the account.
+changes), each closed with Escape; then / (search) and Space comma (Discord
+settings), also checked by the screen left of the member list and each closed
+with Escape, and Space backtick sent twice (to the last server and back; the
+title changes each time). Discord settings show the account's email and phone,
+so their screenshots are deleted as soon as their step ends. It never sends
+mute, deafen, disconnect or mark-read, which change the account.
 
 Needs sway, swaymsg, wtype, grim and jq, and Discord Phoenix logged in. Refuses
 to run while Discord Phoenix or another debug shell is already running.
