@@ -273,7 +273,10 @@ impl Plugin for Vimcord {
       Ok(())
    }
 
-   async fn deferred(_tag: u32, _id: u64) {
+   async fn deferred(tag: u32, _id: u64) {
+      if tag != STATUS_TAG + 4 {
+         return;
+      }
       loop {
          show_place();
          sleep(PLACE_POLL_MS).await;
