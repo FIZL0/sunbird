@@ -52,6 +52,9 @@ pub enum Key {
    CtrlU,
    CtrlF,
    CtrlB,
+   /// Discord's own quick switcher key, held in NORMAL so vimcord enters
+   /// INSERT with it, as after Space Space.
+   CtrlK,
    E,
    F,
    Y,
@@ -61,6 +64,9 @@ pub enum Key {
    /// Shift+=.
    Plus,
    Escape,
+   /// Return, held only in INSERT that came from the quick switcher or
+   /// search, where it picks a result and comes back to NORMAL.
+   Enter,
    /// Any other printable key, held in NORMAL only so it does not type into
    /// the message box. Not in [`Key::ALL`]: its shortcuts are
    /// [`unbound`]'s, all under [`UNBOUND_TAG`].
@@ -69,7 +75,7 @@ pub enum Key {
 
 impl Key {
    /// Every key, its tag being its index here.
-   pub const ALL: [Self; 41] = [
+   pub const ALL: [Self; 43] = [
       Self::I,
       Self::J,
       Self::K,
@@ -103,6 +109,7 @@ impl Key {
       Self::CtrlU,
       Self::CtrlF,
       Self::CtrlB,
+      Self::CtrlK,
       Self::E,
       Self::F,
       Self::Y,
@@ -111,15 +118,30 @@ impl Key {
       Self::ShiftU,
       Self::Plus,
       Self::Escape,
+      Self::Enter,
    ];
 
+   /// Where Escape is in [`Key::ALL`]: after every key NORMAL holds, before
+   /// Enter.
+   const ESCAPE_AT: usize = Self::ALL.len() - 2;
+
    /// The keys held in `mode`. Escape is not held in NORMAL, so it still
-   /// closes popups. Escape is last in [`Key::ALL`].
+   /// closes popups.
    pub fn held(mode: Mode) -> &'static [Self] {
-      let escape = Self::ALL.len() - 1;
       match mode {
-         Mode::Normal => &Self::ALL[..escape],
-         Mode::Insert => &Self::ALL[escape..],
+         Mode::Normal => &Self::ALL[..Self::ESCAPE_AT],
+         Mode::Insert => &Self::ALL[Self::ESCAPE_AT..=Self::ESCAPE_AT],
+      }
+   }
+
+   /// The keys held in `mode`, with the keys page open or not, and in INSERT
+   /// whether it came from the quick switcher or search (`finder`). There
+   /// INSERT holds Return too, which picks a result and comes back to NORMAL;
+   /// after `i` it is not held, so Return types or sends as usual.
+   pub fn held_for(mode: Mode, keys_page: bool, finder: bool) -> &'static [Self] {
+      match mode {
+         Mode::Insert if finder => &Self::ALL[Self::ESCAPE_AT..],
+         _ => Self::held_with_keys_page(mode, keys_page),
       }
    }
 
@@ -129,7 +151,7 @@ impl Key {
    /// after vimcord-check's whole run, task B17) and leave the page open.
    pub fn held_with_keys_page(mode: Mode, keys_page: bool) -> &'static [Self] {
       match mode {
-         Mode::Normal if keys_page => &Self::ALL,
+         Mode::Normal if keys_page => &Self::ALL[..=Self::ESCAPE_AT],
          _ => Self::held(mode),
       }
    }
@@ -146,6 +168,7 @@ impl Key {
             | Self::CtrlU
             | Self::CtrlF
             | Self::CtrlB
+            | Self::CtrlK
       )
    }
 
@@ -200,6 +223,7 @@ impl Key {
          Self::CtrlU => ("U", false),
          Self::CtrlF => ("F", false),
          Self::CtrlB => ("B", false),
+         Self::CtrlK => ("K", false),
          Self::E => ("E", false),
          Self::F => ("F", false),
          Self::Y => ("Y", false),
@@ -208,6 +232,7 @@ impl Key {
          Self::ShiftU => ("U", true),
          Self::Plus => ("=", true),
          Self::Escape => ("Escape", false),
+         Self::Enter => ("Enter", false),
          // Many keys, held through [`unbound`]; no one shortcut.
          Self::Unbound => ("", false),
       }
@@ -345,6 +370,11 @@ pub struct Step {
    /// switcher, search), which Escape must close. False after `i`, and in
    /// NORMAL.
    pub opened:  bool,
+   /// In INSERT, whether what vimcord opened is the quick switcher or
+   /// search, where Return picks a result: Return is then held, goes on to
+   /// Discord and comes back to NORMAL. False after `i`, after a reply or an
+   /// edit, and in NORMAL.
+   pub finder:  bool,
    pub cursor:  Option<Move>,
    /// What to do to the message under the cursor. Acts that end in INSERT
    /// (a reply, an edit) switch the mode themselves once they have run.
@@ -359,6 +389,7 @@ impl Step {
          sends,
          help: false,
          opened: false,
+         finder: false,
          cursor: None,
          act: None,
       }
@@ -392,10 +423,21 @@ impl Step {
          mode: Mode::Insert,
          pending: None,
          opened: !sends.is_empty(),
+         finder: false,
          sends,
          help: false,
          cursor: None,
          act: None,
+      }
+   }
+
+   /// Opens the quick switcher or search with `sends` and lets the person
+   /// type into it: Escape closes it, Return picks a result, and both come
+   /// back to NORMAL.
+   fn finder(sends: Vec<Press>) -> Self {
+      Self {
+         finder: true,
+         ..Self::insert(sends)
       }
    }
 
@@ -406,6 +448,7 @@ impl Step {
          sends:   Vec::new(),
          help:    false,
          opened:  false,
+         finder:  false,
          cursor:  None,
          act:     None,
       }
@@ -440,14 +483,30 @@ pub const JUMP_PAGES: usize = 10;
 /// into. Escape then goes to Discord too, to close it. After `i` it only
 /// comes back to NORMAL: Discord's Escape would jump the message list to the
 /// newest message and drop a reply or edit, and a second Escape, in NORMAL,
-/// still reaches Discord.
+/// still reaches Discord. [`step_with`] says too whether it is the quick
+/// switcher or search.
 pub fn step(mode: Mode, pending: Option<Prefix>, opened: bool, key: Key) -> Step {
+   step_with(mode, pending, opened, false, key)
+}
+
+/// As [`step`], where `finder` says whether it is the quick switcher or
+/// search (Space Space, Ctrl+K, `/`, Space s s): Return then goes to Discord
+/// too, to pick a result, and comes back to NORMAL, where `j` scrolls again.
+pub fn step_with(
+   mode: Mode,
+   pending: Option<Prefix>,
+   opened: bool,
+   finder: bool,
+   key: Key,
+) -> Step {
    if mode == Mode::Insert {
       return match key {
          Key::Escape if opened => Step::normal(vec![plain("Escape")]),
          Key::Escape => Step::normal(Vec::new()),
+         Key::Enter if finder => Step::normal(vec![plain("Enter")]),
          _ => Step {
             opened,
+            finder,
             ..Step::insert(Vec::new())
          },
       };
@@ -460,7 +519,7 @@ pub fn step(mode: Mode, pending: Option<Prefix>, opened: bool, key: Key) -> Step
       (Some(Prefix::Y), Key::Y) => Step::acting(Act::CopyText),
       (Some(Prefix::Y), Key::L) => Step::acting(Act::CopyLink),
       (Some(Prefix::Y), Key::I) => Step::acting(Act::CopyId),
-      (Some(Prefix::Space), Key::Space) => Step::insert(vec![ctrl("K")]),
+      (Some(Prefix::Space), Key::Space) => Step::finder(vec![ctrl("K")]),
       (Some(Prefix::Space), Key::R) => Step::normal(vec![press("Escape", false, true, false)]),
       (Some(Prefix::Space), Key::I) => Step::normal(vec![ctrl("I")]),
       (Some(Prefix::Space), Key::P) => Step::normal(vec![ctrl("P")]),
@@ -469,7 +528,7 @@ pub fn step(mode: Mode, pending: Option<Prefix>, opened: bool, key: Key) -> Step
       (Some(Prefix::Space), Key::Backtick) => Step::normal(vec![ctrl_alt("Right")]),
       (Some(Prefix::Space), Key::S) => Step::wait(Prefix::SpaceS),
       (Some(Prefix::Space), Key::V) => Step::wait(Prefix::SpaceV),
-      (Some(Prefix::SpaceS), Key::S) => Step::insert(vec![ctrl("F")]),
+      (Some(Prefix::SpaceS), Key::S) => Step::finder(vec![ctrl("F")]),
       (Some(Prefix::SpaceV), Key::M) => Step::normal(vec![press("M", true, true, false)]),
       (Some(Prefix::SpaceV), Key::D) => Step::normal(vec![press("D", true, true, false)]),
       (Some(Prefix::Next), Key::U) => Step::normal(vec![press("Down", false, true, true)]),
@@ -482,7 +541,8 @@ pub fn step(mode: Mode, pending: Option<Prefix>, opened: bool, key: Key) -> Step
       (None, Key::BracketLeft) => Step::wait(Prefix::Prev),
       (None, Key::CtrlO) => Step::normal(vec![alt("Left")]),
       (None, Key::CtrlI) => Step::normal(vec![alt("Right")]),
-      (None, Key::Slash) => Step::insert(vec![ctrl("F")]),
+      (None, Key::Slash) => Step::finder(vec![ctrl("F")]),
+      (None, Key::CtrlK) => Step::finder(vec![ctrl("K")]),
       (None, Key::Question) => Step {
          help: true,
          ..Step::normal(Vec::new())
@@ -523,6 +583,7 @@ pub fn step(mode: Mode, pending: Option<Prefix>, opened: bool, key: Key) -> Step
          | Key::Comma
          | Key::Backtick
          | Key::Escape
+         | Key::Enter
          | Key::Unbound,
       ) => Step::normal(Vec::new()),
    }
@@ -623,7 +684,7 @@ mod tests {
    fn run(keys: &[Key]) -> Step {
       let mut state = Step::normal(Vec::new());
       for key in keys {
-         state = step(state.mode, state.pending, state.opened, *key);
+         state = step_with(state.mode, state.pending, state.opened, state.finder, *key);
       }
       state
    }
@@ -798,9 +859,9 @@ mod tests {
 
    #[test]
    fn slash_and_space_s_s_search_in_insert() {
-      assert_eq!(run(&[Key::Slash]), Step::insert(vec![ctrl("F")]));
+      assert_eq!(run(&[Key::Slash]), Step::finder(vec![ctrl("F")]));
       assert_eq!(run(&[Key::Space, Key::S]), Step::wait(Prefix::SpaceS));
-      assert_eq!(run(&[Key::Space, Key::S, Key::S]), Step::insert(vec![ctrl("F")]));
+      assert_eq!(run(&[Key::Space, Key::S, Key::S]), Step::finder(vec![ctrl("F")]));
       assert_eq!(run(&[Key::Space, Key::S, Key::J]), Step::normal(Vec::new()));
       assert_eq!(pending_label(Some(Prefix::SpaceS)), Some("Space s"));
       assert_eq!(Key::Slash.shortcut(), ("/", false));
@@ -996,6 +1057,59 @@ mod tests {
    }
 
    #[test]
+   fn return_in_the_quick_switcher_or_search_comes_back_to_normal() {
+      for keys in [
+         &[Key::Space, Key::Space][..],
+         &[Key::CtrlK],
+         &[Key::Slash],
+         &[Key::Space, Key::S, Key::S],
+      ] {
+         let opened = run(keys);
+         assert_eq!(opened.mode, Mode::Insert, "{keys:?}");
+         assert!(opened.finder, "{keys:?}");
+         assert!(
+            Key::held_for(Mode::Insert, false, opened.finder).contains(&Key::Enter),
+            "{keys:?}"
+         );
+         // Typed letters keep it, then Return goes on to Discord.
+         let mut sequence = keys.to_vec();
+         sequence.extend([Key::J, Key::Unbound, Key::Enter]);
+         assert_eq!(run(&sequence), Step::normal(vec![plain("Enter")]), "{keys:?}");
+         // Back in NORMAL, j moves the cursor again.
+         sequence.push(Key::J);
+         assert_eq!(run(&sequence), Step::moving(Move::Down), "{keys:?}");
+      }
+      // Return after i is not held: it types or sends as usual.
+      let insert = run(&[Key::I]);
+      assert!(!insert.finder);
+      assert!(!Key::held_for(Mode::Insert, false, insert.finder).contains(&Key::Enter));
+      assert_eq!(run(&[Key::I, Key::Enter]).mode, Mode::Insert);
+      assert!(run(&[Key::I, Key::Enter]).sends.is_empty());
+      // NORMAL never holds it, keys page or not; a waiting prefix holds it
+      // apart (press.rs), to cancel.
+      assert!(!Key::held_for(Mode::Normal, true, true).contains(&Key::Enter));
+      assert!(!Key::held_for(Mode::Normal, false, false).contains(&Key::Enter));
+      // What was opened is forgotten once back in NORMAL.
+      assert!(!run(&[Key::Slash, Key::Escape, Key::I]).finder);
+   }
+
+   #[test]
+   fn ctrl_k_opens_the_quick_switcher_in_insert() {
+      assert_eq!(run(&[Key::CtrlK]), run(&[Key::Space, Key::Space]));
+      assert!(Key::CtrlK.ctrl());
+      assert_eq!(Key::CtrlK.shortcut(), ("K", false));
+      assert!(Key::held(Mode::Normal).contains(&Key::CtrlK));
+      // Plain k still moves the cursor.
+      assert_eq!(run(&[Key::K]), Step::moving(Move::Up));
+      // Letters then go to the quick switcher, not to vimcord.
+      assert!(!Key::held(Mode::Insert).contains(&Key::CtrlK));
+      assert_eq!(run(&[Key::CtrlK, Key::J]).mode, Mode::Insert);
+      assert_eq!(run(&[Key::CtrlK, Key::E]).act, None);
+      // Escape closes it, as after Space Space.
+      assert_eq!(run(&[Key::CtrlK, Key::Escape]), Step::normal(vec![plain("Escape")]));
+   }
+
+   #[test]
    fn an_unknown_key_clears_the_prefix() {
       assert_eq!(run(&[Key::G, Key::J]), Step::normal(Vec::new()));
       assert_eq!(run(&[Key::Space, Key::G]), Step::normal(Vec::new()));
@@ -1072,7 +1186,8 @@ mod tests {
    #[test]
    fn held_keys_match_the_mode() {
       assert!(!Key::held(Mode::Normal).contains(&Key::Escape));
-      assert_eq!(Key::held(Mode::Normal).len(), Key::ALL.len() - 1);
+      assert!(!Key::held(Mode::Normal).contains(&Key::Enter));
+      assert_eq!(Key::held(Mode::Normal).len(), Key::ALL.len() - 2);
       assert_eq!(Key::held(Mode::Insert), &[Key::Escape]);
       for key in Key::ALL {
          assert_eq!(Key::from_tag(key.tag()), Some(key));
