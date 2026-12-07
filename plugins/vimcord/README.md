@@ -16,7 +16,7 @@ The plugin ships disabled and unlisted. Enable it in the plugin settings.
 - **INSERT**: only Escape is held, so you can type. After `i`, Escape only returns to
   NORMAL and is not sent to Discord, so the draft, a reply and your place in the messages
   stay. Discord's own Escape marks the channel read and jumps the messages to the newest one.
-  After Space Space, Ctrl+K, `/` or Space `s` `s`, Escape is sent, so it closes the quick
+  After Space Space, Ctrl+K, `/`, Space `f` or Space `s` `s`, Escape is sent, so it closes the quick
   switcher or search that vimcord opened. Return is sent on too, so it picks the result, and
   vimcord goes back to NORMAL. After `i`, a reply or an edit, Return is not held: it types or
   sends, and vimcord stays in INSERT. INSERT hides the message cursor; Escape brings it back.
@@ -112,8 +112,10 @@ vimcord logs `no which-key box for ?, opening the keys page` then.
 | `Ctrl+b` | nothing | scrolls the list up a page |
 | `g` `t` | Ctrl+Alt+Down | next server |
 | `g` `T` (`g` then Shift+t) | Ctrl+Alt+Up | previous server |
+| `g` `i` | Shift+Page Up | jumps to the first unread message (Phoenix's JUMP_TO_FIRST_UNREAD) |
 | `Space` `Space` | Ctrl+K | opens the quick switcher and enters INSERT |
 | `Ctrl+K` | Ctrl+K | same as `Space` `Space` |
+| `Space` `f` | Ctrl+K | same as `Space` `Space` |
 | `]` `u` | Alt+Shift+Down | next unread channel |
 | `[` `u` | Alt+Shift+Up | previous unread channel |
 | `]` `m` | Ctrl+Alt+Shift+Down | next unread channel with a mention |
@@ -124,6 +126,7 @@ vimcord logs `no which-key box for ?, opening the keys page` then.
 | `Space` `s` `s` | Ctrl+F | same as `/` |
 | `Space` `i` | Ctrl+I | opens the inbox |
 | `Space` `p` | Ctrl+P | opens the pins |
+| `Space` `m` | Ctrl+U | shows or hides the member list (Phoenix's TOGGLE_USERS) |
 | `Space` `a` | Ctrl+Shift+U | attach a file (opens the file picker) |
 | `Space` `r` | Shift+Escape | marks the server read |
 | `Space` `v` `m` | Ctrl+Shift+M | mute |
@@ -160,10 +163,13 @@ change comes back to the screen through the gateway. A toast says what Discord d
 when it refused.
 
 The new keys are Phoenix's own defaults, read from its keyboard shortcuts list in the Linux
-build of 2026-11-23 (UNREAD_NEXT/PREV, MENTION_CHANNEL_NEXT/PREV, NAVIGATE_BACK/FORWARD,
-FOCUS_SEARCH, TOGGLE_INBOX, TOGGLE_CHANNEL_PINS, UPLOAD_FILE, MARK_SERVER_READ, TOGGLE_MUTE,
-TOGGLE_DEAFEN, USER_SETTINGS, TOGGLE_PREVIOUS_GUILD). Ctrl+o and Ctrl+i are held with Ctrl in
-NORMAL, so Discord's own Ctrl+I (inbox) is reached through `Space` `i` there. A pending `]`,
+build of 2026-11-23 (UNREAD_NEXT/PREV, JUMP_TO_FIRST_UNREAD, MENTION_CHANNEL_NEXT/PREV,
+NAVIGATE_BACK/FORWARD, FOCUS_SEARCH, TOGGLE_INBOX, TOGGLE_CHANNEL_PINS, UPLOAD_FILE,
+MARK_SERVER_READ, TOGGLE_MUTE, TOGGLE_DEAFEN, TOGGLE_USERS, USER_SETTINGS,
+TOGGLE_PREVIOUS_GUILD). Ctrl+o and Ctrl+i are held with Ctrl in
+NORMAL, so Discord's own Ctrl+I (inbox) is reached through `Space` `i` there. Ctrl+u is held
+with Ctrl in NORMAL too, so Discord's own Ctrl+U (member list) is reached through `Space` `m`
+there. A pending `]`,
 `[`, `Space` `v` or `Space` `s` shows in the status bar like `g`, and the which-key box lists its
 next keys too; any key that does not finish it clears it. The mute and deafen keys are untested (vimcord-check never sends them, as they
 change the account's voice state). Phoenix's list also has Ctrl+Shift+D near a bug-report
@@ -224,7 +230,7 @@ for about half a second. Delete is `x` and mark unread is `U`, because `d` and `
 
 | Keys | Sends to Discord | Does |
 | --- | --- | --- |
-| `Escape` | Escape only after Space Space, `/` or Space `s` `s`; nothing after `i` | returns to NORMAL |
+| `Escape` | Escape only after Space Space, `/`, Space `f` or Space `s` `s`; nothing after `i` | returns to NORMAL |
 
 A second Escape, in NORMAL, is not held, so it reaches Discord as before.
 

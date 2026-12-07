@@ -443,8 +443,8 @@ mod tests {
    fn g_shows_its_next_keys() {
       assert_eq!(
          hints_text(Mode::Normal, Some(Prefix::G)),
-         "g oldest message  ·  d go to the message it replies to  ·  t next server  ·  T \
-          previous server"
+         "g oldest message  ·  d go to the message it replies to  ·  i first unread message  ·  \
+          t next server  ·  T previous server"
       );
    }
 
@@ -460,9 +460,9 @@ mod tests {
    fn space_shows_its_next_keys() {
       assert_eq!(
          hints_text(Mode::Normal, Some(Prefix::Space)),
-         "Space quick switcher  ·  s search  ·  i inbox  ·  p pins  ·  a attach a file  ·  r mark \
-          the server read  ·  v mute / deafen  ·  , Discord settings  ·  ` between the last \
-          server and your DMs"
+         "Space quick switcher  ·  f quick switcher  ·  s search  ·  i inbox  ·  p pins  ·  m \
+          show / hide members  ·  a attach a file  ·  r mark the server read  ·  v mute / \
+          deafen  ·  , Discord settings  ·  ` between the last server and your DMs"
       );
    }
 
@@ -539,9 +539,11 @@ mod tests {
       assert_eq!(title, "Space  +leader");
       assert_eq!(which_key_text(Some(Prefix::Space)), [
          "Space → quick switcher",
+         "f → quick switcher",
          "s → +search",
          "i → inbox",
          "p → pins",
+         "m → show / hide members",
          "a → attach a file",
          "r → mark the server read",
          "v → +voice",
@@ -557,6 +559,7 @@ mod tests {
       assert_eq!(which_key_text(Some(Prefix::G)), [
          "g → oldest message",
          "d → go to the message it replies to",
+         "i → first unread message",
          "t → next server",
          "T → previous server",
       ]);
@@ -669,9 +672,11 @@ mod tests {
          "|",
          "Space  +leader",
          "Space → quick switcher",
+         "f → quick switcher",
          "s → +search",
          "i → inbox",
          "p → pins",
+         "m → show / hide members",
          "a → attach a file",
          "r → mark the server read",
          "v → +voice",
@@ -681,6 +686,7 @@ mod tests {
          "g  +go",
          "g → oldest message",
          "d → go to the message it replies to",
+         "i → first unread message",
          "t → next server",
          "T → previous server",
          "]  +next",
