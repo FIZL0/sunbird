@@ -43,6 +43,7 @@ mod members;
 mod message;
 mod message_cursor;
 #[cfg(target_os = "linux")] mod list_scroll;
+#[cfg(target_os = "linux")] mod focus;
 mod modal;
 mod notices;
 mod onboarding;
@@ -413,6 +414,8 @@ pub fn prepare(home: &Path) -> Result<(), Error> {
    feature("page_jump", || page_jump::install(&image, &ix));
    #[cfg(target_os = "linux")]
    feature("list_scroll", || list_scroll::install(&image, &ix));
+   #[cfg(target_os = "linux")]
+   feature("focus_list", || focus::install(&image, &ix));
    feature("call_buttons", || call_buttons::install(&image, &ix));
    feature("call_idle_dm", || call_idle::install_dm(&image, &ix));
    feature("call_idle_afk", || call_idle::install_guild_afk(&image, &ix));
@@ -882,6 +885,11 @@ impl Platform for Desktop {
    #[cfg(target_os = "linux")]
    fn scroll_list(&self, pages: f64) -> Result<(), UiRefusal> {
       list_scroll::scroll(pages)
+   }
+
+   #[cfg(target_os = "linux")]
+   fn focus_list(&self, list: phoenix_runtime::FocusList) -> Result<(), UiRefusal> {
+      focus::focus_list(list)
    }
 
    fn user_panels(&self) -> Result<(), UiRefusal> {

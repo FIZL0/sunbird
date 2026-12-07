@@ -48,6 +48,7 @@ use crate::{
    Chosen,
    Control,
    Decoration,
+   FocusList,
    Holding,
    IconSpec,
    MountSlot,
@@ -1998,6 +1999,15 @@ pub(crate) const fn refusal(refused: UiRefusal) -> ui::UiError {
    }
 }
 
+/// The list `ui.focus-list` names, as platforms take it.
+const fn focus_target(list: ui::DiscordList) -> FocusList {
+   match list {
+      ui::DiscordList::Servers => FocusList::Servers,
+      ui::DiscordList::Channels => FocusList::Channels,
+      ui::DiscordList::Members => FocusList::Members,
+   }
+}
+
 impl ui::HostNode for Guest {
    fn create(&mut self, tag: u32, component: ui::Component) -> Result<Resource<Node>, ui::UiError> {
       self.allowed(&component)?;
@@ -2356,6 +2366,13 @@ impl ui::Host for Guest {
          .map_err(refusal)
    }
 
+   fn focus_list(&mut self, list: ui::DiscordList) -> Result<(), ui::UiError> {
+      crate::platform()
+         .ok_or(ui::UiError::NotOnThisPlatform)?
+         .focus_list(focus_target(list))
+         .map_err(refusal)
+   }
+
    fn insert_composer(&mut self, text: String) -> Result<(), ui::UiError> {
       crate::platform()
          .ok_or(ui::UiError::NotOnThisPlatform)?
@@ -2461,10 +2478,24 @@ mod tests {
       Permissions,
       Vouched,
       button_ids,
+      focus_target,
       shortcut_key,
       written,
    };
-   use crate::platform::ShortcutSpec;
+   use crate::{
+      platform::{
+         FocusList,
+         ShortcutSpec,
+      },
+      wasm::bindings::sunbird::plugin::ui::DiscordList,
+   };
+
+   #[test]
+   fn focus_list_names_each_list() {
+      assert_eq!(focus_target(DiscordList::Servers), FocusList::Servers);
+      assert_eq!(focus_target(DiscordList::Channels), FocusList::Channels);
+      assert_eq!(focus_target(DiscordList::Members), FocusList::Members);
+   }
 
    #[test]
    fn shortcuts_take_enter_tab_and_arrows_on_linux() {

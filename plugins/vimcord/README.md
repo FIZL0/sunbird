@@ -104,18 +104,25 @@ lists (servers, channels, members).
 
 | Keys | Sends to Discord | Does |
 | --- | --- | --- |
-| `1` | nothing | picks the servers pane |
-| `2` | nothing | picks the channels pane |
+| `1` | F6 into the servers list | picks the servers pane |
+| `2` | F6 into the channels list | picks the channels pane |
 | `3` | nothing | picks the messages pane |
-| `4` | nothing | picks the members pane |
-| `Tab` | nothing | next pane, wrapping |
-| `Shift+Tab` | nothing | previous pane, wrapping |
-| `j` in the servers pane | Ctrl+Alt+Down | next server, opened at once (as `g` `t`) |
-| `k` in the servers pane | Ctrl+Alt+Up | previous server, opened at once (as `g` `T`) |
-| `j` in the channels pane | Alt+Down | next channel, opened at once (as `J`), so channels passed on the way are opened and read |
-| `k` in the channels pane | Alt+Up | previous channel, opened at once (as `K`) |
-| `j` and `k` in the members pane | nothing | nothing |
-| `Escape`, `Return` or `3` in a list pane | nothing | back to the messages pane; Escape and Return are not sent to Discord |
+| `4` | F6 into the members list | picks the members pane |
+| `Tab` | F6 into the list, if it lands on one | next pane, wrapping |
+| `Shift+Tab` | F6 into the list, if it lands on one | previous pane, wrapping |
+| `j` in a list pane | Down | moves Discord's ring one row down; nothing opens or is read |
+| `k` in a list pane | Up | moves Discord's ring one row up |
+| `Return` in a list pane | Enter | opens the ringed row (a channel, a server) and goes back to the messages pane, since Discord moves its focus to the message box when a channel opens |
+| `Escape` or `3` in a list pane | nothing | back to the messages pane; Escape is not sent to Discord |
+
+Picking a list pane moves Discord's own keyboard focus into that list, as Discord's F6 does, so
+Discord draws its ring on one row there without opening it. The ring starts on the open channel
+in the channels list, on the row Discord remembers in the servers list (the first time, Direct
+Messages at the top), and on the first member in the members list. Picking the pane you are
+already in does the same again. The focus call is Linux desktop only. Down, Up and Enter are sent
+only if the focus call succeeded when the pane was picked. Where it fails (the list is not on
+screen, such as a hidden member list or Favorites' channels, or a Discord build where F6 was not
+found), `j`, `k` and `Return` in a list pane send nothing and vimcord logs a warning.
 
 In a list pane, every other key works as in the messages pane, and the pane stays. INSERT
 always goes back to the messages pane. A waiting prefix (`g`, `Space` and so on) eats `1` to
@@ -285,16 +292,19 @@ Every other key reaches Discord as typed.
   project's rule, account-changing requests are not sent to test, so none of these has run
   against a real message. Whether Phoenix shows the unread line at once after `U` is not known:
   the read mark goes through the API, and the gateway may not tell the same client.
-- Phoenix's lists cannot be highlighted without opening a row. Its lists do take keyboard
-  focus: Tab reaches the channel list and draws a ring, and Up and Down move the ring without
-  opening. But no key or client command puts that focus in a given list. Tab walks through
-  every button first, and its first press opens a one-time keyboard intro. The select_channel
-  client command answered ok in this test but only moved the store's selection; the window
-  did not follow. So vimcord cannot highlight a server or channel without opening it. A later
-  change (F25) would add a small runtime call to put Phoenix's own focus in a list.
-- In a list pane, Enter only goes back to the messages pane, since the row that `j` and `k`
-  reach is already open.
-- The members pane cannot move or open members.
+- After Escape or `3`, Discord keeps its ring in the list until you type a letter (which goes to
+  the message box) or click. Page Up, Page Down and the message cursor keys still act on the
+  messages.
+- The members pane needs the member list shown (Space `m`); otherwise `4` moves no focus. vimcord
+  finds the member list by its place among Discord's F6 sections, so with another panel in its
+  place (a DM's profile panel) `4` may put the focus in that panel instead (not tried).
+- On the Friends page Discord drew no ring in the DM list, after `2` nor after `j`, so there is
+  nothing to see there.
+- Return does what Discord's own Enter does on the ringed row: on a voice channel that would
+  join it, so look before pressing Return on one (not tried). On a server folder it opened no
+  server in a check run, yet vimcord still goes back to the messages pane.
+- If you click into the message box while in a list pane, `j` and `k` go there as Down and Up
+  (press `2` or `1` again to put the focus back in the list).
 
 ## Install for everyday use
 

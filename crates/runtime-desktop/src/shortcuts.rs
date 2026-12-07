@@ -391,7 +391,12 @@ pub mod linux {
    /// They go to GPUI's own dispatcher, never through [`filter`].
    pub fn send_key(key: &SentKey) -> Result<(), UiRefusal> {
       let code = evdev(&key.key).ok_or(UiRefusal::Invalid)?;
-      let mods = mask(key.ctrl, key.shift, key.alt);
+      send_code(code, mask(key.ctrl, key.shift, key.alt))
+   }
+
+   /// [`send_key`] by evdev code and modifier mask, for keys the runtime
+   /// presses itself that plugins cannot send, like F6 (64).
+   pub fn send_code(code: u32, mods: u32) -> Result<(), UiRefusal> {
       let display = DISPLAY.load(Ordering::Acquire);
       if !display.is_null() && !KEYBOARD_PROXY.load(Ordering::Acquire).is_null() {
          let wake = WAYLAND_WAKE.get().ok_or(UiRefusal::Failed)?;

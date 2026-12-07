@@ -66,6 +66,7 @@ pub use platform::{
    ChoiceSpec,
    Decoration,
    Face,
+   FocusList,
    Gesture,
    Glyph,
    Here,
