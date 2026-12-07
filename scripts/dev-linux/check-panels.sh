@@ -78,9 +78,10 @@ check_ring_moves() {
 # Return opened nothing, and Return there again closes the folder it opened,
 # so Discord's list looks as before. Fails when no row changes the title.
 check_server_opens() {
-   what="$1"
+   # check_step sets what, so the step's own name is kept apart.
+   server_what="$1"
    before=$(check_title)
-   check_step "$what" -k Return || return 1
+   check_step "$server_what" -k Return || return 1
    rows=0
    while [ "$before" = "$(check_title)" ] && [ "$rows" -lt 8 ]; do
       echo "   title unchanged: the ringed row is a server folder"
@@ -89,7 +90,7 @@ check_server_opens() {
       check_step "Return: the ringed row opens" -k Return || return 1
    done
    if [ "$before" = "$(check_title)" ]; then
-      check_fail "'$what' left the window title as it was, on $((rows + 1)) rows"
+      check_fail "'$server_what' left the window title as it was, on $((rows + 1)) rows"
       return 0
    fi
    echo "   title changed"
