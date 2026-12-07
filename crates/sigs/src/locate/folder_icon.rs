@@ -29,12 +29,16 @@ pub const FOLDER: &[u8] = b"folder";
 const MAX_SOURCE: isize = 0x40;
 /// One for a collapsed folder and one while it opens.
 const GRID_SITES: usize = 2;
+/// 2.0.100825 passes two more words before `cx`, which a hook forwards as
+/// they came: the grid no longer loads [`MEDIA_BADGE`] itself.
+pub const MORE_ARGS: usize = 2;
 
 #[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub struct FolderGrid {
    /// `fn(out: &mut BlobMask, id: &ElementId, color: &(u32, Hsla), guilds:
    /// *const Arc<Guild>, count: usize, badge: &Badge, slide: f32, usize,
-   /// usize, cx) -> out`.
+   /// usize, cx) -> out`, with [`MORE_ARGS`] more words before `cx` on
+   /// 2.0.100825.
    pub grid:      usize,
    /// `BlobMask::layer(out: &mut BlobMask, self: &mut BlobMask, layer:
    /// &Layer) -> out`, moving `self` into `out`.
@@ -61,13 +65,15 @@ pub struct IdLayout {
    pub key_at: usize,
 }
 
-/// A layer is its `ImageSource`, then [`FIELDS`] `u16`s: its kind, four
-/// corner radii, its offset and its size.
+/// A layer is its `ImageSource`, then from `kind` [`FIELDS`] `u16`s: its
+/// kind, four corner radii, its offset and its size. 2.0.100825 puts a
+/// dword its constructor zeroes between the two.
 #[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub struct LayerLayout {
    /// The bytes [`FolderGrid::layer`] reads.
    pub size:   usize,
    pub source: usize,
+   pub kind:   usize,
    pub image:  u16,
 }
 
@@ -92,9 +98,10 @@ impl FolderGrid {
          Isa::Aarch64 => None,
          Isa::Thumb2 => return Err("no folder grid on Thumb-2".to_owned()),
       };
-      if self.args != args {
+      let more = args.map(|args| args + MORE_ARGS);
+      if self.args != args && self.args != more {
          return Err(format!(
-            "the folder grid reads {:?} arguments, not {args:?}",
+            "the folder grid reads {:?} arguments, not {args:?} or {more:?}",
             self.args
          ));
       }
@@ -105,11 +112,15 @@ impl FolderGrid {
          ));
       }
       let layout = &self.layout;
-      if layout.source != SOURCE_BYTES || layout.size > LAYER_BYTES {
+      if layout.source != SOURCE_BYTES
+         || layout.size > LAYER_BYTES
+         || layout.kind < SOURCE_BYTES
+         || layout.kind + 2 * FIELDS > layout.size
+      {
          return Err(format!(
-            "a layer is {:#x} bytes from a {:#x} byte source, not up to {LAYER_BYTES:#x} from \
-             {SOURCE_BYTES:#x}",
-            layout.size, layout.source
+            "a layer is {:#x} bytes from a {:#x} byte source with its kind at {:#x}, not up to \
+             {LAYER_BYTES:#x} from {SOURCE_BYTES:#x}",
+            layout.size, layout.source, layout.kind
          ));
       }
       let id = if let Some(id) = self.id {
@@ -142,8 +153,11 @@ struct Put {
 }
 
 /// The grid is the loader of [`MEDIA_BADGE`] that only the loader of
-/// [`rail::FOLDER`] calls, from `GRID_SITES` places. `img_new` is
-/// `img(&str)` from [`crate::locate::image::img_builders`].
+/// [`rail::FOLDER`] calls, from `GRID_SITES` places.
+///
+/// Where that loader loads [`MEDIA_BADGE`] itself, as on 2.0.100825, it is
+/// the function only it calls, from those places, that pushes a layer.
+/// `img_new` is `img(&str)` from [`crate::locate::image::img_builders`].
 pub fn folder_grid(ix: &Index<'_>, img_new: usize) -> Found<FolderGrid> {
    let folders = rail::loader(ix, rail::FOLDER)?;
    let mut loaders = ix
@@ -154,16 +168,25 @@ pub fn folder_grid(ix: &Index<'_>, img_new: usize) -> Found<FolderGrid> {
       .collect::<Vec<_>>();
    loaders.sort_unstable();
    loaders.dedup();
-   let mut grids = Vec::new();
-   for &loader in &loaders {
-      let sites = ix.func(loader)?.flat_call_sites();
-      if sites.len() == GRID_SITES
-         && sites
-            .iter()
-            .all(|&site| ix.function(site).is_some_and(|func| func.start == folders))
-      {
-         grids.push(loader);
-      }
+   let only_folders = |func: usize| {
+      ix.func(func).is_ok_and(|func| {
+         let sites = func.flat_call_sites();
+         sites.len() == GRID_SITES
+            && sites
+               .iter()
+               .all(|&site| ix.function(site).is_some_and(|func| func.start == folders))
+      })
+   };
+   let mut grids = loaders
+      .iter()
+      .copied()
+      .filter(|&loader| only_folders(loader))
+      .collect::<Vec<_>>();
+   if grids.is_empty() && loaders.contains(&folders) {
+      grids = ix.func(folders)?.calls();
+      grids.sort_unstable();
+      grids.dedup();
+      grids.retain(|&callee| only_folders(callee) && layer_push(ix, callee).is_ok());
    }
    let grid = one(
       &format!("the folder grid {folders:#x} calls from {GRID_SITES} places"),
@@ -173,7 +196,7 @@ pub fn folder_grid(ix: &Index<'_>, img_new: usize) -> Found<FolderGrid> {
 
    let (layer, mut layout) = layer_push(ix, grid)?;
    let (size, mask_size) = push_sizes(ix, layer)?;
-   let least = layout.source + 2 * FIELDS;
+   let least = layout.kind + 2 * FIELDS;
    if size < least {
       return Err(format!(
          "{layer:#x} copies {size:#x} bytes of a layer sized at {least:#x} or more"
@@ -214,11 +237,17 @@ fn layer_push(ix: &Index<'_>, grid: usize) -> Found<(usize, LayerLayout)> {
             size,
          } => {
             if let Val::Stack(at) = val(base) {
-               puts.push(Put {
-                  at: at + offset,
-                  size,
-                  value: known(value, regs),
-               });
+               if let Value::Reg(reg) = value
+                  && let Val::Spilled { slot, bias: 0 } = val(reg)
+               {
+                  copy(&mut puts, slot, at + offset, size);
+               } else {
+                  puts.push(Put {
+                     at: at + offset,
+                     size,
+                     value: known(value, regs),
+                  });
+               }
             }
          },
          Op::StorePair {
@@ -268,32 +297,63 @@ fn layer_push(ix: &Index<'_>, grid: usize) -> Found<(usize, LayerLayout)> {
    }
 }
 
-/// A field holds the last store touching it only when that store covers
-/// exactly it, since the walk does not rebuild a wider or shifted one.
+/// A store of `size` bytes loaded from the frame at `from` into `to`: the
+/// stores inside the bytes it moved, moved with it, over bytes it holds
+/// nothing known about. 2.0.100825 builds a layer at one slot and moves it to
+/// the one it pushes this way.
+fn copy(puts: &mut Vec<Put>, from: isize, to: isize, size: u8) {
+   let end = from + isize::from(size);
+   let moved = puts
+      .iter()
+      .filter(|put| from <= put.at && put.at + isize::from(put.size) <= end)
+      .map(|put| {
+         Put {
+            at: put.at - from + to,
+            ..*put
+         }
+      })
+      .collect::<Vec<_>>();
+   puts.push(Put {
+      at: to,
+      size,
+      value: None,
+   });
+   puts.extend(moved);
+}
+
+/// A field holds the last store touching it only when that store covers it
+/// whole, and a value only when it covers exactly it, since the walk does not
+/// rebuild a wider or shifted one. The source is 8-aligned, so it ends at the
+/// 8-byte boundary at or before the kind.
 fn layer_layouts(puts: &[Put], slot: isize) -> Vec<LayerLayout> {
-   let at = |offset: isize, size: u8| {
+   let last = |offset: isize, size: u8| {
       let (start, end) = (slot + offset, slot + offset + isize::from(size));
       puts
          .iter()
          .rev()
          .find(|put| put.at < end && start < put.at + isize::from(put.size))
-         .filter(|put| put.at == start && put.size == size)
+         .filter(|put| put.at <= start && end <= put.at + isize::from(put.size))
+   };
+   let at = |offset: isize, size: u8| {
+      last(offset, size).filter(|put| put.at == slot + offset && put.size == size)
    };
    (8..=MAX_SOURCE)
-      .step_by(8)
-      .filter_map(|source| {
-         let image = u16::try_from(at(source, 2)?.value?).ok()?;
-         if !(1..=6).all(|field| at(source + 2 * field, 2).is_some()) {
+      .step_by(2)
+      .filter_map(|kind| {
+         let image = u16::try_from(at(kind, 2)?.value?).ok()?;
+         if !(1..=6).all(|field| last(kind + 2 * field, 2).is_some()) {
             return None;
          }
-         let extent = at(source + 14, 4)?.value?;
+         let extent = at(kind + 14, 4)?.value?;
          let (width, height) = (extent & 0xFFFF, extent >> 16);
          if width != height || width == 0 {
             return None;
          }
+         let kind = usize::try_from(kind).ok()?;
          Some(LayerLayout {
             size: 0,
-            source: usize::try_from(source).ok()?,
+            source: kind & !7,
+            kind,
             image,
          })
       })
@@ -518,6 +578,7 @@ fn known(value: Value, regs: &Regs) -> Option<u64> {
 mod tests {
    use super::{
       Put,
+      copy,
       layer_layouts,
    };
 
@@ -563,6 +624,49 @@ mod tests {
          size:  2,
          value: Some(0),
       });
+      assert!(layer_layouts(&puts, SLOT).is_empty());
+   }
+
+   /// 2.0.100825: the kind at +0x24, the radii in one qword, and the extent
+   /// at +0x32, all built at one slot and moved to the pushed one.
+   fn moved_layer(built: isize) -> Vec<Put> {
+      let put = |at: isize, size: u8, value: Option<u64>| {
+         Put {
+            at: built + at,
+            size,
+            value,
+         }
+      };
+      vec![
+         put(0x24, 2, Some(1)),
+         put(0x26, 8, None),
+         put(0x2E, 2, None),
+         put(0x30, 2, None),
+         put(0x32, 4, Some(0x0013_0013)),
+      ]
+   }
+
+   #[test]
+   fn a_layer_moved_by_words_keeps_its_fields() {
+      let built = SLOT + 0xD8;
+      let mut puts = moved_layer(built);
+      for (at, size) in [(0x20, 4), (0x24, 2), (0x26, 8), (0x2E, 2), (0x30, 8)] {
+         copy(&mut puts, built + at, SLOT + at, size);
+      }
+      let layouts = layer_layouts(&puts, SLOT);
+      assert_eq!(layouts.len(), 1);
+      assert_eq!(
+         (layouts[0].source, layouts[0].kind, layouts[0].image),
+         (0x20, 0x24, 1)
+      );
+   }
+
+   #[test]
+   fn a_copy_over_a_field_hides_what_it_did_not_move() {
+      let built = SLOT + 0xD8;
+      let mut puts = moved_layer(SLOT);
+      puts.extend(moved_layer(built));
+      copy(&mut puts, built + 0x40, SLOT + 0x30, 8);
       assert!(layer_layouts(&puts, SLOT).is_empty());
    }
 }

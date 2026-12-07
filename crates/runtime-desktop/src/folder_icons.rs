@@ -4,7 +4,6 @@
 //! it drew last, or the first server's icon.
 
 use std::{
-   ffi::c_void,
    panic::{
       self,
       AssertUnwindSafe,
@@ -69,6 +68,9 @@ const _: () = assert!(
 
 /// Win64 passes the slide in the stack slot after the badge, so it sits
 /// there. Hooked plainly, since `crate::hook_sret` would take `cx` in `x7`.
+/// The last three words are `cx` and the caller's two words past it, or on
+/// builds with `MORE_ARGS`, two more words and `cx`: either way they go on
+/// as they came, and a grid taking fewer reads none past its own.
 type GridFn<const N: usize> = unsafe extern "C" fn(
    *const u8,
    *const u8,
@@ -78,7 +80,9 @@ type GridFn<const N: usize> = unsafe extern "C" fn(
    f32,
    usize,
    usize,
-   *mut c_void,
+   usize,
+   usize,
+   usize,
 ) -> Mask<N>;
 type LayerFn<const N: usize> = unsafe extern "C" fn(*mut Mask<N>, *mut Layer) -> Mask<N>;
 type SourceFn = unsafe extern "C" fn(*const u8, usize) -> Source;
@@ -100,6 +104,8 @@ struct Hooked {
    folder_id: FolderIdFn,
    id:        IdLayout,
    image:     u16,
+   /// Where in a layer its kind sits.
+   kind:      usize,
 }
 
 /// Runs before `server_list` hooks the entry the locator reads.
@@ -148,6 +154,7 @@ pub fn install(image: &Image<'static>, ix: &crate::located::LazyIndex<'_>) {
       folder_id,
       id,
       image: found.layout.image,
+      kind: found.layout.kind,
    });
    log::info!("folder icons: hooked the folder grid @ {:#x}", found.grid);
 }
@@ -207,11 +214,14 @@ impl Hooked {
          .rev()
          .find(|&&(_, held, _)| held == key)
          .map(|(.., url)| Arc::clone(url))?;
-      Some((url, layer(self.image, slide)))
+      Some((url, layer(self.image, self.kind, slide)))
    }
 }
 
-fn layer(image: u16, slide: f32) -> Layer {
+/// `kind` is where the fields start, which `FolderGrid::check` keeps inside
+/// the layer past its source. The bytes between stay zero, as Discord's own
+/// constructor leaves them.
+fn layer(image: u16, kind: usize, slide: f32) -> Layer {
    #[expect(
       clippy::cast_possible_truncation,
       clippy::cast_sign_loss,
@@ -224,7 +234,11 @@ fn layer(image: u16, slide: f32) -> Layer {
    };
    // Kind, four corner radii, x and y, width and height.
    let fields: [u16; FIELDS] = [image, 0, 0, 0, 0, 0, slide, TILE, TILE];
-   for (into, field) in layer.fields.as_chunks_mut().0.iter_mut().zip(fields) {
+   let into = layer
+      .fields
+      .get_mut(kind.saturating_sub(SOURCE_BYTES)..)
+      .unwrap_or_default();
+   for (into, field) in into.as_chunks_mut().0.iter_mut().zip(fields) {
       *into = field.to_ne_bytes();
    }
    layer
@@ -241,7 +255,9 @@ unsafe extern "C" fn grid<const N: usize>(
    slide: f32,
    a5: usize,
    a6: usize,
-   cx: *mut c_void,
+   a7: usize,
+   a8: usize,
+   a9: usize,
 ) -> Mask<N> {
    // The jump is written just before `HOOKED` is set, all before Discord
    // runs.
@@ -262,14 +278,40 @@ unsafe extern "C" fn grid<const N: usize>(
    };
    let Some((url, mut layer)) = picked else {
       // SAFETY: the trampoline runs the grid with Discord's own arguments.
-      return unsafe { original(id, color, guilds, count, badge, slide, a5, a6, cx) };
+      return unsafe { original(id, color, guilds, count, badge, slide, a5, a6, a7, a8, a9) };
    };
    // SAFETY: as above, with no servers to draw.
-   let mut mask = unsafe { original(id, color, guilds, 0, badge, slide, a5, a6, cx) };
+   let mut mask = unsafe { original(id, color, guilds, 0, badge, slide, a5, a6, a7, a8, a9) };
    // SAFETY: `url` is live UTF-8 for the call, and the source copies it.
    layer.source = unsafe { (hooked.source)(url.as_ptr(), url.len()) };
    // SAFETY: `mask` is the grid's own, `layer` holds a source and the fields
    // the push reads at their located offsets, and the push moves both out of
    // these buffers, which are not touched again.
    unsafe { push(&raw mut mask, &raw mut layer) }
+}
+
+#[cfg(test)]
+mod tests {
+   use super::{
+      SOURCE_BYTES,
+      TILE,
+      layer,
+   };
+
+   fn word(fields: &[u8], at: usize) -> u16 {
+      u16::from_ne_bytes([fields[at], fields[at + 1]])
+   }
+
+   #[test]
+   fn the_fields_start_at_the_kind() {
+      for kind in [0x20, 0x24] {
+         let fields = layer(1, kind, 12.0).fields;
+         let at = kind - SOURCE_BYTES;
+         assert!(fields[..at].iter().all(|&byte| byte == 0));
+         assert_eq!(word(&fields, at), 1);
+         assert_eq!(word(&fields, at + 12), 12);
+         assert_eq!(word(&fields, at + 14), TILE);
+         assert_eq!(word(&fields, at + 16), TILE);
+      }
+   }
 }
