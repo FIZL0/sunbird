@@ -30,8 +30,13 @@ const NORMAL_HINTS: &[(&str, &str)] = &[
 /// The hint in INSERT: Escape comes back to NORMAL.
 const INSERT_HINTS: &[(&str, &str)] = &[("Esc", "normal")];
 
-/// What goes between two hints on the status bar.
+/// What goes between two hints in [`hints_text`].
+#[cfg(test)]
 const SEPARATOR: &str = "  ·  ";
+
+/// The most hints any mode and prefix has, which the status bar keeps a
+/// segment each for.
+pub const MAX_HINTS: usize = 12;
 
 /// [`BINDINGS`] with each entry's alternatives on their own: `j / k` with
 /// `scroll the messages down / up a page` becomes `j` scrolling down a page
@@ -134,11 +139,20 @@ pub fn hints(mode: Mode, pending: Option<Prefix>) -> Vec<Hint> {
    }
 }
 
-/// [`hints`] as the status bar shows them: `i insert  ·  j/k move  ·  …`.
+impl Hint {
+   /// The hint as its status bar segment shows it: `t next server`.
+   pub fn label(&self) -> String {
+      format!("{} {}", self.keys, self.does)
+   }
+}
+
+/// [`hints`] in one line, `i insert  ·  j/k move  ·  …`, as the status bar
+/// shows them side by side.
+#[cfg(test)]
 pub fn hints_text(mode: Mode, pending: Option<Prefix>) -> String {
    hints(mode, pending)
       .iter()
-      .map(|hint| format!("{} {}", hint.keys, hint.does))
+      .map(Hint::label)
       .collect::<Vec<_>>()
       .join(SEPARATOR)
 }
@@ -282,6 +296,15 @@ mod tests {
       }
       let after = step(Mode::Normal, None, false, Key::I);
       assert_eq!(after.mode, Mode::Insert);
+   }
+
+   #[test]
+   fn no_mode_or_prefix_has_more_hints_than_the_bar_has_segments() {
+      for pending in PREFIXES.map(Some).into_iter().chain([None]) {
+         for mode in [Mode::Normal, Mode::Insert] {
+            assert!(hints(mode, pending).len() <= MAX_HINTS, "{mode:?} {pending:?}");
+         }
+      }
    }
 
    #[test]

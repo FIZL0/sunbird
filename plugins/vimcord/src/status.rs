@@ -6,7 +6,11 @@ use std::cell::RefCell;
 use sunbird_sdk::Slot;
 
 use crate::{
-   hints::hints_text,
+   hints::{
+      Hint,
+      MAX_HINTS,
+      hints,
+   },
    keymap::{
       Mode,
       Prefix,
@@ -41,15 +45,15 @@ use crate::{
 };
 
 /// The status bar's nodes: its row, the mode block, the pending keys, which
-/// are in the row only while a prefix waits, the key hints, and on the right,
-/// past the divider, the open channel and server.
+/// are in the row only while a prefix waits, a segment for each key hint
+/// shown now (the rest are out of the row), and on the right, past the
+/// divider, the open channel and server.
 struct StatusBar {
    row:     Node,
    mode:    Node,
    pending: Node,
-   hints:   Node,
-   /// Kept so the divider's handle lives as long as the bar.
-   _divider: Node,
+   hints:   Vec<Node>,
+   divider: Node,
    place:   Node,
    _shown:  Mounted,
 }
@@ -61,7 +65,7 @@ const PLACE_POLL_MS: u32 = 1000;
 /// The deferred tag of the place poll.
 const PLACE_TAG: u32 = STATUS_TAG + 4;
 
-/// The key hints' tag.
+/// The first key hint's tag; the others follow it, [`MAX_HINTS`] in all.
 const HINTS_TAG: u32 = STATUS_TAG + 5;
 
 thread_local! {
@@ -87,14 +91,30 @@ fn pending_text(label: &str) -> Component {
    })
 }
 
-/// The key hints for `mode` with `pending`, in muted text. They come last on
-/// the left, so a narrow window cuts them before the open channel's name.
-fn hints_component(mode: Mode, pending: Option<Prefix>) -> Component {
+/// One key hint, in muted text.
+fn hint_text(hint: &Hint) -> Component {
    Component::Text(Text {
-      value: hints_text(mode, pending),
+      value: hint.label(),
       style: TextStyle::Muted,
       color: None,
    })
+}
+
+/// Puts the hints for `mode` with `pending` in the row, one segment each,
+/// after the mode and the pending keys. They come last on the left, so on a
+/// narrow window the bar drops them, last first, before the open channel's
+/// name gives way.
+fn show_hints(bar: &StatusBar, mode: Mode, pending: Option<Prefix>) {
+   let shown = hints(mode, pending);
+   for (index, node) in bar.hints.iter().enumerate() {
+      match shown.get(index) {
+         Some(hint) => {
+            let _ = node.update(&hint_text(hint));
+            bar.row.insert(node, Some(&bar.divider));
+         },
+         None => bar.row.remove(node),
+      }
+   }
 }
 
 /// Puts the status bar along the window's bottom, like lualine, and starts the
@@ -105,25 +125,31 @@ pub fn show_status(mode: Mode) {
       align: Align::Center,
       wrap:  false,
    });
-   let hints_now = hints_component(mode, None);
+   let mode_now = mode;
    let shown = (|| {
       let row = Node::create(STATUS_TAG, &row)?;
-      let mode = Node::create(STATUS_TAG + 1, &mode_block(mode))?;
+      let mode = Node::create(STATUS_TAG + 1, &mode_block(mode_now))?;
       let pending = Node::create(STATUS_TAG + 2, &pending_text(""))?;
-      let hints = Node::create(HINTS_TAG, &hints_now)?;
+      let hints = (HINTS_TAG..)
+         .take(MAX_HINTS)
+         .map(|tag| Node::create(tag, &pending_text("")))
+         .collect::<Result<Vec<_>, _>>()?;
       let divider = Node::create(STATUS_TAG + 3, &Component::Divider)?;
       let place = Node::create(PLACE_TAG, &pending_text(""))?;
       row.insert(&mode, None);
-      row.insert(&hints, None);
       row.insert(&divider, None);
       row.insert(&place, None);
+      for (node, hint) in hints.iter().zip(self::hints(mode_now, None)) {
+         let _ = node.update(&hint_text(&hint));
+         row.insert(node, Some(&divider));
+      }
       let shown = mount(Slot::StatusBar.name(), &row)?;
       Ok::<_, UiError>(StatusBar {
          row,
          mode,
          pending,
          hints,
-         _divider: divider,
+         divider,
          place,
          _shown: shown,
       })
@@ -147,11 +173,11 @@ pub fn redraw(mode: Mode, pending: Option<Prefix>) {
       match pending_label(pending) {
          Some(label) => {
             let _ = bar.pending.update(&pending_text(label));
-            bar.row.insert(&bar.pending, Some(&bar.hints));
+            bar.row.insert(&bar.pending, Some(&bar.divider));
          },
          None => bar.row.remove(&bar.pending),
       }
-      let _ = bar.hints.update(&hints_component(mode, pending));
+      show_hints(bar, mode, pending);
    });
 }
 

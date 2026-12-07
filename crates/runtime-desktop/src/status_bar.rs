@@ -38,6 +38,7 @@ const FONT_PX: f32 = 12.0;
 const POSITION_ABSOLUTE: u8 = 1;
 const SEMIBOLD: f32 = 600.0;
 const OVERFLOW_HIDDEN: u8 = 2;
+const FLEX_WRAP: u8 = 1;
 
 /// Each plugin's part, by mount id, drawn in mount order.
 static BARS: Mutex<BTreeMap<u64, StatusBarSpec>> = Mutex::new(BTreeMap::new());
@@ -137,13 +138,18 @@ pub fn build() -> Option<RawDiv> {
    });
    // A press on the bar stays on it instead of reaching what lies under it.
    crate::modal::swallow_presses(&mut bar);
-   // On a narrow window the left side gives way and clips from its end (a
-   // plugin's hints), while the right side (the open channel) keeps its width.
+   // On a narrow window the left side gives way while the right side (the
+   // open channel) keeps its width. Its segments that no longer fit wrap to a
+   // second line, which is clipped, so they drop whole, last first (a
+   // plugin's hints), instead of being cut mid-word.
    let mut left = side(&left)?;
    gpui::style_div(&mut left, |s| {
       s.length(s.at.min_size[0], gpui_px(0.0));
+      s.length(s.at.size[1], gpui_px(HEIGHT - 1.0));
       s.float(s.at.flex_shrink, 1.0);
+      s.set(s.at.flex_wrap, FLEX_WRAP);
       s.set(s.at.overflow_x, OVERFLOW_HIDDEN);
+      s.set(s.at.overflow_y, OVERFLOW_HIDDEN);
    });
    let mut right = side(&right)?;
    gpui::style_div(&mut right, |s| s.float(s.at.flex_shrink, 0.0));
