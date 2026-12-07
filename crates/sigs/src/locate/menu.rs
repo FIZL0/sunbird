@@ -497,6 +497,8 @@ fn separator_tag(ix: &Index<'_>, vec_push: &Func<'_>, layout: &MenuLayout) -> Op
 /// - Its items are built `label -> MenuItem::new::<F> -> with_id(ptr, len) ->
 ///   [with_icon(icon)] -> [with_color(2)] -> push`, and each
 ///   `MenuItem::new::<F>` reaches an `Action` core a few small calls down.
+///   2.0.100825 builds its danger items in an items function the builder
+///   calls, where `with_color(2)` follows `with_icon` one setter later.
 #[cfg(desktop_locators)]
 #[expect(clippy::too_many_lines, reason = "one pass per located part")]
 pub fn message_context_menu(ix: &Index<'_>) -> Found<MessageMenu> {
@@ -648,15 +650,16 @@ pub fn message_context_menu(ix: &Index<'_>) -> Found<MessageMenu> {
       named.then_some(callee)
    });
    let with_id = most_common(id_calls, 3).ok_or("MenuItem::with_id not found")?;
-   // `with_icon` keeps the icon as a `u16` first thing.
-   let stores_icon = |callee: usize| {
+   // `with_icon` keeps the icon as a `u16` first thing, `with_color` the
+   // color as a byte.
+   let stores_value = |callee: usize, width: u8| {
       ix.func(callee).is_ok_and(|func| {
          func.flat_steps().iter().take(8).any(|step| {
             matches!(step.op, Op::Store {
                value: Value::Reg(stored),
-               size: 2,
+               size,
                ..
-            } if stored == value)
+            } if stored == value && size == width)
          })
       })
    };
@@ -664,7 +667,7 @@ pub fn message_context_menu(ix: &Index<'_>) -> Found<MessageMenu> {
       matches!(regs[at][usize::from(value)], Val::Imm(_)).then_some(callee)
    });
    let mut icon_targets = icon_calls.collect::<Vec<_>>();
-   icon_targets.retain(|&callee| stores_icon(callee));
+   icon_targets.retain(|&callee| stores_value(callee, 2));
    let with_icon = most_common(icon_targets, 2).ok_or("MenuItem::with_icon not found")?;
    let after_icon = calls
       .windows(2)
@@ -696,7 +699,59 @@ pub fn message_context_menu(ix: &Index<'_>) -> Found<MessageMenu> {
    {
       [only] => Some(only),
       _ => None,
-   };
+   }
+   .or_else(|| {
+      // 2.0.100825 builds the danger items in an items function the builder
+      // calls, as `with_icon -> [another setter] -> with_color(2)`, with no
+      // push right after.
+      let mut found = HashSet::new();
+      let mut scan = |steps: &[Step]| {
+         let regs = regs_of(ix, steps);
+         let calls = steps
+            .iter()
+            .enumerate()
+            .filter_map(|(at, step)| {
+               match step.op {
+                  Op::Call(callee) => Some((at, callee)),
+                  _ => None,
+               }
+            })
+            .collect::<Vec<_>>();
+         for (index, &(_, callee)) in calls.iter().enumerate() {
+            if callee != with_icon {
+               continue;
+            }
+            for &(at, setter) in calls.iter().skip(index + 1).take(2) {
+               if regs[at][usize::from(value)] == Val::Imm(2)
+                  && ![with_icon, with_id, vec_push].contains(&setter)
+                  && stores_value(setter, 1)
+               {
+                  found.insert(setter);
+               }
+            }
+         }
+      };
+      scan(&steps);
+      let mut items = calls
+         .iter()
+         .map(|&(_, callee)| callee)
+         .filter(|&callee| callee != with_icon)
+         .collect::<Vec<_>>();
+      items.sort_unstable();
+      items.dedup();
+      for callee in items {
+         if let Ok(func) = ix.func(callee)
+            && func.size() > SMALL
+            && func.calls().contains(&with_icon)
+         {
+            scan(&func.flat_steps());
+         }
+      }
+      match found.into_iter().collect::<Vec<_>>()[..] {
+         [only] => Some(only),
+         _ => None,
+      }
+   });
 
    let mut decoded = Vec::new();
    let mut seen = HashSet::new();
