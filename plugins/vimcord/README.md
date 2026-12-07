@@ -166,10 +166,9 @@ The new keys are Phoenix's own defaults, read from its keyboard shortcuts list i
 build of 2026-11-23 (UNREAD_NEXT/PREV, JUMP_TO_FIRST_UNREAD, MENTION_CHANNEL_NEXT/PREV,
 NAVIGATE_BACK/FORWARD, FOCUS_SEARCH, TOGGLE_INBOX, TOGGLE_CHANNEL_PINS, UPLOAD_FILE,
 MARK_SERVER_READ, TOGGLE_MUTE, TOGGLE_DEAFEN, TOGGLE_USERS, USER_SETTINGS,
-TOGGLE_PREVIOUS_GUILD). Ctrl+o and Ctrl+i are held with Ctrl in
-NORMAL, so Discord's own Ctrl+I (inbox) is reached through `Space` `i` there. Ctrl+u is held
-with Ctrl in NORMAL too, so Discord's own Ctrl+U (member list) is reached through `Space` `m`
-there. A pending `]`,
+TOGGLE_PREVIOUS_GUILD). Ctrl+o and Ctrl+i are held with Ctrl in NORMAL, so Discord's own
+Ctrl+I (inbox) is reached through `Space` `i` there. Ctrl+u is held with Ctrl in NORMAL too, so
+Discord's own Ctrl+U (member list) is reached through `Space` `m` there. A pending `]`,
 `[`, `Space` `v` or `Space` `s` shows in the status bar like `g`, and the which-key box lists its
 next keys too; any key that does not finish it clears it. The mute and deafen keys are untested (vimcord-check never sends them, as they
 change the account's voice state). Phoenix's list also has Ctrl+Shift+D near a bug-report
