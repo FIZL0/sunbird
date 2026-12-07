@@ -64,7 +64,7 @@ pub fn reaction_path(channel: u64, message: u64, emoji: &str) -> String {
    format!("/channels/{channel}/messages/{message}/reactions/{encoded}/@me")
 }
 
-/// Milliseconds a snowflake's time is shifted left by.
+/// How many bits a snowflake's millisecond time is shifted left by.
 const SNOWFLAKE_TIME_SHIFT: u32 = 22;
 
 /// The read mark that leaves `message` and everything after it unread: an id
