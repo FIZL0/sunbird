@@ -588,7 +588,7 @@ fn media_builder<'a>(ix: &'a Index<'a>, video: usize) -> Found<(Func<'a>, Func<'
    list_builder(ix, attachment, tests)
 }
 
-/// Linux 2.0.1 and later count only `gif` as animated. A tiny check `(url,
+/// Linux 2.0.1 counts only `gif` as animated. A tiny check `(url,
 /// len, flagged)` answers `flagged` or whether the URL ends in `gif`. The
 /// favorite builder, which clears its `video` flag, calls that check itself,
 /// and the builder's test, which takes both URLs and the flag, picks the
@@ -717,7 +717,7 @@ fn poster_star(ix: &Index<'_>, abi: Abi, render: usize, video: &VideoStar) -> Fo
    let builder = Body::at(ix, abi, builder_at).ok_or("video builder is unreadable")?;
    let builder_flow = builder.flow(ix);
    let (context_clone, context_size) =
-      context_clone(&builder_flow).map_err(|err| format!("{err} ({builder_at:#x})"))?;
+      context_clone(ix, abi, &builder_flow).map_err(|err| format!("{err} ({builder_at:#x})"))?;
    if context_size > POSTER_CONTEXT_CAP {
       return Err(format!("accessory context is {context_size:#x} bytes"));
    }
@@ -946,13 +946,37 @@ fn pooled(ix: &Index<'_>, mut func: usize) -> bool {
 /// Linux 2.0.1 picks that `Option` from the context's tag with `xor esi,
 /// esi; cmp tag, 2; cmovne rsi, context`, and the flow keeps the null that
 /// `cmov` may overwrite, so as a fallback the builder's first call may clone
-/// from null or an unknown source.
-fn context_clone(flow: &Flow) -> Found<(usize, usize)> {
+/// from null or an unknown source when it is a small clone that tests its
+/// source for null.
+fn context_clone(ix: &Index<'_>, abi: Abi, flow: &Flow) -> Found<(usize, usize)> {
    let known = |call: &&Call| matches!(call.int(1), Some(Val::Arg(_) | Val::Ret(_)));
-   let unknown = |call: &&Call| matches!(call.int(1), None | Some(Val::Imm(0)));
+   let unknown = |call: &&Call| {
+      matches!(call.int(1), None | Some(Val::Imm(0)))
+         && call.target.is_some_and(|at| tests_null(ix, abi, at))
+   };
    cloned_context(flow, flow.calls.iter().filter(known))
       .or_else(|| cloned_context(flow, flow.calls.first().filter(unknown)))
       .ok_or_else(|| "video builder does not clone its accessory context".to_owned())
+}
+
+/// Whether the function at `at` is under 64 bytes and tests its second
+/// integer argument against itself, as an `Option<&T>` clone does.
+fn tests_null(ix: &Index<'_>, abi: Abi, at: usize) -> bool {
+   let Some(&source) = abi.regs().get(1) else {
+      return false;
+   };
+   ix.function(at)
+      .filter(|func| func.size() < 64)
+      .and_then(|func| decode(ix, func))
+      .is_some_and(|code| {
+         code.iter().any(|insn| {
+            insn.mnemonic() == Mnemonic::Test
+               && insn.op0_kind() == OpKind::Register
+               && insn.op0_register() == source
+               && insn.op1_kind() == OpKind::Register
+               && insn.op1_register() == source
+         })
+      })
 }
 
 /// The first of `calls`, each `clone(&mut slot, source)`, whose slot is later
