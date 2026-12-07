@@ -41,6 +41,8 @@ use crate::{
 };
 
 const MODAL_TYPE: &[u8] = b"mana_html::hosted::modal::Modal";
+/// The modal's type from build 2.0.100825, where `mana_html` became `leyline`.
+const LEYLINE_MODAL_TYPE: &[u8] = b"leyline::hosted::modal::Modal";
 const BUTTON_TYPE: &[u8] = b"mana_gpui::components::button::Button";
 
 /// What the native modal overlay builds and hooks.
@@ -91,7 +93,8 @@ pub struct Dismiss {
 /// Locates [`Modal`].
 pub fn modal(ix: &Index<'_>, div_into_any: usize, div: &DivLayout) -> Found<Modal> {
    let modal_new = modal_new(ix)?;
-   let (modal_into_any, size) = into_any(ix, MODAL_TYPE)?;
+   let (modal_into_any, size) =
+      into_any(ix, MODAL_TYPE).or_else(|err| into_any(ix, LEYLINE_MODAL_TYPE).map_err(|other| format!("{err}; {other}")))?;
    let (button_into_any, _) = into_any(ix, BUTTON_TYPE)?;
    // Crates that build their own copy of a modal's setters call it once or
    // twice, where dialogs call the shared one hundreds of times.
