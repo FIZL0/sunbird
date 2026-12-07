@@ -150,7 +150,7 @@ pub fn message_header(ix: &Index<'_>) -> Found<MessageHeader> {
 
 /// Whether `func` wraps its second argument as a node child: a zero tag and
 /// the handle 8 bytes after it, both on the stack.
-fn is_child_node(ix: &Index<'_>, func: usize) -> bool {
+pub(crate) fn is_child_node(ix: &Index<'_>, func: usize) -> bool {
    const HEAD: usize = 8;
    let Some(child) = ix.isa.arg(1) else {
       return false;

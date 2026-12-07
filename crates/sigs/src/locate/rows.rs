@@ -56,8 +56,10 @@ const SAVED: [(Reg, Register); 5] = [
 /// The member list's row renderer, the function formatting `member-{}-{}`.
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct MemberRow {
+   /// The renderer, the first of [`MemberName::Nodes`]'s `rows` there.
    pub func: usize,
-   /// `[env+env]` of the name closure points at the member's user id.
+   /// `[env+env]` of the name closure points at the member's user id; `0`
+   /// for [`MemberName::Nodes`].
    pub env:  usize,
    pub name: MemberName,
 }
@@ -74,6 +76,18 @@ pub enum MemberName {
    },
    /// The name closure, `(sret: x8, row: x0, env: x1) -> Div`.
    Closure(usize),
+   /// Rows built as Discord's node trees (2.0.100825 on): each row hands the
+   /// member's user id first to the name producer, `(user_id, &name, …) ->
+   /// node`, and adds the node it returns with `child_node(node, name)`,
+   /// itself or in a helper.
+   Nodes {
+      /// The row renderers.
+      rows:  Vec<usize>,
+      /// Each row's call of the name producer.
+      calls: Vec<usize>,
+      /// The `child_node` calls adding the name, each once.
+      sites: Vec<usize>,
+   },
 }
 
 /// The DM list's row renderer and its call adding the name box. The
@@ -127,11 +141,205 @@ pub fn member_row(ix: &Index<'_>) -> Found<MemberRow> {
       return Err("no argument registers".to_owned());
    };
    let anchors = ix.text(MEMBER_ID);
+   let candidates = loaders(ix, &anchors);
    // Other views format the same id, but only the list's row hands it to the
    // closure adding the name.
-   crate::locate::one_decoded("member row", loaders(ix, &anchors), |func| {
+   let closure = crate::locate::one_decoded("member row", candidates.iter().copied(), |func| {
       member_row_in(ix, func, &anchors, env_arg, id_arg)
+   });
+   match closure {
+      Ok(row) => Ok(row),
+      Err(closure) => {
+         node_rows(ix, &candidates, &anchors, id_arg)
+            .map_err(|nodes| format!("{closure}; {nodes}"))
+      },
+   }
+}
+
+/// Where `code` keeps the id it formats `member-{}-{}` from, from the stack
+/// pointer at entry: the slot the id argument is loaded from just before.
+fn id_slot(code: &Code, anchors: &[usize], id_arg: Reg) -> Found<isize> {
+   let template = code
+      .steps
+      .iter()
+      .position(|step| loaded(step).is_some_and(|target| anchors.contains(&target)))
+      .ok_or("member row template load not found")?;
+   (template.saturating_sub(NEAR)..template)
+      .rev()
+      .find(|&at| code.steps[at].writes & 1 << id_arg != 0)
+      .and_then(|at| {
+         let (reg, base, offset) = load(&code.steps[at])?;
+         code.stack(at, base, offset).filter(|_| reg == id_arg)
+      })
+      .ok_or_else(|| "member row id slot not found".to_owned())
+}
+
+/// One node tree row of [`MemberName::Nodes`].
+struct NodeRow {
+   func:     usize,
+   producer: usize,
+   call:     usize,
+   sites:    Vec<usize>,
+}
+
+/// Locates [`MemberName::Nodes`]: every row loading the id template that
+/// hands its id to one name producer, the same in all of them, and adds the
+/// node it returns.
+fn node_rows(
+   ix: &Index<'_>,
+   candidates: &[Func<'_>],
+   anchors: &[usize],
+   id_arg: Reg,
+) -> Found<MemberRow> {
+   let mut refusal = None;
+   let mut rows = Vec::new();
+   for &func in candidates {
+      match node_row(ix, func, anchors, id_arg) {
+         Ok(row) => rows.push(row),
+         Err(err) => refusal = Some(err),
+      }
+   }
+   let Some(first) = rows.first() else {
+      return Err(refusal.unwrap_or_else(|| "no member row loads the id template".to_owned()));
+   };
+   if rows.iter().any(|row| row.producer != first.producer) {
+      return Err("the member rows call different name producers".to_owned());
+   }
+   let mut sites = rows
+      .iter()
+      .flat_map(|row| row.sites.iter().copied())
+      .collect::<Vec<_>>();
+   sites.sort_unstable();
+   sites.dedup();
+   Ok(MemberRow {
+      func: first.func,
+      env:  0,
+      name: MemberName::Nodes {
+         rows: rows.iter().map(|row| row.func).collect(),
+         calls: rows.iter().map(|row| row.call).collect(),
+         sites,
+      },
    })
+}
+
+/// [`node_rows`] in one function loading the id template: the one call taking
+/// the id first, and the `child_node` calls adding what it returned, in the
+/// row or in a helper it hands a frame struct holding it.
+fn node_row(ix: &Index<'_>, func: Func<'_>, anchors: &[usize], id_arg: Reg) -> Found<NodeRow> {
+   let isa = ix.isa;
+   let (Some(user_arg), Some(child_arg)) = (isa.arg(0), isa.arg(1)) else {
+      return Err("no argument registers".to_owned());
+   };
+   let code = Code::new(ix, func.flat_steps());
+   let id = id_slot(&code, anchors, id_arg)?;
+   let calls = code
+      .steps
+      .iter()
+      .enumerate()
+      .filter_map(|(at, step)| {
+         let producer = callee(step)?;
+         let set = (at.saturating_sub(NEAR)..at)
+            .rev()
+            .find(|&from| code.steps[from].writes & 1 << user_arg != 0)?;
+         let (reg, base, offset) = load(&code.steps[set])?;
+         (reg == user_arg && code.stack(set, base, offset) == Some(id)).then_some((at, producer))
+      })
+      .collect::<Vec<_>>();
+   let &[(call, producer)] = &calls[..] else {
+      return Err(format!(
+         "the member name producer is called {} times",
+         calls.len()
+      ));
+   };
+   // Where the node goes: `child_node` calls taking it, and the frame slots
+   // it is stored to.
+   let mut sites = Vec::new();
+   let mut fields = Vec::new();
+   let mut index = call + 1;
+   flow::follow(isa, &code.steps[call + 1..], isa.ret(), |step, holds| {
+      let at = index;
+      index += 1;
+      if let Some(target) = callee(step)
+         && holds(child_arg)
+         && crate::locate::header::is_child_node(ix, target)
+      {
+         sites.push(*step);
+      }
+      if let Some((value, base, offset)) = store(step)
+         && holds(value)
+         && let Some(field) = code.stack(at, base, offset)
+      {
+         fields.push((at, field));
+      }
+   });
+   for (stored, field) in fields {
+      let helper = (stored + 1..code.steps.len().min(stored + CALL_REACH)).find_map(|at| {
+         let helper = callee(&code.steps[at])?;
+         let offset = field - code.stack(at, child_arg, 0)?;
+         (0..ENV_REACH).contains(&offset).then_some((helper, offset))
+      });
+      if let Some((helper, offset)) = helper {
+         sites.extend(helper_sites(ix, helper, offset)?);
+      }
+   }
+   if sites.is_empty() {
+      return Err("the member name node is added nowhere".to_owned());
+   }
+   if matches!(isa, Isa::X86_64 { .. })
+      && let Some(step) = sites.iter().find(|step| !hookable(ix, step))
+   {
+      return Err(format!(
+         "the member name call at {:#x} cannot be hooked",
+         step.at
+      ));
+   }
+   if matches!(isa, Isa::X86_64 { .. }) && !hookable(ix, &code.steps[call]) {
+      return Err(format!(
+         "the member name producer call at {:#x} cannot be hooked",
+         code.steps[call].at
+      ));
+   }
+   Ok(NodeRow {
+      func: func.start,
+      producer,
+      call: code.steps[call].at,
+      sites: sites.iter().map(|step| step.at).collect(),
+   })
+}
+
+/// The `child_node` calls in `helper` adding the node its second argument
+/// holds at `offset`, loaded right before each. The argument is read through
+/// itself or the registers the prologue copies it to: each branch returns on
+/// its own, so following it in address order loses it after the first.
+fn helper_sites(ix: &Index<'_>, helper: usize, offset: isize) -> Found<Vec<Step>> {
+   let isa = ix.isa;
+   let child_arg = isa.arg(1).ok_or("no argument registers")?;
+   let steps = ix.func(helper)?.flat_steps();
+   let mut bases = 1_u32 << child_arg;
+   for step in steps.iter().take(NEAR) {
+      if let Op::Move { dst, src } = step.op
+         && src == child_arg
+      {
+         bases |= 1 << dst;
+      }
+   }
+   Ok(steps
+      .iter()
+      .enumerate()
+      .filter(|(_, step)| {
+         load(step).is_some_and(|(reg, base, at)| {
+            reg == child_arg && at == offset && bases & 1 << base != 0
+         })
+      })
+      .filter_map(|(from, _)| {
+         let call = (from + 1..steps.len().min(from + NEAR)).find(|&at| flow::calls(&steps[at]))?;
+         let untouched = steps[from + 1..call]
+            .iter()
+            .all(|step| step.writes & 1 << child_arg == 0);
+         let target = callee(&steps[call])?;
+         (untouched && crate::locate::header::is_child_node(ix, target)).then_some(steps[call])
+      })
+      .collect())
 }
 
 /// [`member_row`] in one function loading the id template.
@@ -144,19 +352,7 @@ fn member_row_in(
 ) -> Found<MemberRow> {
    let isa = ix.isa;
    let code = Code::new(ix, func.flat_steps());
-   let template = code
-      .steps
-      .iter()
-      .position(|step| loaded(step).is_some_and(|target| anchors.contains(&target)))
-      .ok_or("member row template load not found")?;
-   let id = (template.saturating_sub(NEAR)..template)
-      .rev()
-      .find(|&at| code.steps[at].writes & 1 << id_arg != 0)
-      .and_then(|at| {
-         let (reg, base, offset) = load(&code.steps[at])?;
-         code.stack(at, base, offset).filter(|_| reg == id_arg)
-      })
-      .ok_or("member row id slot not found")?;
+   let id = id_slot(&code, anchors, id_arg)?;
    let mut found = Vec::new();
    for (at, step) in code.steps.iter().enumerate() {
       let Some((value, base, offset)) = store(step) else {
