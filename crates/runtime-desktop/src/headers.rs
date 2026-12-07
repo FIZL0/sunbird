@@ -569,6 +569,11 @@ pub fn append_node_decorations(node: *mut c_void, drawn: Vec<RenderedAccessory>)
       .map_or(node, |symbols| append_drawn(symbols, node, drawn))
 }
 
+/// Whether [`append_node_decorations`] can draw: the header symbols are in.
+pub fn draws_nodes() -> bool {
+   SYMBOLS.get().is_some()
+}
+
 /// The decorations' icons after the name, or their text where they drew none.
 fn append_drawn(
    symbols: &Symbols,

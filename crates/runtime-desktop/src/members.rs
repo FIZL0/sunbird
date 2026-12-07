@@ -604,6 +604,16 @@ unsafe extern "C" fn node_child_detour(node: *mut c_void, child: *mut c_void) ->
    let Some(drawn) = MEMBERS.lookup(user_id) else {
       return row;
    };
+   if !crate::headers::draws_nodes() {
+      static WARNED: AtomicBool = AtomicBool::new(false);
+      if !WARNED.swap(true, Ordering::Relaxed) {
+         log::warn!(
+            "desktop members: the message header symbols are missing, so member rows draw \
+             nothing"
+         );
+      }
+      return row;
+   }
    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
       crate::headers::append_node_decorations(row, drawn)
    }))

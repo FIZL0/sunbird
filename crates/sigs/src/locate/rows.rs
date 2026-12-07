@@ -199,9 +199,13 @@ fn node_rows(
          Err(err) => refusal = Some(err),
       }
    }
-   let Some(first) = rows.first() else {
-      return Err(refusal.unwrap_or_else(|| "no member row loads the id template".to_owned()));
-   };
+   // The member list and the hosted list each have a row of their own.
+   if rows.len() < 2 {
+      return Err(refusal.unwrap_or_else(|| {
+         format!("{} member rows add the name node", rows.len())
+      }));
+   }
+   let first = &rows[0];
    if rows.iter().any(|row| row.producer != first.producer) {
       return Err("the member rows call different name producers".to_owned());
    }
