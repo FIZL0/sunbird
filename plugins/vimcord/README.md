@@ -41,6 +41,31 @@ up. Sunbird's own dialogs draw over it.
 This works on Linux desktop only. On Windows and macOS, and if Sunbird cannot draw it on
 this Discord build, vimcord works without it and logs `no status bar`.
 
+## Which-key box
+
+While a prefix waits (`g`, `y`, `Space`, `]`, `[`, `Space` `v` or `Space` `s`), a box near the
+window's bottom right, just above the status bar, lists the keys that can come next. It has a
+dark background and a thin border. Its first line shows the keys typed so far and their group
+name, such as `Space  +leader`, `g  +go` or `y  +copy`. Each line after it is one next key: the
+key in a blue block, then what it does, in the order of the `?` keys page and without that
+page's parenthetical asides. A key that starts a longer sequence shows its group name in purple
+instead: after Space, `s` shows `+search` and `v` shows `+voice`.
+
+A list longer than 12 lines goes on in a second column beside the first. No vimcord list is
+that long today.
+
+The box lets clicks through. It goes away when the sequence finishes, when a key the prefix does
+not take is pressed, or on Escape. While a prefix waits, vimcord holds Escape, so Escape only
+cancels the prefix and hides the box; it does not reach Discord. Enter, Tab and the arrow keys
+are not held: they still go to Discord, and the prefix keeps waiting with the box showing until
+the next key.
+
+The rows come from the keymap's own table, so they cannot drift from the keys. The status bar
+keeps its short hints, and it still lists the prefix's next keys too.
+
+This works on Linux desktop only. Where Sunbird cannot draw the box, vimcord logs
+`no which-key box` once, and the status bar hints still show.
+
 ## Keymap
 
 ### NORMAL
@@ -115,8 +140,8 @@ build of 2026-11-23 (UNREAD_NEXT/PREV, MENTION_CHANNEL_NEXT/PREV, NAVIGATE_BACK/
 FOCUS_SEARCH, TOGGLE_INBOX, TOGGLE_CHANNEL_PINS, UPLOAD_FILE, MARK_SERVER_READ, TOGGLE_MUTE,
 TOGGLE_DEAFEN, USER_SETTINGS, TOGGLE_PREVIOUS_GUILD). Ctrl+o and Ctrl+i are held with Ctrl in
 NORMAL, so Discord's own Ctrl+I (inbox) is reached through `Space` `i` there. A pending `]`,
-`[`, `Space` `v` or `Space` `s` shows in the status bar like `g`; any key that does not finish
-it clears it. The mute and deafen keys are untested (vimcord-check never sends them, as they
+`[`, `Space` `v` or `Space` `s` shows in the status bar like `g`, and the which-key box lists its
+next keys too; any key that does not finish it clears it. The mute and deafen keys are untested (vimcord-check never sends them, as they
 change the account's voice state). Phoenix's list also has Ctrl+Shift+D near a bug-report
 entry, so if `Space` `v` `d` opens something else, report it.
 
