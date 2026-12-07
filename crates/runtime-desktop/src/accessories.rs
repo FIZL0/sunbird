@@ -179,6 +179,11 @@ fn wraps_rows(row: &phoenix_sigs::locate::message::MessageRow) -> bool {
    }
    row.any_element
 }
+
+/// Whether rows may be wrapped on this build ([`WRAPS_ROWS`]).
+pub fn rows_wrap() -> bool {
+   WRAPS_ROWS.load(Ordering::Acquire)
+}
 /// JS plugins' `addMessageAccessory` registrations.
 static ACTIVE_COUNT: AtomicUsize = AtomicUsize::new(0);
 
@@ -666,6 +671,7 @@ unsafe extern "C" fn render_row_detour(
       unsafe { row.cast::<u8>().add(offset).cast::<u64>().read_unaligned() }
    };
    if !row.is_null() {
+      crate::message_cursor::note(message_id);
       double_click::pane::note(message_id, &[a2]);
       // SAFETY: the row holds its message's `Arc` at the decoded `ROW_RC`, the
       // message `ROW_VALUE` into it, alive while the row renders.
@@ -689,6 +695,7 @@ unsafe extern "C" fn render_row_detour(
 
    if !sret.is_null() {
       decorate(sret, message_id);
+      crate::message_cursor::mark(sret, message_id);
    }
    out
 }
@@ -980,6 +987,7 @@ mod arm64 {
       };
       let valid = (1 << 32..1 << 63).contains(&id);
       if valid {
+         crate::message_cursor::note(id);
          // SAFETY: the row's message stays alive while it renders.
          unsafe { crate::rows::rendering(message, id) };
          // `x1` is the frame pointer x86 passes third; the next two are tried
@@ -998,6 +1006,7 @@ mod arm64 {
       RENDERING.with(|slot| slot.set(prev));
       if valid {
          decorate(&raw mut out, id);
+         crate::message_cursor::mark(&raw mut out, id);
       }
       out
    }

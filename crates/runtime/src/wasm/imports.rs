@@ -1650,6 +1650,7 @@ pub enum Mounted {
    Page(u64),
    FolderIcon(u64),
    StatusBar(u64),
+   MessageCursor(u64),
 }
 
 impl Mounted {
@@ -1675,7 +1676,7 @@ impl Drop for Mounted {
          },
          Self::DoubleTap(id) => actions::remove_tap(id),
          Self::Page(id) => pages::close(id),
-         Self::FolderIcon(id) => {
+         Self::FolderIcon(id) | Self::MessageCursor(id) => {
             if let Some(platform) = crate::platform() {
                platform.unmount(id);
             }
@@ -2294,6 +2295,39 @@ impl ui::Host for Guest {
             shift: key.shift,
             alt:   key.alt,
          })
+         .map_err(refusal)
+   }
+
+   fn drawn_messages(&mut self) -> Vec<u64> {
+      crate::platform().map_or_default(crate::Platform::drawn_messages)
+   }
+
+   fn drawn_message(&mut self, id: u64) -> Option<Resource<crate::wasm::entities::Entity>> {
+      let json = crate::platform()?.drawn_message(id)?;
+      let parsed = serde_json::from_str::<serde_json::Value>(&json).ok()?;
+      let lease = crate::wasm::entities::Lease::new(&crate::wasm::entities::Doc::shared(parsed), false);
+      self.give_one(Some(lease.root()))
+   }
+
+   fn show_message_cursor(&mut self, id: u64, color: u32) -> Result<Resource<Mounted>, ui::UiError> {
+      let platform = crate::platform().ok_or(ui::UiError::NotOnThisPlatform)?;
+      let mount = next_id();
+      platform
+         .show_message_cursor(mount, id, color)
+         .map_err(refusal)?;
+      self
+         .table
+         .push(Mounted::MessageCursor(mount))
+         .map_err(|_| ui::UiError::Failed)
+   }
+
+   fn scroll_list(&mut self, pages: f64) -> Result<(), ui::UiError> {
+      if !pages.is_finite() {
+         return Err(ui::UiError::Invalid);
+      }
+      crate::platform()
+         .ok_or(ui::UiError::NotOnThisPlatform)?
+         .scroll_list(pages)
          .map_err(refusal)
    }
 

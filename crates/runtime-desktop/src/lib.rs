@@ -41,6 +41,8 @@ mod looks;
 pub mod mana_theme;
 mod members;
 mod message;
+mod message_cursor;
+#[cfg(target_os = "linux")] mod list_scroll;
 mod modal;
 mod notices;
 mod onboarding;
@@ -407,6 +409,8 @@ pub fn prepare(home: &Path) -> Result<(), Error> {
    feature("wheel", || wheel::install(&image, &ix));
    #[cfg(target_os = "linux")]
    feature("page_jump", || page_jump::install(&image, &ix));
+   #[cfg(target_os = "linux")]
+   feature("list_scroll", || list_scroll::install(&image, &ix));
    feature("call_buttons", || call_buttons::install(&image, &ix));
    feature("call_idle_dm", || call_idle::install_dm(&image, &ix));
    feature("call_idle_afk", || call_idle::install_guild_afk(&image, &ix));
@@ -783,7 +787,10 @@ impl Platform for Desktop {
          Some(MountSlot::ComposerActions | MountSlot::AccountActions) => buttons::remove(&[id]),
          Some(MountSlot::HeaderActions) => toolbar::remove(id),
          Some(MountSlot::ServerList) => server_list::remove(&[id]),
-         None => folder_icons::remove(id),
+         None => {
+            folder_icons::remove(id);
+            message_cursor::remove(id);
+         },
       }
    }
 
@@ -837,6 +844,27 @@ impl Platform for Desktop {
    #[cfg(not(target_os = "linux"))]
    fn send_key(&self, _key: &phoenix_runtime::SentKey) -> Result<(), UiRefusal> {
       Err(UiRefusal::Invalid)
+   }
+
+   fn drawn_messages(&self) -> Vec<u64> {
+      message_cursor::drawn()
+   }
+
+   fn drawn_message(&self, id: u64) -> Option<String> {
+      rows::json(id).map(|json| json.to_string())
+   }
+
+   fn show_message_cursor(&self, id: u64, message: u64, argb: u32) -> Result<(), UiRefusal> {
+      if !accessories::rows_wrap() {
+         return Err(UiRefusal::NotFoundInThisBuild);
+      }
+      message_cursor::show(id, message, argb);
+      Ok(())
+   }
+
+   #[cfg(target_os = "linux")]
+   fn scroll_list(&self, pages: f64) -> Result<(), UiRefusal> {
+      list_scroll::scroll(pages)
    }
 
    fn user_panels(&self) -> Result<(), UiRefusal> {

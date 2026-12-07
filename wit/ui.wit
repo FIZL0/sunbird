@@ -3,6 +3,7 @@ package sunbird:plugin@0.1.0;
 /// Handlers name the node, list or decorator that fired by the `tag` it was created with.
 interface ui {
    use types.{icon, rgb, snowflake, place, place-names};
+   use entities.{message};
 
    enum space { none, xs, sm, md, lg, xl }
    enum align { start, center, end, stretch }
@@ -263,6 +264,19 @@ interface ui {
    /// only: `invalid` on macOS and Windows and for other keys, `failed` before Discord's window
    /// has had a key or pointer event.
    send-key: func(key: shortcut) -> result<_, ui-error>;
+   /// The messages whose rows the chat list drew in its last frame, oldest first. Empty where the
+   /// host cannot tell (phones). Desktop only.
+   drawn-messages: func() -> list<snowflake>;
+   /// Message `id` as its row was last drawn, while it is on screen or was lately. Desktop only.
+   drawn-message: func(id: snowflake) -> option<message>;
+   /// Marks the row of message `id` as the message cursor, a bar along its left edge and a faint
+   /// wash of `color` behind it, until the result is dropped. The latest one shown wins. Desktop
+   /// only.
+   show-message-cursor: func(id: snowflake, color: argb) -> result<mounted, ui-error>;
+   /// Scrolls the list Page Down scrolls by `pages` of Page Down's step, up when negative. A huge
+   /// number reaches the top or the bottom. Linux desktop only: `not-found-in-this-build` where
+   /// Discord's page scroll was not found.
+   scroll-list: func(pages: f64) -> result<_, ui-error>;
    /// Asks `ui-handler.double-tapped` on each double tap on a message (double click on Desktop).
    add-double-tap: func(tag: u32) -> result<mounted, ui-error>;
    enum tap-modifier { ctrl, shift }

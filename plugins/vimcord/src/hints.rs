@@ -195,6 +195,12 @@ mod tests {
          "?" => Key::Question,
          "Ctrl-o" => Key::CtrlO,
          "Ctrl-i" => Key::CtrlI,
+         "Ctrl-e" => Key::CtrlE,
+         "Ctrl-y" => Key::CtrlY,
+         "Ctrl-d" => Key::CtrlD,
+         "Ctrl-u" => Key::CtrlU,
+         "Ctrl-f" => Key::CtrlF,
+         "Ctrl-b" => Key::CtrlB,
          _ => return None,
       })
    }
@@ -202,7 +208,11 @@ mod tests {
    /// Whether `key` after `pending` in NORMAL does anything at all.
    fn acts(pending: Option<Prefix>, key: Key) -> bool {
       let after = step(Mode::Normal, pending, false, key);
-      !after.sends.is_empty() || after.pending.is_some() || after.help || after.mode != Mode::Normal
+      !after.sends.is_empty()
+         || after.cursor.is_some()
+         || after.pending.is_some()
+         || after.help
+         || after.mode != Mode::Normal
    }
 
    const PREFIXES: [Prefix; 6] = [
@@ -232,7 +242,7 @@ mod tests {
    fn g_shows_its_next_keys() {
       assert_eq!(
          hints_text(Mode::Normal, Some(Prefix::G)),
-         "g scroll 10 pages up  ·  t next server  ·  T previous server"
+         "g oldest message  ·  t next server  ·  T previous server"
       );
    }
 
@@ -322,9 +332,11 @@ mod tests {
             .find(|(bound, _)| bound == keys)
             .map(|(_, does)| does.as_str())
       };
-      assert_eq!(find("k"), Some("scroll the messages up a page"));
-      assert_eq!(find("G"), Some("scroll 10 pages down"));
-      assert_eq!(find("g g"), Some("scroll 10 pages up"));
+      assert_eq!(find("k"), Some("cursor up a message"));
+      assert_eq!(find("u"), Some("scroll the messages up a page"));
+      assert_eq!(find("G"), Some("newest message"));
+      assert_eq!(find("g g"), Some("oldest message"));
+      assert_eq!(find("Ctrl-d"), Some("scroll down half a page"));
       assert_eq!(find("Space v d"), Some("deafen"));
       assert_eq!(find("/"), Some("search (then type)"));
       assert_eq!(find("Space s s"), Some("search (then type)"));

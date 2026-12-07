@@ -106,6 +106,7 @@ fn hold(mode: Mode) {
    HELD.set(held);
    MODE.set(mode);
    crate::show_caret_for(mode);
+   crate::cursor::show_for(mode);
 }
 
 /// Takes one press of a held key: changes mode, redraws and sends Discord's
@@ -132,6 +133,9 @@ pub fn press(key: Key) {
       show_help();
       // Hold Escape while the page is open.
       hold(MODE.get());
+   }
+   if let Some(step) = next.cursor {
+      crate::cursor::go(step);
    }
    for press in next.sends {
       let shortcut = Shortcut {

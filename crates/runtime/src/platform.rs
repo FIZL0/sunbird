@@ -694,6 +694,30 @@ pub trait Platform: Sync {
       Err(UiRefusal::NotOnThisPlatform)
    }
 
+   /// The messages whose chat rows were drawn in the last frame, oldest
+   /// first.
+   fn drawn_messages(&self) -> Vec<u64> {
+      Vec::new()
+   }
+
+   /// Message `id` as JSON, as its chat row was last drawn.
+   fn drawn_message(&self, _id: u64) -> Option<String> {
+      None
+   }
+
+   /// Marks message `message`'s row as the message cursor in `argb` as
+   /// mount `id`, until [`Self::unmount`] takes `id` down. The latest shown
+   /// wins.
+   fn show_message_cursor(&self, _id: u64, _message: u64, _argb: u32) -> Result<(), UiRefusal> {
+      Err(UiRefusal::NotOnThisPlatform)
+   }
+
+   /// Scrolls the list Page Down scrolls by `pages` of its step, up when
+   /// negative.
+   fn scroll_list(&self, _pages: f64) -> Result<(), UiRefusal> {
+      Err(UiRefusal::NotOnThisPlatform)
+   }
+
    /// Whether this platform can draw wasm user panels now.
    fn user_panels(&self) -> Result<(), UiRefusal> {
       Err(UiRefusal::NotOnThisPlatform)

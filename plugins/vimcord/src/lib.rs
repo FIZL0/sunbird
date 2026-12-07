@@ -1,3 +1,4 @@
+mod cursor;
 mod help;
 mod hints;
 mod keymap;
@@ -64,7 +65,7 @@ struct Vimcord;
 
 #[sunbird_sdk::plugin(
    grants: [],
-   description: "Vim keys for Discord: j/k or u/d to page, gg/G, J/K for channels, gt/gT for servers, ]u/[u unread, Space Space for the quick switcher, ? for every key (Linux desktop)",
+   description: "Vim keys for Discord: j/k move a message cursor, gg/G, Ctrl-e/y/d/u/f/b or u/d scroll, J/K for channels, gt/gT for servers, ]u/[u unread, Space Space for the quick switcher, ? for every key (Linux desktop)",
    version: "0.1.0",
    author: "RyanAHayden",
    enabled: false,
@@ -83,7 +84,8 @@ impl Plugin for Vimcord {
       Ok(())
    }
 
-   async fn deferred(tag: u32, _id: u64) {
+   async fn deferred(tag: u32, id: u64) {
+      cursor::settled(tag, id).await;
       status::poll_place(tag).await;
    }
 

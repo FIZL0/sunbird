@@ -44,6 +44,12 @@ pub enum Key {
    Question,
    CtrlO,
    CtrlI,
+   CtrlE,
+   CtrlY,
+   CtrlD,
+   CtrlU,
+   CtrlF,
+   CtrlB,
    Escape,
    /// Any other printable key, held in NORMAL only so it does not type into
    /// the message box. Not in [`Key::ALL`]: its shortcuts are
@@ -53,7 +59,7 @@ pub enum Key {
 
 impl Key {
    /// Every key, its tag being its index here.
-   pub const ALL: [Self; 28] = [
+   pub const ALL: [Self; 34] = [
       Self::I,
       Self::J,
       Self::K,
@@ -81,6 +87,12 @@ impl Key {
       Self::Question,
       Self::CtrlO,
       Self::CtrlI,
+      Self::CtrlE,
+      Self::CtrlY,
+      Self::CtrlD,
+      Self::CtrlU,
+      Self::CtrlF,
+      Self::CtrlB,
       Self::Escape,
    ];
 
@@ -107,7 +119,17 @@ impl Key {
 
    /// Whether the key is held with Ctrl.
    pub const fn ctrl(self) -> bool {
-      matches!(self, Self::CtrlO | Self::CtrlI)
+      matches!(
+         self,
+         Self::CtrlO
+            | Self::CtrlI
+            | Self::CtrlE
+            | Self::CtrlY
+            | Self::CtrlD
+            | Self::CtrlU
+            | Self::CtrlF
+            | Self::CtrlB
+      )
    }
 
    /// The key's tag for `add-shortcut`.
@@ -155,6 +177,12 @@ impl Key {
          Self::Question => ("/", true),
          Self::CtrlO => ("O", false),
          Self::CtrlI => ("I", false),
+         Self::CtrlE => ("E", false),
+         Self::CtrlY => ("Y", false),
+         Self::CtrlD => ("D", false),
+         Self::CtrlU => ("U", false),
+         Self::CtrlF => ("F", false),
+         Self::CtrlB => ("B", false),
          Self::Escape => ("Escape", false),
          // Many keys, held through [`unbound`]; no one shortcut.
          Self::Unbound => ("", false),
@@ -240,9 +268,47 @@ const fn ctrl_alt(key: &'static str) -> Press {
    press(key, true, false, true)
 }
 
+/// How far a scroll key moves the message list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Amount {
+   /// Ctrl-e and Ctrl-y.
+   Line,
+   /// Ctrl-d and Ctrl-u: half the list's height.
+   Half,
+   /// Ctrl-f and Ctrl-b: as far as Page Down.
+   Page,
+}
+
+impl Amount {
+   /// The amount in Page Down's steps, which are 0.9 of the list's height.
+   pub const fn pages(self) -> f64 {
+      match self {
+         Self::Line => 0.05,
+         Self::Half => 0.5 / 0.9,
+         Self::Page => 1.0,
+      }
+   }
+}
+
+/// What a key does to the message cursor, the highlight on one message.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Move {
+   /// To the next newer message on screen.
+   Down,
+   /// To the next older message on screen.
+   Up,
+   /// To the newest message.
+   Newest,
+   /// To the oldest message loaded.
+   Oldest,
+   /// Scrolls the list, down or up; the cursor stays on screen.
+   Scroll { amount: Amount, down: bool },
+}
+
 /// What a key leaves behind: the mode, the prefix still pending, the presses
-/// to send, in order, whether to open the page of every binding, and whether
-/// INSERT came with something vimcord opened.
+/// to send, in order, whether to open the page of every binding, whether
+/// INSERT came with something vimcord opened, and how the message cursor
+/// moves.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Step {
    pub mode:    Mode,
@@ -253,6 +319,7 @@ pub struct Step {
    /// switcher, search), which Escape must close. False after `i`, and in
    /// NORMAL.
    pub opened:  bool,
+   pub cursor:  Option<Move>,
 }
 
 impl Step {
@@ -263,7 +330,20 @@ impl Step {
          sends,
          help: false,
          opened: false,
+         cursor: None,
       }
+   }
+
+   /// Moves the message cursor and sends nothing.
+   fn moving(cursor: Move) -> Self {
+      Self {
+         cursor: Some(cursor),
+         ..Self::normal(Vec::new())
+      }
+   }
+
+   fn scroll(amount: Amount, down: bool) -> Self {
+      Self::moving(Move::Scroll { amount, down })
    }
 
    /// Sends `sends`, then lets the person type: the box they open has focus.
@@ -276,6 +356,7 @@ impl Step {
          opened: !sends.is_empty(),
          sends,
          help: false,
+         cursor: None,
       }
    }
 
@@ -286,13 +367,15 @@ impl Step {
          sends:   Vec::new(),
          help:    false,
          opened:  false,
+         cursor:  None,
       }
    }
 }
 
-/// How many pages `gg` and `G` scroll. Phoenix has no key for the top or the
-/// bottom of the message list that leaves the message box alone (Home, End,
-/// Ctrl+Home and Ctrl+End move its cursor), so they page instead.
+/// How many pages `gg` and `G` scroll where the host cannot scroll the list
+/// to an end. Phoenix has no key for the top or the bottom of the message
+/// list that leaves the message box alone (Home, End, Ctrl+Home and Ctrl+End
+/// move its cursor), so they page instead.
 pub const JUMP_PAGES: usize = 10;
 
 /// What `key` does in `mode` with `pending`. A key that does not finish a
@@ -330,7 +413,7 @@ pub fn step(mode: Mode, pending: Option<Prefix>, opened: bool, key: Key) -> Step
       };
    }
    match (pending, key) {
-      (Some(Prefix::G), Key::G) => Step::normal(vec![plain("PageUp"); JUMP_PAGES]),
+      (Some(Prefix::G), Key::G) => Step::moving(Move::Oldest),
       (Some(Prefix::G), Key::T) => Step::normal(vec![ctrl_alt("Down")]),
       (Some(Prefix::G), Key::ShiftT) => Step::normal(vec![ctrl_alt("Up")]),
       (Some(Prefix::Space), Key::Space) => Step::insert(vec![ctrl("K")]),
@@ -360,12 +443,17 @@ pub fn step(mode: Mode, pending: Option<Prefix>, opened: bool, key: Key) -> Step
          help: true,
          ..Step::normal(Vec::new())
       },
-      (None, Key::J) => Step::normal(vec![plain("PageDown")]),
-      (None, Key::K) => Step::normal(vec![plain("PageUp")]),
-      // As j and k: Phoenix has no half-page scroll, so a page each.
+      (None, Key::J) => Step::moving(Move::Down),
+      (None, Key::K) => Step::moving(Move::Up),
       (None, Key::U) => Step::normal(vec![plain("PageUp")]),
       (None, Key::D) => Step::normal(vec![plain("PageDown")]),
-      (None, Key::ShiftG) => Step::normal(vec![plain("PageDown"); JUMP_PAGES]),
+      (None, Key::CtrlE) => Step::scroll(Amount::Line, true),
+      (None, Key::CtrlY) => Step::scroll(Amount::Line, false),
+      (None, Key::CtrlD) => Step::scroll(Amount::Half, true),
+      (None, Key::CtrlU) => Step::scroll(Amount::Half, false),
+      (None, Key::CtrlF) => Step::scroll(Amount::Page, true),
+      (None, Key::CtrlB) => Step::scroll(Amount::Page, false),
+      (None, Key::ShiftG) => Step::moving(Move::Newest),
       (None, Key::ShiftJ) => Step::normal(vec![alt("Down")]),
       (None, Key::ShiftK) => Step::normal(vec![alt("Up")]),
       (None, Key::G) => Step::wait(Prefix::G),
@@ -393,9 +481,12 @@ pub fn step(mode: Mode, pending: Option<Prefix>, opened: bool, key: Key) -> Step
 /// what it does.
 pub const BINDINGS: &[(&str, &str)] = &[
    ("i", "type (INSERT); Escape comes back"),
-   ("j / k", "scroll the messages down / up a page"),
+   ("j / k", "cursor down / up a message"),
+   ("G / g g", "newest / oldest message"),
+   ("Ctrl-e / Ctrl-y", "scroll down / up a line"),
+   ("Ctrl-d / Ctrl-u", "scroll down / up half a page"),
+   ("Ctrl-f / Ctrl-b", "scroll down / up a page"),
    ("d / u", "scroll the messages down / up a page"),
-   ("G / g g", "scroll 10 pages down / up"),
    ("J / K", "next / previous channel"),
    ("g t / g T", "next / previous server"),
    ("] u / [ u", "next / previous unread channel"),
@@ -481,20 +572,40 @@ mod tests {
    }
 
    #[test]
-   fn gg_pages_up() {
+   fn gg_goes_to_the_oldest_message() {
       assert_eq!(run(&[Key::G]), Step::wait(Prefix::G));
-      assert_eq!(
-         run(&[Key::G, Key::G]),
-         Step::normal(vec![plain("PageUp"); JUMP_PAGES])
-      );
+      assert_eq!(run(&[Key::G, Key::G]), Step::moving(Move::Oldest));
+      assert!(run(&[Key::G, Key::G]).sends.is_empty());
    }
 
    #[test]
-   fn big_g_pages_down() {
-      assert_eq!(
-         run(&[Key::ShiftG]),
-         Step::normal(vec![plain("PageDown"); JUMP_PAGES])
-      );
+   fn big_g_goes_to_the_newest_message() {
+      assert_eq!(run(&[Key::ShiftG]), Step::moving(Move::Newest));
+   }
+
+   #[test]
+   fn ctrl_keys_scroll_a_line_half_a_page_and_a_page() {
+      for (key, amount, down) in [
+         (Key::CtrlE, Amount::Line, true),
+         (Key::CtrlY, Amount::Line, false),
+         (Key::CtrlD, Amount::Half, true),
+         (Key::CtrlU, Amount::Half, false),
+         (Key::CtrlF, Amount::Page, true),
+         (Key::CtrlB, Amount::Page, false),
+      ] {
+         assert_eq!(run(&[key]).cursor, Some(Move::Scroll { amount, down }), "{key:?}");
+         assert!(run(&[key]).sends.is_empty(), "{key:?}");
+         assert!(key.ctrl(), "{key:?}");
+         assert!(!Key::held(Mode::Insert).contains(&key), "{key:?}");
+      }
+      assert!(Amount::Line.pages() < Amount::Half.pages());
+      assert!(Amount::Half.pages() < Amount::Page.pages());
+      // Held with Ctrl, so plain e, y, f and b stay held and do nothing.
+      for name in ["E", "Y", "F", "B"] {
+         assert!(unbound(Mode::Normal).contains(&(name, false)), "{name:?}");
+      }
+      // A pending prefix eats them.
+      assert_eq!(run(&[Key::G, Key::CtrlD]), Step::normal(Vec::new()));
    }
 
    #[test]
@@ -519,8 +630,8 @@ mod tests {
 
    #[test]
    fn j_k_and_shifted_move() {
-      assert_eq!(run(&[Key::J]).sends, vec![plain("PageDown")]);
-      assert_eq!(run(&[Key::K]).sends, vec![plain("PageUp")]);
+      assert_eq!(run(&[Key::J]), Step::moving(Move::Down));
+      assert_eq!(run(&[Key::K]), Step::moving(Move::Up));
       assert_eq!(run(&[Key::ShiftJ]).sends, vec![alt("Down")]);
       assert_eq!(run(&[Key::ShiftK]).sends, vec![alt("Up")]);
    }
@@ -745,7 +856,7 @@ mod tests {
       assert_eq!(run(&[Key::Space, Key::G]), Step::normal(Vec::new()));
       assert_eq!(run(&[Key::G, Key::Space]), Step::normal(Vec::new()));
       // and the next key works as usual again
-      assert_eq!(run(&[Key::G, Key::J, Key::J]).sends, vec![plain("PageDown")]);
+      assert_eq!(run(&[Key::G, Key::J, Key::J]).cursor, Some(Move::Down));
    }
 
    #[test]
@@ -805,7 +916,7 @@ mod tests {
       assert_eq!(Key::Unbound.tag(), UNBOUND_TAG);
       assert_eq!(run(&[Key::Unbound]), Step::normal(Vec::new()));
       assert_eq!(run(&[Key::G, Key::Unbound]), Step::normal(Vec::new()));
-      assert_eq!(run(&[Key::Unbound, Key::J]).sends, vec![plain("PageDown")]);
+      assert_eq!(run(&[Key::Unbound, Key::J]).cursor, Some(Move::Down));
    }
 
    #[test]
