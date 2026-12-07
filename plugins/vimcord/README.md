@@ -29,7 +29,7 @@ Keys follow their place on a US QWERTY keyboard, whatever the layout.
 The mode shows in a status bar along the very bottom of the Discord Phoenix window, like
 Neovim's lualine. It is a full-width strip, 20 pixels tall. The mode is a colored block at
 the left end: `-- NORMAL --` on a blue fill, or `-- INSERT --` on a green fill. A pending
-`g`, `Space`, `]`, `[`, `Space v` or `Space s` shows as separate text right after the block,
+`g`, `y`, `Space`, `]`, `[`, `Space v` or `Space s` shows as separate text right after the block,
 as in `-- NORMAL --` then `g`.
 It is redrawn on every mode or prefix change.
 
@@ -83,6 +83,33 @@ this Discord build, vimcord works without it and logs `no status bar`.
 | `Space` then `` ` `` | Ctrl+Alt+Right | switches between the last server and your DMs (Phoenix's TOGGLE_PREVIOUS_GUILD) |
 | `?` (Shift+/) | nothing | opens a page listing every binding; Escape or its Close button closes it |
 
+### On the message under the cursor
+
+These act on the message the message cursor is on (`j` and `k`). With no cursor on a message
+on screen, each one only shows a toast: "Put the cursor on a message first (j or k)".
+
+| Keys | Sends to Discord | Does |
+| --- | --- | --- |
+| `r` | Phoenix's set_pending_reply command | puts the reply bar on the message, pinging its author, and enters INSERT; Escape drops the reply unsent |
+| `R` (Shift+r) | Phoenix's set_pending_reply command | the same, without the ping |
+| `e` | Up | edits your newest message on screen when the box is empty, and enters INSERT; Escape cancels |
+| `x` | Discord API request (delete) | asks "Delete message" first, quoting the start of the message; Cancel keeps it |
+| `y` `y` | nothing | copies the message's text |
+| `y` `l` | nothing | copies the message's link, as Discord's Copy Message Link does |
+| `y` `i` | nothing | copies the message's ID |
+| `+` | Discord API request (react) | picks a reaction from a list of 8 and adds it |
+| `p` | Discord API request (pin) | pins the message, or unpins it when it is pinned |
+| `f` | Discord API request (forward) | forwards it to one of your 8 latest DMs or group DMs, picked from a list |
+| `U` (Shift+u) | Discord API request (mark unread) | marks the channel unread from this message on |
+| `g` `d` | nothing | moves the cursor to the message this one replies to |
+
+`y` waits for the next key, as `g` does, and the status bar shows it. A toast says what was
+copied. Pin, unpin, delete, react, forward and mark unread are sent as Discord API requests
+through Sunbird's own session: vimcord holds Sunbird's `discord_write` grant for them. The
+change comes back to the screen through the gateway. A toast says what Discord did, such as
+"Pinned the message", or "Discord did not let you pin it (no permission)" or "(HTTP status)"
+when it refused.
+
 The new keys are Phoenix's own defaults, read from its keyboard shortcuts list in the Linux
 build of 2026-11-23 (UNREAD_NEXT/PREV, MENTION_CHANNEL_NEXT/PREV, NAVIGATE_BACK/FORWARD,
 FOCUS_SEARCH, TOGGLE_INBOX, TOGGLE_CHANNEL_PINS, UPLOAD_FILE, MARK_SERVER_READ, TOGGLE_MUTE,
@@ -100,7 +127,7 @@ and Ctrl or Alt chords still pass through to Discord, except Ctrl+o, Ctrl+i, Ctr
 Ctrl+d, Ctrl+u, Ctrl+f and Ctrl+b, which are held. So Discord does not get those six chords in
 NORMAL; its Ctrl+F search is still `/`.
 
-A key that does not finish a pending `g` or `Space` clears it and does nothing else. `t` and
+A key that does not finish a pending `g`, `y` or `Space` clears it and does nothing else. `t` and
 `T` alone do nothing; Escape in NORMAL is not held. Any other printable key does nothing too.
 
 The message box has focus by default, so NORMAL sends no key that acts on its text. Up there
@@ -141,8 +168,7 @@ again to go further.
 `no-page-glide` tweak, so `u`, `d`, `gg` and `G`, and the nudges of `j` and `k`, move the messages
 at once, as with Discord's Reduced Motion, without turning that account setting on. The tweak is
 Linux only; where the host refuses it, vimcord logs "pages glide on this build" and pages glide
-for about half a second. `d` also clashes with the planned `dd` (delete message) from task F4:
-F4 has to bind delete to another key, as `d` now pages down.
+for about half a second. Delete is `x` and mark unread is `U`, because `d` and `u` page.
 
 ### INSERT
 
@@ -158,6 +184,21 @@ Every other key reaches Discord as typed.
 
 - `Space` `v` `x` (disconnect from voice): Phoenix's "Disconnect From Voice Channel" keybind
   has no default key, so vimcord cannot send one. The key is held and does nothing.
+- `t` (open or start a thread) is not bound. Phoenix gives plugins no way to open a thread or
+  any channel. Its client commands for it (open_thread_sidebar, select_channel,
+  jump_to_message) need Discord's async runtime, which a plugin's command call cannot drive:
+  they come back pending, and one crashed Discord in a test that used made-up IDs.
+- `e` edits only your newest message on screen. Discord's Up edits your last message, so if you
+  have a newer message below the screen, Up edits that one instead, and if the box has text, Up
+  only moves the caret. Phoenix has no way for a plugin to open another message to edit.
+- `+` offers only the 8 listed reactions. Phoenix's own reaction picker cannot be opened from a
+  key.
+- `f` forwards only to DMs and group DMs, not to server channels, and only to your 8 latest.
+- `g` `d` looks only within 10 pages of loaded messages; past that it shows a toast.
+- Delete, pin, forward, react and mark unread have never been tried on a real message. By the
+  project's rule, account-changing requests are not sent to test, so none of these has run
+  against a real message. Whether Phoenix shows the unread line at once after `U` is not known:
+  the read mark goes through the API, and the gateway may not tell the same client.
 
 ## Install for everyday use
 
