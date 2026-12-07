@@ -33,7 +33,7 @@ pub const HELP_TAG: u32 = 300;
 
 /// Opens a page listing every binding (`?`), or leaves the open one be.
 pub fn show_help() {
-   if HELP.with_borrow(Option::is_some) {
+   if is_open() {
       return;
    }
    let text = |value: String, style| {
@@ -66,4 +66,15 @@ pub fn show_help() {
 /// Forgets the bindings page once it is dismissed.
 pub fn closed() {
    HELP.set(None);
+}
+
+/// Whether the bindings page is open.
+pub fn is_open() -> bool {
+   HELP.with_borrow(Option::is_some)
+}
+
+/// Closes the bindings page (Escape while it is open): dropping it takes it down.
+pub fn close() {
+   let page = HELP.take();
+   drop(page);
 }

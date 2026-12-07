@@ -58,7 +58,7 @@ impl Plugin for Vimcord {
 
    async fn ui_event(tag: u32, event: Event, _place: Place) {
       if matches!(event, Event::Dismissed) && tag == help::HELP_TAG {
-         help::closed();
+         press::keys_page_closed();
          return;
       }
       if !matches!(event, Event::Press) {

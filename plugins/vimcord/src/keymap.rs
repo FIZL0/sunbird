@@ -94,6 +94,17 @@ impl Key {
       }
    }
 
+   /// The keys held in `mode` while the keys page is open or not. With the
+   /// page open, NORMAL holds Escape too, so the next Escape closes the page:
+   /// Discord can take a passed-on Escape for whatever it last focused (seen
+   /// after vimcord-check's whole run, task B17) and leave the page open.
+   pub fn held_with_keys_page(mode: Mode, keys_page: bool) -> &'static [Self] {
+      match mode {
+         Mode::Normal if keys_page => &Self::ALL,
+         _ => Self::held(mode),
+      }
+   }
+
    /// Whether the key is held with Ctrl.
    pub const fn ctrl(self) -> bool {
       matches!(self, Self::CtrlO | Self::CtrlI)
@@ -698,6 +709,16 @@ mod tests {
       assert_eq!(run(&[Key::G, Key::J, Key::I, Key::Escape]), Step::normal(Vec::new()));
       // The next Escape, in NORMAL, is not held, so it still reaches Discord.
       assert!(!Key::held(Mode::Normal).contains(&Key::Escape));
+   }
+
+   #[test]
+   fn escape_is_held_in_normal_only_while_the_keys_page_is_open() {
+      assert!(Key::held_with_keys_page(Mode::Normal, true).contains(&Key::Escape));
+      assert!(!Key::held_with_keys_page(Mode::Normal, false).contains(&Key::Escape));
+      // The page adds Escape and nothing else.
+      let with_page = Key::held_with_keys_page(Mode::Normal, true);
+      assert_eq!(&with_page[..with_page.len() - 1], Key::held(Mode::Normal));
+      assert_eq!(Key::held_with_keys_page(Mode::Insert, true), Key::held(Mode::Insert));
    }
 
    #[test]

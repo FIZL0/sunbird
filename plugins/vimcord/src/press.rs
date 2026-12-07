@@ -7,7 +7,10 @@ use std::cell::{
 };
 
 use crate::{
-   help::show_help,
+   help::{
+      self,
+      show_help,
+   },
    keymap::{
       self,
       Key,
@@ -52,11 +55,18 @@ pub fn start() {
    hold(Mode::Normal);
 }
 
+/// Lets Escape through again once the keys page is closed some other way
+/// (its close button, a click outside it).
+pub fn keys_page_closed() {
+   help::closed();
+   hold(MODE.get());
+}
+
 /// Drops the keys held now and holds the ones `mode` takes. INSERT that cannot
 /// hold Escape would have no way back, so it falls back to NORMAL.
 fn hold(mode: Mode) {
    HELD.with_borrow_mut(Vec::clear);
-   let held = Key::held(mode)
+   let held = Key::held_with_keys_page(mode, help::is_open())
       .iter()
       .filter_map(|key| {
          let (name, shift) = key.shortcut();
@@ -101,6 +111,15 @@ fn hold(mode: Mode) {
 /// keys.
 pub fn press(key: Key) {
    let mode = MODE.get();
+   // Escape is held only while the keys page is open: it closes the page and
+   // goes no further.
+   if key == Key::Escape && mode == Mode::Normal && help::is_open() {
+      help::close();
+      PENDING.set(None);
+      hold(mode);
+      redraw(mode, None);
+      return;
+   }
    let next = step(mode, PENDING.get(), OPENED.get(), key);
    PENDING.set(next.pending);
    OPENED.set(next.opened);
@@ -108,8 +127,10 @@ pub fn press(key: Key) {
       hold(next.mode);
    }
    redraw(MODE.get(), PENDING.get());
-   if next.help {
+   if next.help && !help::is_open() {
       show_help();
+      // Hold Escape while the page is open.
+      hold(MODE.get());
    }
    for press in next.sends {
       let shortcut = Shortcut {
