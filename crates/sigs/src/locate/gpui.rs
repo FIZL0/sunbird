@@ -291,7 +291,16 @@ pub fn gpui(ix: &Index<'_>) -> Found<Gpui> {
       .first()
       .ok_or("alloc_or_oom not found in Switch::on_change")?;
 
-   let (tester, anchor, _) = anchored(ix, b"tester-updates-sign-in")?;
+   // Build 2.0.100825 drops the tester updates row; the Project Phoenix
+   // updates page's Sign In row builds the same button and `ActionRow`.
+   let (tester, anchor, sign_in) = match anchored(ix, b"tester-updates-sign-in") {
+      Ok((func, site, _)) => (func, site, false),
+      Err(err) => {
+         let (func, site, _) = anchored(ix, b"phoenix-updates-sign-in")
+            .map_err(|other| format!("{err}; {other}"))?;
+         (func, site, true)
+      },
+   };
    let after_btn = tester
       .calls_at()
       .into_iter()
@@ -312,12 +321,17 @@ pub fn gpui(ix: &Index<'_>) -> Found<Gpui> {
       .ok_or("ActionRow no longer calls div_new and flex first")?
       + 1;
    let action_row = after_btn[row_at];
-   let button_on_click = *after_btn[..row_at]
-      .iter()
-      .rfind(|&&callee| {
-         ix.function(callee).is_some_and(|func| func.size() > GLUE) && !ix.is_block_copy(callee)
-      })
-      .ok_or("Button::on_click not found before ActionRow")?;
+   let setter = |callee: usize| {
+      ix.function(callee).is_some_and(|func| func.size() > GLUE) && !ix.is_block_copy(callee)
+   };
+   // The tester row sets its click handler last; the Sign In row sets it
+   // first, then builds its status text with helpers bigger than glue too.
+   let button_on_click = *if sign_in {
+      after_btn[1..row_at].iter().find(|&&callee| setter(callee))
+   } else {
+      after_btn[..row_at].iter().rfind(|&&callee| setter(callee))
+   }
+   .ok_or("Button::on_click not found before ActionRow")?;
    let div_into_any = *after_btn
       .get(row_at + 1)
       .ok_or("Div::into_any_element not found after ActionRow")?;
