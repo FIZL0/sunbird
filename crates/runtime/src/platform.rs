@@ -307,6 +307,14 @@ pub struct SentKey {
    pub alt:   bool,
 }
 
+/// A list of Discord's own that `ui.focus-list` puts the keyboard focus in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FocusList {
+   Servers,
+   Channels,
+   Members,
+}
+
 /// A wasm plugin's profile tab, as platforms see it.
 #[derive(Clone, Debug)]
 pub struct WasmTab {
@@ -757,6 +765,11 @@ pub trait Platform: Sync {
    /// Scrolls the list Page Down scrolls by `pages` of its step, up when
    /// negative.
    fn scroll_list(&self, _pages: f64) -> Result<(), UiRefusal> {
+      Err(UiRefusal::NotOnThisPlatform)
+   }
+
+   /// Puts the keyboard focus in `list`, ringing a row without opening it.
+   fn focus_list(&self, _list: FocusList) -> Result<(), UiRefusal> {
       Err(UiRefusal::NotOnThisPlatform)
    }
 

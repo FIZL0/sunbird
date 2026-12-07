@@ -27,9 +27,11 @@ use crate::{
          write,
       },
       ui::{
+         DiscordList,
          Mounted,
          Shortcut,
          add_shortcut,
+         focus_list,
          send_key,
       },
    },
@@ -38,6 +40,9 @@ use crate::{
 thread_local! {
    static MODE: Cell<Mode> = const { Cell::new(Mode::Normal) };
    static PANE: Cell<Pane> = const { Cell::new(Pane::Messages) };
+   /// Whether the list pane's list took Discord's focus when it was picked,
+   /// so its ring keys (Down, Up, Enter) reach the list, not the message box.
+   static LIST_FOCUSED: Cell<bool> = const { Cell::new(false) };
    static PENDING: Cell<Option<Prefix>> = const { Cell::new(None) };
    /// In INSERT, whether vimcord opened what the person types into, so
    /// Escape goes on to Discord to close it.
@@ -127,6 +132,16 @@ fn show_pending() {
    crate::which_key::show_for(if help::is_open() { None } else { pending });
 }
 
+/// Discord's list behind a list pane.
+const fn discord_list(pane: Pane) -> Option<DiscordList> {
+   match pane {
+      Pane::Servers => Some(DiscordList::Servers),
+      Pane::Channels => Some(DiscordList::Channels),
+      Pane::Members => Some(DiscordList::Members),
+      Pane::Messages => None,
+   }
+}
+
 /// The mode vimcord is in now.
 pub fn mode() -> Mode {
    MODE.get()
@@ -136,6 +151,7 @@ pub fn mode() -> Mode {
 pub fn start() {
    PENDING.set(None);
    PANE.set(Pane::Messages);
+   LIST_FOCUSED.set(false);
    OPENED.set(false);
    FINDER.set(false);
    hold(Mode::Normal);
@@ -237,6 +253,9 @@ pub fn press(key: Key) -> Option<Act> {
       return None;
    }
    let pane = PANE.get();
+   // A list pane's ring keys reach its list only while it holds Discord's
+   // focus; elsewhere (the message box) they would edit or send.
+   let ring_keys_go = !pane.is_list() || LIST_FOCUSED.get();
    let next = step_in(pane, mode, PENDING.get(), OPENED.get(), FINDER.get(), key);
    PENDING.set(next.pending);
    OPENED.set(next.opened);
@@ -253,10 +272,26 @@ pub fn press(key: Key) -> Option<Act> {
       hold(MODE.get());
    }
    show_pending();
+   if !next.pane.is_list() || next.mode != Mode::Normal {
+      LIST_FOCUSED.set(false);
+   }
+   if next.focus
+      && let Some(list) = discord_list(next.pane)
+   {
+      let focused = focus_list(list);
+      if let Err(err) = &focused {
+         write(Level::Warn, &format!("cannot focus the {list:?} list: {}", err.name()));
+      }
+      LIST_FOCUSED.set(focused.is_ok());
+   }
    if let Some(step) = next.cursor {
       crate::cursor::go(step);
    }
    for press in next.sends {
+      if !ring_keys_go && keymap::list_key(&press) {
+         write(Level::Warn, &format!("not sending {}: the list has no focus", press.key));
+         continue;
+      }
       let shortcut = Shortcut {
          key:   press.key.to_owned(),
          ctrl:  press.ctrl,

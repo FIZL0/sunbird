@@ -90,6 +90,8 @@ pub mod views;
 pub mod wheel;
 #[cfg(desktop_locators)]
 pub mod page_scroll;
+#[cfg(desktop_locators)]
+pub mod focus;
 
 #[cfg(desktop_locators)]
 pub mod gpui;
@@ -792,6 +794,18 @@ pub const LOCATORS: &[Locator] = &[
             page_scroll::page_scroll(ix).map(|found| format!("{found:x?}"))
          } else {
             Ok(page_scroll::LINUX_ONLY.to_owned())
+         }
+      },
+   },
+   #[cfg(desktop_locators)]
+   Locator {
+      name:     "focus jump",
+      families: DESKTOP,
+      run:      |ix| {
+         if ix.image.format == phoenix_hook::image::Format::Elf {
+            focus::focus_jump(ix).map(|found| format!("{found:x?}"))
+         } else {
+            Ok(focus::LINUX_ONLY.to_owned())
          }
       },
    },

@@ -299,9 +299,9 @@ pub fn unbound(mode: Mode) -> Vec<(&'static str, bool)> {
 }
 
 /// Where NORMAL's keys go, as in lazygit: `1` to `4` pick one, Tab and
-/// Shift+Tab step through them. Phoenix has no key that puts its own focus in
-/// a list, so a list pane turns `j`/`k` into Phoenix's next and previous
-/// server or channel keys, which open what they reach.
+/// Shift+Tab step through them. A list pane puts Discord's own keyboard focus
+/// in its list (`ui.focus-list`), where `j`/`k` move Discord's ring and Return
+/// opens the ringed row.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Pane {
    Servers,
@@ -333,6 +333,14 @@ impl Pane {
    pub fn is_list(self) -> bool {
       self != Self::Messages
    }
+}
+
+/// Whether `press` is one a list pane sends to move Discord's ring or open
+/// its row (Down, Up, Enter). In the message box they would move the cursor,
+/// edit the last message or send the draft, so they go only once the list
+/// holds Discord's focus.
+pub fn list_key(press: &Press) -> bool {
+   matches!(press.key, "Down" | "Up" | "Enter") && !press.ctrl && !press.shift && !press.alt
 }
 
 /// The pane as the status bar names it, with the key that picks it.
@@ -459,6 +467,9 @@ pub struct Step {
    /// The pane NORMAL's keys go to next. INSERT is always in the messages
    /// pane.
    pub pane:    Pane,
+   /// Whether to put Discord's keyboard focus in the pane's list, which rings
+   /// a row there without opening it: set when a key picks a list pane.
+   pub focus:   bool,
 }
 
 impl Step {
@@ -473,6 +484,7 @@ impl Step {
          cursor: None,
          act: None,
          pane: Pane::Messages,
+         focus: false,
       }
    }
 
@@ -518,6 +530,7 @@ impl Step {
          cursor: None,
          act: None,
          pane: Pane::Messages,
+         focus: false,
       }
    }
 
@@ -542,6 +555,7 @@ impl Step {
          cursor:  None,
          act:     None,
          pane:    Pane::Messages,
+         focus:   false,
       }
    }
 }
@@ -598,15 +612,14 @@ pub fn step_with(
    step_in(Pane::Messages, mode, pending, opened, finder, key)
 }
 
-/// As [`step_with`], in `pane`. `1` to `4`, Tab and Shift+Tab pick the pane.
-/// In the servers and channels panes `j`/`k` send Phoenix's next and previous
-/// server (Ctrl+Alt+Down/Up) and channel (Alt+Down/Up) keys, which open the
-/// next or previous one at once: Phoenix's lists do take
-/// keyboard focus (Tab reaches them, Up and Down move a ring, Return opens
-/// the row), but no key puts the focus in a given list. In the members pane
-/// `j`/`k` do nothing, as Phoenix has no key for the member list. Escape and
-/// Return go back to the messages pane; every other key does what it does
-/// in the messages pane, and stays in the pane until INSERT.
+/// As [`step_with`], in `pane`. `1` to `4`, Tab and Shift+Tab pick the pane,
+/// and picking a list pane (servers, channels, members) asks for Discord's
+/// keyboard focus in its list ([`Step::focus`]), which rings a row there. In
+/// a list pane `j`/`k` send Down and Up, which move the ring without opening
+/// anything, and Return sends Enter, which opens the ringed row and goes back
+/// to the messages pane. Escape goes back too, sending nothing; every other
+/// key does what it does in the messages pane, and stays in the pane until
+/// INSERT.
 pub fn step_in(
    pane: Pane,
    mode: Mode,
@@ -623,19 +636,24 @@ pub fn step_in(
          Key::Four => Some(Pane::Members),
          Key::Tab => Some(pane.next()),
          Key::ShiftTab => Some(pane.prev()),
-         Key::Escape | Key::Enter if pane.is_list() => Some(Pane::Messages),
+         Key::Escape if pane.is_list() => Some(Pane::Messages),
          _ => None,
       };
       if let Some(to) = to {
-         return Step::in_pane(to, Vec::new());
+         return Step {
+            focus: to.is_list(),
+            ..Step::in_pane(to, Vec::new())
+         };
       }
-      match (pane, key) {
-         (Pane::Servers, Key::J) => return Step::in_pane(pane, vec![ctrl_alt("Down")]),
-         (Pane::Servers, Key::K) => return Step::in_pane(pane, vec![ctrl_alt("Up")]),
-         (Pane::Channels, Key::J) => return Step::in_pane(pane, vec![alt("Down")]),
-         (Pane::Channels, Key::K) => return Step::in_pane(pane, vec![alt("Up")]),
-         (Pane::Members, Key::J | Key::K) => return Step::in_pane(pane, Vec::new()),
-         _ => {},
+      if pane.is_list() {
+         match key {
+            Key::J => return Step::in_pane(pane, vec![plain("Down")]),
+            Key::K => return Step::in_pane(pane, vec![plain("Up")]),
+            // Discord gives the message box its focus once a channel opens,
+            // so the ring keys would reach it: back to the messages pane.
+            Key::Enter => return Step::normal(vec![plain("Enter")]),
+            _ => {},
+         }
       }
    }
    let step = step_keys(mode, pending, opened, finder, key);
@@ -861,7 +879,11 @@ mod tests {
          (Key::Three, Pane::Messages),
          (Key::Four, Pane::Members),
       ] {
-         assert_eq!(run(&[key]), Step::in_pane(pane, Vec::new()), "{key:?}");
+         let picked = Step {
+            focus: pane.is_list(),
+            ..Step::in_pane(pane, Vec::new())
+         };
+         assert_eq!(run(&[key]), picked, "{key:?}");
          // From any other pane too.
          assert_eq!(run(&[Key::Four, key]).pane, pane, "{key:?}");
          assert!(Key::held(Mode::Normal).contains(&key), "{key:?}");
@@ -899,25 +921,46 @@ mod tests {
    }
 
    #[test]
-   fn j_and_k_in_the_server_and_channel_panes_open_the_next_and_previous() {
-      assert_eq!(run(&[Key::One, Key::J]), Step::in_pane(Pane::Servers, vec![ctrl_alt("Down")]));
-      assert_eq!(run(&[Key::One, Key::K]), Step::in_pane(Pane::Servers, vec![ctrl_alt("Up")]));
-      assert_eq!(run(&[Key::Two, Key::J]), Step::in_pane(Pane::Channels, vec![alt("Down")]));
-      assert_eq!(run(&[Key::Two, Key::K]), Step::in_pane(Pane::Channels, vec![alt("Up")]));
-      // The same keys as g t / g T and J / K.
-      assert_eq!(run(&[Key::One, Key::J]).sends, run(&[Key::G, Key::T]).sends);
-      assert_eq!(run(&[Key::Two, Key::J]).sends, run(&[Key::ShiftJ]).sends);
-      // Phoenix has no key for the member list.
-      assert_eq!(run(&[Key::Four, Key::J]), Step::in_pane(Pane::Members, Vec::new()));
+   fn picking_a_list_pane_asks_for_discords_focus_there() {
+      // Tab and Shift-Tab onto a list pane ask too, and the messages pane never.
+      assert!(run(&[Key::Tab]).focus);
+      assert!(run(&[Key::ShiftTab]).focus);
+      assert!(!run(&[Key::Two, Key::Tab]).focus);
+      assert!(!run(&[Key::Two, Key::Three]).focus);
+      // Picking the pane it is in asks again, as the focus may have moved.
+      assert!(run(&[Key::Two, Key::Two]).focus);
+      // Only the key that picks the pane asks; the keys after it do not.
+      assert!(!run(&[Key::Two, Key::J]).focus);
+      assert!(!run(&[Key::Two, Key::Escape]).focus);
+   }
+
+   #[test]
+   fn j_k_and_return_in_a_list_pane_move_discords_ring_and_open_its_row() {
+      for (pane_key, pane) in
+         [(Key::One, Pane::Servers), (Key::Two, Pane::Channels), (Key::Four, Pane::Members)]
+      {
+         assert_eq!(run(&[pane_key, Key::J]), Step::in_pane(pane, vec![plain("Down")]));
+         assert_eq!(run(&[pane_key, Key::K]), Step::in_pane(pane, vec![plain("Up")]));
+         // Return opens the ringed row and goes back to the messages pane,
+         // where j moves the message cursor.
+         assert_eq!(run(&[pane_key, Key::Enter]), Step::normal(vec![plain("Enter")]));
+         assert_eq!(run(&[pane_key, Key::Enter, Key::J]), Step::moving(Move::Down));
+         for key in [Key::J, Key::K, Key::Enter] {
+            assert!(run(&[pane_key, key]).sends.iter().all(list_key), "{key:?}");
+         }
+      }
+      // J's Alt+Down and a finder's Enter are not ring keys.
+      assert!(!list_key(&alt("Down")));
+      assert!(run(&[Key::Two, Key::ShiftJ]).sends.iter().all(|press| !list_key(press)));
       // In the messages pane j and k move the message cursor.
       assert_eq!(run(&[Key::Two, Key::Three, Key::J]), Step::moving(Move::Down));
       assert_eq!(run(&[Key::Tab, Key::Tab, Key::Tab, Key::Tab, Key::K]), Step::moving(Move::Up));
    }
 
    #[test]
-   fn escape_and_return_in_a_list_pane_go_back_to_messages() {
+   fn escape_and_three_in_a_list_pane_go_back_to_messages() {
       for pane_key in [Key::One, Key::Two, Key::Four] {
-         for back in [Key::Escape, Key::Enter, Key::Three] {
+         for back in [Key::Escape, Key::Three] {
             assert_eq!(run(&[pane_key, back]), Step::normal(Vec::new()), "{pane_key:?} {back:?}");
          }
          // A list pane holds both, the messages pane neither.
@@ -1010,6 +1053,11 @@ mod tests {
       for first in Key::held(Mode::Normal) {
          for second in Key::held(Mode::Normal) {
             let step = run(&[*first, *second]);
+            // A list pane's ring keys go only once the list holds Discord's
+            // focus (press.rs), never to the message box.
+            if step.pane.is_list() && step.sends.iter().all(list_key) {
+               continue;
+            }
             assert!(
                !step.sends.iter().any(edits_text),
                "{first:?} {second:?} sends {:?}",
