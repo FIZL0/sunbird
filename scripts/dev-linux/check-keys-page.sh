@@ -57,9 +57,10 @@ check_keys_page_steps() {
    # A prefix typed while the box is open adds no prefix box beside it: a
    # second part would be drawn in the same right-anchored box and move its
    # columns. g g then finishes it (the oldest message), the box still open.
-   before=$(check_corner)
+   # A patch inside the box only, so the member list's timers cannot change it.
+   before=$(grim -g "$((CHECK_W - 250)),$((CHECK_H - 200)) 200x150" - 2>/dev/null | cksum)
    check_step "g with the ? box open: no prefix box beside it" -k g || exit 1
-   if [ "$before" = "$(check_corner)" ]; then
+   if [ "$before" = "$(grim -g "$((CHECK_W - 250)),$((CHECK_H - 200)) 200x150" - 2>/dev/null | cksum)" ]; then
       echo "   bottom right as it was"
    else
       check_fail "g with the ? box open changed the window's bottom right"
