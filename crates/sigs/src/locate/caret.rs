@@ -66,12 +66,11 @@ pub fn caret_paint(ix: &Index<'_>) -> Found<CodePatch> {
       .collect::<Vec<_>>();
    let compares = phase_compares(&steps, |offset| traced.contains(&offset));
    let Some(&(phase, first)) = compares.first() else {
-      return Err(format!("the caret paint at {paint:#x} tests no traced byte for 1"));
+      return Err(format!("the caret diagnostic at {paint:#x} tests no traced byte for 1"));
    };
    if compares.iter().any(|&(offset, _)| offset != phase) {
       return Err(format!(
-         "the caret paint at {paint:#x} tests {} different traced bytes for 1",
-         compares.len()
+         "the caret diagnostic at {paint:#x} tests more than one traced byte for 1"
       ));
    }
    // 2026-11-23 inlines the diagnostic into the paint, which tests the byte
