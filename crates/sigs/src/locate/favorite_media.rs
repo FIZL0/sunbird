@@ -13,6 +13,7 @@ mod flow;
 use self::flow::{
    Abi,
    Body,
+   Call,
    Flow,
    Val,
    decode,
@@ -21,6 +22,7 @@ use crate::{
    Found,
    index::{
       Func,
+      Funcs,
       Index,
       Isa,
       Native,
@@ -144,7 +146,10 @@ pub fn favorite_media(ix: &Index<'_>) -> Found<FavoriteMedia> {
    }
 
    let (build, attachment, test) = media_builder(ix, gif.video)?;
-   let string_from_slice = string_constructor(attachment)?;
+   let string_from_slice = string_constructor(attachment)
+      .or_else(|why| {
+         shared_string_constructor(ix, attachment, gif.video).map_err(|err| format!("{why}; {err}"))
+      })?;
    let animated_call = animated_check(build, test)?;
    let embed_animated_call = embed_animated_check(ix, build, test)?;
    let (accessory, gif_format, animated) = accessory_selector(ix, abi)?;
@@ -563,6 +568,7 @@ fn loads_prefix(ix: &Index<'_>, func: &Func<'_>, prefix: &[u8]) -> bool {
 /// its animated format test. The last two load `gif`, `webp` and `avif`,
 /// which Windows merges into one literal and Linux keeps apart; the favorite
 /// builder clears its `video` flag. The builder calls both and names `.gif`.
+/// Linux 2.0.1 tests for `gif` alone: see [`gif_builder`].
 fn media_builder<'a>(ix: &'a Index<'a>, video: usize) -> Found<(Func<'a>, Func<'a>, usize)> {
    let formats = || {
       ix.literal(b"avif").filter(|func| {
@@ -571,15 +577,53 @@ fn media_builder<'a>(ix: &'a Index<'a>, video: usize) -> Found<(Func<'a>, Func<'
             .all(|prefix| loads_prefix(ix, func, prefix))
       })
    };
-   let attachment = formats()
-      .filter(|func| {
-         func.steps().iter().any(|s| {
-            matches!(s.op, Op::Store { offset, size: 1, value: Value::Imm(0), .. }
-               if usize::try_from(offset).ok() == Some(video))
-         })
-      })
-      .one("attachment favorite builder")?;
+   let attachment = match formats()
+      .filter(|func| clears_video(func, video))
+      .one("attachment favorite builder")
+   {
+      Ok(attachment) => attachment,
+      Err(why) => return gif_builder(ix, video).map_err(|gif| format!("{why}; {gif}")),
+   };
    let tests = formats().filter(|func| func.start != attachment.start && func.size() < 256);
+   list_builder(ix, attachment, tests)
+}
+
+/// Linux 2.0.1 and later count only `gif` as animated. A tiny check `(url,
+/// len, flagged)` answers `flagged` or whether the URL ends in `gif`. The
+/// favorite builder, which clears its `video` flag, calls that check itself,
+/// and the builder's test, which takes both URLs and the flag, picks the
+/// first non-empty URL and jumps to it.
+fn gif_builder<'a>(ix: &'a Index<'a>, video: usize) -> Found<(Func<'a>, Func<'a>, usize)> {
+   let checks = ix
+      .literal(b"gif")
+      .filter(|func| func.size() < 64 && loads_prefix(ix, func, b"gif"));
+   let attachment = checks
+      .callers()
+      .filter(|func| clears_video(func, video))
+      .one("gif attachment favorite builder")?;
+   let tests = checks
+      .callers()
+      .filter(|func| func.start != attachment.start && func.size() < 64);
+   list_builder(ix, attachment, tests)
+}
+
+/// Whether `func` stores a literal `false` into the favorite's `video` flag.
+fn clears_video(func: &Func<'_>, video: usize) -> bool {
+   func.steps().iter().any(|s| clears_video_step(s, video))
+}
+
+fn clears_video_step(step: &Step, video: usize) -> bool {
+   matches!(step.op, Op::Store { offset, size: 1, value: Value::Imm(0), .. }
+      if usize::try_from(offset).ok() == Some(video))
+}
+
+/// The one caller of both `attachment` and one of `tests` that names `.gif`,
+/// and the test it calls.
+fn list_builder<'a>(
+   ix: &'a Index<'a>,
+   attachment: Func<'a>,
+   tests: Funcs<'a>,
+) -> Found<(Func<'a>, Func<'a>, usize)> {
    let build = attachment
       .callers()
       .and(&tests.callers())
@@ -898,13 +942,29 @@ fn pooled(ix: &Index<'_>, mut func: usize) -> bool {
 /// `Option<&Context>` (null for the no-accessory tag) and clones that, so its
 /// clone writes the tag for null and otherwise clones the context the same
 /// way.
+///
+/// Linux 2.0.1 picks that `Option` from the context's tag with `xor esi,
+/// esi; cmp tag, 2; cmovne rsi, context`, and the flow keeps the null that
+/// `cmov` may overwrite, so as a fallback the builder's first call may clone
+/// from null or an unknown source.
 fn context_clone(flow: &Flow) -> Found<(usize, usize)> {
-   flow
-      .calls
-      .iter()
+   let known = |call: &&Call| matches!(call.int(1), Some(Val::Arg(_) | Val::Ret(_)));
+   let unknown = |call: &&Call| matches!(call.int(1), None | Some(Val::Imm(0)));
+   cloned_context(flow, flow.calls.iter().filter(known))
+      .or_else(|| cloned_context(flow, flow.calls.first().filter(unknown)))
+      .ok_or_else(|| "video builder does not clone its accessory context".to_owned())
+}
+
+/// The first of `calls`, each `clone(&mut slot, source)`, whose slot is later
+/// copied whole, and that copy's length.
+fn cloned_context<'a>(
+   flow: &Flow,
+   calls: impl IntoIterator<Item = &'a Call>,
+) -> Option<(usize, usize)> {
+   calls
+      .into_iter()
       .find_map(|call| {
-         let (Some(Val::Frame(slot)), Some(Val::Arg(_) | Val::Ret(_))) = (call.int(0), call.int(1))
-         else {
+         let Some(Val::Frame(slot)) = call.int(0) else {
             return None;
          };
          let size = flow.copies.iter().find_map(|copy| {
@@ -919,7 +979,6 @@ fn context_clone(flow: &Flow) -> Found<(usize, usize)> {
          })?;
          Some((call.target?, size))
       })
-      .ok_or_else(|| "video builder does not clone its accessory context".to_owned())
 }
 
 /// The video's component wrapper calls the keyed component constructor with
@@ -1063,6 +1122,44 @@ fn string_constructor(attachment: Func<'_>) -> Found<usize> {
       .filter(|callee| calls.iter().filter(|other| *other == callee).count() == 2)
       .collect();
    only(twice, "twice-called String constructor")
+}
+
+/// On Linux 2.0.1 the favorite builder copies its `url` itself and leaves
+/// `src` to a helper that builds it, so the constructor is the one small
+/// callee the builder calls once, before it clears `video`, that one of its
+/// other callees calls too. Cleanup calls come after the store.
+fn shared_string_constructor(ix: &Index<'_>, attachment: Func<'_>, video: usize) -> Found<usize> {
+   let cleared = attachment
+      .steps()
+      .iter()
+      .find(|s| clears_video_step(s, video))
+      .map(|s| s.at)
+      .ok_or("the favorite builder never clears video")?;
+   let calls = attachment
+      .calls_at()
+      .into_iter()
+      .filter(|&(site, _)| site < cleared)
+      .map(|(_, callee)| callee)
+      .collect::<Vec<_>>();
+   let once = calls
+      .iter()
+      .copied()
+      .filter(|callee| calls.iter().filter(|other| *other == callee).count() == 1)
+      .collect::<Vec<_>>();
+   let shared = once
+      .iter()
+      .copied()
+      .filter(|&callee| ix.function(callee).is_some_and(|func| func.size() < 128))
+      .filter(|&callee| {
+         once.iter().any(|&other| {
+            other != callee
+               && ix
+                  .function(other)
+                  .is_some_and(|func| func.calls().contains(&callee))
+         })
+      })
+      .collect();
+   only(shared, "String constructor shared with the src helper")
 }
 
 /// The media `Vec`'s stride: an `imul reg, reg, size` in a small callee of the
