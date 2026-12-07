@@ -570,8 +570,7 @@ fn install_row_helper(image: &Image<'static>, helper: usize) {
 
 /// The row helper's detour. Inside [`render_row_detour`] the render has
 /// noted the row already; drawn from a renderer table, without the render,
-/// the row is noted here. It only notes the row: serializing its message
-/// there aborts Discord on 2.0.100825, so such rows get no JSON yet.
+/// the row and its message are noted here.
 #[allow(clippy::too_many_arguments)]
 unsafe extern "C" fn row_helper_detour(
    sret: *mut RawAnyElement,
@@ -595,6 +594,9 @@ unsafe extern "C" fn row_helper_detour(
       // `offset` was decoded from the helper's own `message-content-{id}` read.
       let message_id = unsafe { row.cast::<u8>().add(offset).cast::<u64>().read_unaligned() };
       crate::message_cursor::note(message_id);
+      // SAFETY: as in the render's detour, the row holds its message's `Arc`
+      // at `ROW_RC`, the message `ROW_VALUE` into it, alive while it draws.
+      unsafe { row_rendering(row, message_id) };
    }
    // SAFETY: forwards all arguments verbatim to the original helper.
    unsafe { orig(sret, row, a2, a3, s0, s1, s2, s3, s4, s5, s6) }
@@ -705,6 +707,27 @@ unsafe fn tinting_body<R>(msg: *const c_void, config: *mut c_void, build: impl F
    }
 }
 
+/// Notes the message the row `row` draws for [`crate::rows`].
+///
+/// # Safety
+///
+/// `row` is Discord's live `&MessageRow`, which holds its message's `Arc` at
+/// the decoded `ROW_RC` and the message `ROW_VALUE` into it, for the call.
+unsafe fn row_rendering(row: *const c_void, message_id: u64) {
+   // SAFETY: the caller's guarantee.
+   unsafe {
+      let rc = row
+         .cast::<u8>()
+         .add(ROW_RC.load(Ordering::Relaxed))
+         .cast::<[u8; 8]>()
+         .read_unaligned();
+      let rc = std::ptr::with_exposed_provenance::<u8>(usize::from_ne_bytes(rc));
+      if !rc.is_null() {
+         crate::rows::rendering(rc.add(ROW_VALUE.load(Ordering::Relaxed)), message_id);
+      }
+   }
+}
+
 #[allow(clippy::too_many_arguments)]
 unsafe extern "C" fn render_row_detour(
    sret: *mut RawAnyElement,
@@ -733,19 +756,8 @@ unsafe extern "C" fn render_row_detour(
    if !row.is_null() {
       crate::message_cursor::note(message_id);
       double_click::pane::note(message_id, &[a2]);
-      // SAFETY: the row holds its message's `Arc` at the decoded `ROW_RC`, the
-      // message `ROW_VALUE` into it, alive while the row renders.
-      unsafe {
-         let rc = row
-            .cast::<u8>()
-            .add(ROW_RC.load(Ordering::Relaxed))
-            .cast::<[u8; 8]>()
-            .read_unaligned();
-         let rc = std::ptr::with_exposed_provenance::<u8>(usize::from_ne_bytes(rc));
-         if !rc.is_null() {
-            crate::rows::rendering(rc.add(ROW_VALUE.load(Ordering::Relaxed)), message_id);
-         }
-      }
+      // SAFETY: `row` is the live `&MessageRow` being rendered.
+      unsafe { row_rendering(row, message_id) };
    }
    let prev = RENDERING.with(|slot| slot.replace(message_id));
    // SAFETY: forwards all arguments verbatim to the original

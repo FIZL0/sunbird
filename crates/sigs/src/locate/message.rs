@@ -366,9 +366,35 @@ pub fn message_json(ix: &Index<'_>) -> Found<MessageJson> {
       })
       .one("Message to_value")?;
    Ok(MessageJson {
-      to_value:   to_value.start,
+      to_value:   to_value_entry(ix, &to_value)?,
       drop_value: value_drop(ix, &to_value)?,
    })
+}
+
+/// Where callers enter `to_value`: the function itself, or on 2.0.100825 a
+/// thin entry that sets a flag from the message in the third argument register
+/// and tail-jumps to it. The body adds that flag to its map's capacity, so
+/// entering the body with the register unset asks for gigabytes and aborts.
+fn to_value_entry(ix: &Index<'_>, to_value: &Func<'_>) -> Found<usize> {
+   const THIN: usize = 0x40;
+   let (Some(out), Some(message), Some(flag)) = (ix.isa.arg(0), ix.isa.arg(1), ix.isa.arg(2))
+   else {
+      return Err("no argument registers".to_owned());
+   };
+   let kept = 1_u32 << out | 1_u32 << message;
+   let entries = to_value.callers().filter(|caller| {
+      let steps = caller.steps();
+      caller.size() <= THIN
+         && steps.last().map(|step| step.op) == Some(Op::Jump(to_value.start))
+         && !steps.iter().any(flow::calls)
+         && steps.iter().all(|step| step.writes & kept == 0)
+         && steps.iter().any(|step| step.writes & 1_u32 << flag != 0)
+   });
+   match entries.len() {
+      0 => Ok(to_value.start),
+      1 => entries.one("to_value entry").map(|entry| entry.start),
+      count => Err(format!("{count} thin to_value entries")),
+   }
 }
 
 /// `<Message as Serialize>::serialize` into a `serde_json` writer, and the
