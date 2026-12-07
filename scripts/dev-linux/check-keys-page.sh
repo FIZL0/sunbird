@@ -9,6 +9,13 @@ check_corner() {
    grim -g "$((CHECK_W - 300)),$((CHECK_H - 300)) 300x280" - 2>/dev/null | cksum | cut -d ' ' -f 1
 }
 
+# A checksum of a patch above the status bar about 1000 px left of the
+# window's right edge: the box with every binding reaches it, a prefix box
+# does not.
+check_far_left() {
+   grim -g "$((CHECK_W - 1100)),$((CHECK_H - 200)) 100x150" - 2>/dev/null | cksum | cut -d ' ' -f 1
+}
+
 check_corner_changes() {
    what="$1"
    shift
@@ -37,9 +44,27 @@ check_keys_page_steps() {
    # columns, at the bottom right. vimcord holds Escape while it is open and
    # closes it itself: after the steps before these, Discord took a
    # passed-on Escape for something else (task B17).
+   far_left=$(check_far_left)
    check_corner_changes "?: the which-key box with every binding shows" \
       -M shift -k slash -m shift || exit 1
    check_all_keys_box_shown "?" || exit 1
+   # Every binding takes about six columns, far wider than any prefix box.
+   if [ "$far_left" = "$(check_far_left)" ]; then
+      check_fail "'?' left the window ~1000 px from its right edge as it was: not every binding shows"
+   else
+      echo "   the box reaches ~1000 px from the right edge (every column)"
+   fi
+   # A prefix typed while the box is open adds no prefix box beside it: a
+   # second part would be drawn in the same right-anchored box and move its
+   # columns. g g then finishes it (the oldest message), the box still open.
+   before=$(check_corner)
+   check_step "g with the ? box open: no prefix box beside it" -k g || exit 1
+   if [ "$before" = "$(check_corner)" ]; then
+      echo "   bottom right as it was"
+   else
+      check_fail "g with the ? box open changed the window's bottom right"
+   fi
+   check_step "g again: the oldest message, the ? box stays" -k g || exit 1
    check_corner_changes "Escape hides the box ? opened" -k Escape || exit 1
    # Again, so letting go of Escape and holding it once more both work, and
    # ? a second time closes the box too.

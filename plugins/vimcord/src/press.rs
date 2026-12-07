@@ -67,7 +67,8 @@ fn show_pending() {
          Err(err) => write(Level::Warn, &format!("cannot hold Escape: {}", err.name())),
       }
    }
-   crate::which_key::show_for(pending);
+   // The box ? opened lists every key already: no prefix box beside it.
+   crate::which_key::show_for(if help::is_open() { None } else { pending });
 }
 
 /// The mode vimcord is in now.
