@@ -1,7 +1,8 @@
 //! The live message each chat row renders, as JSON from Discord's own
 //! serializer ([`crate::message::json`]), for the decorations and plugins that
 //! need a message before Phoenix writes it to its store a few seconds later.
-//! Both `MessageRow::render` detours (x86 and arm64) report here.
+//! Both `MessageRow::render` detours (x86 and arm64) and the x86 row helper
+//! detour report here.
 
 use std::sync::{
    Arc,
