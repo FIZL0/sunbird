@@ -283,11 +283,13 @@ interface ui {
    scroll-list: func(pages: f64) -> result<_, ui-error>;
    /// One of Discord's own lists down the window's sides.
    enum discord-list { servers, channels, members }
-   /// Moves Discord's keyboard focus into list `which`, as F6 does, so Discord rings a row there (the
-   /// open channel, a server) without opening it. Up and Down then move the ring and Enter opens
-   /// the ringed row. A DM's people list counts as `channels`. Linux desktop only:
-   /// `not-found-in-this-build` where Discord's F6 was not found, `failed` before Discord's window
-   /// has had a key or pointer event, and nothing moves when the list is not on screen.
+   /// Moves Discord's keyboard focus into list `which`, as F6 does, so Discord rings a row there
+   /// (the open channel, a server) without opening it. Up and Down then move the ring and Enter
+   /// opens the ringed row. The DM list counts as `channels`. It returns once the focus is there,
+   /// which takes up to half a second. Linux desktop only: `not-found-in-this-build` where Discord's F6
+   /// was not found, and `failed` when the list is not on screen (a hidden member list, Favorites'
+   /// channels), when the focus did not get there in time, or before Discord's window has had a
+   /// key or pointer event.
    focus-list: func(which: discord-list) -> result<_, ui-error>;
    /// Asks `ui-handler.double-tapped` on each double tap on a message (double click on Desktop).
    add-double-tap: func(tag: u32) -> result<mounted, ui-error>;

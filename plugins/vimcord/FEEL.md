@@ -10,7 +10,7 @@ It opens your most recent channel with Ctrl+K and Return. With the message box f
 
 Where it can, it checks the effect. It reads the window title for `J`, `K`, `gt`, `gT`, Ctrl+o, Ctrl+i, `]u` and `[u`. It compares screenshots for `j`, `k`, `gg`, `G` and Space Space. A screenshot change is a weak sign: an animated avatar also changes the screen. The "box stays empty" check and the new screen checks compare only the area left of the member list (0,0 to 1010x780), because the member list's activity timers tick every second.
 
-The panes steps (`check_pane_steps` in `scripts/dev-linux/check-panels.sh`) come at the end of the panels area: `2` (the status bar must change, to the channels pane), `j` (the window title must change: the next channel), `k` (the title must change back), `3` (the status bar changes: messages), Tab (the status bar changes: the members pane) and Escape (the status bar changes: back to messages).
+The panes steps (`check_pane_steps` in `scripts/dev-linux/check-panels.sh`) come at the end of the panels area: `2` (the status bar must change, to the channels pane), `j` (the ring moves: the screen changes and the window title must stay the same), `k` (same, the ring moves back), `1` (the status bar changes: servers pane), `j` (the ring moves, the title stays), Return (the title must change: the ringed row opened), Space backtick (the title must change: back to the channel before), `3`, Tab (the members pane) and Escape (each: the status bar changes). Return is checked in the servers pane, not the channels pane, because Return on a ringed voice channel would join it.
 
 It also saves a screenshot after every step, numbered in order, in a new `/tmp/vimcord-shots.*` folder (set `VIMCORD_CHECK_SHOTS` to choose it), and prints the folder at the end. Look at them: the status bar along the window's bottom edge reads `-- NORMAL --`, `-- INSERT --` after `i`, and `-- NORMAL --` then `g` after a lone `g`; `k` never opens your last message to edit; after `gg`, `G` and `x` the box reads `abcx`, not `xabc`. vimcord-check also fails by itself if the bottom 20 pixels do not change after `i`, after Escape, after a lone `g`, and after the `j` that clears it. The screenshots show your chats, so delete the folder when done.
 
@@ -58,12 +58,13 @@ vimcord starts in NORMAL. `i` means you are about to type (INSERT), and Escape b
 
 ## Panes (NORMAL)
 
-- [ ] Press `2`. The status bar reads `-- NORMAL --` then `2 channels`. Press `3`: it reads `3 messages`.
-- [ ] Press `1`, then `j`. Discord opens the next server and the status bar reads `1 servers`. Press `k`: the previous server opens.
-- [ ] Press `2`, then `j`. Discord opens the next channel. Each channel passed on the way opens too (so it counts as read). Press `k` for the previous one.
-- [ ] Press `4`, then `j` and `k`. Nothing happens and the status bar reads `4 members`. Press `3`.
+- [ ] Press `2`. The status bar reads `-- NORMAL --` then `2 channels`, and Discord rings the open channel. Press `3`: it reads `3 messages`.
+- [ ] Press `2`, then `j`. The ring moves down one channel and nothing opens. Press `k`: the ring moves back up.
+- [ ] Press `2`, then `j` to the channel you want, then Return. That channel opens, and the status bar shows `3 messages`.
+- [ ] Press `1`, then `j`. The ring moves down in the server list and nothing opens. Press Return: the ringed server opens and the status bar reads `3 messages`.
+- [ ] With the member list shown (Space `m` if it is not), press `4`, then `j`. The ring moves to the next member. Press `k` to move it back.
 - [ ] From messages, press Tab: `4 members`. Tab again: `1 servers`. Shift-Tab goes back the other way.
-- [ ] Press `2`, then Escape: the status bar reads `3 messages`, and Discord does not get the Escape. Press `2`, then Return: back to messages the same way.
+- [ ] Press `2`, then Escape: the status bar reads `3 messages`, and Discord does not get the Escape. Discord keeps its ring in the channel list until you type a letter or click.
 - [ ] Press `2`, then `i`: INSERT, and the pane goes back to messages.
 - [ ] Press `2`, then `g` then `1`: the `g` clears, and the pane stays `2 channels`.
 - [ ] In the channels pane, press Ctrl+d: the message list scrolls and the pane stays `2 channels`.
