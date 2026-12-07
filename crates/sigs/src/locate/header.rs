@@ -6,6 +6,8 @@
 //! passing what a producer only the builders call returned. Decorations are
 //! drawn as Discord's node SVG leaves.
 
+use std::collections::HashSet;
+
 use phoenix_hook::arm64::Insn;
 
 use crate::{
@@ -855,14 +857,26 @@ pub fn node_text(ix: &Index<'_>, header: &MessageHeader) -> Found<NodeText> {
       })
       .collect::<Vec<_>>();
    // 2.0.100825 builds the text push in another codegen unit than
-   // `child_node`, so it passes its own copy of the node kind.
+   // `child_node`, so it passes that unit's copy of the node kind, which the
+   // header builders also pass through a call of their own.
    let same = tagged
       .iter()
       .filter(|&&(_, kind)| kind == child_kind)
       .map(|&(func, _)| func)
       .collect::<Vec<_>>();
    let pushes = if same.is_empty() {
-      tagged.iter().map(|&(func, _)| func).collect()
+      let builder_kinds = builders(header)
+         .into_iter()
+         .filter_map(|builder| ix.function(builder))
+         .flat_map(|builder| builder.calls())
+         .filter_map(|callee| ix.function(callee))
+         .filter_map(|callee| kind_of(&callee.head(HEAD)))
+         .collect::<HashSet<usize>>();
+      tagged
+         .iter()
+         .filter(|(_, kind)| builder_kinds.contains(kind))
+         .map(|&(func, _)| func)
+         .collect()
    } else {
       same
    };
