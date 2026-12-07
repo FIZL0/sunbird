@@ -1,19 +1,19 @@
-//! The text caret's blink, for `phoenix.ui.hide("composer.caret")`, which
-//! keeps the caret of every text box out of sight.
+//! The message box's caret, for `phoenix.ui.hide("composer.caret")`, which
+//! keeps it out of sight.
 //!
-//! `gpui-base`'s `BlinkCursor` keeps a `visible: bool`, which the text box
-//! reads to paint its caret. Every 500 ms its timer clears the paused flag,
-//! flips `visible` with an in-place `xor byte [this + d], 1`, notifies, and
-//! calls the function that schedules the next blink (which also loads the
-//! panic locations of `input/base/blink_cursor.rs`, and stores `1` to the
-//! same byte when the window is gone). Rewriting that `xor` to `and byte
-//! [this + d], 0` turns each blink into a hide: the caret is gone within one
-//! blink and stays gone, and the shipped `xor` blinks it again. Typing still
-//! shows it for a moment, as Discord's pause sets `visible` elsewhere. One
-//! function blinks every text box, so they all go together.
+//! The message box is a `mana-rich-text` editor. Its caret paint draws the
+//! caret only while the editor's shown-phase byte, which its blink timer
+//! flips every 500 ms, is `1` (`cmp byte [state + d], 1`, then a branch past
+//! the caret). The same function compares that byte again for its "caret is
+//! in its shown phase and focused but was not painted" diagnostic, and takes
+//! its address for the "caret paint changed" event. Rewriting the first
+//! compare's immediate to `2`, which the byte never holds, paints the caret
+//! as if in its hidden phase on every frame; the shipped `1` blinks it again.
+//! One byte, so a thread runs the old or the new compare whole.
 //!
-//! Linux only: only the Linux build has been read, where the timer is
-//! `0x15107760` on the build of 2026-11-23.
+//! Linux only: only the Linux build has been read, where the paint is
+//! `0x143370b0` on the build of 2026-11-23. (`gpui-base`'s `BlinkCursor`,
+//! which other text boxes blink with, does not drive this caret.)
 
 use phoenix_hook::image::Format;
 
@@ -23,117 +23,124 @@ use crate::{
       Index,
       Isa,
       Op,
-      Value,
    },
    locate::CodePatch,
 };
 
-/// Why a build other than Linux reports no caret blink.
+/// Why a build other than Linux reports no caret paint.
 pub const LINUX_ONLY: &str = "Linux only";
 
-/// The source file whose panic locations the blink scheduler loads.
-const BLINK_SOURCE: &str = "input/base/blink_cursor.rs";
+/// The diagnostic the caret paint loads, pooled without a NUL.
+const NOT_PAINTED: &[u8] = b"caret is in its shown phase and focused but was not painted";
 
-/// The patch turning the blink's `xor byte [this + d], 1` into `and byte
-/// [this + d], 0`.
-pub fn caret_blink(ix: &Index<'_>) -> Found<CodePatch> {
+/// The patch turning the caret paint's shown-phase compare into one that
+/// never matches.
+pub fn caret_paint(ix: &Index<'_>) -> Found<CodePatch> {
    if ix.image.format != Format::Elf || !matches!(ix.isa, Isa::X86_64 { .. }) {
       return Err(LINUX_ONLY.to_owned());
    }
-   let mut found = Vec::new();
-   for scheduler in ix.source(BLINK_SOURCE).iter() {
-      // The scheduler shows the caret (`1`) at the same field when there is no window.
-      let shows = scheduler
-         .steps()
-         .iter()
-         .filter_map(|step| {
-            match step.op {
-               Op::Store {
-                  value: Value::Imm(1),
-                  offset,
-                  size: 1,
-                  ..
-               } => Some(offset),
-               _ => None,
-            }
-         })
-         .collect::<Vec<_>>();
-      for caller in scheduler.callers().iter() {
-         for step in caller.steps() {
-            let Some(bytes) = ix.image.read(step.at, usize::from(step.len)) else {
-               continue;
-            };
-            let Some((at, field, patched)) = clear_patch(bytes) else {
-               continue;
-            };
-            if shows.contains(&isize::from(field)) {
-               found.push((step.at + at, patched));
-            }
-         }
-      }
-   }
-   found.sort_unstable();
-   found.dedup();
-   let [(site, patched)] = found[..] else {
-      return Err(format!(
-         "{} blink toggles beside {BLINK_SOURCE}'s scheduler, not one",
-         found.len()
-      ));
+   let mut paints = ix
+      .text(NOT_PAINTED)
+      .into_iter()
+      .flat_map(|text| ix.loads_of(text..text + 1))
+      .filter_map(|(site, _)| ix.function(site).map(|func| func.start))
+      .collect::<Vec<_>>();
+   paints.sort_unstable();
+   paints.dedup();
+   let [paint] = paints[..] else {
+      return Err(format!("{} functions load the caret diagnostic, not one", paints.len()));
    };
-   if site % 8 > 8 - patched.len() {
-      return Err(format!("the caret blink at {site:#x} crosses a word"));
+   let steps = ix.func(paint)?.steps();
+   // The fields whose address the paint takes for its trace events.
+   let traced = steps
+      .iter()
+      .filter_map(|step| {
+         match step.op {
+            Op::Offset { offset, .. } => Some(offset),
+            _ => None,
+         }
+      })
+      .collect::<Vec<_>>();
+   let compares = steps
+      .iter()
+      .filter_map(|step| {
+         match step.op {
+            Op::CmpMem {
+               offset,
+               size: 1,
+               value: 1,
+               ..
+            } if traced.contains(&offset) => Some((offset, step)),
+            _ => None,
+         }
+      })
+      .collect::<Vec<_>>();
+   let Some(&(phase, gate)) = compares.first() else {
+      return Err(format!("the caret paint at {paint:#x} tests no traced byte for 1"));
+   };
+   if compares.iter().any(|&(offset, _)| offset != phase) || compares.len() < 2 {
+      return Err(format!(
+         "the caret paint at {paint:#x} tests {} traced bytes for 1, not one byte at least twice",
+         compares.len()
+      ));
    }
-   CodePatch::at(ix, site, &patched)
+   let site = phase_imm(ix, gate.at, usize::from(gate.len))
+      .ok_or_else(|| format!("the caret compare at {:#x} is no cmp byte, 1", gate.at))?;
+   CodePatch::at(ix, site, &[HIDDEN_PHASE])
 }
 
-/// The rewrite of an x86 `xor byte [reg + disp8], 1` to `and byte [reg +
-/// disp8], 0`.
-///
-/// Returns where its `ModRM` byte starts, the field's offset, and the bytes
-/// from there. Only the `ModRM` and immediate bytes change, so a thread runs
-/// the old or the new instruction whole when the three are written in one
-/// word.
+/// The shown-phase byte never holds this.
+const HIDDEN_PHASE: u8 = 2;
+
+/// Where the immediate `1` of an x86 `cmp byte [reg + disp], 1` at `at` sits.
+fn phase_imm(ix: &Index<'_>, at: usize, len: usize) -> Option<usize> {
+   imm_of(ix.image.read(at, len)?).map(|offset| at + offset)
+}
+
+/// The offset of the immediate `1` in an x86 `cmp byte [reg + disp], 1`
+/// (`80 /7 ib`, maybe after a REX prefix without W).
 #[must_use]
-pub fn clear_patch(insn: &[u8]) -> Option<(usize, i8, [u8; 3])> {
-   let at = match insn {
-      // A REX prefix without W, for r8 to r15.
-      [rex, 0x80, _, _, 0x01] if rex & 0xF8 == 0x40 => 2,
-      [0x80, _, _, 0x01] => 1,
+pub fn imm_of(insn: &[u8]) -> Option<usize> {
+   let opcode = match insn {
+      [rex, 0x80, ..] if rex & 0xF8 == 0x40 => 1,
+      [0x80, ..] => 0,
       _ => return None,
    };
-   let modrm = insn[at];
-   // mod 01 (disp8), reg 6 (xor), and no SIB byte.
-   if modrm & 0xC0 != 0x40 || (modrm >> 3) & 7 != 6 || modrm & 7 == 4 {
+   let modrm = *insn.get(opcode + 1)?;
+   let disp = match modrm >> 6 {
+      1 => 1,
+      2 => 4,
+      _ => return None,
+   };
+   // reg 7 is cmp; rm 4 would add a SIB byte.
+   if (modrm >> 3) & 7 != 7 || modrm & 7 == 4 {
       return None;
    }
-   let disp = insn[at + 1];
-   Some((at, i8::from_le_bytes([disp]), [(modrm & !0x38) | (4 << 3), disp, 0x00]))
+   let imm = opcode + 2 + disp;
+   (insn.len() == imm + 1 && insn[imm] == 1).then_some(imm)
 }
 
 #[cfg(test)]
 mod tests {
-   use super::clear_patch;
+   use super::imm_of;
 
    #[test]
-   fn rewrites_the_blink_xor_to_a_clear() {
-      // xor byte ptr [r14+58h],1, as the Linux build's blink has it.
-      assert_eq!(
-         clear_patch(&[0x41, 0x80, 0x76, 0x58, 0x01]),
-         Some((2, 0x58, [0x66, 0x58, 0x00]))
-      );
-      // xor byte ptr [rbx+59h],1, no REX.
-      assert_eq!(clear_patch(&[0x80, 0x73, 0x59, 0x01]), Some((1, 0x59, [0x63, 0x59, 0x00])));
+   fn finds_the_compare_immediate() {
+      // cmp byte ptr [r15+4B2h],1, as the Linux build's caret paint has it.
+      assert_eq!(imm_of(&[0x41, 0x80, 0xBF, 0xB2, 0x04, 0x00, 0x00, 0x01]), Some(7));
+      // cmp byte ptr [rbx+58h],1, no REX.
+      assert_eq!(imm_of(&[0x80, 0x7B, 0x58, 0x01]), Some(3));
    }
 
    #[test]
    fn leaves_other_instructions_alone() {
-      // xor byte ptr [r14+58h],2
-      assert_eq!(clear_patch(&[0x41, 0x80, 0x76, 0x58, 0x02]), None);
-      // and byte ptr [r14+58h],1
-      assert_eq!(clear_patch(&[0x41, 0x80, 0x66, 0x58, 0x01]), None);
-      // xor byte ptr [rsp+58h],1 takes a SIB byte.
-      assert_eq!(clear_patch(&[0x80, 0x74, 0x24, 0x58, 0x01]), None);
-      // A REX.W prefix makes it no byte op.
-      assert_eq!(clear_patch(&[0x49, 0x80, 0x76, 0x58, 0x01]), None);
+      // cmp byte ptr [r15+4B2h],2
+      assert_eq!(imm_of(&[0x41, 0x80, 0xBF, 0xB2, 0x04, 0x00, 0x00, 0x02]), None);
+      // xor byte ptr [r14+58h],1
+      assert_eq!(imm_of(&[0x41, 0x80, 0x76, 0x58, 0x01]), None);
+      // cmp byte ptr [rsp+58h],1 takes a SIB byte.
+      assert_eq!(imm_of(&[0x80, 0x7C, 0x24, 0x58, 0x01]), None);
+      // A REX.W prefix makes it no byte compare.
+      assert_eq!(imm_of(&[0x49, 0x80, 0xBF, 0xB2, 0x04, 0x00, 0x00, 0x01]), None);
    }
 }

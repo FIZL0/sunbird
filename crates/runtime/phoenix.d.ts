@@ -1647,8 +1647,8 @@ declare namespace Phoenix {
     /// `"Record Voice Message"`) by omitting it from its parent's child list. Call the returned
     /// function to restore it. Desktop only knows `"composer.gift"`, `"composer.caret"` and
     /// `"dm.call"`, which there takes the DM header's video call button with it.
-    /// `"composer.caret"` stops the message box's caret blinking and keeps it out of sight
-    /// (typing still shows it for a moment), with every other text box's (Linux only).
+    /// `"composer.caret"` keeps the message box's blinking caret out of sight while the box
+    /// keeps its focus (Linux only).
     hide(accessibilityId: string): Remover;
     /// Hides the count of pending friend requests (the DM list's Friends row, the inbox's Friends
     /// tab, the Friends page's Pending tab and their share of the Home button's count) or message

@@ -544,11 +544,11 @@ pub const LOCATORS: &[Locator] = &[
    },
    #[cfg(desktop_locators)]
    Locator {
-      name:     "caret blink",
+      name:     "caret paint",
       families: DESKTOP,
       run:      |ix| {
          if ix.image.format == phoenix_hook::image::Format::Elf {
-            caret::caret_blink(ix).map(|patch| format!("{patch:x?}"))
+            caret::caret_paint(ix).map(|patch| format!("{patch:x?}"))
          } else {
             Ok(caret::LINUX_ONLY.to_owned())
          }

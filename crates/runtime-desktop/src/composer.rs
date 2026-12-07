@@ -57,9 +57,9 @@ pub fn hide_gift(hide: bool) -> bool {
 }
 
 pub mod caret {
-   //! The text caret, which `phoenix.ui.hide("composer.caret")` keeps out of
-   //! sight by turning each blink into a hide. One function blinks every
-   //! text box, so the rest go with the message box's. Linux only.
+   //! The message box's caret, which `phoenix.ui.hide("composer.caret")`
+   //! keeps out of sight by painting it as in its hidden blink phase on
+   //! every frame. Linux only.
 
    use std::sync::{
       Mutex,
@@ -70,51 +70,72 @@ pub mod caret {
    use phoenix_sigs::locate::{
       CodePatch,
       apply_all,
-      caret::caret_blink,
+      caret::caret_paint,
    };
 
-   static BLINK: OnceLock<CodePatch> = OnceLock::new();
+   static PAINT: OnceLock<CodePatch> = OnceLock::new();
    /// Plugins holding the caret hidden.
    static HIDERS: Mutex<usize> = Mutex::new(0);
 
-   /// Finds the caret's blink from [`crate::prepare`].
+   /// Finds the caret's paint from [`crate::prepare`].
    #[cfg_attr(
       not(target_os = "linux"),
       expect(dead_code, reason = "only the Linux build has been read")
    )]
    pub fn install(ix: &crate::located::LazyIndex<'_>) {
-      match crate::located::get("caret::caret_blink", || caret_blink(ix)) {
+      match crate::located::get("caret::caret_paint", || caret_paint(ix)) {
          Ok(patch) => {
-            let _ = BLINK.set(patch);
+            let _ = PAINT.set(patch);
          },
-         Err(err) => log::warn!("caret blink: {err}, the caret stays"),
+         Err(err) => log::warn!("caret paint: {err}, the caret stays"),
       }
    }
 
    /// Hides the caret until the matching `hide(false)`. False when this
-   /// build's blink was not found.
+   /// build's caret paint was not found.
    pub fn hide(hide: bool) -> bool {
-      let (Some(patch), Some(state)) = (BLINK.get(), phoenix_runtime::state()) else {
+      let (Some(patch), Some(state)) = (PAINT.get(), phoenix_runtime::state()) else {
          return false;
       };
       let mut hiders = HIDERS.lock().unwrap_or_else(PoisonError::into_inner);
-      let next = if hide {
-         *hiders + 1
-      } else {
-         hiders.saturating_sub(1)
-      };
-      if (*hiders > 0) != (next > 0) {
-         // SAFETY: the changed bytes lie in one aligned word, which the
-         // locator checked, and either instruction leaves only the blink's
-         // own bool changed.
+      let (next, flips) = count(*hiders, hide);
+      if flips {
+         // SAFETY: the patch is the compare's one immediate byte, and either
+         // value only decides whether this frame paints the caret.
          let written = unsafe { apply_all(&state.image, std::slice::from_ref(patch), hide) };
          if let Err(err) = written {
-            log::error!("caret blink: {err}");
+            log::error!("caret paint: {err}");
             return false;
          }
       }
       *hiders = next;
       true
+   }
+
+   /// How many plugins hide the caret after one more hides it (`hide`) or
+   /// lets go, and whether the caret changes: the first hider hides it, the
+   /// last to let go shows it, and a let-go with no hider changes nothing.
+   const fn count(hiders: usize, hide: bool) -> (usize, bool) {
+      let next = if hide {
+         hiders + 1
+      } else {
+         hiders.saturating_sub(1)
+      };
+      (next, (hiders > 0) != (next > 0))
+   }
+
+   #[cfg(test)]
+   mod tests {
+      use super::count;
+
+      #[test]
+      fn the_first_hider_hides_and_the_last_shows() {
+         assert_eq!(count(0, true), (1, true));
+         assert_eq!(count(1, true), (2, false));
+         assert_eq!(count(2, false), (1, false));
+         assert_eq!(count(1, false), (0, true));
+         assert_eq!(count(0, false), (0, false));
+      }
    }
 }
 
