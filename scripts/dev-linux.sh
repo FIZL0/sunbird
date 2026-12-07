@@ -44,6 +44,24 @@ api() {
    curl -fsS -H "X-Sunbird-Token: $tok" "http://127.0.0.1:4242$1"
 }
 
+# Closes the Discord Phoenix a dev launch replaces: this user's, except one a
+# vimcord-check started in its headless sway (from any checkout), which
+# carries SUNBIRD_CHECK_DISCORD=1 in its environment. The AppImage hands
+# Discord to init, so a launched pid is not Discord's; the mark is inherited.
+close_dev_discord() {
+   kept=""
+   for pid in $(pgrep -u "$(id -u)" -x discord-phoenix 2>/dev/null || true); do
+      if tr '\0' '\n' <"/proc/$pid/environ" 2>/dev/null | grep -qx 'SUNBIRD_CHECK_DISCORD=1'; then
+         kept="$kept $pid"
+         continue
+      fi
+      kill "$pid" 2>/dev/null || true
+   done
+   if [ -n "$kept" ]; then
+      echo "Left running a vimcord-check's Discord (pid$kept)" >&2
+   fi
+}
+
 launch() {
    profile="$1"
    lib="$TARGET/$profile/libphoenix.so"
@@ -52,15 +70,17 @@ launch() {
       exit 1
    fi
    app=$(find_discord)
-   pkill -x discord-phoenix 2>/dev/null || true
+   close_dev_discord
    sleep 0.6
    export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
    if [ -z "${WAYLAND_DISPLAY:-}" ] && [ -S "$XDG_RUNTIME_DIR/wayland-0" ]; then
       export WAYLAND_DISPLAY="wayland-0"
    fi
    if [ -n "${SUNBIRD_NO_X11:-}" ]; then
-      # vimcord-check: keep Discord off the person's X display.
+      # vimcord-check: keep Discord off the person's X display, and mark it
+      # so close_dev_discord in another checkout's launch leaves it running.
       unset DISPLAY
+      export SUNBIRD_CHECK_DISCORD=1
    else
       export DISPLAY="${DISPLAY:-:0}"
    fi
