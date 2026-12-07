@@ -183,9 +183,17 @@ fn tallied<'ix>(
    accept: impl Fn(&Func<'_>) -> bool,
 ) -> Found<Func<'ix>> {
    let tallies = tallies_of(ix, friend_requests)?;
-   let (&first, rest) = tallies
-      .split_first()
-      .ok_or_else(|| format!("friend requests count at {friend_requests:#x} adds no tally"))?;
+   // With one tally, every caller of it would qualify.
+   let [first, ref rest @ ..] = tallies[..] else {
+      return Err(format!(
+         "friend requests count at {friend_requests:#x} adds no tally"
+      ));
+   };
+   if rest.is_empty() {
+      return Err(format!(
+         "friend requests count at {friend_requests:#x} adds 1 tally, not 2 or more"
+      ));
+   }
    ix.func(first)?
       .callers()
       .filter(|func| {
@@ -341,10 +349,20 @@ fn sorts_relationships(func: &Func<'_>) -> bool {
    compared(func, 3) & compared(func, 4) != 0
 }
 
-/// Whether `func` checks a register against 3 and jumps through a table, as
-/// 2.0.100825's tally switches on `type - 1`.
+/// How many steps past the bound check a jump table's jump may be.
+const SWITCH_REACH: usize = 8;
+
+/// Whether `func` checks a register against 3 and jumps through a table soon
+/// after, as 2.0.100825's tally switches on `type - 1`.
 fn switches_on_type(func: &Func<'_>) -> bool {
-   compared(func, 3) != 0 && func.steps().iter().any(flow::jumps_away)
+   let steps = func.steps();
+   steps.iter().enumerate().any(|(at, step)| {
+      matches!(step.op, Op::Cmp { value: 3, .. })
+         && steps[at + 1..]
+            .iter()
+            .take(SWITCH_REACH)
+            .any(flow::jumps_away)
+   })
 }
 
 /// The words of the counts `func` returns through a slot that it writes, as a
@@ -429,6 +447,12 @@ fn count_source(ix: &Index<'_>, list: &Func<'_>, site: usize) -> Found<usize> {
             } if base == sp && offset == slot => {
                reg = value;
                spilled = None;
+            },
+            Op::Store { base, offset, .. } if base == sp && offset == slot => {
+               return Err(format!(
+                  "the count's stack slot is stored no register at {:#x}",
+                  step.at
+               ));
             },
             _ if step.writeback.is_some_and(|(base, _)| base == sp)
                || matches!(step.op, Op::Offset { reg, .. } if reg == sp) =>
