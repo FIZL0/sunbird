@@ -100,6 +100,8 @@ check_list_jumps() {
    echo "-- $what"
    check_list_settle
    check_list_frames "$what" "$@" || return 1
+   # The list before this page key, for the next one's failure message.
+   paged_from=$before
    check_snap "$what"
    tag=$(printf '%s' "$what" | tr -c 'A-Za-z0-9' '_')
    if [ "$CHANGES" -eq 0 ]; then
@@ -108,6 +110,8 @@ check_list_jumps() {
       check_list_settle
       if [ "$(check_list)" != "$before" ]; then
          check_fail "'$what' moved the messages only after the 1.2 s watch: Discord handled the key late"
+      elif [ -n "${CHECK_PAGED_FROM:-}" ] && [ "$before" = "$CHECK_PAGED_FROM" ]; then
+         check_fail "'$what' did not scroll the messages: before it, the list was back where it was before '$CHECK_PAGED_KEY', so that page key's jump was undone"
       else
          check_fail "'$what' did not scroll the messages (still the same after the list settled)"
       fi
@@ -134,6 +138,8 @@ check_list_jumps() {
       echo "   jumped"
       rm -f "$SHOT_DIR/jump-$tag"-*.png
    fi
+   CHECK_PAGED_FROM=$paged_from
+   CHECK_PAGED_KEY=$what
    check_alive "$what"
 }
 
