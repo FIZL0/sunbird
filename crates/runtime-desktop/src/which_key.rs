@@ -1,7 +1,8 @@
 //! The which-key box near the window's bottom right, above the status bar,
 //! that wasm plugins fill through the `which-key` slot: columns of lines of
 //! texts, like an editor's list of the keys that may come next. It is pushed
-//! onto the overlays [`crate::modal`] hooks, and takes no clicks. Linux only
+//! onto the overlays [`crate::modal`] hooks, and takes no clicks: they reach
+//! what lies under it. Linux only
 //! for now, like the status bar.
 
 use std::{
@@ -119,8 +120,7 @@ pub fn build() -> Option<RawDiv> {
       s.hsla(s.at.border_color, color_to_hsla(pal.border, None));
       s.solid_background(color_to_hsla(pal.bg_code, None));
    });
-   // A press on the box stays on it instead of reaching what lies under it.
-   crate::modal::swallow_presses(&mut frame);
+   // No press listener: a click on the box reaches what lies under it.
    for column in &columns {
       let mut stack = gpui::v_stack(ROW_GAP)?;
       for texts in column {

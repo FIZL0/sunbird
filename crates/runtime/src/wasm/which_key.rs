@@ -176,6 +176,42 @@ mod tests {
       ]);
    }
 
+   fn stack() -> ui::Stack {
+      ui::Stack {
+         gap:   ui::Space::None,
+         align: ui::Align::Start,
+         wrap:  false,
+      }
+   }
+
+   fn adopt(parent: &Arc<Mutex<NodeData>>, child: Arc<Mutex<NodeData>>) {
+      lock(&child).parent = Arc::downgrade(parent);
+      lock(parent).children.push(child);
+   }
+
+   #[test]
+   fn a_sample_root_makes_its_box() {
+      let root = NodeData::new(1, ui::Component::Column(stack()));
+      adopt(&root, NodeData::new(2, text("Space", ui::TextStyle::Heading)));
+      let row = NodeData::new(3, ui::Component::Row(stack()));
+      adopt(&row, NodeData::new(4, text("f", ui::TextStyle::Label)));
+      adopt(&row, NodeData::new(5, text("find", ui::TextStyle::Body)));
+      adopt(&root, row);
+      adopt(&root, NodeData::new(6, ui::Component::Divider));
+      let row = NodeData::new(7, ui::Component::Row(stack()));
+      adopt(&row, NodeData::new(8, text("v", ui::TextStyle::Label)));
+      adopt(&root, row);
+      assert_eq!(spec(&root).map(|keys| keys.columns), Some(vec![
+         vec![vec![segment("Space", false)], vec![
+            segment("f", true),
+            segment("find", false)
+         ]],
+         vec![vec![segment("v", true)]],
+      ]));
+      // Only a column is a box's root.
+      assert_eq!(spec(&NodeData::new(9, ui::Component::Row(stack()))), None);
+   }
+
    #[test]
    fn no_texts_is_empty() {
       let keys = columns(&[
