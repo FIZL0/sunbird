@@ -475,9 +475,10 @@ pub const JUMP_PAGES: usize = 10;
 /// `NAVIGATE_BACK`/`_FORWARD` Alt+Left/Right, `MARK_SERVER_READ` Shift+Escape,
 /// `TOGGLE_INBOX` Ctrl+I, `TOGGLE_CHANNEL_PINS` Ctrl+P, `UPLOAD_FILE`
 /// Ctrl+Shift+U, `FOCUS_SEARCH` Ctrl+F, `TOGGLE_MUTE` Ctrl+Shift+M,
-/// `TOGGLE_DEAFEN` Ctrl+Shift+D, `USER_SETTINGS` Ctrl+, and
-/// `TOGGLE_PREVIOUS_GUILD` Ctrl+Alt+Right. Disconnecting from voice has no
-/// default key, so `Space v x` does nothing yet.
+/// `TOGGLE_DEAFEN` Ctrl+Shift+D, `USER_SETTINGS` Ctrl+,,
+/// `TOGGLE_PREVIOUS_GUILD` Ctrl+Alt+Right, `TOGGLE_USERS` (the member list)
+/// Ctrl+U and `JUMP_TO_FIRST_UNREAD` Shift+PageUp. Disconnecting from voice
+/// has no default key, so `Space v x` does nothing yet.
 ///
 /// In INSERT, `opened` says whether vimcord opened what the person types
 /// into. Escape then goes to Discord too, to close it. After `i` it only
@@ -516,10 +517,12 @@ pub fn step_with(
       (Some(Prefix::G), Key::T) => Step::normal(vec![ctrl_alt("Down")]),
       (Some(Prefix::G), Key::ShiftT) => Step::normal(vec![ctrl_alt("Up")]),
       (Some(Prefix::G), Key::D) => Step::acting(Act::GoToReplied),
+      (Some(Prefix::G), Key::I) => Step::normal(vec![press("PageUp", false, true, false)]),
       (Some(Prefix::Y), Key::Y) => Step::acting(Act::CopyText),
       (Some(Prefix::Y), Key::L) => Step::acting(Act::CopyLink),
       (Some(Prefix::Y), Key::I) => Step::acting(Act::CopyId),
-      (Some(Prefix::Space), Key::Space) => Step::finder(vec![ctrl("K")]),
+      (Some(Prefix::Space), Key::Space | Key::F) => Step::finder(vec![ctrl("K")]),
+      (Some(Prefix::Space), Key::M) => Step::normal(vec![ctrl("U")]),
       (Some(Prefix::Space), Key::R) => Step::normal(vec![press("Escape", false, true, false)]),
       (Some(Prefix::Space), Key::I) => Step::normal(vec![ctrl("I")]),
       (Some(Prefix::Space), Key::P) => Step::normal(vec![ctrl("P")]),
@@ -610,15 +613,18 @@ pub const BINDINGS: &[(&str, &str)] = &[
    ("f", "forward the message to a DM"),
    ("U", "mark unread from the message"),
    ("g d", "go to the message it replies to"),
+   ("g i", "first unread message"),
    ("J / K", "next / previous channel"),
    ("g t / g T", "next / previous server"),
    ("] u / [ u", "next / previous unread channel"),
    ("] m / [ m", "next / previous channel with a mention"),
    ("Ctrl-i / Ctrl-o", "forward / back"),
-   ("Space Space", "quick switcher (then type)"),
+   ("Space Space or Ctrl-k", "quick switcher (then type)"),
+   ("Space f", "quick switcher (then type)"),
    ("/ or Space s s", "search (then type)"),
    ("Space i", "inbox"),
    ("Space p", "pins"),
+   ("Space m", "show / hide members"),
    ("Space a", "attach a file"),
    ("Space r", "mark the server read"),
    ("Space v m / Space v d", "mute / deafen"),
@@ -1112,6 +1118,61 @@ mod tests {
       // The next Ctrl+K opens the quick switcher.
       assert_eq!(run(&[Key::G, Key::CtrlK]), Step::normal(Vec::new()));
       assert_eq!(run(&[Key::G, Key::CtrlK, Key::CtrlK]), run(&[Key::CtrlK]));
+   }
+
+   #[test]
+   fn space_f_opens_the_quick_switcher_as_space_space_does() {
+      assert_eq!(run(&[Key::Space, Key::F]), run(&[Key::Space, Key::Space]));
+      let step = run(&[Key::Space, Key::F]);
+      assert_eq!(step.mode, Mode::Insert);
+      assert!(step.opened && step.finder);
+      assert_eq!(step.act, None, "Space f must not forward the message");
+      // Letters then type into it; Escape closes it, Return picks a result.
+      assert_eq!(run(&[Key::Space, Key::F, Key::J]).mode, Mode::Insert);
+      assert_eq!(run(&[Key::Space, Key::F, Key::Escape]), Step::normal(vec![plain("Escape")]));
+      assert_eq!(run(&[Key::Space, Key::F, Key::Enter]), Step::normal(vec![plain("Enter")]));
+      // Plain f still forwards.
+      assert_eq!(run(&[Key::F]), Step::acting(Act::Forward));
+      assert!(BINDINGS.iter().any(|(bound, _)| *bound == "Space f"));
+   }
+
+   #[test]
+   fn space_m_shows_or_hides_the_member_list() {
+      // Phoenix's TOGGLE_USERS, Ctrl+U, which NORMAL holds for half a page up.
+      assert_eq!(run(&[Key::Space, Key::M]), Step::normal(vec![ctrl("U")]));
+      assert_eq!(run(&[Key::CtrlU]).sends, Vec::new());
+      // m alone still does nothing.
+      assert_eq!(run(&[Key::M]), Step::normal(Vec::new()));
+      assert!(BINDINGS.iter().any(|(bound, _)| *bound == "Space m"));
+   }
+
+   #[test]
+   fn gi_goes_to_the_first_unread_message() {
+      // Phoenix's JUMP_TO_FIRST_UNREAD, Shift+PageUp.
+      assert_eq!(
+         run(&[Key::G, Key::I]),
+         Step::normal(vec![press("PageUp", false, true, false)])
+      );
+      // In NORMAL, so the next j moves the cursor; i alone still types.
+      assert_eq!(run(&[Key::G, Key::I]).mode, Mode::Normal);
+      assert_eq!(run(&[Key::G, Key::I, Key::J]).cursor, Some(Move::Down));
+      assert_eq!(run(&[Key::I]).mode, Mode::Insert);
+      assert!(BINDINGS.iter().any(|(bound, _)| *bound == "g i"));
+   }
+
+   #[test]
+   fn ctrl_page_keys_are_held_in_normal_only() {
+      for key in [Key::CtrlD, Key::CtrlU, Key::CtrlF, Key::CtrlB] {
+         assert!(Key::held(Mode::Normal).contains(&key), "{key:?}");
+         assert!(!Key::held(Mode::Insert).contains(&key), "{key:?}");
+         assert!(key.ctrl(), "{key:?}");
+      }
+      // Ctrl-f pages, so Discord's search is reached through / instead.
+      assert_eq!(run(&[Key::CtrlF]).cursor, Some(Move::Scroll {
+         amount: Amount::Page,
+         down:   true,
+      }));
+      assert_eq!(run(&[Key::Slash]).sends, vec![ctrl("F")]);
    }
 
    #[test]
