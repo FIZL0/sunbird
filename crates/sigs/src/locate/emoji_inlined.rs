@@ -8,6 +8,7 @@ use crate::{
       Index,
       Isa,
       Op,
+      Step,
    },
    locate::{
       EmojiCheck,
@@ -72,7 +73,7 @@ pub fn emoji_wrapper(ix: &Index<'_>) -> Found<EmojiCheck> {
       let Ok(intention) = usize::try_from(offset) else {
          continue;
       };
-      if stack_arity(ix, &func).is_some() {
+      if stack_arity(ix, &func).is_some() || !returns_three(&steps, at) {
          continue;
       }
       found.push((func.start, intention, context));
@@ -85,4 +86,32 @@ pub fn emoji_wrapper(ix: &Index<'_>) -> Found<EmojiCheck> {
       intention,
       context,
    })
+}
+
+/// Whether the opening at `steps[at]` hands its `3` straight back: the branch
+/// after the compare with 14 lands on steps that reach `ret` without writing
+/// `rax`, calling or branching, so the function answers the check's `u8`.
+fn returns_three(steps: &[Step], at: usize) -> bool {
+   const OPENING: usize = 6;
+   const EPILOGUE: usize = 10;
+   let Some(target) = steps.iter().skip(at).take(OPENING).find_map(|step| {
+      match step.op {
+         Op::Branch(target) => Some(target),
+         _ => None,
+      }
+   }) else {
+      return false;
+   };
+   let Some(from) = steps.iter().position(|step| step.at == target) else {
+      return false;
+   };
+   for step in steps[from..].iter().take(EPILOGUE) {
+      match step.op {
+         Op::Ret => return true,
+         Op::Call(_) | Op::Jump(_) | Op::Branch(_) => return false,
+         _ if step.writes & 1 != 0 => return false,
+         _ => {},
+      }
+   }
+   false
 }
