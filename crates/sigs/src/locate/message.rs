@@ -506,6 +506,7 @@ fn value_drop(ix: &Index<'_>, to_value: &Func<'_>) -> Found<usize> {
    const NICHE: u64 = 1 << 63;
    const OBJECT: u64 = 5;
    const LONGEST: usize = 0x200;
+   const THIN: usize = 0x40;
    let (Some(value), Some(slot), Some(align)) = (ix.isa.arg(0), ix.isa.arg(2), ix.isa.arg(3))
    else {
       return Err("no argument registers".to_owned());
@@ -513,6 +514,15 @@ fn value_drop(ix: &Index<'_>, to_value: &Func<'_>) -> Found<usize> {
    let calls_of = |func: usize| ix.function(func).map_or_default(|func| func.calls());
    let serializers = to_value.calls();
    let mut near = serializers.iter().copied().flat_map(calls_of).collect::<Vec<usize>>();
+   // 2.0.100825 reaches each serializer through a thin wrapper of its own.
+   let thin = serializers
+      .iter()
+      .filter_map(|&func| ix.function(func))
+      .filter(|func| func.size() <= THIN)
+      .flat_map(|func| func.calls())
+      .flat_map(calls_of)
+      .collect::<Vec<usize>>();
+   near.extend(thin);
    near.extend(serializers);
    near.extend(to_value.callers().iter().flat_map(Func::calls));
    near.sort_unstable();
