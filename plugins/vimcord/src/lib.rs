@@ -1,4 +1,5 @@
 mod help;
+mod hints;
 mod keymap;
 mod press;
 mod status;
