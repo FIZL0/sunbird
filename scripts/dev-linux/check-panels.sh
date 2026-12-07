@@ -31,9 +31,9 @@ check_panels_steps() {
 # opens the ringed row, but a ringed voice channel would be joined, so Return
 # is checked in the servers pane instead: 1 rings the row Discord remembers
 # in the server list (the DMs, or a server rung or opened before), j moves
-# the ring and k moves it back, as the row below may be a folder, which
-# Return opens without leaving the channel. Return opens the remembered row
-# and Space backtick goes back, so the steps after start in the same channel.
+# the ring and k moves it back. Return opens the remembered row, or the first
+# server after it when that row is a folder (check_server_opens), and Space
+# backtick goes back, so the steps after start in the same channel.
 # Return leaves the list for the messages pane, from which Tab steps to the
 # members pane and Escape goes back.
 check_pane_steps() {
@@ -43,7 +43,7 @@ check_pane_steps() {
    check_bar_changes "1: the servers pane" -k 1 || exit 1
    check_ring_moves "j in the servers pane: the ring moves, the title stays" -k j || exit 1
    check_ring_moves "k in the servers pane: the ring moves back" -k k || exit 1
-   check_title_changes "Return in the servers pane: the ringed row opens" -k Return || exit 1
+   check_server_opens "Return in the servers pane: the ringed row opens" || exit 1
    check_title_changes "Space backtick: back to the channel before" -k space -k grave || exit 1
    check_bar_changes "Tab: the members pane" -k Tab || exit 1
    check_bar_changes "Escape: back to the messages pane" -k Escape || exit 1
@@ -65,6 +65,49 @@ check_ring_moves() {
       check_fail "'$what' changed nothing on screen: no ring moved"
    else
       echo "   title unchanged, screen changed"
+   fi
+}
+
+# Return in the servers pane, which opens the ringed row. The ring may be on
+# a server folder (it is when the check starts in a server just below one, or
+# in a list of folders), and Return there leaves the title as it was: it
+# opens the folder, or seemingly does nothing (both were seen). So while the
+# title stays, 1 rings that row again, j moves the ring to the row after it
+# (the folder's first server when it opened) and Return opens that, for up to
+# eight rows. Once a server opens, 1 rings it, k the row before it, whose
+# Return opened nothing, and Return there again closes the folder it opened,
+# so Discord's list looks as before. Fails when no row changes the title.
+check_server_opens() {
+   what="$1"
+   before=$(check_title)
+   check_step "$what" -k Return || return 1
+   rows=0
+   while [ "$before" = "$(check_title)" ] && [ "$rows" -lt 8 ]; do
+      echo "   title unchanged: the ringed row is a server folder"
+      rows=$((rows + 1))
+      check_step "1 j: the ring moves to the next row" -k 1 -k j || return 1
+      check_step "Return: the ringed row opens" -k Return || return 1
+   done
+   if [ "$before" = "$(check_title)" ]; then
+      check_fail "'$what' left the window title as it was, on $((rows + 1)) rows"
+      return 0
+   fi
+   echo "   title changed"
+   if [ "$rows" -gt 0 ]; then
+      check_title_same "1 k Return: a folder Return opened closes again" -k 1 -k k -k Return || return 1
+   fi
+}
+
+# For a key that must not open anything: fails when the window title changes.
+check_title_same() {
+   what="$1"
+   shift
+   before=$(check_title)
+   check_step "$what" "$@" || return 1
+   if [ "$before" = "$(check_title)" ]; then
+      echo "   title unchanged"
+   else
+      check_fail "'$what' changed the window title: it opened something"
    fi
 }
 
