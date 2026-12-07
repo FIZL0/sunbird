@@ -615,7 +615,7 @@ pub const BINDINGS: &[(&str, &str)] = &[
    ("] u / [ u", "next / previous unread channel"),
    ("] m / [ m", "next / previous channel with a mention"),
    ("Ctrl-i / Ctrl-o", "forward / back"),
-   ("Space Space", "quick switcher (then type)"),
+   ("Space Space or Ctrl-k", "quick switcher (then type)"),
    ("/ or Space s s", "search (then type)"),
    ("Space i", "inbox"),
    ("Space p", "pins"),

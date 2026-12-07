@@ -392,6 +392,7 @@ mod tests {
          "Ctrl-u" => Key::CtrlU,
          "Ctrl-f" => Key::CtrlF,
          "Ctrl-b" => Key::CtrlB,
+         "Ctrl-k" => Key::CtrlK,
          "e" => Key::E,
          "f" => Key::F,
          "y" => Key::Y,
@@ -625,6 +626,8 @@ mod tests {
       assert_eq!(find("Space v d"), Some("deafen"));
       assert_eq!(find("/"), Some("search (then type)"));
       assert_eq!(find("Space s s"), Some("search (then type)"));
+      assert_eq!(find("Space Space"), Some("quick switcher (then type)"));
+      assert_eq!(find("Ctrl-k"), Some("quick switcher (then type)"));
    }
 
    #[test]
@@ -660,6 +663,7 @@ mod tests {
          "Ctrl-i → forward",
          "Ctrl-o → back",
          "Space → +leader",
+         "Ctrl-k → quick switcher",
          "/ → search",
          "? → show / hide these keys",
          "|",
