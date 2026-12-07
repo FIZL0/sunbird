@@ -537,7 +537,67 @@ pub fn install(image: &Image<'static>, ix: &crate::located::LazyIndex<'_>) {
       row.id
    );
 
+   if let Some(helper) = row.helper {
+      install_row_helper(image, helper);
+   }
    install_body_tint(image, ix, render_row);
+}
+
+static ORIG_ROW_HELPER: OnceLock<RenderRowFn> = OnceLock::new();
+
+/// Hooks the row's helper beside the render, for builds that draw chat rows
+/// through a table of renderers calling the helper without the render
+/// (Linux 2.0.100825): there [`row_helper_detour`] notes each row drawn for
+/// the message cursor.
+fn install_row_helper(image: &Image<'static>, helper: usize) {
+   // SAFETY: runs from `prepare` before Discord threads execute; the helper
+   // takes its return slot and the row first, like `MessageRow::render`, and
+   // `row_helper_detour` forwards every register and stack argument the
+   // render's detour does.
+   let Some(orig) = (unsafe {
+      crate::hook::<RenderRowFn>(
+         image,
+         helper,
+         row_helper_detour as *const () as usize,
+         "desktop accessories: row helper hook failed",
+      )
+   }) else {
+      return;
+   };
+   let _ = ORIG_ROW_HELPER.set(orig);
+   log::info!("desktop accessories: hooked the row helper @ {helper:#x}");
+}
+
+/// The row helper's detour. Inside [`render_row_detour`] the render has
+/// noted the row already; drawn from a renderer table, without the render,
+/// the row is noted here. It only notes the row: serializing its message
+/// there aborts Discord on 2.0.100825, so such rows get no JSON yet.
+#[allow(clippy::too_many_arguments)]
+unsafe extern "C" fn row_helper_detour(
+   sret: *mut RawAnyElement,
+   row: *const c_void,
+   a2: usize,
+   a3: usize,
+   s0: u64,
+   s1: u64,
+   s2: u64,
+   s3: u64,
+   s4: u64,
+   s5: u64,
+   s6: u64,
+) -> *mut RawAnyElement {
+   let Some(orig) = ORIG_ROW_HELPER.get().copied() else {
+      return sret;
+   };
+   if !row.is_null() && current_rendering_message_id() == 0 {
+      let offset = MSG_ID_OFFSET.load(Ordering::Relaxed);
+      // SAFETY: `row` is Discord's live `&MessageRow`, as for the render, and
+      // `offset` was decoded from the helper's own `message-content-{id}` read.
+      let message_id = unsafe { row.cast::<u8>().add(offset).cast::<u64>().read_unaligned() };
+      crate::message_cursor::note(message_id);
+   }
+   // SAFETY: forwards all arguments verbatim to the original helper.
+   unsafe { orig(sret, row, a2, a3, s0, s1, s2, s3, s4, s5, s6) }
 }
 
 /// Hooks Discord's inner message body builder (`build_message_body`, called
