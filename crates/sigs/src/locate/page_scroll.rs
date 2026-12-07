@@ -27,6 +27,7 @@ use phoenix_hook::image::Format;
 use crate::{
    Found,
    index::{
+      Func,
       Index,
       Op,
    },
@@ -37,6 +38,17 @@ pub const LINUX_ONLY: &str = "Linux only";
 
 /// The share of the viewport a page scrolls, as the function loads it.
 pub const PAGE: f64 = 0.9_f32 as f64;
+
+/// The share of the viewport a page scrolls, as the Linux development build
+/// 2.0.100825's [`page_target`] loads it.
+const PAGE_F64: f64 = 0.9;
+
+/// A [`page_target`] is one sum and a clamp (37 bytes on 2.0.100825).
+const TARGET_BYTES: usize = 0x40;
+
+/// The page scroll reads the list's offset and viewport through functions of
+/// this file, which [`page_target`]'s other callers do not.
+const VIRTUAL_LIST_STATE: &str = "virtual_list/state.rs";
 
 /// The page scroll is a few hundred bytes (298 on the 2026-11-23 build).
 const MOST_BYTES: usize = 0x200;
@@ -129,15 +141,23 @@ fn callers(ix: &Index<'_>, func: usize) -> Vec<usize> {
       .collect()
 }
 
-/// The page scroll: the one small loader of [`PAGE`] that keeps its `animate`
-/// argument for after its calls.
+/// The page scroll: the one small loader of [`PAGE`], or caller of a
+/// [`page_target`], that keeps its `animate` argument for after its calls and
+/// reads the virtual list's state.
 fn func(ix: &Index<'_>) -> Found<usize> {
    let animate = ix.isa.arg(2).ok_or("no third argument register")?;
+   let state = ix
+      .source(VIRTUAL_LIST_STATE)
+      .iter()
+      .map(|func| func.start)
+      .collect::<Vec<_>>();
    let mut found = ix
       .text(&PAGE.to_le_bytes())
       .into_iter()
       .flat_map(|at| ix.loaders(at..at + 8).iter().copied().collect::<Vec<_>>())
+      .chain(page_target(ix).iter().flat_map(|helper| helper.callers().into_iter()))
       .filter(|func| func.size() < MOST_BYTES)
+      .filter(|func| func.calls().iter().any(|callee| state.binary_search(callee).is_ok()))
       .filter(|func| {
          func
             .head(16)
@@ -149,4 +169,22 @@ fn func(ix: &Index<'_>) -> Found<usize> {
    found.sort_unstable();
    found.dedup();
    crate::one("virtual list page scroll", &found)
+}
+
+/// The helpers that work out a page's target, `(offset, viewport, max,
+/// direction) -> f64`: `offset + viewport * direction * 0.9`, clamped to
+/// `0..=max`. The Linux development build 2.0.100825 moves that sum out of the
+/// page scroll into one (37 bytes) and multiplies by an `f64` 0.9, not by a
+/// widened `f32`. Each is a leaf no bigger than [`TARGET_BYTES`] loading
+/// [`PAGE_F64`].
+fn page_target<'ix>(ix: &'ix Index<'_>) -> Vec<Func<'ix>> {
+   let mut helpers = ix
+      .text(&PAGE_F64.to_le_bytes())
+      .into_iter()
+      .flat_map(|at| ix.loaders(at..at + 8).into_iter().collect::<Vec<_>>())
+      .filter(|func| func.size() <= TARGET_BYTES && func.calls().is_empty())
+      .collect::<Vec<_>>();
+   helpers.sort_unstable_by_key(|func| func.start);
+   helpers.dedup_by_key(|func| func.start);
+   helpers
 }
