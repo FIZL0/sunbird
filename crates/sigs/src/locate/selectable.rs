@@ -438,9 +438,24 @@ fn handle_new<'ix>(ix: &'ix Index<'ix>) -> Found<Func<'ix>> {
    near.extend(source);
    near.sort_unstable_by_key(|func| func.start);
    near.dedup_by_key(|func| func.start);
+   // 2.0.100825 moves the first `Rc::new` into a function of its own, the
+   // constructor's first call.
+   let outlined = |func: &Func<'_>| {
+      func
+         .call(0)
+         .ok()
+         .filter(|first| first.size() <= LONGEST)
+         .map_or(0, |first| allocations(ix, &first))
+   };
    let found = near
       .into_iter()
-      .filter(|func| func.size() <= LONGEST && allocations(ix, func) == ALLOCATIONS)
+      .filter(|func| {
+         func.size() <= LONGEST
+            && match allocations(ix, func) {
+               ALLOCATIONS => true,
+               inline => inline + 1 == ALLOCATIONS && outlined(func) == 1,
+            }
+      })
       .collect::<Vec<Func<'ix>>>();
    crate::one("selection handle constructor", &found)
 }
