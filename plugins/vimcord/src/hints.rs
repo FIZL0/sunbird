@@ -104,30 +104,121 @@ fn fixed(hints: &[(&str, &str)]) -> Vec<Hint> {
       .collect()
 }
 
+/// One key that may follow a prefix: the key, what it does (for a key that
+/// starts a longer sequence, what those sequences do, joined by ` / `), and
+/// that sequence's group name, if it starts one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NextKey {
+   pub key:   String,
+   pub does:  String,
+   pub group: Option<&'static str>,
+}
+
+/// The name of each group of sequences, by the keys that start it, as the
+/// which-key box marks it (`+voice`). A group missing here shows what its
+/// sequences do instead, which a test forbids.
+const GROUPS: &[(&str, &str)] = &[
+   ("g", "go"),
+   ("y", "copy"),
+   ("]", "next"),
+   ("[", "previous"),
+   ("Space", "leader"),
+   ("Space v", "voice"),
+   ("Space s", "search"),
+];
+
+/// The group name of the sequences that start with `keys`.
+fn group_name(keys: &str) -> Option<&'static str> {
+   GROUPS.iter().find(|(start, _)| *start == keys).map(|(_, name)| *name)
+}
+
 /// The keys that may follow `prefix` and what each does, in [`BINDINGS`]'
-/// order. A key that starts a longer sequence (`v` after `Space`) does what
-/// the sequences it starts do, joined by ` / `.
-fn prefix_hints(prefix: Prefix) -> Vec<Hint> {
+/// order.
+pub fn next_keys(prefix: Prefix) -> Vec<NextKey> {
    let Some(label) = pending_label(Some(prefix)) else {
       return Vec::new();
    };
    let start = format!("{label} ");
-   let mut hints: Vec<Hint> = Vec::new();
+   let mut keys_out: Vec<NextKey> = Vec::new();
    for (keys, does) in single_bindings() {
       let Some(rest) = keys.strip_prefix(&start) else {
          continue;
       };
-      let next = rest.split(' ').next().unwrap_or(rest).to_owned();
+      let (next, longer) = match rest.split_once(' ') {
+         Some((next, _)) => (next.to_owned(), true),
+         None => (rest.to_owned(), false),
+      };
       let does = short(&does);
-      match hints.iter_mut().find(|hint| hint.keys == next) {
-         Some(hint) if !hint.does.split(" / ").any(|one| one == does) => {
-            hint.does = format!("{} / {does}", hint.does);
+      match keys_out.iter_mut().find(|known| known.key == next) {
+         Some(known) if !known.does.split(" / ").any(|one| one == does) => {
+            known.does = format!("{} / {does}", known.does);
          },
          Some(_) => {},
-         None => hints.push(Hint { keys: next, does }),
+         None => {
+            let group = if longer { group_name(&format!("{label} {next}")) } else { None };
+            keys_out.push(NextKey { key: next, does, group });
+         },
       }
    }
-   hints
+   keys_out
+}
+
+/// The keys that may follow `prefix` as status bar hints. A key that starts a
+/// longer sequence (`v` after `Space`) does what the sequences it starts do,
+/// joined by ` / `.
+fn prefix_hints(prefix: Prefix) -> Vec<Hint> {
+   next_keys(prefix)
+      .into_iter()
+      .map(|next| Hint {
+         keys: next.key,
+         does: next.does,
+      })
+      .collect()
+}
+
+/// One line of the which-key box: a key and what it does, or `+name` for a
+/// key that starts a group of sequences.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct KeyRow {
+   pub key:   String,
+   pub does:  String,
+   pub group: bool,
+}
+
+/// The which-key box while `pending` waits: its title (the keys typed so far
+/// and their group's name, `Space v  +voice`) and a row for each next key.
+/// Nothing while no prefix waits, which hides the box.
+pub fn which_key(pending: Option<Prefix>) -> Option<(String, Vec<KeyRow>)> {
+   let prefix = pending?;
+   let label = pending_label(Some(prefix))?;
+   let title = match group_name(label) {
+      Some(name) => format!("{label}  +{name}"),
+      None => label.to_owned(),
+   };
+   let rows = next_keys(prefix)
+      .into_iter()
+      .map(|next| match next.group {
+         Some(name) => KeyRow {
+            key:   next.key,
+            does:  format!("+{name}"),
+            group: true,
+         },
+         None => KeyRow {
+            key:   next.key,
+            does:  next.does,
+            group: false,
+         },
+      })
+      .collect();
+   Some((title, rows))
+}
+
+/// [`which_key`]'s rows, one line each, `v → +voice`, for the tests.
+#[cfg(test)]
+pub fn which_key_text(pending: Option<Prefix>) -> Vec<String> {
+   which_key(pending)
+      .map(|(_, rows)| rows.iter().map(|row| format!("{} → {}", row.key, row.does)).collect())
+      .unwrap_or_default()
 }
 
 /// The hints for `mode` with `pending`.
@@ -339,6 +430,82 @@ mod tests {
    fn insert_hint_is_the_key_back_to_normal() {
       let after = step(Mode::Insert, None, false, Key::Escape);
       assert_eq!(after.mode, Mode::Normal);
+   }
+
+   #[test]
+   fn which_key_after_space_lists_its_keys_and_groups() {
+      let (title, _) = which_key(Some(Prefix::Space)).expect("a box after Space");
+      assert_eq!(title, "Space  +leader");
+      assert_eq!(which_key_text(Some(Prefix::Space)), [
+         "Space → quick switcher",
+         "s → +search",
+         "i → inbox",
+         "p → pins",
+         "a → attach a file",
+         "r → mark the server read",
+         "v → +voice",
+         ", → Discord settings",
+         "` → between the last server and your DMs",
+      ]);
+   }
+
+   #[test]
+   fn which_key_after_g_lists_its_keys() {
+      let (title, _) = which_key(Some(Prefix::G)).expect("a box after g");
+      assert_eq!(title, "g  +go");
+      assert_eq!(which_key_text(Some(Prefix::G)), [
+         "g → oldest message",
+         "d → go to the message it replies to",
+         "t → next server",
+         "T → previous server",
+      ]);
+   }
+
+   #[test]
+   fn which_key_after_space_v_brackets_and_space_s() {
+      assert_eq!(which_key(Some(Prefix::SpaceV)).expect("a box").0, "Space v  +voice");
+      assert_eq!(which_key_text(Some(Prefix::SpaceV)), ["m → mute", "d → deafen"]);
+      assert_eq!(which_key_text(Some(Prefix::SpaceS)), ["s → search"]);
+      assert_eq!(which_key_text(Some(Prefix::Next)), [
+         "u → next unread channel",
+         "m → next channel with a mention",
+      ]);
+      assert_eq!(which_key_text(Some(Prefix::Prev)), [
+         "u → previous unread channel",
+         "m → previous channel with a mention",
+      ]);
+   }
+
+   #[test]
+   fn which_key_is_hidden_with_nothing_pending() {
+      assert_eq!(which_key(None), None);
+   }
+
+   #[test]
+   fn which_key_rows_match_the_status_bar_hints() {
+      for prefix in PREFIXES {
+         let (_, rows) = which_key(Some(prefix)).expect("a box");
+         let hinted = hints(Mode::Normal, Some(prefix));
+         assert_eq!(
+            rows.iter().map(|row| &row.key).collect::<Vec<_>>(),
+            hinted.iter().map(|hint| &hint.keys).collect::<Vec<_>>(),
+            "{prefix:?}"
+         );
+      }
+   }
+
+   #[test]
+   fn every_prefix_and_group_has_a_name() {
+      for prefix in PREFIXES {
+         let label = pending_label(Some(prefix)).expect("a label");
+         assert!(group_name(label).is_some(), "{prefix:?} has no group name");
+         for next in next_keys(prefix) {
+            let after = step(Mode::Normal, Some(prefix), false, key_named(&next.key).expect("key"));
+            if let Some(longer) = after.pending {
+               assert!(next.group.is_some(), "{prefix:?} {next:?} starts {longer:?}");
+            }
+         }
+      }
    }
 
    #[test]

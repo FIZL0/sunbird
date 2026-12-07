@@ -6,6 +6,7 @@ mod message;
 mod message_keys;
 mod press;
 mod status;
+mod which_key;
 
 use std::cell::{
    Cell,

@@ -42,6 +42,32 @@ thread_local! {
    static OPENED: Cell<bool> = const { Cell::new(false) };
    /// The shortcuts held for the current mode. Dropping one lets the key through.
    static HELD: RefCell<Vec<Mounted>> = const { RefCell::new(Vec::new()) };
+   /// Escape, held while a prefix waits, so it reaches vimcord, which drops
+   /// the prefix and hides the which-key box.
+   static ESCAPE: RefCell<Option<Mounted>> = const { RefCell::new(None) };
+}
+
+/// Shows the which-key box for the prefix waiting now, or hides it, and holds
+/// Escape while one waits. The keys page holds Escape itself while open.
+fn show_pending() {
+   let pending = PENDING.get();
+   let want = pending.is_some() && MODE.get() == Mode::Normal && !help::is_open();
+   if !want {
+      ESCAPE.set(None);
+   } else if ESCAPE.with_borrow(Option::is_none) {
+      let (name, shift) = Key::Escape.shortcut();
+      let shortcut = Shortcut {
+         key: name.to_owned(),
+         ctrl: false,
+         shift,
+         alt: false,
+      };
+      match add_shortcut(Key::Escape.tag(), &shortcut) {
+         Ok(held) => ESCAPE.set(Some(held)),
+         Err(err) => write(Level::Warn, &format!("cannot hold Escape: {}", err.name())),
+      }
+   }
+   crate::which_key::show_for(pending);
 }
 
 /// The mode vimcord is in now.
@@ -67,6 +93,9 @@ pub fn keys_page_closed() {
 /// hold Escape would have no way back, so it falls back to NORMAL.
 fn hold(mode: Mode) {
    HELD.with_borrow_mut(Vec::clear);
+   // Let go of Escape first, so the mode can hold it itself; the next
+   // show_pending holds it again while a prefix waits.
+   ESCAPE.set(None);
    let held = Key::held_with_keys_page(mode, help::is_open())
       .iter()
       .filter_map(|key| {
@@ -120,6 +149,7 @@ pub fn insert_after_act() {
    OPENED.set(true);
    hold(Mode::Insert);
    redraw(MODE.get(), None);
+   show_pending();
 }
 
 /// Takes one press of a held key: changes mode, redraws and sends Discord's
@@ -134,6 +164,7 @@ pub fn press(key: Key) -> Option<Act> {
       PENDING.set(None);
       hold(mode);
       redraw(mode, None);
+      show_pending();
       return None;
    }
    let next = step(mode, PENDING.get(), OPENED.get(), key);
@@ -148,6 +179,7 @@ pub fn press(key: Key) -> Option<Act> {
       // Hold Escape while the page is open.
       hold(MODE.get());
    }
+   show_pending();
    if let Some(step) = next.cursor {
       crate::cursor::go(step);
    }
