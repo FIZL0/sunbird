@@ -37,6 +37,7 @@ use crate::{
    locate::{
       arg_offset,
       copies,
+      one_decoded,
       regs_of,
       seeded_steps,
    },
@@ -67,14 +68,19 @@ pub const STREAMED_BODY: usize = 0x178;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct RequestLayout {
    /// The body enum's tag, followed by its `Bytes`.
-   pub body:   usize,
+   pub body:      usize,
+   /// The tag of an empty body, the first case `send` dispatches the tag to:
+   /// 0 on 2.0.1, 2 once 2.0.100825 gave the enum a niche below it.
+   pub empty_tag: u64,
+   /// The tag of a `Bytes` body, the second case.
+   pub bytes_tag: u64,
    /// The URL `String`.
-   pub url:    usize,
+   pub url:       usize,
    /// The `http::Method`.
-   pub method: usize,
+   pub method:    usize,
    /// The request's size: the end of the furthest field `send` reads,
    /// rounded up to its 8-byte alignment.
-   pub size:   usize,
+   pub size:      usize,
 }
 
 /// How `poll` hands back a response.
@@ -115,15 +121,16 @@ pub fn http_transport(ix: &Index<'_>) -> Found<HttpTransport> {
       return Err("not a 64-bit image".to_owned());
    }
    let anchor = one("transport anchor", &ix.text(HOST_FILE_ANCHOR))?;
-   let send = ix
-      .loaders(anchor..anchor + 1)
-      .one("transport anchor load")?;
-   let request = request_layout(ix, &send.flat_steps())?;
-   let send_slots = vtable_slots(image, send.start, 1..=0x2000);
-   if send_slots.is_empty() {
-      return Err("no Transport vtable holds ReqwestTransport::send".to_owned());
-   }
-   let (vtable, poll_fn, boxer) = poll_vtable(ix, &send)?;
+   let SendCandidate {
+      send,
+      request,
+      send_slots,
+      poll: (vtable, poll_fn, boxer),
+   } = one_decoded(
+      "transport anchor load",
+      ix.loaders(anchor..anchor + 1),
+      |send| send_candidate(ix, send),
+   )?;
    let mut poll_slots = vtable_slots(image, poll_fn, 0x100..=0x4000);
    if !poll_slots.contains(&(vtable + 24)) {
       poll_slots.push(vtable + 24);
@@ -145,6 +152,34 @@ pub fn http_transport(ix: &Index<'_>) -> Found<HttpTransport> {
       host_alloc,
       host_dealloc,
    })
+}
+
+/// `send` as one function that loads the anchor: a `dyn Transport` vtable
+/// holds it, it reads a request, and it boxes a `SendFuture`. Builds since
+/// 2.0.100825 also inline `send` into async state machines that call it
+/// directly or through a boxed future's vtable, and those fail one of these.
+fn send_candidate<'ix>(ix: &'ix Index<'ix>, send: Func<'ix>) -> Found<SendCandidate<'ix>> {
+   let send_slots = vtable_slots(ix.image, send.start, 1..=0x2000);
+   if send_slots.is_empty() {
+      return Err("no Transport vtable holds ReqwestTransport::send".to_owned());
+   }
+   let request = request_layout(ix, &send.flat_steps())?;
+   let poll = poll_vtable(ix, &send)?;
+   Ok(SendCandidate {
+      send,
+      request,
+      send_slots,
+      poll,
+   })
+}
+
+/// What [`send_candidate`] read from one function that loads the anchor.
+struct SendCandidate<'ix> {
+   send:       Func<'ix>,
+   request:    RequestLayout,
+   send_slots: Vec<usize>,
+   /// The `SendFuture` vtable, its `poll`, and the callee that boxes it.
+   poll:       (usize, usize, Option<usize>),
 }
 
 /// Every vtable slot holding `method` as its first method, at `vtable + 24`
@@ -229,6 +264,72 @@ enum Held {
    /// The stack pointer at entry plus this.
    Frame(isize),
    Imm(u64),
+   /// The value of the request field at `at` less `bias`, as a niche-encoded
+   /// tag is turned into its jump table's index.
+   Tag { at: usize, bias: u64 },
+}
+
+/// An x86 step that keeps a tag's value in a register: `sub reg, imm`, or a
+/// `cmov` that picks it over the niche's fallback case.
+#[derive(Clone, Copy)]
+enum TagMove {
+   Sub { reg: Reg, by: u64 },
+   Select { dst: Reg, src: Reg },
+}
+
+fn tag_move(image: &Image<'_>, step: &Step) -> Option<TagMove> {
+   use iced_x86::{
+      Mnemonic as M,
+      OpKind,
+   };
+   let Native::X86(mnemonic) = step.native else {
+      return None;
+   };
+   let gpr = |register: iced_x86::Register| {
+      let full = register.full_register();
+      if full.is_gpr64() {
+         Reg::try_from(full.number()).ok()
+      } else {
+         None
+      }
+   };
+   let insn = x86_insn(image, step)?;
+   if insn.op_count() != 2 || insn.op0_kind() != OpKind::Register {
+      return None;
+   }
+   let dst = gpr(insn.op0_register())?;
+   match (mnemonic, insn.op1_kind()) {
+      (
+         M::Sub,
+         OpKind::Immediate8
+         | OpKind::Immediate8to32
+         | OpKind::Immediate8to64
+         | OpKind::Immediate32
+         | OpKind::Immediate32to64,
+      ) => {
+         let by = insn.immediate(1);
+         (by < 0x100).then_some(TagMove::Sub { reg: dst, by })
+      },
+      (
+         M::Cmova
+         | M::Cmovae
+         | M::Cmovb
+         | M::Cmovbe
+         | M::Cmove
+         | M::Cmovg
+         | M::Cmovge
+         | M::Cmovl
+         | M::Cmovle
+         | M::Cmovne,
+         OpKind::Register,
+      ) => {
+         Some(TagMove::Select {
+            dst,
+            src: gpr(insn.op1_register())?,
+         })
+      },
+      _ => None,
+   }
 }
 
 impl Held {
@@ -280,6 +381,25 @@ impl RequestWalk {
             }
          },
          _ => None,
+      }
+   }
+
+   /// The register a [`TagMove`] leaves holding a tag, and what it holds then.
+   fn tagged(&self, moved: TagMove) -> Option<(Reg, Held)> {
+      match moved {
+         TagMove::Sub { reg, by } => {
+            match self.reg(reg)? {
+               Held::Value(at) => Some((reg, Held::Tag { at, bias: by })),
+               Held::Tag { at, bias } => Some((reg, Held::Tag { at, bias: bias + by })),
+               _ => None,
+            }
+         },
+         TagMove::Select { dst, src } => {
+            match self.reg(src)? {
+               held @ (Held::Value(_) | Held::Tag { .. }) => Some((dst, held)),
+               _ => None,
+            }
+         },
       }
    }
 
@@ -578,7 +698,8 @@ fn request_layout(ix: &Index<'_>, steps: &[Step]) -> Found<RequestLayout> {
       if let Some(index) = table_index(ix.image, step) {
          dispatches.extend(index.into_iter().find_map(|reg| {
             match walk.reg(reg)? {
-               Held::Value(at) => Some(at),
+               Held::Value(at) => Some((at, 0)),
+               Held::Tag { at, bias } => Some((at, bias)),
                _ => None,
             }
          }));
@@ -586,7 +707,11 @@ fn request_layout(ix: &Index<'_>, steps: &[Step]) -> Found<RequestLayout> {
       if let Some(moved) = vector_move(ix.image, step) {
          walk.vector(moved);
       }
+      let tagged = tag_move(ix.image, step).and_then(|moved| walk.tagged(moved));
       walk.step(isa, step);
+      if let Some((reg, held)) = tagged {
+         walk.set(reg, Some(held));
+      }
    }
 
    let Some(Some((Some(method), Some(url)))) = method_url else {
@@ -596,7 +721,7 @@ fn request_layout(ix: &Index<'_>, steps: &[Step]) -> Found<RequestLayout> {
    };
    dispatches.sort_unstable();
    dispatches.dedup();
-   let [body] = dispatches[..] else {
+   let [(body, empty_tag)] = dispatches[..] else {
       return Err(format!("{dispatches:#x?} could each be the body's tag"));
    };
    // The runtime takes a reference to each field, so they must not overlap.
@@ -624,6 +749,8 @@ fn request_layout(ix: &Index<'_>, steps: &[Step]) -> Found<RequestLayout> {
    }
    Ok(RequestLayout {
       body,
+      empty_tag,
+      bytes_tag: empty_tag + 1,
       url,
       method,
       size,
@@ -1066,4 +1193,113 @@ fn allocator_static(ix: &Index<'_>, shim: usize) -> Option<usize> {
             _ => None,
          }
       })
+}
+
+#[cfg(test)]
+mod tests {
+   use std::borrow::Cow;
+
+   use phoenix_hook::image::{
+      DataHits,
+      Format,
+      Image,
+      Segment,
+   };
+
+   use super::{
+      RequestLayout,
+      request_layout,
+   };
+   use crate::index::{
+      Index,
+      Isa,
+      op,
+   };
+
+   const BASE: usize = 0x1000;
+
+   /// `send` opening the reqwest request from the method at 0xF8 and the URL
+   /// at 0xB0, moving the headers out with `rep movsb` and reading up to
+   /// 0x168, as 2.0.1 and 2.0.100825 do.
+   const PROLOGUE: &[u8] = &[
+      0x48, 0x89, 0xF3, // mov rbx, rsi
+      0x48, 0x8B, 0x83, 0x60, 0x01, 0x00, 0x00, // mov rax, [rbx+0x160]
+      0x48, 0x8D, 0x93, 0xF8, 0x00, 0x00, 0x00, // lea rdx, [rbx+0xf8]
+      0x48, 0x8D, 0x8B, 0xB0, 0x00, 0x00, 0x00, // lea rcx, [rbx+0xb0]
+      0xE8, 0xE3, 0xFF, 0xFF, 0xFF, // call start
+      0x48, 0x89, 0xDE, // mov rsi, rbx
+      0xB9, 0x60, 0x00, 0x00, 0x00, // mov ecx, 0x60
+      0x48, 0x8D, 0xBC, 0x24, 0x00, 0x01, 0x00, 0x00, // lea rdi, [rsp+0x100]
+      0xF3, 0xA4, // rep movsb
+      0x48, 0x8B, 0x53, 0x78, // mov rdx, [rbx+0x78]
+   ];
+
+   /// 2.0.1 indexes the jump table with the body's tag.
+   const PLAIN_DISPATCH: &[u8] = &[
+      0x48, 0x8D, 0x05, 0x0A, 0x00, 0x00, 0x00, // lea rax, [rip+table]
+      0x48, 0x63, 0x0C, 0x90, // movsxd rcx, [rax+rdx*4]
+      0x48, 0x01, 0xC1, // add rcx, rax
+      0xFF, 0xE1, // jmp rcx
+      0xC3, // ret
+   ];
+
+   /// 2.0.100825 gave the body a niche: tags 0 and 1 belong to its last case,
+   /// so the index is `tag - 2`, or 3 below 2.
+   const NICHE_DISPATCH: &[u8] = &[
+      0x48, 0x89, 0xD0, // mov rax, rdx
+      0x48, 0x83, 0xE8, 0x02, // sub rax, 2
+      0x6A, 0x03, // push 3
+      0x59, // pop rcx
+      0x48, 0x0F, 0x43, 0xC8, // cmovae rcx, rax
+      0x48, 0x8D, 0x05, 0x0A, 0x00, 0x00, 0x00, // lea rax, [rip+table]
+      0x48, 0x63, 0x0C, 0x88, // movsxd rcx, [rax+rcx*4]
+      0x48, 0x01, 0xC1, // add rcx, rax
+      0xFF, 0xE1, // jmp rcx
+      0xC3, // ret
+   ];
+
+   fn layout_of(dispatch: &[u8]) -> Result<RequestLayout, String> {
+      let code = [PROLOGUE, dispatch].concat();
+      let end = BASE + code.len();
+      let image = Image {
+         path:            String::new(),
+         format:          Format::Elf,
+         build_id:        None,
+         segments:        vec![Segment {
+            addr:       BASE,
+            bytes:      Cow::Owned(code),
+            executable: true,
+            writable:   false,
+         }],
+         eh_frame_hdr:    None,
+         arm_exidx:       None,
+         pdata:           None,
+         pointer_width:   8,
+         function_starts: None,
+         data_hits:       DataHits::default(),
+      };
+      let isa = Isa::X86_64 { win64: false };
+      let ix = Index::new(&image, isa);
+      request_layout(&ix, &op::decode(&image, isa, BASE, end))
+   }
+
+   #[test]
+   fn body_tags_follow_the_jump_table_index() {
+      let plain = layout_of(PLAIN_DISPATCH).unwrap();
+      assert_eq!(
+         (plain.body, plain.url, plain.method, plain.size),
+         (0x78, 0xB0, 0xF8, 0x168)
+      );
+      assert_eq!((plain.empty_tag, plain.bytes_tag), (0, 1));
+   }
+
+   #[test]
+   fn niche_coded_body_tags_skip_the_niche() {
+      let niche = layout_of(NICHE_DISPATCH).unwrap();
+      assert_eq!(
+         (niche.body, niche.url, niche.method, niche.size),
+         (0x78, 0xB0, 0xF8, 0x168)
+      );
+      assert_eq!((niche.empty_tag, niche.bytes_tag), (2, 3));
+   }
 }
