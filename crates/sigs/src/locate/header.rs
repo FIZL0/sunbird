@@ -835,9 +835,10 @@ pub fn node_text(ix: &Index<'_>, header: &MessageHeader) -> Found<NodeText> {
       })
    };
    let child_kind = kind_of(&child_node.head(HEAD)).ok_or("child_node passes no node kind")?;
-   let pushes = push_child
+   let tagged = push_child
       .flat_callers()
-      .filter(|func| {
+      .iter()
+      .filter_map(|func| {
          let steps = func.head(HEAD);
          let regs = regs_of(ix, &steps);
          let tags_text = steps.iter().zip(&regs).any(|(step, regs)| {
@@ -847,11 +848,24 @@ pub fn node_text(ix: &Index<'_>, header: &MessageHeader) -> Found<NodeText> {
                   if matches!(regs[usize::from(base)], Val::Stack(_))
             )
          });
-         tags_text && kind_of(&steps) == Some(child_kind)
+         tags_text
+            .then(|| kind_of(&steps))
+            .flatten()
+            .map(|kind| (func.start, kind))
       })
-      .iter()
-      .map(|func| func.start)
       .collect::<Vec<_>>();
+   // 2.0.100825 builds the text push in another codegen unit than
+   // `child_node`, so it passes its own copy of the node kind.
+   let same = tagged
+      .iter()
+      .filter(|&&(_, kind)| kind == child_kind)
+      .map(|&(func, _)| func)
+      .collect::<Vec<_>>();
+   let pushes = if same.is_empty() {
+      tagged.iter().map(|&(func, _)| func).collect()
+   } else {
+      same
+   };
    let push = one("node push_text", &pushes)?;
 
    let builders = builders(header);
