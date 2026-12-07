@@ -57,8 +57,8 @@ pub struct VideoFallbacks {
 ///
 /// Every check of the table loads it into the second argument with its length
 /// in the third, then calls `contains`. Every caller of `contains` passes that
-/// length or the allowlist's 22, so the hook lands on the playback allowlist's
-/// check alone.
+/// length or the allowlist's 22, or a slice and length only known at run time,
+/// so the hook answers the playback allowlist's check alone.
 pub fn video_fallbacks(ix: &Index<'_>) -> Found<VideoFallbacks> {
    let (table, len) = fallback_table(ix.image)?;
    let len = Val::Imm(len as u64);
@@ -115,8 +115,11 @@ pub fn video_fallbacks(ix: &Index<'_>) -> Found<VideoFallbacks> {
          flat.len()
       ));
    }
+   // Linux 2.0.100825 also filters a runtime list against a runtime slice,
+   // which can never be the fallback table the hook answers for.
+   let runtime = |call: &Check| call.len == Val::Unknown && !matches!(call.table, Val::Addr(_));
    if let Some(other) = calls.iter().find(|call| {
-      call.len != len && call.len != Val::Imm(ALLOWLIST_LEN)
+      call.len != len && call.len != Val::Imm(ALLOWLIST_LEN) && !runtime(call)
    }) {
       return Err(format!(
          "{:#x} calls {contains:#x} with length {:?}, not an allowlist check",
@@ -169,10 +172,12 @@ fn fallback_table(image: &Image<'_>) -> Found<(usize, usize)> {
    one("video fallback table", &tables)
 }
 
-/// A direct call and what its third argument, the length, holds.
+/// A direct call and what its second and third arguments, the table and its
+/// length, hold.
 struct Check {
    site:   usize,
    callee: usize,
+   table:  Val,
    len:    Val,
 }
 
@@ -194,6 +199,7 @@ fn calls_passing<'ix>(
             checks.push(Check {
                site: step.at,
                callee,
+               table: regs[usize::from(table_arg)],
                len: regs[usize::from(len_arg)],
             });
          }

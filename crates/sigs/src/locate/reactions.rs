@@ -53,8 +53,20 @@ pub fn quick_reaction_take(ix: &Index<'_>) -> Found<usize> {
       .flat_map(Func::calls)
       .filter_map(|callee| ix.func(callee).ok())
       .flat_map(|func| func.calls())
-      .collect();
-   crate::one("quick reaction take", &takes(deeper))
+      .collect::<Vec<_>>();
+   let deeper = takes(deeper);
+   if !deeper.is_empty() {
+      return crate::one("quick reaction take", &deeper);
+   }
+   // Linux 2.0.100825 reaches it further down from code with no chat
+   // location, but keeps the builder's own `composer_shortcodes.rs` one.
+   let own = takes(
+      ix.source("composer_shortcodes.rs")
+         .iter()
+         .map(|func| func.start)
+         .collect(),
+   );
+   crate::one("quick reaction take", &own)
 }
 
 /// The count the take's code bytes hold.

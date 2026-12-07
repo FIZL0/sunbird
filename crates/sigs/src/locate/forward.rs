@@ -53,6 +53,12 @@ pub fn stay_after_forward(ix: &Index<'_>) -> Found<CodePatch> {
       .collect::<Vec<_>>();
    switches.sort_unstable();
    switches.dedup();
+   #[cfg(desktop_locators)]
+   if switches.is_empty() && matches!(ix.isa, Isa::X86_64 { .. }) {
+      return inlined_switch(ix, &dialogs).map_err(|why| {
+         format!("forward channel switch matched 0 times; inlined: {why}")
+      });
+   }
    let switch = crate::one("forward channel switch", &switches)?;
    match ix.isa {
       #[cfg(desktop_locators)]
@@ -60,6 +66,57 @@ pub fn stay_after_forward(ix: &Index<'_>) -> Found<CodePatch> {
       Isa::Aarch64 => CodePatch::at(ix, switch, &0xD65F_03C0_u32.to_le_bytes()),
       Isa::Thumb2 => Err("Desktop Phoenix has no Thumb-2 build".into()),
    }
+}
+
+/// Linux 2.0.100825 inlines the switch into the dialog: `cmp qword [d +
+/// len], 1; jne past; mov r, [d + len - 8]; ...; add d, field; ...; call`.
+/// Its `jne rel32` becomes `nop; jmp rel32`, which skips the switch the same
+/// way and writes two bytes inside one aligned word.
+#[cfg(desktop_locators)]
+fn inlined_switch(ix: &Index<'_>, dialogs: &[Func<'_>]) -> Found<CodePatch> {
+   const REACH: usize = 12;
+   const JNE: [u8; 2] = [0x0F, 0x85];
+   let mut sites = Vec::new();
+   for dialog in dialogs {
+      let steps = dialog.steps();
+      for (at, pair) in steps.windows(2).enumerate() {
+         let (
+            Op::CmpMem {
+               base,
+               offset: len,
+               size: 8,
+               value: 1,
+            },
+            Op::Branch(_),
+         ) = (pair[0].op, pair[1].op)
+         else {
+            continue;
+         };
+         let rest = &steps[at + 2..(at + 2 + REACH).min(steps.len())];
+         let reads_ptr = rest.iter().take(2).any(|step| {
+            matches!(step.op, Op::Load { base: from, offset, size: 8, .. }
+               if from == base && offset == len - 8)
+         });
+         let offsets = rest.iter().any(|step| {
+            matches!(step.op, Op::Offset { reg, base: from, offset }
+               if reg == base && from == base && offset > 0)
+         });
+         if reads_ptr
+            && offsets
+            && pair[1].len == 6
+            && ix.image.read(pair[1].at, 2) == Some(&JNE[..])
+         {
+            sites.push(pair[1].at);
+         }
+      }
+   }
+   sites.sort_unstable();
+   sites.dedup();
+   let site = crate::one("inlined forward channel switch", &sites)?;
+   if site % 8 > 6 {
+      return Err(format!("the switch's jne at {site:#x} crosses a word"));
+   }
+   CodePatch::at(ix, site, &[0x90, 0xE9])
 }
 
 /// Whether `start` tests `len == 1` on a `Vec` field of `dialog`, reads that
