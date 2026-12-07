@@ -4,6 +4,8 @@
 //! tests run from the repo root through `plugins/vimcord/host-tests`
 //! (`cargo test -p vimcord-host-tests`), part of the gate.
 
+use crate::message::Act;
+
 /// Who has the keyboard.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
@@ -50,6 +52,14 @@ pub enum Key {
    CtrlU,
    CtrlF,
    CtrlB,
+   E,
+   F,
+   Y,
+   L,
+   ShiftR,
+   ShiftU,
+   /// Shift+=.
+   Plus,
    Escape,
    /// Any other printable key, held in NORMAL only so it does not type into
    /// the message box. Not in [`Key::ALL`]: its shortcuts are
@@ -59,7 +69,7 @@ pub enum Key {
 
 impl Key {
    /// Every key, its tag being its index here.
-   pub const ALL: [Self; 34] = [
+   pub const ALL: [Self; 41] = [
       Self::I,
       Self::J,
       Self::K,
@@ -93,6 +103,13 @@ impl Key {
       Self::CtrlU,
       Self::CtrlF,
       Self::CtrlB,
+      Self::E,
+      Self::F,
+      Self::Y,
+      Self::L,
+      Self::ShiftR,
+      Self::ShiftU,
+      Self::Plus,
       Self::Escape,
    ];
 
@@ -183,6 +200,13 @@ impl Key {
          Self::CtrlU => ("U", false),
          Self::CtrlF => ("F", false),
          Self::CtrlB => ("B", false),
+         Self::E => ("E", false),
+         Self::F => ("F", false),
+         Self::Y => ("Y", false),
+         Self::L => ("L", false),
+         Self::ShiftR => ("R", true),
+         Self::ShiftU => ("U", true),
+         Self::Plus => ("=", true),
          Self::Escape => ("Escape", false),
          // Many keys, held through [`unbound`]; no one shortcut.
          Self::Unbound => ("", false),
@@ -232,6 +256,8 @@ pub enum Prefix {
    SpaceV,
    /// `Space s`: search.
    SpaceS,
+   /// `y`: copy something of the message under the cursor.
+   Y,
 }
 
 /// A key press vimcord sends to Discord.
@@ -320,6 +346,9 @@ pub struct Step {
    /// NORMAL.
    pub opened:  bool,
    pub cursor:  Option<Move>,
+   /// What to do to the message under the cursor. Acts that end in INSERT
+   /// (a reply, an edit) switch the mode themselves once they have run.
+   pub act:     Option<Act>,
 }
 
 impl Step {
@@ -331,6 +360,15 @@ impl Step {
          help: false,
          opened: false,
          cursor: None,
+         act: None,
+      }
+   }
+
+   /// Acts on the message under the cursor and sends nothing.
+   fn acting(act: Act) -> Self {
+      Self {
+         act: Some(act),
+         ..Self::normal(Vec::new())
       }
    }
 
@@ -357,6 +395,7 @@ impl Step {
          sends,
          help: false,
          cursor: None,
+         act: None,
       }
    }
 
@@ -368,6 +407,7 @@ impl Step {
          help:    false,
          opened:  false,
          cursor:  None,
+         act:     None,
       }
    }
 }
@@ -416,6 +456,10 @@ pub fn step(mode: Mode, pending: Option<Prefix>, opened: bool, key: Key) -> Step
       (Some(Prefix::G), Key::G) => Step::moving(Move::Oldest),
       (Some(Prefix::G), Key::T) => Step::normal(vec![ctrl_alt("Down")]),
       (Some(Prefix::G), Key::ShiftT) => Step::normal(vec![ctrl_alt("Up")]),
+      (Some(Prefix::G), Key::D) => Step::acting(Act::GoToReplied),
+      (Some(Prefix::Y), Key::Y) => Step::acting(Act::CopyText),
+      (Some(Prefix::Y), Key::L) => Step::acting(Act::CopyLink),
+      (Some(Prefix::Y), Key::I) => Step::acting(Act::CopyId),
       (Some(Prefix::Space), Key::Space) => Step::insert(vec![ctrl("K")]),
       (Some(Prefix::Space), Key::R) => Step::normal(vec![press("Escape", false, true, false)]),
       (Some(Prefix::Space), Key::I) => Step::normal(vec![ctrl("I")]),
@@ -458,17 +502,24 @@ pub fn step(mode: Mode, pending: Option<Prefix>, opened: bool, key: Key) -> Step
       (None, Key::ShiftK) => Step::normal(vec![alt("Up")]),
       (None, Key::G) => Step::wait(Prefix::G),
       (None, Key::Space) => Step::wait(Prefix::Space),
+      (None, Key::Y) => Step::wait(Prefix::Y),
+      (None, Key::R) => Step::acting(Act::Reply { ping: true }),
+      (None, Key::ShiftR) => Step::acting(Act::Reply { ping: false }),
+      (None, Key::E) => Step::acting(Act::Edit),
+      (None, Key::X) => Step::acting(Act::Delete),
+      (None, Key::Plus) => Step::acting(Act::React),
+      (None, Key::P) => Step::acting(Act::Pin),
+      (None, Key::F) => Step::acting(Act::Forward),
+      (None, Key::ShiftU) => Step::acting(Act::MarkUnread),
       (
          None,
          Key::T
          | Key::ShiftT
          | Key::M
-         | Key::R
-         | Key::P
          | Key::A
          | Key::S
          | Key::V
-         | Key::X
+         | Key::L
          | Key::Comma
          | Key::Backtick
          | Key::Escape
@@ -487,6 +538,17 @@ pub const BINDINGS: &[(&str, &str)] = &[
    ("Ctrl-d / Ctrl-u", "scroll down / up half a page"),
    ("Ctrl-f / Ctrl-b", "scroll down / up a page"),
    ("d / u", "scroll the messages down / up a page"),
+   ("r / R", "reply with / without ping"),
+   ("e", "edit your newest message"),
+   ("x", "delete the message (asks first)"),
+   ("y y", "copy the message's text"),
+   ("y l", "copy the message's link"),
+   ("y i", "copy the message's ID"),
+   ("+", "react"),
+   ("p", "pin or unpin the message"),
+   ("f", "forward the message to a DM"),
+   ("U", "mark unread from the message"),
+   ("g d", "go to the message it replies to"),
    ("J / K", "next / previous channel"),
    ("g t / g T", "next / previous server"),
    ("] u / [ u", "next / previous unread channel"),
@@ -546,6 +608,7 @@ pub const fn pending_label(pending: Option<Prefix>) -> Option<&'static str> {
       Some(Prefix::Prev) => Some("["),
       Some(Prefix::SpaceV) => Some("Space v"),
       Some(Prefix::SpaceS) => Some("Space s"),
+      Some(Prefix::Y) => Some("y"),
    }
 }
 
@@ -600,9 +663,11 @@ mod tests {
       }
       assert!(Amount::Line.pages() < Amount::Half.pages());
       assert!(Amount::Half.pages() < Amount::Page.pages());
-      // Held with Ctrl, so plain e, y, f and b stay held and do nothing.
-      for name in ["E", "Y", "F", "B"] {
-         assert!(unbound(Mode::Normal).contains(&(name, false)), "{name:?}");
+      // Held with Ctrl, so plain b stays held and does nothing; plain e, y
+      // and f are message keys.
+      assert!(unbound(Mode::Normal).contains(&("B", false)));
+      for key in [Key::E, Key::Y, Key::F] {
+         assert!(!key.ctrl(), "{key:?}");
       }
       // A pending prefix eats them.
       assert_eq!(run(&[Key::G, Key::CtrlD]), Step::normal(Vec::new()));
@@ -648,8 +713,9 @@ mod tests {
       assert!(!unbound(Mode::Normal).contains(&("D", false)));
       // Shifted, they are still held and do nothing.
       assert!(unbound(Mode::Normal).contains(&("D", true)));
-      // A pending prefix eats them, as any other key.
-      assert_eq!(run(&[Key::G, Key::D]), Step::normal(Vec::new()));
+      // A pending prefix eats them, as any other key (g d is a message key).
+      assert_eq!(run(&[Key::Space, Key::D]), Step::normal(Vec::new()));
+      assert_eq!(run(&[Key::BracketRight, Key::D]), Step::normal(Vec::new()));
       // INSERT types them.
       assert!(!Key::held(Mode::Insert).contains(&Key::D));
       assert_eq!(run(&[Key::I, Key::D]).sends, Vec::new());
@@ -791,16 +857,95 @@ mod tests {
    fn new_keys_alone_do_nothing() {
       for key in [
          Key::M,
-         Key::R,
-         Key::P,
          Key::A,
          Key::S,
          Key::V,
-         Key::X,
+         Key::L,
          Key::Comma,
          Key::Backtick,
       ] {
          assert_eq!(run(&[key]), Step::normal(Vec::new()), "{key:?}");
+      }
+   }
+
+   #[test]
+   fn message_keys_act_on_the_message_under_the_cursor() {
+      for (keys, act) in [
+         (&[Key::R][..], Act::Reply { ping: true }),
+         (&[Key::ShiftR], Act::Reply { ping: false }),
+         (&[Key::E], Act::Edit),
+         (&[Key::X], Act::Delete),
+         (&[Key::Y, Key::Y], Act::CopyText),
+         (&[Key::Y, Key::L], Act::CopyLink),
+         (&[Key::Y, Key::I], Act::CopyId),
+         (&[Key::Plus], Act::React),
+         (&[Key::P], Act::Pin),
+         (&[Key::F], Act::Forward),
+         (&[Key::ShiftU], Act::MarkUnread),
+         (&[Key::G, Key::D], Act::GoToReplied),
+      ] {
+         let step = run(keys);
+         assert_eq!(step, Step::acting(act), "{keys:?}");
+         // The act itself switches to INSERT for a reply or an edit, once it
+         // ran; the keymap sends no key and moves no cursor.
+         assert_eq!(step.mode, Mode::Normal, "{keys:?}");
+         assert!(step.sends.is_empty(), "{keys:?}");
+         assert_eq!(step.cursor, None, "{keys:?}");
+      }
+   }
+
+   #[test]
+   fn message_keys_are_held_with_their_shift() {
+      for (key, shortcut) in [
+         (Key::E, ("E", false)),
+         (Key::F, ("F", false)),
+         (Key::Y, ("Y", false)),
+         (Key::L, ("L", false)),
+         (Key::ShiftR, ("R", true)),
+         (Key::ShiftU, ("U", true)),
+         (Key::Plus, ("=", true)),
+      ] {
+         assert_eq!(key.shortcut(), shortcut, "{key:?}");
+         assert!(Key::held(Mode::Normal).contains(&key), "{key:?}");
+         assert!(!unbound(Mode::Normal).contains(&shortcut), "{key:?}");
+         assert!(!Key::held(Mode::Insert).contains(&key), "{key:?}");
+      }
+      // Plain = still does nothing.
+      assert!(unbound(Mode::Normal).contains(&("=", false)));
+   }
+
+   #[test]
+   fn y_waits_and_anything_else_clears_it() {
+      assert_eq!(run(&[Key::Y]), Step::wait(Prefix::Y));
+      assert_eq!(pending_label(Some(Prefix::Y)), Some("y"));
+      assert_eq!(run(&[Key::Y, Key::J]), Step::normal(Vec::new()));
+      assert_eq!(run(&[Key::Y, Key::D]), Step::normal(Vec::new()));
+      // A prefix eats the message keys too.
+      assert_eq!(run(&[Key::G, Key::X]), Step::normal(Vec::new()));
+      assert_eq!(run(&[Key::Space, Key::E]), Step::normal(Vec::new()));
+   }
+
+   #[test]
+   fn message_keys_leave_u_d_and_the_space_keys_as_they_were() {
+      // u and d still page (task F11), so delete is x and mark unread U.
+      assert_eq!(run(&[Key::U]), Step::normal(vec![plain("PageUp")]));
+      assert_eq!(run(&[Key::D]), Step::normal(vec![plain("PageDown")]));
+      assert_eq!(run(&[Key::D, Key::D]), Step::normal(vec![plain("PageDown")]));
+      assert_eq!(run(&[Key::Space, Key::P]), Step::normal(vec![ctrl("P")]));
+      assert_eq!(run(&[Key::Space, Key::V, Key::X]), Step::normal(Vec::new()));
+      assert_eq!(run(&[Key::Space, Key::R]).act, None);
+      // INSERT types them.
+      for key in [Key::R, Key::X, Key::E, Key::P, Key::F, Key::Plus] {
+         assert_eq!(run(&[Key::I, key]).act, None, "{key:?}");
+      }
+   }
+
+   #[test]
+   fn every_message_key_is_on_the_keys_page() {
+      for keys in [
+         "r / R", "e", "x", "y y", "y l", "y i", "+", "p", "f", "U", "g d",
+      ] {
+         assert!(BINDINGS.iter().any(|(bound, _)| *bound == keys), "{keys:?}");
       }
    }
 
@@ -897,7 +1042,7 @@ mod tests {
             assert!(held.contains(&(name, shift)), "{name:?} shift {shift} not held");
          }
       }
-      for key in ["Y", "Z", "1", "2", "3", ";", "O"] {
+      for key in ["Z", "1", "2", "3", ";", "O"] {
          assert!(unbound.contains(&(key, false)), "{key:?}");
       }
       assert!(!unbound.contains(&("X", false)));

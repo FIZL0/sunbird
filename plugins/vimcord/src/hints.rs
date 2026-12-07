@@ -201,6 +201,13 @@ mod tests {
          "Ctrl-u" => Key::CtrlU,
          "Ctrl-f" => Key::CtrlF,
          "Ctrl-b" => Key::CtrlB,
+         "e" => Key::E,
+         "f" => Key::F,
+         "y" => Key::Y,
+         "l" => Key::L,
+         "R" => Key::ShiftR,
+         "U" => Key::ShiftU,
+         "+" => Key::Plus,
          _ => return None,
       })
    }
@@ -212,16 +219,18 @@ mod tests {
          || after.cursor.is_some()
          || after.pending.is_some()
          || after.help
+         || after.act.is_some()
          || after.mode != Mode::Normal
    }
 
-   const PREFIXES: [Prefix; 6] = [
+   const PREFIXES: [Prefix; 7] = [
       Prefix::G,
       Prefix::Space,
       Prefix::Next,
       Prefix::Prev,
       Prefix::SpaceV,
       Prefix::SpaceS,
+      Prefix::Y,
    ];
 
    #[test]
@@ -242,7 +251,16 @@ mod tests {
    fn g_shows_its_next_keys() {
       assert_eq!(
          hints_text(Mode::Normal, Some(Prefix::G)),
-         "g oldest message  ·  t next server  ·  T previous server"
+         "g oldest message  ·  d go to the message it replies to  ·  t next server  ·  T \
+          previous server"
+      );
+   }
+
+   #[test]
+   fn y_shows_what_it_copies() {
+      assert_eq!(
+         hints_text(Mode::Normal, Some(Prefix::Y)),
+         "y copy the message's text  ·  l copy the message's link  ·  i copy the message's ID"
       );
    }
 

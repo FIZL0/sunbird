@@ -6,7 +6,7 @@ Start with `scripts/dev-linux.sh vimcord` (add `release` for a release build). I
 
 `scripts/dev-linux.sh vimcord-check [profile]` runs the keys of this checklist in live Discord Phoenix with nobody at the keyboard. It starts a headless sway with its own Wayland display. Nothing shows on your desktop and nothing reads your keyboard. It refuses to start while Discord Phoenix is already running, and it never closes yours.
 
-It opens your most recent channel with Ctrl+K and Return. With the message box focused, it types `i` `abc` Escape into it, then sends `gg`, `G`, `k`, `j`, then `i` `x` Escape, so the box should read `abcx`. Then `g` alone (pending) and `j` (clears it), and it empties the box with `i` Ctrl+A Backspace Escape. Nothing is sent: it never presses Return there. After emptying the box again, it sends `k`, then `i` Escape, and fails if the screen changes (the message list must stay where it was), then `j`. Then it sends `j`, `k`, `gg`, then Ctrl-d and Ctrl-u (each must change the screen), and `G`. Next it finds a channel long enough to page, opening the next channel with `J` if needed, sends `G`, then `u` and `d`, fails if either does not move the list or glides instead of jumping. Then it sends `J`, `K`, `gt`, `gT`, Space Space and Escape, types `i` + text + Escape into the quick switcher. The Escape after `i` stays with vimcord (Ctrl+K, not vimcord, opened the quick switcher), so it sends one Escape to empty the search and another to close it, and sends `k`, which must scroll. It also sends Ctrl+o and Ctrl+i after `gT` and checks that the window title changes for each. Then it sends `]u` and `[u` (it only says whether the title changed, since the account may have no unread channel), `Space i` (inbox), `Space p` (pins) and `?` (vimcord's keys page), each followed by Escape (the keys page is opened and closed twice), and checks that the screen changes left of the member list for each. It never sends mute, deafen, disconnect or mark-read. It fails on any `panicked` line in the log, or when Discord exits.
+It opens your most recent channel with Ctrl+K and Return. With the message box focused, it types `i` `abc` Escape into it, then sends `gg`, `G`, `k`, `j`, then `i` `x` Escape, so the box should read `abcx`. Then `g` alone (pending) and `j` (clears it), and it empties the box with `i` Ctrl+A Backspace Escape. Nothing is sent: it never presses Return there. After emptying the box again, it sends `k`, then `i` Escape, and fails if the screen changes (the message list must stay where it was), then `j`. Then it sends `j`, `k`, `gg`, then Ctrl-d and Ctrl-u (each must change the screen), and `G`. Next it finds a channel long enough to page, opening the next channel with `J` if needed, sends `G`, then `u` and `d`, fails if either does not move the list or glides instead of jumping. Then it sends `J`, `K`, `gt`, `gT`, Space Space and Escape, types `i` + text + Escape into the quick switcher. The Escape after `i` stays with vimcord (Ctrl+K, not vimcord, opened the quick switcher), so it sends one Escape to empty the search and another to close it, and sends `k`, which must scroll. It also sends Ctrl+o and Ctrl+i after `gT` and checks that the window title changes for each. Then it sends `]u` and `[u` (it only says whether the title changed, since the account may have no unread channel), `Space i` (inbox), `Space p` (pins) and `?` (vimcord's keys page), each followed by Escape (the keys page is opened and closed twice), and checks that the screen changes left of the member list for each. It never sends mute, deafen, disconnect or mark-read. It fails on any `panicked` line in the log, or when Discord exits. Last, on the message under the cursor (the first `j` places it), it sends `y` `i` and `y` `l` (the clipboard must hold a message ID and a message link; it reads them with wl-paste and never prints them), `y` `y`, `r` (the status bar must show INSERT) and Escape (the reply is dropped unsent), and `g` `d`. It never sends x, e, p, f, + or U.
 
 Where it can, it checks the effect. It reads the window title for `J`, `K`, `gt`, `gT`, Ctrl+o, Ctrl+i, `]u` and `[u`. It compares screenshots for `j`, `k`, `gg`, `G` and Space Space. A screenshot change is a weak sign: an animated avatar also changes the screen. The "box stays empty" check and the new screen checks compare only the area left of the member list (0,0 to 1010x780), because the member list's activity timers tick every second.
 
@@ -87,6 +87,36 @@ vimcord starts in NORMAL. `i` means you are about to type (INSERT), and Escape b
 - [ ] Press `?`. vimcord's keys page lists every binding. Escape closes it.
 - [ ] Only during a voice call you are fine changing: `Space` `v` `m` mutes, and `Space` `v` `d` deafens. Press each again to undo.
 - [ ] Press `Space` `r` only on a server where marking the whole server read is fine. It marks the whole server read.
+
+## Message keys (NORMAL)
+
+Try `x`, `e`, `p`, `f`, `+` and `U` only on your own messages, in a DM with yourself or on a
+test server. Never try them on someone else's message. The one exception is `e` on someone
+else's message, which only shows a toast and sends nothing.
+
+- [ ] Press `j` until the cursor is on one of your messages. Press `y` then `i`, then `i` to
+  type, paste with Ctrl+V and press Escape: the message's ID is pasted. Delete the text.
+- [ ] Press `y` then `l`, then paste the same way: a `discord.com/channels/...` link. Opening it
+  shows that message.
+- [ ] Press `y` then `y`, then paste: the message's text.
+- [ ] Press `r` on a message. The reply bar shows the author's name, with the ping on. The status
+  bar reads INSERT. Press Escape: the reply bar goes and nothing is sent.
+- [ ] Press `R` on a message. The reply bar shows with the ping off. Press Escape to drop it.
+- [ ] Press `e` on your newest message on screen, with the box empty. The message opens to
+  edit. Press Escape: the edit is cancelled and the message is unchanged.
+- [ ] Press `e` on someone else's message, or on an older one of yours. A toast says so, and
+  nothing opens.
+- [ ] Press `x` on your test message. A "Delete message" dialog quotes its start. Cancel keeps
+  it. Press `x` again and Delete: the message is removed.
+- [ ] Press `+`. A list of 8 reactions opens (👍 ❤️ 😂 😮 😢 🎉 👀 ✅). Pick one: it is added
+  to the message.
+- [ ] Press `p`. The message pins, and a "pinned a message" notice shows in the channel. Press
+  `p` again: it unpins.
+- [ ] Press `f`. A list of your latest DMs opens. Pick one: the message is forwarded there.
+- [ ] Press `U` on a message. The channel shows unread from that message on. Note whether the
+  unread line shows at once; that is not known yet.
+- [ ] Press `g` then `d` on a reply. The cursor goes to the message it replies to. On a message
+  that is no reply, a toast says so.
 
 ## If something feels wrong
 
