@@ -2,6 +2,8 @@ mod cursor;
 mod help;
 mod hints;
 mod keymap;
+mod message;
+mod message_keys;
 mod press;
 mod status;
 
@@ -64,8 +66,8 @@ pub fn show_caret_for(mode: Mode) {
 struct Vimcord;
 
 #[sunbird_sdk::plugin(
-   grants: [],
-   description: "Vim keys for Discord: j/k move a message cursor, gg/G, Ctrl-e/y/d/u/f/b or u/d scroll, J/K for channels, gt/gT for servers, ]u/[u unread, Space Space for the quick switcher, ? for every key (Linux desktop)",
+   grants: [discord_write],
+   description: "Vim keys for Discord: j/k move a message cursor, gg/G, Ctrl-e/y/d/u/f/b or u/d scroll, r/e/x/yy/p/+ on the message under the cursor, J/K for channels, gt/gT for servers, ]u/[u unread, Space Space for the quick switcher, ? for every key (Linux desktop)",
    version: "0.1.0",
    author: "RyanAHayden",
    enabled: false,
@@ -99,7 +101,9 @@ impl Plugin for Vimcord {
          return;
       }
       if let Some(key) = Key::from_tag(tag) {
-         press::press(key);
+         if let Some(act) = press::press(key) {
+            message_keys::run(act).await;
+         }
       }
    }
 }

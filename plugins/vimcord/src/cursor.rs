@@ -70,6 +70,9 @@ enum Then {
    Last,
    /// Stays, or comes to the nearest row on screen when scrolled off.
    Stay,
+   /// Message `id`, once on screen; else up another page, `tries` more
+   /// times (`gd`).
+   Find { id: u64, tries: u8 },
 }
 
 thread_local! {
@@ -108,6 +111,39 @@ pub fn go(step: Move) {
          }
       },
    }
+}
+
+/// The message the cursor is drawn on, while its row is on screen: what the
+/// message keys act on.
+pub fn at() -> Option<u64> {
+   let id = AT.get()?;
+   if SHOWN.with_borrow(Option::is_none) {
+      return None;
+   }
+   drawn_messages().contains(&id).then_some(id)
+}
+
+/// Puts the cursor on message `id`: at once when its row is on screen,
+/// else after scrolling up a page at a time, at most [`FIND_PAGES`] times,
+/// and a toast says so when it is not found then.
+pub fn go_to(id: u64) {
+   if drawn_messages().contains(&id) {
+      put(id);
+      return;
+   }
+   find_further(id, FIND_PAGES);
+}
+
+/// How many pages `gd` scrolls up looking for the replied-to message.
+const FIND_PAGES: u8 = 10;
+
+/// One page up and another look for `id`, with `tries` pages left.
+fn find_further(id: u64, tries: u8) {
+   if tries == 0 || !scroll(-1.0) {
+      crate::sunbird::plugin::ui::toast("The message it replies to is not loaded nearby");
+      return;
+   }
+   settle(Then::Find { id, tries: tries - 1 }, END_SETTLE_MS);
 }
 
 /// Shows the cursor in NORMAL and takes it down in INSERT.
@@ -261,6 +297,11 @@ pub async fn settled(tag: u32, number: u64) {
       (Then::Next { down: false }, Some(here)) => drawn[here.saturating_sub(rows)],
       (Then::Stay, Some(here)) => drawn[here],
       (Then::Next { .. } | Then::Stay, None) => nearest(&drawn, AT.get()),
+      (Then::Find { id, .. }, _) if drawn.contains(&id) => id,
+      (Then::Find { id, tries }, _) => {
+         find_further(id, tries);
+         return;
+      },
    };
    if Some(id) != AT.get() || SHOWN.with_borrow(Option::is_none) {
       put(id);

@@ -18,6 +18,7 @@ use crate::{
       Prefix,
       step,
    },
+   message::Act,
    status::redraw,
    sunbird::plugin::{
       log::{
@@ -109,9 +110,22 @@ fn hold(mode: Mode) {
    crate::cursor::show_for(mode);
 }
 
+/// Goes to INSERT after a message key opened something to type into (a reply,
+/// an edit), so Escape goes on to Discord to close it.
+pub fn insert_after_act() {
+   if MODE.get() == Mode::Insert {
+      return;
+   }
+   PENDING.set(None);
+   OPENED.set(true);
+   hold(Mode::Insert);
+   redraw(MODE.get(), None);
+}
+
 /// Takes one press of a held key: changes mode, redraws and sends Discord's
-/// keys.
-pub fn press(key: Key) {
+/// keys. What it asks to do to the message under the cursor comes back, for
+/// the caller to run.
+pub fn press(key: Key) -> Option<Act> {
    let mode = MODE.get();
    // Escape is held only while the keys page is open: it closes the page and
    // goes no further.
@@ -120,7 +134,7 @@ pub fn press(key: Key) {
       PENDING.set(None);
       hold(mode);
       redraw(mode, None);
-      return;
+      return None;
    }
    let next = step(mode, PENDING.get(), OPENED.get(), key);
    PENDING.set(next.pending);
@@ -148,4 +162,5 @@ pub fn press(key: Key) {
          write(Level::Warn, &format!("cannot send {}: {}", press.key, err.name()));
       }
    }
+   next.act
 }

@@ -5,3 +5,6 @@ pub mod keymap;
 
 #[path = "../../src/hints.rs"]
 pub mod hints;
+
+#[path = "../../src/message.rs"]
+pub mod message;

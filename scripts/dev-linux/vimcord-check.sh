@@ -17,6 +17,8 @@
 . "$REPO/scripts/dev-linux/check-panels.sh"
 # shellcheck source=check-keys-page.sh
 . "$REPO/scripts/dev-linux/check-keys-page.sh"
+# shellcheck source=check-message.sh
+. "$REPO/scripts/dev-linux/check-message.sh"
 
 vimcord_check_usage() {
    cat <<HELP
@@ -36,7 +38,7 @@ step in VIMCORD_CHECK_SHOTS (default: a new /tmp/vimcord-shots.* folder) to
 look at: the status bar's mode along the window's bottom, the box reading
 abcx, no message opened to edit. They show your chats, so delete them after.
 When that channel has no message box (an announcements channel), it goes to
-your DMs (Space \`) and on with J until a place has one. It also types xyz123;
+your DMs (Space \`) and on with J until a place has one. It also types qwz123;
 X ! in NORMAL into the empty message box and fails if the box changes, then
 checks that i and text still type (the box is emptied after).
 It also checks that the status bar changes on i, Escape, a lone g and the key
@@ -48,8 +50,13 @@ changes), each closed with Escape; then / (search) and Space comma (Discord
 settings), also checked by the screen left of the member list and each closed
 with Escape, and Space backtick sent twice (to the last server and back; the
 title changes each time). Discord settings show the account's email and phone,
-so their screenshots are deleted as soon as their step ends. It never sends
-mute, deafen, disconnect or mark-read, which change the account.
+so their screenshots are deleted as soon as their step ends. Last, on the
+message under the cursor: y i and y l (the clipboard must hold an ID and a
+message link; read with wl-paste, never printed), y y, r (the status bar shows
+INSERT) and Escape (the reply is dropped unsent), and g d. It never sends
+mute, deafen, disconnect or mark-read, which change the account, nor the
+message keys x, e, p, f, + and U, which delete, edit, pin, forward, react and
+mark unread.
 
 Needs sway, swaymsg, wtype, grim and jq, and Discord Phoenix logged in. Refuses
 to run while Discord Phoenix or another debug shell is already running. A
@@ -192,6 +199,7 @@ EOF
    check_switcher_steps
    check_panels_steps
    check_keys_page_steps
+   check_message_steps
 
    if [ "$CHECK_FAILED" -ne 0 ]; then
       echo "vimcord-check failed (log: $LOG)" >&2
