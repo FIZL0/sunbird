@@ -599,9 +599,9 @@ pub fn step_with(
 }
 
 /// As [`step_with`], in `pane`. `1` to `4`, Tab and Shift+Tab pick the pane.
-/// In the servers and channels panes `j`/`k` send Phoenix's
-/// `NAVIGATE_SERVERS` (Ctrl+Alt+Down/Up) and `NAVIGATE_CHANNELS` (Alt+Down/
-/// Up), which open the next or previous one at once: Phoenix's lists do take
+/// In the servers and channels panes `j`/`k` send Phoenix's next and previous
+/// server (Ctrl+Alt+Down/Up) and channel (Alt+Down/Up) keys, which open the
+/// next or previous one at once: Phoenix's lists do take
 /// keyboard focus (Tab reaches them, Up and Down move a ring, Return opens
 /// the row), but no key puts the focus in a given list. In the members pane
 /// `j`/`k` do nothing, as Phoenix has no key for the member list. Escape and
