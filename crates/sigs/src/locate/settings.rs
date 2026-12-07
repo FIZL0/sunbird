@@ -77,13 +77,7 @@ pub fn settings_label(ix: &Index<'_>) -> Found<SettingsLabel> {
       let most = found.iter().map(|&(.., func)| callers(func)).max().unwrap_or(0);
       found.retain(|&(.., func)| callers(func) == most);
    }
-   let (name, id, suffix, func) = only(found.clone(), "settings label loader").map_err(|err| {
-      let found = found
-         .iter()
-         .map(|&(name, id, _, func)| format!("{func:#x} (name {name:#x}, id {id:#x})"))
-         .collect::<Vec<_>>();
-      format!("{err}: {}", found.join(", "))
-   })?;
+   let (name, id, suffix, func) = only(found, "settings label loader")?;
    Ok(SettingsLabel {
       name,
       id,
