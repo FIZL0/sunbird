@@ -63,6 +63,14 @@ pub enum Key {
    ShiftU,
    /// Shift+=.
    Plus,
+   /// The digit keys that pick a pane: servers, channels, messages, members.
+   One,
+   Two,
+   Three,
+   Four,
+   /// The next pane, wrapping; Shift+Tab the previous one.
+   Tab,
+   ShiftTab,
    Escape,
    /// Return, held only in INSERT that came from the quick switcher or
    /// search, where it picks a result and comes back to NORMAL.
@@ -75,7 +83,7 @@ pub enum Key {
 
 impl Key {
    /// Every key, its tag being its index here.
-   pub const ALL: [Self; 43] = [
+   pub const ALL: [Self; 49] = [
       Self::I,
       Self::J,
       Self::K,
@@ -117,6 +125,12 @@ impl Key {
       Self::ShiftR,
       Self::ShiftU,
       Self::Plus,
+      Self::One,
+      Self::Two,
+      Self::Three,
+      Self::Four,
+      Self::Tab,
+      Self::ShiftTab,
       Self::Escape,
       Self::Enter,
    ];
@@ -153,6 +167,15 @@ impl Key {
       match mode {
          Mode::Normal if keys_page => &Self::ALL[..=Self::ESCAPE_AT],
          _ => Self::held(mode),
+      }
+   }
+
+   /// As [`Key::held_for`], in `pane`. A list pane in NORMAL holds Escape
+   /// and Return too: both go back to the messages pane.
+   pub fn held_in(mode: Mode, pane: Pane, keys_page: bool, finder: bool) -> &'static [Self] {
+      match mode {
+         Mode::Normal if pane.is_list() => &Self::ALL,
+         _ => Self::held_for(mode, keys_page, finder),
       }
    }
 
@@ -231,6 +254,12 @@ impl Key {
          Self::ShiftR => ("R", true),
          Self::ShiftU => ("U", true),
          Self::Plus => ("=", true),
+         Self::One => ("1", false),
+         Self::Two => ("2", false),
+         Self::Three => ("3", false),
+         Self::Four => ("4", false),
+         Self::Tab => ("Tab", false),
+         Self::ShiftTab => ("Tab", true),
          Self::Escape => ("Escape", false),
          Self::Enter => ("Enter", false),
          // Many keys, held through [`unbound`]; no one shortcut.
@@ -250,7 +279,8 @@ pub const UNBOUND_TAG: u32 = 200;
 /// shift: in NORMAL every printable key, plain and with Shift, and Shift+Space,
 /// that is not one of [`Key::held`]. A key not held would type into the
 /// message box, which has focus by default. INSERT holds none. Escape, Enter,
-/// Tab, arrows and Ctrl or Alt chords are never held.
+/// arrows and Ctrl or Alt chords are never held here (Tab is a key of its
+/// own).
 pub fn unbound(mode: Mode) -> Vec<(&'static str, bool)> {
    if mode == Mode::Insert {
       return Vec::new();
@@ -266,6 +296,53 @@ pub fn unbound(mode: Mode) -> Vec<(&'static str, bool)> {
       .flat_map(|name| [(name, false), (name, true)])
       .filter(|key| !bound.contains(key))
       .collect()
+}
+
+/// Where NORMAL's keys go, as in lazygit: `1` to `4` pick one, Tab and
+/// Shift+Tab step through them. Phoenix has no key that puts its own focus in
+/// a list, so a list pane turns `j`/`k` into Phoenix's next and previous
+/// server or channel keys, which open what they reach.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Pane {
+   Servers,
+   Channels,
+   Messages,
+   Members,
+}
+
+impl Pane {
+   /// The panes in their keys' order, `1` to `4`.
+   pub const ALL: [Self; 4] = [Self::Servers, Self::Channels, Self::Messages, Self::Members];
+
+   fn at(self) -> usize {
+      Self::ALL.iter().position(|pane| *pane == self).unwrap_or(2)
+   }
+
+   /// The pane Tab goes to, after the last the first.
+   pub fn next(self) -> Self {
+      Self::ALL[(self.at() + 1) % Self::ALL.len()]
+   }
+
+   /// The pane Shift+Tab goes to, before the first the last.
+   pub fn prev(self) -> Self {
+      Self::ALL[(self.at() + Self::ALL.len() - 1) % Self::ALL.len()]
+   }
+
+   /// Whether it is a list (servers, channels, members), where Escape and
+   /// Return go back to the messages pane.
+   pub fn is_list(self) -> bool {
+      self != Self::Messages
+   }
+}
+
+/// The pane as the status bar names it, with the key that picks it.
+pub const fn pane_label(pane: Pane) -> &'static str {
+   match pane {
+      Pane::Servers => "1 servers",
+      Pane::Channels => "2 channels",
+      Pane::Messages => "3 messages",
+      Pane::Members => "4 members",
+   }
 }
 
 /// The keys of a sequence typed so far, waiting for the next.
@@ -379,6 +456,9 @@ pub struct Step {
    /// What to do to the message under the cursor. Acts that end in INSERT
    /// (a reply, an edit) switch the mode themselves once they have run.
    pub act:     Option<Act>,
+   /// The pane NORMAL's keys go to next. INSERT is always in the messages
+   /// pane.
+   pub pane:    Pane,
 }
 
 impl Step {
@@ -392,6 +472,15 @@ impl Step {
          finder: false,
          cursor: None,
          act: None,
+         pane: Pane::Messages,
+      }
+   }
+
+   /// Stays in NORMAL in `pane` and sends `sends`.
+   fn in_pane(pane: Pane, sends: Vec<Press>) -> Self {
+      Self {
+         pane,
+         ..Self::normal(sends)
       }
    }
 
@@ -428,6 +517,7 @@ impl Step {
          help: false,
          cursor: None,
          act: None,
+         pane: Pane::Messages,
       }
    }
 
@@ -451,6 +541,7 @@ impl Step {
          finder:  false,
          cursor:  None,
          act:     None,
+         pane:    Pane::Messages,
       }
    }
 }
@@ -493,6 +584,10 @@ pub fn step(mode: Mode, pending: Option<Prefix>, opened: bool, key: Key) -> Step
 /// As [`step`], where `finder` says whether it is the quick switcher or
 /// search (Space Space, Ctrl+K, `/`, Space s s): Return then goes to Discord
 /// too, to pick a result, and comes back to NORMAL, where `j` scrolls again.
+#[cfg_attr(
+   not(test),
+   expect(dead_code, reason = "the plugin steps with step_in, which knows the pane")
+)]
 pub fn step_with(
    mode: Mode,
    pending: Option<Prefix>,
@@ -500,6 +595,58 @@ pub fn step_with(
    finder: bool,
    key: Key,
 ) -> Step {
+   step_in(Pane::Messages, mode, pending, opened, finder, key)
+}
+
+/// As [`step_with`], in `pane`. `1` to `4`, Tab and Shift+Tab pick the pane.
+/// In the servers and channels panes `j`/`k` send Phoenix's
+/// `NAVIGATE_SERVERS` (Ctrl+Alt+Down/Up) and `NAVIGATE_CHANNELS` (Alt+Down/
+/// Up), which open the next or previous one at once: Phoenix's lists do take
+/// keyboard focus (Tab reaches them, Up and Down move a ring, Return opens
+/// the row), but no key puts the focus in a given list. In the members pane
+/// `j`/`k` do nothing, as Phoenix has no key for the member list. Escape and
+/// Return go back to the messages pane; every other key does what it does
+/// in the messages pane, and stays in the pane until INSERT.
+pub fn step_in(
+   pane: Pane,
+   mode: Mode,
+   pending: Option<Prefix>,
+   opened: bool,
+   finder: bool,
+   key: Key,
+) -> Step {
+   if mode == Mode::Normal && pending.is_none() {
+      let to = match key {
+         Key::One => Some(Pane::Servers),
+         Key::Two => Some(Pane::Channels),
+         Key::Three => Some(Pane::Messages),
+         Key::Four => Some(Pane::Members),
+         Key::Tab => Some(pane.next()),
+         Key::ShiftTab => Some(pane.prev()),
+         Key::Escape | Key::Enter if pane.is_list() => Some(Pane::Messages),
+         _ => None,
+      };
+      if let Some(to) = to {
+         return Step::in_pane(to, Vec::new());
+      }
+      match (pane, key) {
+         (Pane::Servers, Key::J) => return Step::in_pane(pane, vec![ctrl_alt("Down")]),
+         (Pane::Servers, Key::K) => return Step::in_pane(pane, vec![ctrl_alt("Up")]),
+         (Pane::Channels, Key::J) => return Step::in_pane(pane, vec![alt("Down")]),
+         (Pane::Channels, Key::K) => return Step::in_pane(pane, vec![alt("Up")]),
+         (Pane::Members, Key::J | Key::K) => return Step::in_pane(pane, Vec::new()),
+         _ => {},
+      }
+   }
+   let step = step_keys(mode, pending, opened, finder, key);
+   match step.mode {
+      Mode::Normal => Step { pane, ..step },
+      Mode::Insert => step,
+   }
+}
+
+/// What `key` does in the messages pane.
+fn step_keys(mode: Mode, pending: Option<Prefix>, opened: bool, finder: bool, key: Key) -> Step {
    if mode == Mode::Insert {
       return match key {
          Key::Escape if opened => Step::normal(vec![plain("Escape")]),
@@ -587,6 +734,12 @@ pub fn step_with(
          | Key::Backtick
          | Key::Escape
          | Key::Enter
+         | Key::One
+         | Key::Two
+         | Key::Three
+         | Key::Four
+         | Key::Tab
+         | Key::ShiftTab
          | Key::Unbound,
       ) => Step::normal(Vec::new()),
    }
@@ -618,6 +771,11 @@ pub const BINDINGS: &[(&str, &str)] = &[
    ("g t / g T", "next / previous server"),
    ("] u / [ u", "next / previous unread channel"),
    ("] m / [ m", "next / previous channel with a mention"),
+   ("1", "servers pane (j / k open the next / previous)"),
+   ("2", "channels pane (j / k open the next / previous)"),
+   ("3", "messages pane (Escape or Return also)"),
+   ("4", "members pane (j / k do nothing yet)"),
+   ("Tab / Shift-Tab", "next / previous pane"),
    ("Ctrl-i / Ctrl-o", "forward / back"),
    ("Space Space or Ctrl-k", "quick switcher (then type)"),
    ("Space f", "quick switcher (then type)"),
@@ -690,9 +848,116 @@ mod tests {
    fn run(keys: &[Key]) -> Step {
       let mut state = Step::normal(Vec::new());
       for key in keys {
-         state = step_with(state.mode, state.pending, state.opened, state.finder, *key);
+         state = step_in(state.pane, state.mode, state.pending, state.opened, state.finder, *key);
       }
       state
+   }
+
+   #[test]
+   fn digits_pick_the_pane() {
+      for (key, pane) in [
+         (Key::One, Pane::Servers),
+         (Key::Two, Pane::Channels),
+         (Key::Three, Pane::Messages),
+         (Key::Four, Pane::Members),
+      ] {
+         assert_eq!(run(&[key]), Step::in_pane(pane, Vec::new()), "{key:?}");
+         // From any other pane too.
+         assert_eq!(run(&[Key::Four, key]).pane, pane, "{key:?}");
+         assert!(Key::held(Mode::Normal).contains(&key), "{key:?}");
+         assert!(!Key::held(Mode::Insert).contains(&key), "{key:?}");
+      }
+      assert_eq!(Key::One.shortcut(), ("1", false));
+      assert_eq!(Key::Four.shortcut(), ("4", false));
+      assert!(!unbound(Mode::Normal).contains(&("2", false)));
+      // Shifted, they still do nothing.
+      assert!(unbound(Mode::Normal).contains(&("2", true)));
+      // A waiting prefix eats them, and INSERT types them.
+      assert_eq!(run(&[Key::G, Key::Two]), Step::normal(Vec::new()));
+      assert_eq!(run(&[Key::I, Key::Two]).mode, Mode::Insert);
+      assert_eq!(run(&[Key::I, Key::Two]).pane, Pane::Messages);
+   }
+
+   #[test]
+   fn tab_and_shift_tab_step_through_the_panes_and_wrap() {
+      assert_eq!(run(&[Key::Tab]).pane, Pane::Members);
+      assert_eq!(run(&[Key::Tab, Key::Tab]).pane, Pane::Servers);
+      assert_eq!(run(&[Key::Tab, Key::Tab, Key::Tab]).pane, Pane::Channels);
+      assert_eq!(run(&[Key::ShiftTab]).pane, Pane::Channels);
+      assert_eq!(run(&[Key::ShiftTab, Key::ShiftTab]).pane, Pane::Servers);
+      assert_eq!(run(&[Key::ShiftTab, Key::ShiftTab, Key::ShiftTab]).pane, Pane::Members);
+      for pane in Pane::ALL {
+         assert_eq!(pane.next().prev(), pane);
+      }
+      assert_eq!(Key::Tab.shortcut(), ("Tab", false));
+      assert_eq!(Key::ShiftTab.shortcut(), ("Tab", true));
+      assert!(Key::held(Mode::Normal).contains(&Key::Tab));
+      assert!(Key::held(Mode::Normal).contains(&Key::ShiftTab));
+      // INSERT lets Tab through, for Discord's autocomplete.
+      assert!(!Key::held(Mode::Insert).contains(&Key::Tab));
+      assert!(run(&[Key::Tab]).sends.is_empty());
+   }
+
+   #[test]
+   fn j_and_k_in_the_server_and_channel_panes_open_the_next_and_previous() {
+      assert_eq!(run(&[Key::One, Key::J]), Step::in_pane(Pane::Servers, vec![ctrl_alt("Down")]));
+      assert_eq!(run(&[Key::One, Key::K]), Step::in_pane(Pane::Servers, vec![ctrl_alt("Up")]));
+      assert_eq!(run(&[Key::Two, Key::J]), Step::in_pane(Pane::Channels, vec![alt("Down")]));
+      assert_eq!(run(&[Key::Two, Key::K]), Step::in_pane(Pane::Channels, vec![alt("Up")]));
+      // The same keys as g t / g T and J / K.
+      assert_eq!(run(&[Key::One, Key::J]).sends, run(&[Key::G, Key::T]).sends);
+      assert_eq!(run(&[Key::Two, Key::J]).sends, run(&[Key::ShiftJ]).sends);
+      // Phoenix has no key for the member list.
+      assert_eq!(run(&[Key::Four, Key::J]), Step::in_pane(Pane::Members, Vec::new()));
+      // In the messages pane j and k move the message cursor.
+      assert_eq!(run(&[Key::Two, Key::Three, Key::J]), Step::moving(Move::Down));
+      assert_eq!(run(&[Key::Tab, Key::Tab, Key::Tab, Key::Tab, Key::K]), Step::moving(Move::Up));
+   }
+
+   #[test]
+   fn escape_and_return_in_a_list_pane_go_back_to_messages() {
+      for pane_key in [Key::One, Key::Two, Key::Four] {
+         for back in [Key::Escape, Key::Enter, Key::Three] {
+            assert_eq!(run(&[pane_key, back]), Step::normal(Vec::new()), "{pane_key:?} {back:?}");
+         }
+         // A list pane holds both, the messages pane neither.
+         let pane = run(&[pane_key]).pane;
+         for held in [Key::Escape, Key::Enter] {
+            assert!(Key::held_in(Mode::Normal, pane, false, false).contains(&held), "{pane:?}");
+            assert!(!Key::held_in(Mode::Normal, Pane::Messages, false, false).contains(&held));
+         }
+         // INSERT holds as it did.
+         assert_eq!(Key::held_in(Mode::Insert, pane, false, false), Key::held(Mode::Insert));
+      }
+      assert_eq!(
+         Key::held_in(Mode::Normal, Pane::Messages, true, false),
+         Key::held_with_keys_page(Mode::Normal, true)
+      );
+   }
+
+   #[test]
+   fn other_keys_work_in_a_list_pane_and_insert_leaves_it() {
+      // J still opens the next channel, the pane stays.
+      assert_eq!(run(&[Key::Two, Key::ShiftJ]), Step::in_pane(Pane::Channels, vec![alt("Down")]));
+      // A prefix waits there and finishes as usual.
+      assert_eq!(run(&[Key::One, Key::G]).pane, Pane::Servers);
+      assert_eq!(run(&[Key::One, Key::G, Key::G]).cursor, Some(Move::Oldest));
+      assert_eq!(run(&[Key::One, Key::G, Key::G]).pane, Pane::Servers);
+      // INSERT is always in the messages pane, and comes back there.
+      assert_eq!(run(&[Key::Two, Key::I]).pane, Pane::Messages);
+      assert_eq!(run(&[Key::Two, Key::Slash, Key::Escape]), Step::normal(vec![plain("Escape")]));
+      assert_eq!(run(&[Key::Two, Key::CtrlK, Key::Enter]), Step::normal(vec![plain("Enter")]));
+   }
+
+   #[test]
+   fn status_bar_names_the_pane_with_its_key() {
+      assert_eq!(pane_label(Pane::Servers), "1 servers");
+      assert_eq!(pane_label(Pane::Channels), "2 channels");
+      assert_eq!(pane_label(Pane::Messages), "3 messages");
+      assert_eq!(pane_label(Pane::Members), "4 members");
+      for keys in ["1", "2", "3", "4", "Tab / Shift-Tab"] {
+         assert!(BINDINGS.iter().any(|(bound, _)| *bound == keys), "{keys:?}");
+      }
    }
 
    /// Keys that act on the text when the message box has focus: Up edits
@@ -1222,7 +1487,7 @@ mod tests {
             assert!(held.contains(&(name, shift)), "{name:?} shift {shift} not held");
          }
       }
-      for key in ["Z", "1", "2", "3", ";", "O"] {
+      for key in ["Z", "5", "6", "0", ";", "O"] {
          assert!(unbound.contains(&(key, false)), "{key:?}");
       }
       assert!(!unbound.contains(&("X", false)));
@@ -1233,8 +1498,8 @@ mod tests {
       assert!(!unbound.contains(&("J", false)));
       assert!(!unbound.contains(&("G", true)));
       assert!(!unbound.contains(&("Space", false)));
-      // Escape, Enter, Tab and arrows pass through
-      for name in ["Escape", "Enter", "Return", "Tab", "Up", "Down", "Left", "Right"] {
+      // Escape, Enter and arrows pass through; Tab picks the next pane
+      for name in ["Escape", "Enter", "Return", "Up", "Down", "Left", "Right"] {
          assert!(!held.iter().any(|(held, _)| *held == name), "{name:?}");
       }
       assert_eq!(Key::from_tag(UNBOUND_TAG), Some(Key::Unbound));

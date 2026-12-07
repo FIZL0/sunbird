@@ -15,8 +15,9 @@ use crate::{
       self,
       Key,
       Mode,
+      Pane,
       Prefix,
-      step_with,
+      step_in,
    },
    message::Act,
    status::redraw,
@@ -36,6 +37,7 @@ use crate::{
 
 thread_local! {
    static MODE: Cell<Mode> = const { Cell::new(Mode::Normal) };
+   static PANE: Cell<Pane> = const { Cell::new(Pane::Messages) };
    static PENDING: Cell<Option<Prefix>> = const { Cell::new(None) };
    /// In INSERT, whether vimcord opened what the person types into, so
    /// Escape goes on to Discord to close it.
@@ -54,15 +56,30 @@ thread_local! {
    static CANCEL: RefCell<Vec<Mounted>> = const { RefCell::new(Vec::new()) };
 }
 
-/// The keys [`CANCEL`] holds, each with and without Shift.
-const CANCEL_KEYS: [&str; 6] = ["Enter", "Tab", "Up", "Down", "Left", "Right"];
+/// The keys [`CANCEL`] holds, each with and without Shift. NORMAL holds Tab
+/// itself, for the panes.
+const CANCEL_KEYS: [&str; 5] = ["Enter", "Up", "Down", "Left", "Right"];
 
-/// Holds [`CANCEL_KEYS`] under [`keymap::UNBOUND_TAG`]; refused ones only
-/// warn, as they then reach Discord.
+/// The keys the mode, the pane, the keys page and what vimcord opened hold
+/// now.
+fn held_now() -> &'static [Key] {
+   Key::held_in(MODE.get(), PANE.get(), help::is_open(), FINDER.get())
+}
+
+/// Whether the keys held now take `name` with `shift` already, so holding
+/// it again would send one press to two tags.
+fn held_already(name: &str, shift: bool) -> bool {
+   held_now().iter().any(|key| !key.ctrl() && key.shortcut() == (name, shift))
+}
+
+/// Holds [`CANCEL_KEYS`] under [`keymap::UNBOUND_TAG`], but for those held
+/// already (Return in a list pane); refused ones only warn, as they then
+/// reach Discord.
 fn hold_cancel() {
    let held = CANCEL_KEYS
       .iter()
       .flat_map(|name| [(*name, false), (*name, true)])
+      .filter(|(name, shift)| !held_already(name, *shift))
       .filter_map(|(name, shift)| {
          let shortcut = Shortcut {
             key: name.to_owned(),
@@ -93,7 +110,7 @@ fn show_pending() {
    }
    if !want {
       ESCAPE.set(None);
-   } else if ESCAPE.with_borrow(Option::is_none) {
+   } else if ESCAPE.with_borrow(Option::is_none) && !held_already("Escape", false) {
       let (name, shift) = Key::Escape.shortcut();
       let shortcut = Shortcut {
          key: name.to_owned(),
@@ -118,6 +135,7 @@ pub fn mode() -> Mode {
 /// Starts over in NORMAL with no pending keys.
 pub fn start() {
    PENDING.set(None);
+   PANE.set(Pane::Messages);
    OPENED.set(false);
    FINDER.set(false);
    hold(Mode::Normal);
@@ -142,7 +160,10 @@ fn hold(mode: Mode) {
    // show_pending holds it again while a prefix waits.
    ESCAPE.set(None);
    CANCEL.with_borrow_mut(Vec::clear);
-   let held = Key::held_for(mode, help::is_open(), FINDER.get())
+   if mode == Mode::Insert {
+      PANE.set(Pane::Messages);
+   }
+   let held = Key::held_in(mode, PANE.get(), help::is_open(), FINDER.get())
       .iter()
       .filter_map(|key| {
          let (name, shift) = key.shortcut();
@@ -195,7 +216,7 @@ pub fn insert_after_act() {
    OPENED.set(true);
    FINDER.set(false);
    hold(Mode::Insert);
-   redraw(MODE.get(), None);
+   redraw(MODE.get(), PANE.get(), None);
    show_pending();
 }
 
@@ -211,18 +232,21 @@ pub fn press(key: Key) -> Option<Act> {
       help::close();
       PENDING.set(None);
       hold(mode);
-      redraw(mode, None);
+      redraw(mode, PANE.get(), None);
       show_pending();
       return None;
    }
-   let next = step_with(mode, PENDING.get(), OPENED.get(), FINDER.get(), key);
+   let pane = PANE.get();
+   let next = step_in(pane, mode, PENDING.get(), OPENED.get(), FINDER.get(), key);
    PENDING.set(next.pending);
    OPENED.set(next.opened);
    FINDER.set(next.finder);
-   if next.mode != mode {
+   PANE.set(next.pane);
+   // A list pane holds Escape and Return, the messages pane does not.
+   if next.mode != mode || next.pane.is_list() != pane.is_list() {
       hold(next.mode);
    }
-   redraw(MODE.get(), PENDING.get());
+   redraw(MODE.get(), PANE.get(), PENDING.get());
    if next.help && !help::is_open() {
       show_help();
       // Hold Escape while the page is open.

@@ -22,6 +22,20 @@ check_panels_steps() {
    # Space backtick goes to the last server (or the DMs) and back again.
    check_title_changes "Space backtick: the last server" -k space -k grave || exit 1
    check_title_changes "Space backtick: back again" -k space -k grave || exit 1
+   check_pane_steps
+}
+
+# The panes: 2 picks the channel list (the status bar names it), where j
+# opens the next channel and k the one before, so the steps after start in
+# the same channel; 3 goes back to messages. Tab steps to the members pane
+# and Escape goes back from it.
+check_pane_steps() {
+   check_bar_changes "2: the status bar shows the channels pane" -k 2 || exit 1
+   check_title_changes "j in the channels pane: the next channel" -k j || exit 1
+   check_title_changes "k in the channels pane: back to the channel before" -k k || exit 1
+   check_bar_changes "3: back to the messages pane" -k 3 || exit 1
+   check_bar_changes "Tab: the members pane" -k Tab || exit 1
+   check_bar_changes "Escape: back to the messages pane" -k Escape || exit 1
 }
 
 # check_main_changes for a step whose screen shows private account details:
