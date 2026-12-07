@@ -1107,6 +1107,11 @@ mod tests {
       assert_eq!(run(&[Key::CtrlK, Key::E]).act, None);
       // Escape closes it, as after Space Space.
       assert_eq!(run(&[Key::CtrlK, Key::Escape]), Step::normal(vec![plain("Escape")]));
+      // A waiting prefix takes it as any other key: the prefix is dropped
+      // and the which-key box hides, with no hint for it under each prefix.
+      // The next Ctrl+K opens the quick switcher.
+      assert_eq!(run(&[Key::G, Key::CtrlK]), Step::normal(Vec::new()));
+      assert_eq!(run(&[Key::G, Key::CtrlK, Key::CtrlK]), run(&[Key::CtrlK]));
    }
 
    #[test]
