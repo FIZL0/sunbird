@@ -264,8 +264,8 @@ interface ui {
    /// only: `invalid` on macOS and Windows and for other keys, `failed` before Discord's window
    /// has had a key or pointer event.
    send-key: func(key: shortcut) -> result<_, ui-error>;
-   /// The messages whose rows the chat list drew in its last frame, oldest first. Empty where the
-   /// host cannot tell (phones). Desktop only.
+   /// The messages whose rows are on screen in the chat list, as it last drew them, oldest first.
+   /// Empty where the host cannot tell (phones). Desktop only.
    drawn-messages: func() -> list<snowflake>;
    /// Message `id` as its row was last drawn, while it is on screen or was lately. Desktop only.
    drawn-message: func(id: snowflake) -> option<message>;

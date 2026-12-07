@@ -131,10 +131,11 @@ Page Down and Page Up. The cursor stays on its message while that message is on 
 it comes to the nearest row on screen. The cursor shows in NORMAL only: INSERT hides it, and
 Escape brings it back.
 
-Where the host cannot draw the cursor or scroll by a share of a page (not Linux desktop, or
-Discord's page scroll is not found on that build), `j` and `k` fall back to Page Down and Page
-Up, and `gg` and `G` page 10 times toward the oldest or newest messages; press again to go
-further.
+Where the host cannot draw the cursor, `j` and `k` fall back to Page Down and Page Up. Where it
+cannot scroll by a share of a page (not Linux desktop, or Discord's page scroll is not found on
+that build), the cursor still moves over the rows on screen, `j` or `k` on the edge row pages
+instead of nudging, and `gg` and `G` page 10 times toward the oldest or newest messages; press
+again to go further.
 
 `u` and `d` are unchanged: Page Up and Page Down, a page each. Pages jump: vimcord holds Sunbird's
 `no-page-glide` tweak, so `u`, `d`, `gg` and `G`, and the nudges of `j` and `k`, move the messages

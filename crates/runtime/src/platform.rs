@@ -694,8 +694,8 @@ pub trait Platform: Sync {
       Err(UiRefusal::NotOnThisPlatform)
    }
 
-   /// The messages whose chat rows were drawn in the last frame, oldest
-   /// first.
+   /// The messages whose chat rows are on screen, as the list last drew
+   /// them, oldest first.
    fn drawn_messages(&self) -> Vec<u64> {
       Vec::new()
    }

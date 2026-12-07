@@ -86,12 +86,6 @@ thread_local! {
    static REFUSED: Cell<bool> = const { Cell::new(false) };
 }
 
-/// The message the cursor is on, for keys that act on a message.
-#[allow(dead_code, reason = "for the message keys still to come")]
-pub fn at() -> Option<u64> {
-   AT.get()
-}
-
 /// Asks for the rows on screen once, so the host notes them from now on and
 /// the first j finds them.
 pub fn start() {
@@ -128,14 +122,18 @@ pub fn show_for(mode: Mode) {
 /// One message down or up.
 fn along(down: bool) {
    let drawn = drawn_messages();
-   if drawn.is_empty() {
+   // Without rows on screen or a cursor drawn on them, j and k page as
+   // before.
+   if drawn.is_empty() || REFUSED.get() {
       page(down, 1);
       return;
    }
    let Some(here) = AT.get().and_then(|id| drawn.iter().position(|&row| row == id)) else {
       // No cursor yet, or it was scrolled off: it starts on the row nearest
       // to where it was, or the newest one.
-      put(nearest(&drawn, AT.get()));
+      if !put(nearest(&drawn, AT.get())) {
+         page(down, 1);
+      }
       return;
    };
    let next = if down { here.checked_add(1) } else { here.checked_sub(1) };
@@ -149,8 +147,11 @@ fn along(down: bool) {
       },
       None => {
          // Already on the edge row: scroll, then take the row past it.
+         // Where the list cannot scroll by a share of a page, it pages.
          if scroll(if down { NUDGE_PAGES } else { -NUDGE_PAGES }) {
             settle(Then::Next { down }, SETTLE_MS);
+         } else {
+            page(down, 1);
          }
       },
    }
@@ -172,21 +173,24 @@ fn nearest(drawn: &[u64], id: Option<u64>) -> u64 {
       .unwrap_or(newest)
 }
 
-/// Puts the cursor on message `id` and draws it, unless in INSERT.
-fn put(id: u64) {
+/// Puts the cursor on message `id` and draws it, unless in INSERT. False
+/// when the host refuses to draw it.
+fn put(id: u64) -> bool {
    AT.set(Some(id));
    if crate::press::mode() == Mode::Insert {
-      return;
+      return true;
    }
    match show_message_cursor(id, COLOR) {
       Ok(shown) => {
          // The new one is drawn before the old one goes, so it never blinks.
          SHOWN.set(Some(shown));
+         true
       },
       Err(err) => {
          if !REFUSED.replace(true) {
             write(Level::Info, &format!("no message cursor on this build: {}", err.name()));
          }
+         false
       },
    }
 }
