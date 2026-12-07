@@ -32,7 +32,8 @@ check_panels_steps() {
 # is checked in the servers pane instead: 1 rings the row Discord remembers
 # in the server list (the DMs, or a server rung or opened before), j moves
 # the ring and k moves it back. Return opens the remembered row, or the first
-# server after it when that row is a folder (check_server_opens), and Space
+# server after it when that row is a folder or the server already open
+# (check_server_opens), and Space
 # backtick goes back, so the steps after start in the same channel.
 # Return leaves the list for the messages pane, from which Tab steps to the
 # members pane and Escape goes back.
@@ -118,7 +119,12 @@ check_row_back() {
       echo "   title unchanged: a server folder closed again"
    elif [ "$now_title" = "$start_title" ]; then
       echo "   title back to the start: the row was the server the check started in"
-      check_title_changes "Space backtick: back to the server the walk opened" -k space -k grave || return 1
+      check_step "Space backtick: back to the server the walk opened" -k space -k grave || return 1
+      if [ "$(check_title)" = "$opened_title" ]; then
+         echo "   title back to the server the walk opened"
+      else
+         check_fail "'Space backtick' did not go back to the server the walk opened"
+      fi
    else
       check_fail "'1 k Return' opened a row that is neither a folder nor the starting server"
    fi
