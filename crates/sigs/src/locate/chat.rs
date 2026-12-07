@@ -12,7 +12,9 @@ use crate::{
       Native,
       Op,
       Step,
+      flow::Val,
    },
+   locate::regs_of,
    one,
 };
 
@@ -42,12 +44,22 @@ const EDIT: u64 = 1;
 /// handler:  ..; lea rax, [vtable]; ..; call update_entity
 /// ```
 pub fn pane_commands(ix: &Index<'_>) -> Found<PaneCommands> {
-   let runner = ix
-      .source("message_command.rs")
+   // 2.0.100825 moved the command's body into `app-api/src/chat.rs`; only a
+   // helper it calls still panics in `message_command.rs`, so the body is
+   // that helper's one caller there.
+   let helpers = ix.source("message_command.rs");
+   let bodies = helpers
+      .iter()
+      .filter_map(|func| func.callers().one("").ok())
+      .chain(helpers.iter().copied())
+      .collect::<Vec<_>>();
+   let mut runner = bodies
       .iter()
       .filter_map(|func| func.callers().one("").ok())
       .filter(|runner| runner.callers().iter().count() >= 2)
       .collect::<Vec<_>>();
+   runner.sort_unstable_by_key(|func| func.start);
+   runner.dedup_by_key(|func| func.start);
    let [runner] = runner.as_slice() else {
       return Err(format!("message command runners: {runner:?}"));
    };
@@ -100,14 +112,11 @@ pub fn pane_commands(ix: &Index<'_>) -> Found<PaneCommands> {
 /// and the constructor, a few small calls down, loads the click closure's
 /// vtable, whose `call` slot calls the handler.
 fn menu_item_runs(ix: &Index<'_>, id: &[u8], handler: usize) -> bool {
-   const SLOTS: [usize; 3] = [0x18, 0x20, 0x28];
-   const DEPTH: usize = 3;
-   const SMALL: usize = 0x200;
    let named = |target: usize| ix.image.read(target, id.len()) == Some(id);
    let builders = ix
       .literal(b"MessageContextMenu")
       .filter(|func| func.size() > 0x1000);
-   builders.iter().any(|builder| {
+   let built_here = builders.iter().any(|builder| {
       // arm64 can set the length in an outlined stub.
       let steps = builder.flat_steps();
       steps.iter().enumerate().any(|(at, step)| {
@@ -130,31 +139,134 @@ fn menu_item_runs(ix: &Index<'_>, id: &[u8], handler: usize) -> bool {
          }) else {
             return false;
          };
-         let mut frontier = vec![ctor];
-         for _ in 0..DEPTH {
-            let funcs = frontier
-               .iter()
-               .filter_map(|&addr| ix.function(addr))
-               .filter(|func| func.size() <= SMALL)
-               .collect::<Vec<_>>();
-            let calls_handler = funcs.iter().flat_map(Func::steps).any(|step| {
-               let Op::Addr { target, .. } = step.op else {
-                  return false;
-               };
-               SLOTS.iter().any(|slot| {
-                  ix.image
-                     .read_usize(target + slot)
-                     .and_then(|call| ix.function(call))
-                     .is_some_and(|call| call.calls().contains(&handler))
-               })
-            });
-            if calls_handler {
-               return true;
-            }
-            frontier = funcs.iter().flat_map(Func::calls).collect();
-         }
-         false
+         ctor_runs(ix, ctor, handler)
       })
+   });
+   built_here
+      || builders
+         .iter()
+         .any(|builder| action_runs(ix, builder, id, handler))
+}
+
+/// Whether the item constructor `ctor`, a few small calls down, loads a
+/// click closure vtable whose `call` slot calls `handler`.
+fn ctor_runs(ix: &Index<'_>, ctor: usize, handler: usize) -> bool {
+   const SLOTS: [usize; 3] = [0x18, 0x20, 0x28];
+   const DEPTH: usize = 3;
+   const SMALL: usize = 0x200;
+   let mut frontier = vec![ctor];
+   for _ in 0..DEPTH {
+      let funcs = frontier
+         .iter()
+         .filter_map(|&addr| ix.function(addr))
+         .filter(|func| func.size() <= SMALL)
+         .collect::<Vec<_>>();
+      let calls_handler = funcs.iter().flat_map(Func::steps).any(|step| {
+         let Op::Addr { target, .. } = step.op else {
+            return false;
+         };
+         SLOTS.iter().any(|slot| {
+            ix.image
+               .read_usize(target + slot)
+               .and_then(|call| ix.function(call))
+               .is_some_and(|call| call.calls().contains(&handler))
+         })
+      });
+      if calls_handler {
+         return true;
+      }
+      frontier = funcs.iter().flat_map(Func::calls).collect();
+   }
+   false
+}
+
+/// [`menu_item_runs`] for 2.0.100825, whose builder hands the message's
+/// actions to an items function that builds each by its kind:
+///
+/// ```text
+/// mov esi, kind; call label_of; ..; call item_ctor; ..
+/// mov edi, kind; call id_of; ..; call with_id
+/// ```
+///
+/// `id_of` is a jump table whose case for each kind returns its id, so the
+/// id names the kind, and the kind the constructor called after its label.
+fn action_runs(ix: &Index<'_>, builder: &Func<'_>, id: &[u8], handler: usize) -> bool {
+   const ITEMS: usize = 0x800;
+   let Some(kind_arg) = ix.isa.arg(1) else {
+      return false;
+   };
+   let items = builder
+      .calls()
+      .into_iter()
+      .filter_map(|callee| ix.function(callee))
+      .filter(|func| func.size() > ITEMS)
+      .collect::<Vec<_>>();
+   items.iter().any(|items| {
+      let Some(kind) = items
+         .calls()
+         .into_iter()
+         .filter_map(|callee| ix.function(callee))
+         .find_map(|id_of| case_naming(ix, &id_of, id))
+      else {
+         return false;
+      };
+      let steps = items.flat_steps();
+      let regs = regs_of(ix, &steps);
+      let call_sites = steps
+         .iter()
+         .enumerate()
+         .filter_map(|(at, step)| {
+            match step.op {
+               Op::Call(callee) => Some((at, callee)),
+               _ => None,
+            }
+         })
+         .collect::<Vec<_>>();
+      call_sites.windows(2).any(|pair| {
+         let [(at, _), (_, ctor)] = *pair else {
+            return false;
+         };
+         regs[at][usize::from(kind_arg)] == Val::Imm(kind) && ctor_runs(ix, ctor, handler)
+      })
+   })
+}
+
+/// The kind whose case in the x86 jump table `id_of` returns `id`:
+///
+/// ```text
+/// movzx eax, dil; lea rcx, [table]; movsxd rax, [rcx+rax*4]; add rax, rcx; jmp rax
+/// case: push len; pop rdx; lea rax, [id]; ret
+/// ```
+fn case_naming(ix: &Index<'_>, id_of: &Func<'_>, id: &[u8]) -> Option<u64> {
+   const CASES: usize = 64;
+   const SMALL: usize = 0x400;
+   if !matches!(ix.isa, Isa::X86_64 { .. }) || id_of.size() > SMALL {
+      return None;
+   }
+   let steps = id_of.steps();
+   let table = steps.iter().take(4).find_map(|step| {
+      match step.op {
+         Op::Addr { target, .. } => Some(target),
+         _ => None,
+      }
+   })?;
+   let named = |case: usize| {
+      let Some(at) = steps.iter().position(|step| step.at == case) else {
+         return false;
+      };
+      let body = &steps[at..steps.len().min(at + 4)];
+      let sized = body
+         .iter()
+         .any(|step| matches!(step.op, Op::Imm { value, .. } if value == id.len() as u64));
+      let names = body.iter().any(|step| {
+         matches!(step.op, Op::Addr { target, .. } if ix.image.read(target, id.len()) == Some(id))
+      });
+      sized && names
+   };
+   (0..CASES).find_map(|kind| {
+      let offset = isize::try_from(ix.image.read_u32(table + 4 * kind)?.cast_signed()).ok()?;
+      let case = table.checked_add_signed(offset)?;
+      ((id_of.start..id_of.end).contains(&case) && named(case)).then_some(kind as u64)
    })
 }
 
