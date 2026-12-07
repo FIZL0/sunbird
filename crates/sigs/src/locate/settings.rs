@@ -44,6 +44,8 @@ pub struct SettingsLabel {
 ///
 /// COFF and Mach-O builds pack them as `PhoenixDESKTOP_PHOENIX`, ELF
 /// builds place them apart, and Linux builds after 2233 drop `DESKTOP_`.
+/// Linux 2.0.100825 has `Phoenix Dev` and `DESKTOP_PHOENIX_DEV`, so the
+/// relabel there gives `Sunbird Dev`.
 pub fn settings_label(ix: &Index<'_>) -> Found<SettingsLabel> {
    const NAME: &[u8] = b"Phoenix";
    const ID: &[u8] = b"PHOENIX";
@@ -64,7 +66,24 @@ pub fn settings_label(ix: &Index<'_>) -> Found<SettingsLabel> {
          }
       }
    }
-   let (name, id, suffix, func) = only(found, "settings label loader")?;
+   // Linux 2.0.100825 names the page `Phoenix Dev` with the id
+   // `DESKTOP_PHOENIX_DEV`, names a subpage `Phoenix`, and keys such as
+   // `PHOENIX_SETTINGS_REOPEN_TITLE` sit beside other `Phoenix` text in
+   // renders. Every sidebar row, header and search result names its page
+   // through the page-name function, so it has by far the most callers (22
+   // there; the subpage names 3, the renders 1 or none).
+   if found.len() > 1 {
+      let callers = |func: usize| ix.func(func).map_or(0, |func| func.callers().len());
+      let most = found.iter().map(|&(.., func)| callers(func)).max().unwrap_or(0);
+      found.retain(|&(.., func)| callers(func) == most);
+   }
+   let (name, id, suffix, func) = only(found.clone(), "settings label loader").map_err(|err| {
+      let found = found
+         .iter()
+         .map(|&(name, id, _, func)| format!("{func:#x} (name {name:#x}, id {id:#x})"))
+         .collect::<Vec<_>>();
+      format!("{err}: {}", found.join(", "))
+   })?;
    Ok(SettingsLabel {
       name,
       id,
@@ -100,19 +119,46 @@ impl VisibilityGuard {
 /// Pages 9 to 24 switch on flags through a jump table and the rest are
 /// visible, so each copy opens with `page - 9`, a compare with 15, a branch,
 /// and soon after the table's address.
+///
+/// Linux 2.0.100825 first checks a flag that shows page 24 and a few others
+/// at once, and only then runs the guard, about 20 instructions in. That
+/// wider search runs only when no copy opens with the guard.
 pub fn settings_visibility(ix: &Index<'_>) -> Found<Vec<VisibilityGuard>> {
    const HEAD: usize = 12;
    const OPENS: usize = 4;
    const TABLE: usize = 8;
    // macOS's `push rbp; mov rbp, rsp`.
    const FRAME: usize = 2;
+   // How far in the flag check pushes the guard.
+   const LATE: usize = 32;
 
+   let found = visibility_guards(ix, FRAME, OPENS, HEAD, TABLE);
+   let found = if found.is_empty() {
+      visibility_guards(ix, FRAME, LATE, LATE + TABLE, TABLE)
+   } else {
+      found
+   };
+   match found.len() {
+      1..=4 => Ok(found),
+      count => Err(format!("settings visibility guard matched {count} times")),
+   }
+}
+
+/// [`settings_visibility`]'s guards with the compare among a function's first
+/// `opens` instructions, read from its first `read`.
+fn visibility_guards(
+   ix: &Index<'_>,
+   frame: usize,
+   opens: usize,
+   read: usize,
+   table: usize,
+) -> Vec<VisibilityGuard> {
    let guard = |head: &[Step]| {
-      (1..OPENS.min(head.len().saturating_sub(1))).find_map(|at| {
+      (1..opens.min(head.len().saturating_sub(1))).find_map(|at| {
          let Op::Cmp { reg, value: 15 } = head[at].op else {
             return None;
          };
-         let table = head[at + 2..head.len().min(at + 2 + TABLE)]
+         let table = head[at + 2..head.len().min(at + 2 + table)]
             .iter()
             .any(|step| matches!(step.op, Op::Addr { .. }));
          (matches!(head[at + 1].op, Op::Branch(_))
@@ -125,24 +171,19 @@ pub fn settings_visibility(ix: &Index<'_>) -> Found<Vec<VisibilityGuard>> {
       })
    };
    // A compare with 15 among the first instructions rejects nearly every function cheaply.
-   let found = ix
-      .heads(FRAME + OPENS, |head| {
-         head[x86_frame(ix, head)..]
-            .iter()
-            .take(OPENS)
-            .skip(1)
-            .any(|step| matches!(step.op, Op::Cmp { value: 15, .. }))
-      })
-      .into_iter()
-      .filter_map(|func| {
-         let head = func.head(FRAME + HEAD);
-         guard(&head[x86_frame(ix, &head)..])
-      })
-      .collect::<Vec<_>>();
-   match found.len() {
-      1..=4 => Ok(found),
-      count => Err(format!("settings visibility guard matched {count} times")),
-   }
+   ix.heads(frame + opens, |head| {
+      head[x86_frame(ix, head)..]
+         .iter()
+         .take(opens)
+         .skip(1)
+         .any(|step| matches!(step.op, Op::Cmp { value: 15, .. }))
+   })
+   .into_iter()
+   .filter_map(|func| {
+      let head = func.head(frame + read);
+      guard(&head[x86_frame(ix, &head)..])
+   })
+   .collect()
 }
 
 /// `(dst, imm)` for `dst = src - imm` in 32 bits: `lea r32, [r - imm]` or
@@ -182,14 +223,28 @@ pub struct Section {
 
 /// The one function that loads `account-loading`, and its first byte read
 /// off `self` or a copy of it at an offset a page byte sits at.
+///
+/// Linux 2.0.100825 dropped the Account page's `account-loading`, so the
+/// next page's `privacy-loading`, which the same function loads, finds it
+/// there.
 pub fn settings_section(ix: &Index<'_>) -> Found<Section> {
    const HEAD: usize = 96;
 
-   let func = ix.literal(b"account-loading").one("account-loading load")?;
+   let func = match ix.literal(b"account-loading").one("account-loading load") {
+      Ok(func) => func,
+      Err(account) => {
+         ix.literal(b"privacy-loading")
+            .one("privacy-loading load")
+            .map_err(|privacy| format!("{account}; {privacy}"))?
+      },
+   };
    // The hidden return pointer takes the first argument register on x86-64
    // and x8 on arm64, so `self` arrives second or first.
    let this = ix.isa.slot_arg(0).ok_or("no self register")?;
    let mut copies = vec![this];
+   // 2.0.100825 spills `self` to the frame and reloads it before the read.
+   let sp = ix.isa.sp();
+   let mut spills = Vec::new();
    let page_offset = func
       .flat_steps()
       .iter()
@@ -197,6 +252,18 @@ pub fn settings_section(ix: &Index<'_>) -> Found<Section> {
       .find_map(|step| {
          match step.op {
             Op::Move { dst, src } if copies.contains(&src) => copies.push(dst),
+            Op::Store {
+               value: Value::Reg(value),
+               base,
+               offset,
+               size: 8,
+            } if base == sp && copies.contains(&value) => spills.push(offset),
+            Op::Load {
+               reg,
+               base,
+               offset,
+               size: 8,
+            } if base == sp && spills.contains(&offset) => copies.push(reg),
             // Build 2383 compares the byte in place.
             Op::Load {
                base,
@@ -355,40 +422,9 @@ fn category_kind(ix: &Index<'_>, addr: usize, key: &[u8]) -> Option<usize> {
    (kind <= 1 && len == key.len() && ix.image.read(text, len) == Some(key)).then_some(kind)
 }
 
-#[expect(
-   clippy::too_many_lines,
-   reason = "locates the row, its push and its click in one pass"
-)]
 pub fn settings_sidebar_rows(ix: &Index<'_>, page_offset: usize) -> Found<SidebarRows> {
-   const ID: &[u8] = b"us-logout";
-   // Pages, headers, separators and Log Out all go through the push.
-   const PUSHES: usize = 3;
-
-   let sidebar = ix.literal(ID).one("us-logout load")?;
+   let (sidebar, row, push) = sidebar_render(ix)?;
    let steps = sidebar.steps();
-   let load = steps
-      .iter()
-      .position(|step| {
-         matches!(step.op, Op::Addr { target, .. } if ix.image.read(target, ID.len()) == Some(ID))
-      })
-      .ok_or("the sidebar never takes us-logout's address")?;
-   let mut calls = steps[load..].iter().filter_map(|step| {
-      match step.op {
-         Op::Call(target) => sidebar.through_outlined(target),
-         _ => None,
-      }
-   });
-   let (Some(row), Some(push)) = (calls.next(), calls.next()) else {
-      return Err("Log Out's row is never built and pushed".into());
-   };
-   let pushes = sidebar
-      .calls()
-      .iter()
-      .filter(|&&callee| callee == push)
-      .count();
-   if pushes < PUSHES {
-      return Err(format!("sidebar entry push {push:#x} runs {pushes} times"));
-   }
    let entry_size = ix
       .func(push)?
       .steps()
@@ -480,6 +516,62 @@ pub fn settings_sidebar_rows(ix: &Index<'_>, page_offset: usize) -> Found<Sideba
    })
 }
 
+/// The sidebar render, Log Out's row constructor and the entry push.
+///
+/// The render is the loader of Log Out's `us-logout` id that builds a row
+/// right after taking its address and then pushes it, through a push it runs
+/// at least three times. Linux 2.0.100825 also loads the id in a small helper
+/// that names a sidebar entry, which calls nothing that often.
+fn sidebar_render<'ix>(ix: &'ix Index<'ix>) -> Found<(Func<'ix>, usize, usize)> {
+   const ID: &[u8] = b"us-logout";
+   // Pages, headers, separators and Log Out all go through the push.
+   const PUSHES: usize = 3;
+
+   let loaders = ix.literal(ID);
+   if loaders.is_empty() {
+      return Err("us-logout load matched 0 times".into());
+   }
+   let takes_id = |step: &Step| {
+      matches!(step.op, Op::Addr { target, .. } if ix.image.read(target, ID.len()) == Some(ID))
+   };
+   let mut misses = Vec::new();
+   let found = loaders
+      .into_iter()
+      .filter_map(|sidebar| {
+         let steps = sidebar.steps();
+         let Some(load) = steps.iter().position(takes_id) else {
+            misses.push(format!("{:#x} never takes us-logout's address", sidebar.start));
+            return None;
+         };
+         let mut calls = steps[load..].iter().filter_map(|step| {
+            match step.op {
+               Op::Call(target) => sidebar.through_outlined(target),
+               _ => None,
+            }
+         });
+         let (Some(row), Some(push)) = (calls.next(), calls.next()) else {
+            misses.push(format!("{:#x} never builds and pushes Log Out's row", sidebar.start));
+            return None;
+         };
+         let pushes = sidebar
+            .calls()
+            .iter()
+            .filter(|&&callee| callee == push)
+            .count();
+         if pushes < PUSHES {
+            misses.push(format!("sidebar entry push {push:#x} runs {pushes} times"));
+            return None;
+         }
+         Some((sidebar, row, push))
+      })
+      .collect::<Vec<_>>();
+   match found.as_slice() {
+      [one] => Ok(*one),
+      [] => Err(misses.join("; ")),
+      many => Err(format!("sidebar render matched {} times", many.len())),
+   }
+}
+
 /// What the settings pane's title names the active page with.
 #[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub struct SettingsTitle {
@@ -497,7 +589,8 @@ pub struct SettingsTitle {
    pub call:      usize,
    /// Which argument holds the settings state the header reads the active
    /// page from: the first on macOS before 2498, else the second, after a
-   /// closure slot the header takes.
+   /// closure slot the header takes. On Linux 2.0.100825 the header is the
+   /// title helper, which takes the page itself in its second argument.
    pub state_arg: usize,
 }
 
@@ -532,7 +625,7 @@ pub fn settings_title(ix: &Index<'_>, page_offset: usize) -> Found<SettingsTitle
       .next_back()
       .ok_or("the page-name function translates nothing")?;
 
-   let sidebar = ix.literal(b"us-logout").one("us-logout load")?.start;
+   let sidebar = sidebar_render(ix)?.0.start;
    let page = isize::try_from(page_offset).map_err(|err| err.to_string())?;
    // Windows arm64 spills more registers before the read.
    let head = if ix.isa == crate::index::Isa::Aarch64 && ix.image.format == Format::Pe {
@@ -547,12 +640,15 @@ pub fn settings_title(ix: &Index<'_>, page_offset: usize) -> Found<SettingsTitle
       .into_iter()
       .flat_map(|slot| ix.loads_of(slot..slot + 1))
       .map(|(site, _)| site);
-   let headers = ix
+   let callers = ix
       .call_sites(name.start)
       .into_iter()
       .chain(through)
       .filter_map(|site| ix.function(site))
       .filter(|func| func.start != sidebar)
+      .collect::<Vec<_>>();
+   let headers = callers
+      .iter()
       .filter(|func| {
          func
             .head(head)
@@ -561,6 +657,11 @@ pub fn settings_title(ix: &Index<'_>, page_offset: usize) -> Found<SettingsTitle
       })
       .map(|func| func.start)
       .collect::<Vec<_>>();
+   if headers.is_empty()
+      && let Some(title) = title_helper(ix, &callers, name.start, translate)
+   {
+      return title;
+   }
    let header = ix.func(only(headers, "settings header")?)?;
    let call = header
       .steps()
@@ -590,6 +691,60 @@ pub fn settings_title(ix: &Index<'_>, page_offset: usize) -> Found<SettingsTitle
       header: header.start,
       call,
       state_arg,
+   })
+}
+
+/// The title of Linux 2.0.100825 on, where the header reads the page and
+/// hands it down two calls to a helper, `fn(out, page: u8)`, that names the
+/// page's parent and then the page.
+///
+/// The helper is the one caller whose last call of the page-name function
+/// passes on the page it was given. Only x86-64 takes this: it hooks the call
+/// alone, while arm64 hooks the header and reads the state from it, which the
+/// helper does not have. `None` when there is no such helper, so the caller
+/// reports its own miss.
+fn title_helper(
+   ix: &Index<'_>,
+   callers: &[Func<'_>],
+   name: usize,
+   translate: usize,
+) -> Option<Found<SettingsTitle>> {
+   // `page` comes after the return slot.
+   const PAGE_ARG: usize = 1;
+
+   if !matches!(ix.isa, crate::index::Isa::X86_64 { .. }) {
+      return None;
+   }
+   let page = ix.isa.arg(PAGE_ARG)?;
+   let mut found = callers
+      .iter()
+      .filter_map(|func| {
+         let mut last = None;
+         flow::follow(ix.isa, &func.steps(), page, |step, holds| {
+            if step.op == Op::Call(name) {
+               last = Some((step.at, holds(page)));
+            }
+         });
+         match last {
+            Some((call, true)) => Some((func.start, call)),
+            _ => None,
+         }
+      })
+      .collect::<Vec<_>>();
+   found.sort_unstable();
+   found.dedup();
+   Some(match found.as_slice() {
+      [(header, call)] => {
+         Ok(SettingsTitle {
+            name,
+            translate,
+            header: *header,
+            call: *call,
+            state_arg: PAGE_ARG,
+         })
+      },
+      [] => return None,
+      many => Err(format!("settings title helper matched {} times", many.len())),
    })
 }
 
