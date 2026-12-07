@@ -125,6 +125,7 @@ use crate::{
       },
       status_bar,
       tabs::ProfileTab,
+      which_key,
    },
 };
 
@@ -1651,6 +1652,7 @@ pub enum Mounted {
    FolderIcon(u64),
    StatusBar(u64),
    MessageCursor(u64),
+   WhichKey(u64),
 }
 
 impl Mounted {
@@ -1682,6 +1684,7 @@ impl Drop for Mounted {
             }
          },
          Self::StatusBar(id) => status_bar::unmount(id),
+         Self::WhichKey(id) => which_key::unmount(id),
       }
    }
 }
@@ -2000,6 +2003,7 @@ impl ui::HostNode for Guest {
       }
       pages::redraw(&tree);
       status_bar::redraw(&tree);
+      which_key::redraw(&tree);
       Ok(())
    }
 
@@ -2033,6 +2037,7 @@ impl ui::HostNode for Guest {
          lock(&old).children.retain(|known| !Arc::ptr_eq(known, &child));
          pages::redraw(&old);
          status_bar::redraw(&old);
+         which_key::redraw(&old);
       }
       lock(&child).parent = Arc::downgrade(&parent);
       let mut data = lock(&parent);
@@ -2043,6 +2048,7 @@ impl ui::HostNode for Guest {
       drop(data);
       pages::redraw(&parent);
       status_bar::redraw(&parent);
+      which_key::redraw(&parent);
    }
 
    fn remove(&mut self, node: Resource<Node>, child: Resource<Node>) {
@@ -2058,6 +2064,7 @@ impl ui::HostNode for Guest {
          lock(&child).parent = Weak::new();
          pages::redraw(&parent);
          status_bar::redraw(&parent);
+         which_key::redraw(&parent);
       }
    }
 
@@ -2108,6 +2115,13 @@ impl ui::Host for Guest {
             return self
                .table
                .push(Mounted::StatusBar(id))
+               .map_err(|_| ui::UiError::NotOnThisPlatform);
+         },
+         "which-key" => {
+            let id = which_key::mount(&self.plugin.name, &self.tree(&root)?)?;
+            return self
+               .table
+               .push(Mounted::WhichKey(id))
                .map_err(|_| ui::UiError::NotOnThisPlatform);
          },
          "settings-page" => return Err(ui::UiError::NotOnThisPlatform),

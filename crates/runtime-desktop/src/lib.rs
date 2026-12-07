@@ -70,6 +70,7 @@ mod sticker;
 mod stream;
 mod toolbar;
 mod user_panel;
+mod which_key;
 mod views;
 #[cfg(target_os = "linux")] mod wheel;
 
@@ -118,6 +119,7 @@ use phoenix_runtime::{
    WasmAction,
    WasmDecorator,
    WasmTab,
+   WhichKeySpec,
    discord::{
       Authorization,
       DiscordError,
@@ -812,6 +814,21 @@ impl Platform for Desktop {
 
    fn unmount_status_bar(&self, id: u64) {
       status_bar::remove(id);
+   }
+
+   fn show_which_key(&self, _plugin: &str, id: u64, keys: &WhichKeySpec) -> Result<(), UiRefusal> {
+      if !cfg!(target_os = "linux") {
+         return Err(UiRefusal::NotOnThisPlatform);
+      }
+      if which_key::show(id, keys) {
+         Ok(())
+      } else {
+         Err(UiRefusal::NotFoundInThisBuild)
+      }
+   }
+
+   fn unmount_which_key(&self, id: u64) {
+      which_key::remove(id);
    }
 
    fn set_folder_icon(&self, id: u64, folder: u64, url: &str) -> Result<(), UiRefusal> {
