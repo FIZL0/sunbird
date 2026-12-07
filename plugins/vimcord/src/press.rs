@@ -92,6 +92,10 @@ pub fn keys_page_closed() {
 /// Drops the keys held now and holds the ones `mode` takes. INSERT that cannot
 /// hold Escape would have no way back, so it falls back to NORMAL.
 fn hold(mode: Mode) {
+   // The box ? opened lists NORMAL's keys: INSERT takes it down.
+   if mode == Mode::Insert {
+      help::close();
+   }
    HELD.with_borrow_mut(Vec::clear);
    // Let go of Escape first, so the mode can hold it itself; the next
    // show_pending holds it again while a prefix waits.
@@ -157,9 +161,10 @@ pub fn insert_after_act() {
 /// the caller to run.
 pub fn press(key: Key) -> Option<Act> {
    let mode = MODE.get();
-   // Escape is held only while the keys page is open: it closes the page and
-   // goes no further.
-   if key == Key::Escape && mode == Mode::Normal && help::is_open() {
+   // Escape is held only while what ? opened (the which-key box with every
+   // binding, or the keys page) is open: it, or ? again, closes it and goes
+   // no further.
+   if matches!(key, Key::Escape | Key::Question) && mode == Mode::Normal && help::is_open() {
       help::close();
       PENDING.set(None);
       hold(mode);

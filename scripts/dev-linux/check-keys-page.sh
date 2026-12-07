@@ -33,12 +33,27 @@ check_keys_page_steps() {
       # The member list's timers or a new message can change it meanwhile.
       echo "   bottom right not as before Space (the member list may have ticked)"
    fi
-   check_main_changes "?: the vimcord keys page opens" -M shift -k slash -m shift || exit 1
-   # vimcord holds Escape while its page is open and closes the page itself:
-   # after the steps before these, Discord took a passed-on Escape for
-   # something else and left the page open (task B17).
-   check_main_changes "Escape closes the keys page" -k Escape || exit 1
-   # Again, so letting go of Escape and holding it once more both work.
-   check_main_changes "? again: the keys page opens" -M shift -k slash -m shift || exit 1
-   check_main_changes "Escape closes the keys page again" -k Escape || exit 1
+   # ? opens the which-key box with every binding, grouped by prefix in
+   # columns, at the bottom right. vimcord holds Escape while it is open and
+   # closes it itself: after the steps before these, Discord took a
+   # passed-on Escape for something else (task B17).
+   check_corner_changes "?: the which-key box with every binding shows" \
+      -M shift -k slash -m shift || exit 1
+   check_all_keys_box_shown "?" || exit 1
+   check_corner_changes "Escape hides the box ? opened" -k Escape || exit 1
+   # Again, so letting go of Escape and holding it once more both work, and
+   # ? a second time closes the box too.
+   check_corner_changes "? again: the box shows" -M shift -k slash -m shift || exit 1
+   check_all_keys_box_shown "? again" || exit 1
+   check_corner_changes "? once more hides the box" -M shift -k slash -m shift || exit 1
+}
+
+# Fails when vimcord fell back to the keys page for ?, which it does only
+# where the host refused the which-key box (it says so in the log).
+check_all_keys_box_shown() {
+   if grep -n 'no which-key box for ?' "$LOG" >/dev/null 2>&1; then
+      check_fail "'$1' opened the keys page: the host refused the which-key box"
+      return 1
+   fi
+   echo "   the which-key box, not the keys page"
 }
