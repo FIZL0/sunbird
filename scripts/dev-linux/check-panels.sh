@@ -69,14 +69,14 @@ check_ring_moves() {
 }
 
 # Return in the servers pane, which opens the ringed row. The ring may be on
-# a server folder (it is when the check starts in a server just below one, or
-# in a list of folders), and Return there leaves the title as it was: it
-# opens the folder, or seemingly does nothing (both were seen). So while the
-# title stays, 1 rings that row again, j moves the ring to the row after it
-# (the folder's first server when it opened) and Return opens that, for up to
-# eight rows. Once a server opens, 1 rings it, k the row before it, whose
-# Return opened nothing, and Return there again closes the folder it opened,
-# so Discord's list looks as before. Fails when no row changes the title.
+# a server folder (in a list of folders) or on the server already open (when
+# the check starts in a server just below a folder), and Return there leaves
+# the title as it was: it opens the folder, or seemingly does nothing (both
+# were seen). So while the title stays, 1 rings that row again, j moves the
+# ring to the row after it (the folder's first server when it opened) and
+# Return opens that, for up to eight rows. Once a server opens,
+# check_row_back presses Return on the row before it again, so Discord's list
+# and the open channel end as before. Fails when no row changes the title.
 check_server_opens() {
    # check_step sets what, so the step's own name is kept apart.
    server_what="$1"
@@ -84,7 +84,7 @@ check_server_opens() {
    check_step "$server_what" -k Return || return 1
    rows=0
    while [ "$before" = "$(check_title)" ] && [ "$rows" -lt 8 ]; do
-      echo "   title unchanged: the ringed row is a server folder"
+      echo "   title unchanged: the ringed row is a server folder or the open server"
       rows=$((rows + 1))
       check_step "1 j: the ring moves to the next row" -k 1 -k j || return 1
       check_step "Return: the ringed row opens" -k Return || return 1
@@ -95,20 +95,32 @@ check_server_opens() {
    fi
    echo "   title changed"
    if [ "$rows" -gt 0 ]; then
-      check_title_same "1 k Return: a folder Return opened closes again" -k 1 -k k -k Return || return 1
+      check_row_back "$before" || return 1
    fi
 }
 
-# For a key that must not open anything: fails when the window title changes.
-check_title_same() {
-   what="$1"
-   shift
-   before=$(check_title)
-   check_step "$what" "$@" || return 1
-   if [ "$before" = "$(check_title)" ]; then
-      echo "   title unchanged"
+# After check_server_opens walked past rows whose Return left the title: 1
+# rings the server it opened, k the row before it, and Return there again.
+# That row was a server folder, whose Return closes it again and leaves the
+# title, or the server the check started in (a check that starts in a server
+# just below a folder: 1 rings the open server, whose Return changes nothing),
+# whose Return opens it again and brings back the title the walk started
+# from. Then Space backtick goes back to the server the walk opened, so the
+# next step's Space backtick ends in the starting channel either way. Fails
+# when the title becomes any other.
+# Usage: check_row_back <the title before the walk>
+check_row_back() {
+   start_title="$1"
+   opened_title=$(check_title)
+   check_step "1 k Return: the row before the opened server, again" -k 1 -k k -k Return || return 1
+   now_title=$(check_title)
+   if [ "$now_title" = "$opened_title" ]; then
+      echo "   title unchanged: a server folder closed again"
+   elif [ "$now_title" = "$start_title" ]; then
+      echo "   title back to the start: the row was the server the check started in"
+      check_title_changes "Space backtick: back to the server the walk opened" -k space -k grave || return 1
    else
-      check_fail "'$what' changed the window title: it opened something"
+      check_fail "'1 k Return' opened a row that is neither a folder nor the starting server"
    fi
 }
 
