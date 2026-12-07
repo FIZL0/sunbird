@@ -47,6 +47,12 @@ pub struct MessageRow {
    /// The row's helper, which `func` falls back to when no render is found,
    /// builds the row's own 0x260-byte element in place instead.
    pub any_element: bool,
+   /// The row's helper, which takes the row like `func`, when `func` is the
+   /// render and not the helper itself. Linux 2.0.100825 draws chat rows
+   /// through a table of renderers that calls the helper without `func`, so
+   /// the runtime hooks it too to see each row drawn.
+   #[serde(default)]
+   pub helper:      Option<usize>,
 }
 
 /// The one caller of every helper formatting `message-content-{id}`. One
@@ -95,7 +101,7 @@ pub fn message_row(ix: &Index<'_>) -> Found<MessageRow> {
             .map_err(|_| err)
       });
    let (func, any_element) = match render {
-      Ok(func) => (func.start, true),
+      Ok(render) => (render.start, true),
       // Then only a table of renderers reaches the row's helper.
       Err(err) => {
          let helper = inlined
@@ -104,6 +110,9 @@ pub fn message_row(ix: &Index<'_>) -> Found<MessageRow> {
          (helper.start, false)
       },
    };
+   let helper = inlined
+      .filter(|helper| helper.start != func && takes_row(ix, helper, rc))
+      .map(|helper| helper.start);
    Ok(MessageRow {
       func,
       id,
@@ -111,6 +120,7 @@ pub fn message_row(ix: &Index<'_>) -> Found<MessageRow> {
       value,
       message_id: message.ok_or("no message-content helper takes the message")?,
       any_element,
+      helper,
    })
 }
 
