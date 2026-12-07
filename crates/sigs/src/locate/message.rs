@@ -16,6 +16,7 @@ use crate::{
    index::{
       Func,
       Index,
+      Isa,
       Native,
       Op,
       Reg,
@@ -236,6 +237,159 @@ pub struct MessageBody {
    pub message_id: usize,
    /// `&config.row_colors`, a block of `u32` colors.
    pub row_colors: usize,
+   /// How the config picks the row's highlighted look, where it was decoded
+   /// (x86 builds that draw the row's background in the body builder, like
+   /// Linux 2.0.100825).
+   #[serde(default)]
+   pub highlight:  Option<RowHighlight>,
+}
+
+/// The body builder's highlighted look of a row: a background, a hover
+/// background and a bar along its left edge, in colors of `row_colors`.
+///
+/// The builder asks a small function for the row's look from two config
+/// bytes and the message, then takes the look's three colors through a jump
+/// table:
+///
+/// ```text
+/// movzx esi, byte [config + kind]; movzx edx, byte [config + kind - 1]
+/// call look            ; or edx, esi; je ..; mov eax, esi; dec al; ret
+/// cmp al, 3; ja none; lea rcx, [table]; ..; jmp rax
+/// case 0: push 1Ch; pop rax; push 18h; pop rcx; push 10h; jmp tail
+/// tail:   pop rdx; lea rdi, [config + row_colors]
+///         mov edx, [rdi + rdx]; mov ecx, [rdi + rcx]; mov eax, [rdi + rax]
+/// ```
+///
+/// So `kind` set to 1 gives look 0, the highlighted one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct RowHighlight {
+   /// The config byte that, set to 1, picks the highlighted look.
+   pub kind:   usize,
+   /// Offsets into `row_colors` of the look's background, hover background
+   /// and bar, `u32` `0xRRGGBBAA` each, in the order the builder loads them.
+   pub colors: [usize; 3],
+}
+
+/// Decodes [`RowHighlight`] in the body builder `func`, whose config
+/// arrives in `config` and keeps its colors at `row_colors`.
+fn row_highlight(
+   ix: &Index<'_>,
+   func: &Func<'_>,
+   config: Reg,
+   row_colors: usize,
+) -> Option<RowHighlight> {
+   const HEAD: usize = 0x80;
+   const LOOK: usize = 0x40;
+   const TABLE: usize = 12;
+   const KIND: Range<isize> = 0x100..0x400;
+   /// Past the end of any row colors block seen (0x4c bytes on 2.0.100825).
+   const COLORS: usize = 0x80;
+   if !matches!(ix.isa, Isa::X86_64 { .. }) {
+      return None;
+   }
+   let look_arg = ix.isa.arg(1)?;
+   let steps = func.steps();
+   let head = &steps[..steps.len().min(HEAD)];
+   // The config byte loaded into the look's second argument just before the
+   // call to the small look function.
+   let mut kind = None;
+   let mut call = None;
+   let mut loaded = None;
+   flow::follow(ix.isa, head, config, |step, holds| {
+      if call.is_some() {
+         return;
+      }
+      match step.op {
+         Op::Load {
+            reg,
+            base,
+            offset,
+            size: 1,
+         } if reg == look_arg && holds(base) && KIND.contains(&offset) => loaded = Some(offset),
+         Op::Call(target)
+            if loaded.is_some() && ix.function(target).is_some_and(|look| look.size() <= LOOK) =>
+         {
+            kind = loaded;
+            call = Some(step.at);
+         },
+         _ if step.writes & (1 << look_arg) != 0 => loaded = None,
+         _ => {},
+      }
+   });
+   let (kind, call) = (usize::try_from(kind?).ok()?, call?);
+   let after = steps.iter().position(|step| step.at == call)? + 1;
+   let table = steps[after..steps.len().min(after + TABLE)]
+      .iter()
+      .find_map(|step| {
+         match step.op {
+            Op::Addr { target, .. } => Some(target),
+            _ => None,
+         }
+      })?;
+   let offset = isize::try_from(ix.image.read_u32(table)?.cast_signed()).ok()?;
+   let case = table.checked_add_signed(offset)?;
+   if !(func.start..func.end).contains(&case) {
+      return None;
+   }
+   let (tail, regs) = pushed_regs(ix, case, func.end)?;
+   // The tail takes the colors' address, then loads three of them indexed
+   // by the case's registers.
+   let at = steps.iter().position(|step| step.at == tail)?;
+   let window = &steps[at..steps.len().min(at + 8)];
+   let block = window.iter().find_map(|step| {
+      match step.op {
+         Op::Offset { reg, offset, .. } if usize::try_from(offset) == Ok(row_colors) => Some(reg),
+         _ => None,
+      }
+   })?;
+   let mut colors = window
+      .iter()
+      .filter_map(|step| {
+         match step.op {
+            Op::LoadIndexed {
+               base,
+               index,
+               scale: 1,
+               offset: 0,
+               size: 4,
+               ..
+            } if base == block => regs[usize::from(index)],
+            _ => None,
+         }
+      })
+      .map(usize::try_from);
+   let mut next = || colors.next()?.ok().filter(|&at| at % 4 == 0 && at < COLORS);
+   let colors = [next()?, next()?, next()?];
+   Some(RowHighlight { kind, colors })
+}
+
+/// Runs the `push imm8` / `pop reg` / `jmp short` moves of a jump table's
+/// case at `at`, where compilers set a case's small constants: returns where
+/// the first other instruction starts and the constants each register got.
+fn pushed_regs(ix: &Index<'_>, mut at: usize, end: usize) -> Option<(usize, [Option<u64>; 16])> {
+   const MOST: usize = 16;
+   let mut regs = [None; 16];
+   let mut stack = Vec::new();
+   for _ in 0..MOST {
+      match *ix.image.read(at, 3)? {
+         // Only small constants: a larger `imm8` is sign-extended.
+         [0x6a, imm @ 0..=0x7f, ..] => {
+            stack.push(u64::from(imm));
+            at += 2;
+         },
+         [pop @ 0x58..=0x5f, ..] => {
+            regs[usize::from(pop - 0x58)] = Some(stack.pop()?);
+            at += 1;
+         },
+         [0x41, pop @ 0x58..=0x5f, ..] => {
+            regs[usize::from(pop - 0x58) + 8] = Some(stack.pop()?);
+            at += 2;
+         },
+         [0xeb, rel, ..] => at = (at + 2).checked_add_signed(isize::from(rel.cast_signed()))?,
+         _ => return (at < end && stack.is_empty()).then_some((at, regs)),
+      }
+   }
+   None
 }
 
 /// The function `render_row` calls that loads the `message-edited-` template.
@@ -315,10 +469,12 @@ pub fn message_body(ix: &Index<'_>, render_row: usize) -> Found<MessageBody> {
          }
       },
    );
+   let row_colors = row_colors.ok_or("message body colors not found")?;
    Ok(MessageBody {
       func: func.start,
       message_id,
-      row_colors: row_colors.ok_or("message body colors not found")?,
+      row_colors,
+      highlight: row_highlight(ix, &func, config, row_colors),
    })
 }
 

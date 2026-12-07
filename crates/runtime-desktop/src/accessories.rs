@@ -165,6 +165,9 @@ static ROW_RC: AtomicUsize = AtomicUsize::new(0);
 static ROW_VALUE: AtomicUsize = AtomicUsize::new(0);
 static BODY_MSG_ID_OFFSET: AtomicUsize = AtomicUsize::new(0);
 static ROW_COLORS_OFFSET: AtomicUsize = AtomicUsize::new(0);
+/// How the body builder's config picks the row's highlighted look, where
+/// decoded: the message cursor's look on rows the render never wraps.
+static BODY_HIGHLIGHT: OnceLock<message::RowHighlight> = OnceLock::new();
 /// Whether the hooked render returns an `AnyElement` that rows may be wrapped
 /// in. Wrapping any other element corrupts it
 /// ([`phoenix_sigs::locate::message::MessageRow::any_element`]).
@@ -594,6 +597,7 @@ unsafe extern "C" fn row_helper_detour(
       // `offset` was decoded from the helper's own `message-content-{id}` read.
       let message_id = unsafe { row.cast::<u8>().add(offset).cast::<u64>().read_unaligned() };
       crate::message_cursor::note(message_id);
+      crate::message_cursor::table_drawn();
       // SAFETY: as in the render's detour, the row holds its message's `Arc`
       // at `ROW_RC`, the message `ROW_VALUE` into it, alive while it draws.
       unsafe { row_rendering(row, message_id) };
@@ -622,6 +626,9 @@ fn install_body_tint(
    let (body_fn, msg_id_off, colors_off) = (body.func, body.message_id, body.row_colors);
    BODY_MSG_ID_OFFSET.store(msg_id_off, Ordering::Release);
    ROW_COLORS_OFFSET.store(colors_off, Ordering::Release);
+   if let Some(highlight) = body.highlight {
+      let _ = BODY_HIGHLIGHT.set(highlight);
+   }
    if !crate::X86_CODE {
       #[cfg(arm64_desktop)]
       arm64::install_body_tint(image, body_fn);
@@ -644,7 +651,8 @@ fn install_body_tint(
    let _ = ORIG_BUILD_BODY.set(orig);
    log::info!(
       "desktop accessories: hooked message body tint @ {body_fn:#x} (msg_id +{msg_id_off:#x}, \
-       row_colors +{colors_off:#x})"
+       row_colors +{colors_off:#x}, highlight {:x?})",
+      body.highlight
    );
 }
 
@@ -661,7 +669,66 @@ unsafe extern "C" fn build_body_detour(
       return ptr::null_mut();
    };
    // SAFETY: these are the body builder's own arguments, forwarded verbatim.
-   unsafe { tinting_body(msg, config, || orig(msg, config, a2, a3, s0, s1, s2)) }
+   unsafe {
+      highlighting_body(msg, config, || {
+         tinting_body(msg, config, || orig(msg, config, a2, a3, s0, s1, s2))
+      })
+   }
+}
+
+/// Runs `build` with the row's highlighted look picked, in the message
+/// cursor's colors, when `msg` is the cursor's message on a row drawn
+/// without the render the cursor wraps ([`crate::message_cursor::highlights`]).
+///
+/// # Safety
+///
+/// `msg` and `config` are null or the live arguments `build` passes to the
+/// body builder.
+#[expect(clippy::cast_ptr_alignment, reason = "the slots use unaligned reads and writes")]
+unsafe fn highlighting_body<R>(
+   msg: *const c_void,
+   config: *mut c_void,
+   build: impl FnOnce() -> R,
+) -> R {
+   let Some(highlight) = BODY_HIGHLIGHT.get() else {
+      return build();
+   };
+   if msg.is_null()
+      || config.is_null()
+      || current_rendering_message_id() != 0
+      || !crate::message_cursor::highlights()
+   {
+      return build();
+   }
+   let offset = BODY_MSG_ID_OFFSET.load(Ordering::Relaxed);
+   // SAFETY: the caller's guarantee; `offset` was decoded from the builder's
+   // own `message_id` read.
+   let message_id = unsafe { ptr::read_unaligned(msg.cast::<u8>().add(offset).cast::<u64>()) };
+   let Some(colors) = crate::message_cursor::look_on(message_id) else {
+      return build();
+   };
+   let base = ROW_COLORS_OFFSET.load(Ordering::Relaxed);
+   // SAFETY: `config` lives on the caller's stack frame for the call. The
+   // locator decoded the look's byte and its three `u32` color slots from
+   // the builder's own reads; they are plain data, set for the call and put
+   // back after it, as `tinting_body` does with the text colors.
+   unsafe {
+      let config = config.cast::<u8>();
+      let kind = config.add(highlight.kind);
+      let saved_kind = kind.read();
+      let slots = highlight.colors.map(|at| config.add(base + at).cast::<u32>());
+      let saved = slots.map(|slot| slot.read_unaligned());
+      kind.write(1);
+      for (slot, rgba) in slots.iter().zip(colors) {
+         slot.write_unaligned(rgba);
+      }
+      let out = build();
+      for (slot, rgba) in slots.iter().zip(saved) {
+         slot.write_unaligned(rgba);
+      }
+      kind.write(saved_kind);
+      out
+   }
 }
 
 /// Runs `build` with the body text colors set to the tint of the message

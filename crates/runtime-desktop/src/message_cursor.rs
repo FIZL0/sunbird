@@ -221,6 +221,48 @@ pub fn remove(mount: u64) {
    }
 }
 
+/// Whether a chat row was drawn without `MessageRow::render`, by the row
+/// helper through the chat list (Linux 2.0.100825). Such a row is never
+/// wrapped by [`mark`], so the cursor is drawn there as the row's own
+/// highlighted look instead ([`highlights`]).
+static TABLE_DRAWN: AtomicBool = AtomicBool::new(false);
+
+/// Notes that a chat row was drawn without the render, from the row helper's
+/// detour.
+pub fn table_drawn() {
+   TABLE_DRAWN.store(true, Ordering::Relaxed);
+}
+
+/// Whether the cursor is drawn by the body builder's detour picking its
+/// row's highlighted look (the bar and wash Discord gives a message it
+/// jumps to), in the cursor's color: rows here are drawn without the render
+/// [`mark`] wraps.
+pub fn highlights() -> bool {
+   TABLE_DRAWN.load(Ordering::Relaxed)
+}
+
+/// The highlighted look's background, hover background and bar, each
+/// `0xRRGGBBAA`, when the cursor is on message `message`.
+pub fn look_on(message: u64) -> Option<[u32; 3]> {
+   if message == 0 {
+      return None;
+   }
+   color_on(message).map(look)
+}
+
+/// The cursor's look in `argb`: the wash behind the row, a little stronger
+/// under the pointer, and the bar in full.
+fn look(argb: u32) -> [u32; 3] {
+   let rgb = argb << 8;
+   let alpha = |share: f32| {
+      // A share of 0..=1 of the full alpha, so it fits a byte.
+      #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "0..=255")]
+      let byte = (share * 255.0).round() as u32;
+      rgb | byte
+   };
+   [alpha(WASH), alpha(WASH * 1.5), rgb | 0xff]
+}
+
 /// The cursor's color when it is on message `message`.
 fn color_on(message: u64) -> Option<u32> {
    CURSOR
@@ -354,6 +396,12 @@ mod tests {
       frame(&mut frames, start, 0, &[10, 20, 10, 30]);
       // The second frame, 10 and 30, has a new row beside a kept one.
       assert_eq!(frames.drawn(at(start, 10)), vec![10, 30]);
+   }
+
+   #[test]
+   fn the_look_washes_the_row_and_draws_the_bar_in_full() {
+      // vimcord's blue: a 14% wash (36 of 255), 21% under the pointer.
+      assert_eq!(look(0xFF_61_AF_EF), [0x61_AF_EF_24, 0x61_AF_EF_36, 0x61_AF_EF_FF]);
    }
 
    #[test]
