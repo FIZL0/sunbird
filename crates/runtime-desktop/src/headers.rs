@@ -550,13 +550,36 @@ unsafe extern "C" fn name_detour<const SITE: usize>(
       return node;
    };
    // SAFETY: forwards `child_node`'s own arguments.
-   let mut node = unsafe { (symbols.child_node)(node, child) };
+   let node = unsafe { (symbols.child_node)(node, child) };
    if !HEADERS.active() || node.is_null() || frame.is_null() {
       return node;
    }
    let Ok(drawn) = std::panic::catch_unwind(|| drawn(symbols, SITE, frame)) else {
       return node;
    };
+   append_drawn(symbols, node, drawn)
+}
+
+/// Adds what decorations drew to `node`, a node of Discord's name row:
+/// member rows drawn as node trees ([`crate::members`]) use it too. Without
+/// the header symbols `node` stays as it is.
+pub fn append_node_decorations(node: *mut c_void, drawn: Vec<RenderedAccessory>) -> *mut c_void {
+   SYMBOLS
+      .get()
+      .map_or(node, |symbols| append_drawn(symbols, node, drawn))
+}
+
+/// Whether [`append_node_decorations`] can draw: the header symbols are in.
+pub fn draws_nodes() -> bool {
+   SYMBOLS.get().is_some()
+}
+
+/// The decorations' icons after the name, or their text where they drew none.
+fn append_drawn(
+   symbols: &Symbols,
+   mut node: *mut c_void,
+   drawn: Vec<RenderedAccessory>,
+) -> *mut c_void {
    // The name keeps its own gap, so only text right after other text needs one.
    let mut after_text = false;
    for item in drawn {

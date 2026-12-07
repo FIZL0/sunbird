@@ -5,6 +5,9 @@
 //! In the member list's row renderer, the function formatting `member-{}-{}`
 //! found by [`rows::member_row`], the calls adding the member's name to its
 //! row are pointed at a detour that adds plugin decorations right after it.
+//! Rows drawn as Discord's node trees (2.0.100825 on) hand the user id to a
+//! name producer instead, and the decorations follow the node it returns as
+//! message headers draw theirs ([`crate::headers`]).
 
 use std::{
    ffi::c_void,
@@ -339,6 +342,10 @@ pub fn install(image: &Image<'static>, ix: &crate::located::LazyIndex<'_>) {
             },
          ..
       }) => install_name(image, &sites, frame, closure_slot, env),
+      Ok(MemberRow {
+         name: MemberName::Nodes { calls, sites, .. },
+         ..
+      }) => install_nodes(image, &calls, &sites),
       #[cfg(arm64_desktop)]
       Ok(MemberRow {
          env,
@@ -505,6 +512,112 @@ unsafe extern "C" fn name_child_detour(
    };
    decorate(row, user_id, 0.0);
    row
+}
+
+/// `name_node(user_id, &name, …) -> node`, the node tree rows' name producer,
+/// with all six argument registers forwarded.
+type NameNodeFn = unsafe extern "C" fn(u64, usize, usize, usize, usize, usize) -> *mut c_void;
+/// `child_node(node, child) -> node`, `Rc<Node>` handles in and out.
+type ChildNodeFn = unsafe extern "C" fn(*mut c_void, *mut c_void) -> *mut c_void;
+
+static ORIG_NAME_NODE: OnceLock<NameNodeFn> = OnceLock::new();
+static ORIG_NODE_CHILD: OnceLock<ChildNodeFn> = OnceLock::new();
+
+std::thread_local! {
+   /// The node the name producer last returned on this thread, and whose
+   /// name it holds, until a `child_node` call adds it.
+   static NAME_NODE: std::cell::Cell<(usize, u64)> = const { std::cell::Cell::new((0, 0)) };
+}
+
+/// Member rows drawn as Discord's node trees: points each row's name producer
+/// call at [`name_node_detour`], which notes the user id with the node, and
+/// the calls adding that node at [`node_child_detour`], which adds the
+/// decorations after it.
+fn install_nodes(image: &Image<'static>, calls: &[usize], sites: &[usize]) {
+   let originals = |at: &[usize]| {
+      let mut targets = at
+         .iter()
+         .filter_map(|&site| callee_at(image, site))
+         .collect::<Vec<_>>();
+      targets.sort_unstable();
+      targets.dedup();
+      (targets.len() == 1).then(|| targets[0])
+   };
+   let (Some(producer), Some(child)) = (originals(calls), originals(sites)) else {
+      log::warn!(
+         "desktop members: the member rows call more than one name producer or child_node, \
+          skipping"
+      );
+      return;
+   };
+   // SAFETY: both are the calls' own targets, with the signatures
+   // `member_row` decoded, stored before a call can reach a detour.
+   unsafe {
+      let _ = ORIG_NAME_NODE.set(std::mem::transmute::<usize, NameNodeFn>(producer));
+      let _ = ORIG_NODE_CHILD.set(std::mem::transmute::<usize, ChildNodeFn>(child));
+   }
+   for (&site, detour) in sites
+      .iter()
+      .map(|site| (site, node_child_detour as *const () as usize))
+      .chain(calls.iter().map(|site| (site, name_node_detour as *const () as usize)))
+   {
+      // SAFETY: runs from `prepare` before Discord threads execute; with no
+      // prefix the detour gets the call's own arguments.
+      match unsafe { image.hook_call(site, &[], detour) } {
+         Ok(_) => log::info!("desktop members: hooked the member name node @ {site:#x}"),
+         Err(err) => log::warn!("desktop members: member name node hook failed: {err}"),
+      }
+   }
+}
+
+unsafe extern "C" fn name_node_detour(
+   user_id: u64,
+   name: usize,
+   a2: usize,
+   a3: usize,
+   a4: usize,
+   a5: usize,
+) -> *mut c_void {
+   let Some(orig) = ORIG_NAME_NODE.get().copied() else {
+      return std::ptr::null_mut();
+   };
+   // SAFETY: forwards the producer's own arguments.
+   let node = unsafe { orig(user_id, name, a2, a3, a4, a5) };
+   NAME_NODE.set((node as usize, user_id));
+   node
+}
+
+unsafe extern "C" fn node_child_detour(node: *mut c_void, child: *mut c_void) -> *mut c_void {
+   let Some(orig) = ORIG_NODE_CHILD.get().copied() else {
+      return node;
+   };
+   // SAFETY: forwards `child_node`'s own arguments.
+   let row = unsafe { orig(node, child) };
+   let (name, user_id) = NAME_NODE.get();
+   if name == 0 || name != child as usize {
+      return row;
+   }
+   NAME_NODE.set((0, 0));
+   if row.is_null() || user_id < MIN_SNOWFLAKE || !MEMBERS.active() {
+      return row;
+   }
+   let Some(drawn) = MEMBERS.lookup(user_id) else {
+      return row;
+   };
+   if !crate::headers::draws_nodes() {
+      static WARNED: AtomicBool = AtomicBool::new(false);
+      if !WARNED.swap(true, Ordering::Relaxed) {
+         log::warn!(
+            "desktop members: the message header symbols are missing, so member rows draw \
+             nothing"
+         );
+      }
+      return row;
+   }
+   std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+      crate::headers::append_node_decorations(row, drawn)
+   }))
+   .unwrap_or(row)
 }
 
 /// Appends what the member decorations drew for `user_id` to `row`, `lead`
