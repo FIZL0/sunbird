@@ -252,9 +252,21 @@ pub fn message_body(ix: &Index<'_>, render_row: usize) -> Found<MessageBody> {
    let func = if loaders.iter().any(called) {
       loaders.filter(called).one("message body builder")?
    } else {
-      loaders
-         .filter(|func| func.callers().is_empty())
-         .one("message body builder")?
+      let starts = loaders.iter().map(|func| func.start).collect::<Vec<_>>();
+      let dispatched = |func: &Func<'_>| func.callers().is_empty();
+      // 2.0.100825 calls the builder from a wrapper of its own, and the
+      // builder calls a helper that also loads the template.
+      let outermost = |func: &Func<'_>| {
+         !func
+            .callers()
+            .iter()
+            .any(|caller| starts.contains(&caller.start))
+      };
+      if loaders.iter().filter(|func| dispatched(func)).count() == 1 {
+         loaders.filter(dispatched).one("message body builder")?
+      } else {
+         loaders.filter(outermost).one("message body builder")?
+      }
    };
    let flat = func.flat_steps();
    let head = &flat[..flat.len().min(HEAD)];
