@@ -295,7 +295,9 @@ Every other key reaches Discord as typed.
 - After Escape or `3`, Discord keeps its ring in the list until you type a letter (which goes to
   the message box) or click. Page Up, Page Down and the message cursor keys still act on the
   messages.
-- The members pane needs the member list shown (Space `m`); otherwise `4` moves no focus.
+- The members pane needs the member list shown (Space `m`); otherwise `4` moves no focus. vimcord
+  finds the member list by its place among Discord's F6 sections, so with another panel in its
+  place (a DM's profile panel) `4` may put the focus in that panel instead (not tried).
 - On the Friends page Discord drew no ring in the DM list, after `2` nor after `j`, so there is
   nothing to see there.
 - Return does what Discord's own Enter does on the ringed row: on a voice channel that would

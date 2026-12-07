@@ -172,22 +172,30 @@ pub fn focus_list(list: FocusList) -> Result<(), UiRefusal> {
       keyboard: false,
       jumps: 0,
    })?;
-   match wait_for(call) {
+   match wait_for(call, WAIT) {
       Some(Outcome::Focused) => Ok(()),
       Some(Outcome::NotShown) => Err(UiRefusal::Failed),
       None => {
-         log::info!("focus list: F6 did not reach the jump in {WAIT:?}");
+         // Stop its F6s: a later one must not steer the user's own F6 or
+         // take the queue from a newer call.
+         CALLS.fetch_add(1, Ordering::Relaxed);
+         log::info!("focus list: the focus did not reach the {list:?} list in {WAIT:?}");
          Err(UiRefusal::Failed)
       },
    }
 }
 
-/// What the jump did for `call`, waiting up to [`WAIT`].
-fn wait_for(call: u64) -> Option<Outcome> {
+/// Whether `call` is the newest call and has not given up waiting.
+fn current(call: u64) -> bool {
+   CALLS.load(Ordering::Relaxed) == call
+}
+
+/// What the jump did for `call`, waiting up to `wait`.
+fn wait_for(call: u64, wait: Duration) -> Option<Outcome> {
    let last = *SETTLED
       .wait_timeout_while(
          OUTCOME.lock().unwrap_or_else(PoisonError::into_inner),
-         WAIT,
+         wait,
          |outcome| !matches!(*outcome, Some((settled, _)) if settled == call),
       )
       .unwrap_or_else(PoisonError::into_inner)
@@ -213,6 +221,9 @@ fn queue_and_press(queued: Queued) -> Result<(), UiRefusal> {
 fn press_after(queued: Queued, delay: Duration) {
    std::thread::spawn(move || {
       std::thread::sleep(delay);
+      if !current(queued.call) {
+         return;
+      }
       let next = Queued {
          at: Instant::now(),
          ..queued
@@ -236,7 +247,8 @@ unsafe extern "C" fn jump_detour(forward: bool, window: usize, app: usize) -> bo
    let queued = take_queued(
       &mut QUEUED.lock().unwrap_or_else(PoisonError::into_inner),
       Instant::now(),
-   );
+   )
+   .filter(|queued| current(queued.call));
    let Some(queued) = queued else {
       // SAFETY: the jump's own arguments.
       return unsafe { (found.jump)(forward, window, app) };
@@ -329,13 +341,15 @@ const fn pick(list: FocusList, len: usize) -> Option<usize> {
    };
    // Favorites has no channel list section, only the title bar, the server
    // list and the account panel: a channel list needs the account panel after
-   // it, so the panel is not taken for one.
-   let least = match list {
-      FocusList::Servers => 2,
-      FocusList::Channels => 4,
-      FocusList::Members => MEMBERS + 1,
+   // it, so the panel is not taken for one. The member list is taken only in
+   // a window with exactly its six sections: a seventh (a thread beside the
+   // chat) would leave it unclear which is which.
+   let shown = match list {
+      FocusList::Servers => len >= 2,
+      FocusList::Channels => len >= 4,
+      FocusList::Members => len == MEMBERS + 1,
    };
-   if len >= least { Some(index) } else { None }
+   if shown { Some(index) } else { None }
 }
 
 /// Whether to jump forward (F6) rather than back (Shift+F6) from section
@@ -380,6 +394,8 @@ mod tests {
       // Favorites: the title bar, the servers and the account panel.
       assert_eq!(pick(FocusList::Channels, FAVORITES), None);
       assert_eq!(pick(FocusList::Servers, FAVORITES), Some(1));
+      // A seventh section beside them: which one the members are is unclear.
+      assert_eq!(pick(FocusList::Members, SERVER_WITH_MEMBERS + 1), None);
    }
 
    #[test]
@@ -426,11 +442,12 @@ mod tests {
 
    #[test]
    fn a_call_hears_only_its_own_outcome() {
+      let short = Duration::from_millis(100);
       settle(7, Outcome::NotShown);
-      assert_eq!(wait_for(7), Some(Outcome::NotShown));
+      assert_eq!(wait_for(7, short), Some(Outcome::NotShown));
       // An older call's outcome is not this call's: it waits, then hears none.
-      assert_eq!(wait_for(8), None);
-      let waiting = std::thread::spawn(|| wait_for(9));
+      assert_eq!(wait_for(8, short), None);
+      let waiting = std::thread::spawn(|| wait_for(9, WAIT));
       std::thread::sleep(Duration::from_millis(50));
       settle(9, Outcome::Focused);
       assert_eq!(waiting.join().ok().flatten(), Some(Outcome::Focused));
