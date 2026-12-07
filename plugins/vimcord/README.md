@@ -11,12 +11,13 @@ The plugin ships disabled and unlisted. Enable it in the plugin settings.
   and turns them into Discord's own shortcuts. It also holds every other printable key and
   drops it, so nothing typed in NORMAL reaches the message box. Escape is not held, so it
   still closes popups. Enter, Tab, the arrows and Ctrl or Alt chords still pass through,
-  except Ctrl+o and Ctrl+i, which NORMAL holds.
+  except Ctrl+o, Ctrl+i, Ctrl+e, Ctrl+y, Ctrl+d, Ctrl+u, Ctrl+f and Ctrl+b, which NORMAL holds.
+  The message cursor (below) shows only in NORMAL.
 - **INSERT**: only Escape is held, so you can type. After `i`, Escape only returns to
   NORMAL and is not sent to Discord, so the draft, a reply and your place in the messages
   stay. Discord's own Escape marks the channel read and jumps the messages to the newest one.
   After Space Space, `/` or Space `s` `s`, Escape is sent, so it closes the quick switcher or
-  search that vimcord opened.
+  search that vimcord opened. INSERT hides the message cursor; Escape brings it back.
 
 The plugin does not see where focus is, so press `i` before you type. If Escape cannot be
 held, INSERT falls back to NORMAL, so you are never locked out of the keyboard.
@@ -47,14 +48,20 @@ this Discord build, vimcord works without it and logs `no status bar`.
 | Keys | Sends to Discord | Does |
 | --- | --- | --- |
 | `i` | nothing | enters INSERT |
-| `j` | Page Down | scrolls the messages down a page |
-| `k` | Page Up | scrolls the messages up a page |
+| `j` | nothing | moves the message cursor one message down (newer) |
+| `k` | nothing | moves the message cursor one message up (older) |
 | `u` | Page Up | scrolls the messages up a page |
 | `d` | Page Down | scrolls the messages down a page |
 | `J` (Shift+j) | Alt+Down | next channel |
 | `K` (Shift+k) | Alt+Up | previous channel |
-| `g` `g` | Page Up, 10 times | scrolls 10 pages up, toward the oldest messages |
-| `G` (Shift+g) | Page Down, 10 times | scrolls 10 pages down, toward the newest message |
+| `g` `g` | nothing | scrolls to the top of the loaded messages, cursor on the oldest on screen |
+| `G` (Shift+g) | nothing | scrolls to the bottom, cursor on the newest message |
+| `Ctrl+e` | nothing | scrolls the list a line down |
+| `Ctrl+y` | nothing | scrolls the list a line up |
+| `Ctrl+d` | nothing | scrolls the list down half its height |
+| `Ctrl+u` | nothing | scrolls the list up half its height |
+| `Ctrl+f` | nothing | scrolls the list down a page |
+| `Ctrl+b` | nothing | scrolls the list up a page |
 | `g` `t` | Ctrl+Alt+Down | next server |
 | `g` `T` (`g` then Shift+t) | Ctrl+Alt+Up | previous server |
 | `Space` `Space` | Ctrl+K | opens the quick switcher and enters INSERT |
@@ -89,7 +96,9 @@ entry, so if `Space` `v` `d` opens something else, report it.
 Every other printable key is held and dropped too: letters, digits, the US punctuation keys
 (`-`, `=`, `[`, `]`, `;`, `'`, ``` ` ```, `\`, `,`, `.`, `/`), each plain and with Shift, and
 Shift+Space. Nothing typed in NORMAL reaches the message box. Escape, Enter, Tab, the arrows
-and Ctrl or Alt chords still pass through to Discord, except Ctrl+o and Ctrl+i, which are held.
+and Ctrl or Alt chords still pass through to Discord, except Ctrl+o, Ctrl+i, Ctrl+e, Ctrl+y,
+Ctrl+d, Ctrl+u, Ctrl+f and Ctrl+b, which are held. So Discord does not get those six chords in
+NORMAL; its Ctrl+F search is still `/`.
 
 A key that does not finish a pending `g` or `Space` clears it and does nothing else. `t` and
 `T` alone do nothing; Escape in NORMAL is not held. Any other printable key does nothing too.
@@ -98,16 +107,41 @@ The message box has focus by default, so NORMAL sends no key that acts on its te
 opens your last message to edit it, and Down, Home and End move the cursor; Ctrl+Home and
 Ctrl+End move it too. Page Up and Page Down are Phoenix's own "scroll chat up / down" (its
 keyboard shortcuts list names them `SCROLL_UP` and `SCROLL_DOWN`), which scroll the messages a
-page wherever focus is. Phoenix has no key for the top or bottom of the messages that leaves
-the message box alone, so `gg` and `G` page 10 times; press again to go further.
+page wherever focus is. Phoenix has no key that scrolls by a line or a half page, or that goes to
+the top or bottom of the messages and leaves the message box alone. So on Linux desktop vimcord
+scrolls the list itself, by a share of a page, and `j`, `k`, `gg`, `G` and the Ctrl keys send no
+key.
 
-`u` and `d` page like `k` and `j`, a page each. Phoenix has no half-page scroll, so there is
-no smaller step. Pages jump: vimcord holds Sunbird's `no-page-glide` tweak, so `j`, `k`, `u`,
-`d`, `gg` and `G` move the messages at once, as with Discord's Reduced Motion, without turning
-that account setting on. The tweak is Linux only; where the host refuses it, vimcord logs
-"pages glide on this build" and pages glide for about half a second. `d` also clashes with the
-planned `dd` (delete message) from task F4: F4 has to bind delete to another key, as `d` now
-pages down.
+**The message cursor.** `j` and `k` move a highlight over the messages on screen: a 3-pixel blue
+bar on the left edge of one message and a faint blue wash behind it. The text keeps its colours.
+`j` moves it one message down (newer), `k` one up (older). The first `j` or `k` only places it,
+on the newest message on screen. When the cursor is on the top or bottom row on screen, the list
+first scrolls a fifth of a page (a nudge) so that row shows whole; from the edge row, the next
+press nudges and then takes the next row. A message taller than the screen takes a few presses to
+pass. If the cursor was scrolled off screen (with the mouse, or by changing channel), the next
+`j` or `k` puts it on the on-screen row nearest to where it was.
+
+`gg` scrolls to the top of the loaded messages and puts the cursor on the oldest message on
+screen; Discord may then load older ones. `G` scrolls to the bottom and puts the cursor on the
+newest message.
+
+`Ctrl+e` and `Ctrl+y` scroll the list a line down and up, a twentieth of a Page Down step.
+`Ctrl+d` and `Ctrl+u` scroll half the list's height, and `Ctrl+f` and `Ctrl+b` a page, as far as
+Page Down and Page Up. The cursor stays on its message while that message is on screen; otherwise
+it comes to the nearest row on screen. The cursor shows in NORMAL only: INSERT hides it, and
+Escape brings it back.
+
+Where the host cannot draw the cursor or scroll by a share of a page (not Linux desktop, or
+Discord's page scroll is not found on that build), `j` and `k` fall back to Page Down and Page
+Up, and `gg` and `G` page 10 times toward the oldest or newest messages; press again to go
+further.
+
+`u` and `d` are unchanged: Page Up and Page Down, a page each. Pages jump: vimcord holds Sunbird's
+`no-page-glide` tweak, so `u`, `d`, `gg` and `G`, and the nudges of `j` and `k`, move the messages
+at once, as with Discord's Reduced Motion, without turning that account setting on. The tweak is
+Linux only; where the host refuses it, vimcord logs "pages glide on this build" and pages glide
+for about half a second. `d` also clashes with the planned `dd` (delete message) from task F4:
+F4 has to bind delete to another key, as `d` now pages down.
 
 ### INSERT
 

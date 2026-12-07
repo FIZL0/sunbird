@@ -115,6 +115,7 @@ unsafe extern "C" fn page_scroll_detour(
       Instant::now(),
    );
    let direction = share.map_or(direction, |share| direction * share);
+   crate::message_cursor::list_moved();
    let original = *ORIGINAL.get().expect("the detour only runs once ORIGINAL is set");
    // SAFETY: the page scroll's own arguments, `direction` scaled.
    unsafe { original(list, handle, animate, window, app, direction) }

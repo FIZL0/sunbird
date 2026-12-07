@@ -209,8 +209,10 @@ check_box_steps() {
    check_box_changes "i def: INSERT still types" -k i -k d -k e -k f || exit 1
    check_step "empty the message box again" -M ctrl -k a -m ctrl -k BackSpace -s 300 -k Escape || exit 1
    # Escape after i only comes back to NORMAL: Discord's own Escape would
-   # jump the scrolled-up message list back to the newest message.
-   check_step "k: scroll the messages up a page" -k k || exit 1
-   check_list_put "i Escape after k: the message list stays put" -k i -s 300 -k Escape || exit 1
-   check_step "j: back down a page" -k j || exit 1
+   # jump the scrolled-up message list back to the newest message. u scrolls
+   # a page; k only moves the message cursor, and a list left at the newest
+   # message moves when one arrives.
+   check_step "u: scroll the messages up a page" -k u || exit 1
+   check_list_put "i Escape after u: the message list stays put" -k i -s 300 -k Escape || exit 1
+   check_step "d: back down a page" -k d || exit 1
 }

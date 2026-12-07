@@ -79,6 +79,7 @@ impl Plugin for Vimcord {
          Ok(held) => PAGE_JUMP.set(Some(held)),
          Err(err) => write(Level::Info, &format!("pages glide on this build: {}", err.name())),
       }
+      cursor::start();
       press::start();
       status::show_status(press::mode());
       Ok(())

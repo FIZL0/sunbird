@@ -1,12 +1,18 @@
-//! The message cursor (`ui.show-message-cursor`) and the chat rows drawn in
-//! the last frame (`ui.drawn-messages`), both fed by the `MessageRow::render`
-//! detours in [`crate::accessories`].
+//! The message cursor (`ui.show-message-cursor`) and the chat rows on screen
+//! (`ui.drawn-messages`), both fed by the `MessageRow::render` detours in
+//! [`crate::accessories`].
 //!
-//! The list draws only the rows on screen, each once per frame, back to back.
-//! So a frame is a run of row renders with no gap longer than [`FRAME_GAP`]
-//! and no message twice, and the rows of the last whole run are the rows on
-//! screen. A Discord id grows with time, so sorting them by id puts them top
-//! to bottom.
+//! The list draws only the rows on screen. A frame draws its rows back to
+//! back, so a run of row renders with no gap longer than [`FRAME_GAP`] and no
+//! message twice is one frame's rows. Not every frame draws every row: GPUI
+//! keeps a row it drew before while the row is unchanged and in the same
+//! place, so a hover or an animated emoji draws its one row alone. All rows
+//! draw again when the list moves (a scroll, a new message, another channel)
+//! or the whole window is redrawn. So a run that only repeats rows on screen
+//! changes nothing, and a run with a row that was not on screen replaces them,
+//! as does the biggest run just after a page scroll or a whole redraw. A
+//! Discord id grows with time, so sorting the rows by id puts them top to
+//! bottom.
 
 use std::{
    sync::{
@@ -33,23 +39,35 @@ use crate::gpui::{
 /// 60 per second.
 const FRAME_GAP: Duration = Duration::from_millis(5);
 
+/// How long after a page scroll or a whole redraw the frames draw every row:
+/// a forced redraw waits up to 100 ms for the one before it.
+const WHOLE: Duration = Duration::from_millis(250);
+
 /// The share of the cursor's color in the wash behind its row.
 const WASH: f32 = 0.14;
 
-/// The row renders of the frame being drawn and of the last whole one.
+/// The rows of the frame being drawn and the rows on screen.
 #[derive(Debug, Default)]
 struct Frames {
-   drawing: Vec<u64>,
-   last:    Vec<u64>,
-   at:      Option<Instant>,
+   drawing:    Vec<u64>,
+   shown:      Vec<u64>,
+   /// When the last row was drawn.
+   at:         Option<Instant>,
+   /// From and until when each frame draws every row, after a page scroll or
+   /// a whole redraw.
+   whole:      Option<(Instant, Instant)>,
+   /// The most rows a frame drew since [`Self::whole`] was set.
+   whole_most: usize,
 }
 
 impl Frames {
    const fn new() -> Self {
       Self {
-         drawing: Vec::new(),
-         last:    Vec::new(),
-         at:      None,
+         drawing:    Vec::new(),
+         shown:      Vec::new(),
+         at:         None,
+         whole:      None,
+         whole_most: 0,
       }
    }
 
@@ -59,19 +77,57 @@ impl Frames {
          .at
          .is_some_and(|at| now.saturating_duration_since(at) > FRAME_GAP);
       if gap || self.drawing.contains(&id) {
-         self.last = std::mem::take(&mut self.drawing);
+         self.finish();
       }
       self.drawing.push(id);
       self.at = Some(now);
    }
 
-   /// The messages of the last whole frame at `now`, oldest first: the one
-   /// being drawn once its rows have stopped coming, else the one before.
-   fn drawn(&self, now: Instant) -> Vec<u64> {
-      let done = self
+   /// Notes that every row draws again from `now`: the list scrolled or the
+   /// whole window is being redrawn.
+   fn moved(&mut self, now: Instant) {
+      self.whole = Some((now, now + WHOLE));
+      self.whole_most = 0;
+   }
+
+   /// Ends the frame being drawn and takes its rows as the rows on screen
+   /// when they are all of them.
+   fn finish(&mut self) {
+      let rows = std::mem::take(&mut self.drawing);
+      let (Some(at), false) = (self.at, rows.is_empty()) else {
+         return;
+      };
+      let whole = self
+         .whole
+         .is_some_and(|(from, until)| (from..=until).contains(&at));
+      if whole {
+         // Every row draws now: the biggest frame is the whole list, and
+         // smaller ones a hover or an animation in it.
+         if rows.len() >= self.whole_most {
+            self.whole_most = rows.len();
+            self.shown = rows;
+         }
+         return;
+      }
+      let new = rows.iter().any(|id| !self.shown.contains(id));
+      let kept = rows.iter().any(|id| self.shown.contains(id));
+      // One row that was not on screen beside one that was may be a hover on
+      // a row the list drew whole before; two or more come from the list
+      // moving.
+      if new && (!kept || rows.len() >= 2) {
+         self.shown = rows;
+      }
+   }
+
+   /// The rows on screen at `now`, oldest first.
+   fn drawn(&mut self, now: Instant) -> Vec<u64> {
+      if self
          .at
-         .is_none_or(|at| now.saturating_duration_since(at) > FRAME_GAP);
-      let mut ids = if done { self.drawing.clone() } else { self.last.clone() };
+         .is_none_or(|at| now.saturating_duration_since(at) > FRAME_GAP)
+      {
+         self.finish();
+      }
+      let mut ids = self.shown.clone();
       ids.sort_unstable();
       ids.dedup();
       ids
@@ -110,12 +166,32 @@ pub fn note(id: u64) {
       .note(id, Instant::now());
 }
 
-/// The messages whose rows the last frame drew, oldest first.
+/// Notes that the list scrolled, so its next frame draws every row: from
+/// the page scroll's detour.
+pub fn list_moved() {
+   if wanted() {
+      FRAMES
+         .lock()
+         .unwrap_or_else(PoisonError::into_inner)
+         .moved(Instant::now());
+   }
+}
+
+/// Redraws the whole window, so its rows all draw again.
+fn redraw() {
+   FRAMES
+      .lock()
+      .unwrap_or_else(PoisonError::into_inner)
+      .moved(Instant::now());
+   crate::accessories::invalidate_discord_windows();
+}
+
+/// The messages whose rows are on screen, oldest first.
 pub fn drawn() -> Vec<u64> {
    if !WANTED.swap(true, Ordering::Relaxed) {
-      // Rows only start being noted now: draw them once so the next ask
-      // finds them.
-      crate::accessories::invalidate_discord_windows();
+      // Rows only start being noted now: draw them so the next ask finds
+      // them.
+      redraw();
    }
    FRAMES
       .lock()
@@ -132,7 +208,7 @@ pub fn show(mount: u64, message: u64, argb: u32) {
       message,
       argb,
    });
-   crate::accessories::invalidate_discord_windows();
+   redraw();
 }
 
 /// Takes the cursor down if mount `mount` is the one shown.
@@ -141,7 +217,7 @@ pub fn remove(mount: u64) {
    if cursor.is_some_and(|cursor| cursor.mount == mount) {
       *cursor = None;
       drop(cursor);
-      crate::accessories::invalidate_discord_windows();
+      redraw();
    }
 }
 
@@ -198,46 +274,90 @@ fn wrap(sret: *mut RawAnyElement, argb: u32) -> bool {
 mod tests {
    use super::*;
 
+   /// `ms` milliseconds after `start`.
    fn at(start: Instant, ms: u64) -> Instant {
-      start + Duration::from_micros(ms * 1000)
+      start + Duration::from_millis(ms)
+   }
+
+   /// Draws `rows` as one frame at `ms`.
+   fn frame(frames: &mut Frames, start: Instant, ms: u64, rows: &[u64]) {
+      for &id in rows {
+         frames.note(id, at(start, ms));
+      }
    }
 
    #[test]
-   fn a_frame_is_the_rows_drawn_back_to_back() {
+   fn the_first_frame_is_the_rows_on_screen_top_to_bottom() {
       let start = Instant::now();
       let mut frames = Frames::new();
-      for (n, id) in [30, 10, 20].into_iter().enumerate() {
-         frames.note(id, start + Duration::from_micros(n as u64 * 200));
-      }
+      frame(&mut frames, start, 0, &[30, 10, 20]);
       assert_eq!(frames.drawn(at(start, 20)), vec![10, 20, 30]);
    }
 
    #[test]
-   fn a_frame_still_drawing_answers_with_the_one_before() {
+   fn a_row_drawn_alone_leaves_the_rows_on_screen() {
       let start = Instant::now();
       let mut frames = Frames::new();
-      frames.note(10, start);
-      frames.note(20, start);
-      frames.note(30, at(start, 16));
-      let now = at(start, 16) + Duration::from_micros(500);
+      frame(&mut frames, start, 0, &[10, 20, 30]);
+      // An animated emoji in row 20, then a hover on row 30.
+      frame(&mut frames, start, 400, &[20]);
+      frame(&mut frames, start, 800, &[30]);
+      frame(&mut frames, start, 820, &[20, 30]);
+      assert_eq!(frames.drawn(at(start, 900)), vec![10, 20, 30]);
+   }
+
+   #[test]
+   fn rows_that_were_not_on_screen_replace_them() {
+      let start = Instant::now();
+      let mut frames = Frames::new();
+      frame(&mut frames, start, 0, &[10, 20, 30]);
+      // Scrolled down by the mouse: 10 left, 40 came.
+      frame(&mut frames, start, 400, &[20, 30, 40]);
+      assert_eq!(frames.drawn(at(start, 500)), vec![20, 30, 40]);
+      // Another channel.
+      frame(&mut frames, start, 900, &[7]);
+      assert_eq!(frames.drawn(at(start, 1000)), vec![7]);
+   }
+
+   #[test]
+   fn after_a_scroll_the_biggest_frame_is_the_rows_on_screen() {
+      let start = Instant::now();
+      let mut frames = Frames::new();
+      frame(&mut frames, start, 0, &[10, 20, 30, 40]);
+      // Scrolled so 10 left and nothing came, with an animated row drawn
+      // alone just before and just after the whole list.
+      frames.moved(at(start, 400));
+      frame(&mut frames, start, 410, &[30]);
+      frame(&mut frames, start, 430, &[20, 30, 40]);
+      frame(&mut frames, start, 450, &[30]);
+      assert_eq!(frames.drawn(at(start, 500)), vec![20, 30, 40]);
+      // Past the window a lone row changes nothing again.
+      frame(&mut frames, start, 900, &[40]);
+      assert_eq!(frames.drawn(at(start, 1000)), vec![20, 30, 40]);
+   }
+
+   #[test]
+   fn a_frame_still_drawing_is_not_taken_yet() {
+      let start = Instant::now();
+      let mut frames = Frames::new();
+      frame(&mut frames, start, 0, &[10, 20]);
+      frame(&mut frames, start, 400, &[20, 30]);
+      let now = at(start, 400) + Duration::from_micros(500);
       assert_eq!(frames.drawn(now), vec![10, 20]);
-      assert_eq!(frames.drawn(at(start, 30)), vec![30]);
+      assert_eq!(frames.drawn(at(start, 420)), vec![20, 30]);
    }
 
    #[test]
    fn a_row_drawn_twice_starts_the_next_frame() {
       let start = Instant::now();
       let mut frames = Frames::new();
-      frames.note(10, start);
-      frames.note(20, start);
-      frames.note(10, start);
-      frames.note(30, start);
-      assert_eq!(frames.last, vec![10, 20]);
+      frame(&mut frames, start, 0, &[10, 20, 10, 30]);
+      // The second frame, 10 and 30, has a new row beside a kept one.
       assert_eq!(frames.drawn(at(start, 10)), vec![10, 30]);
    }
 
    #[test]
    fn nothing_drawn_is_no_rows() {
-      assert!(Frames::new().drawn(Instant::now()).is_empty());
+      assert_eq!(Frames::new().drawn(Instant::now()), Vec::<u64>::new());
    }
 }

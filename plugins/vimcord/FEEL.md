@@ -6,7 +6,7 @@ Start with `scripts/dev-linux.sh vimcord` (add `release` for a release build). I
 
 `scripts/dev-linux.sh vimcord-check [profile]` runs the keys of this checklist in live Discord Phoenix with nobody at the keyboard. It starts a headless sway with its own Wayland display. Nothing shows on your desktop and nothing reads your keyboard. It refuses to start while Discord Phoenix is already running, and it never closes yours.
 
-It opens your most recent channel with Ctrl+K and Return. With the message box focused, it types `i` `abc` Escape into it, then sends `gg`, `G`, `k`, `j`, then `i` `x` Escape, so the box should read `abcx`. Then `g` alone (pending) and `j` (clears it), and it empties the box with `i` Ctrl+A Backspace Escape. Nothing is sent: it never presses Return there. After emptying the box again, it sends `k`, then `i` Escape, and fails if the screen changes (the message list must stay where it was), then `j`. Then it sends `j`, `k`, `gg` and `G`. Next it finds a channel long enough to page, opening the next channel with `J` if needed, sends `G`, then `u` and `d`, fails if either does not move the list or glides instead of jumping. Then it sends `J`, `K`, `gt`, `gT`, Space Space and Escape, types `i` + text + Escape into the quick switcher. The Escape after `i` stays with vimcord (Ctrl+K, not vimcord, opened the quick switcher), so it sends one Escape to empty the search and another to close it, and sends `k`, which must scroll. It also sends Ctrl+o and Ctrl+i after `gT` and checks that the window title changes for each. Then it sends `]u` and `[u` (it only says whether the title changed, since the account may have no unread channel), `Space i` (inbox), `Space p` (pins) and `?` (vimcord's keys page), each followed by Escape (the keys page is opened and closed twice), and checks that the screen changes left of the member list for each. It never sends mute, deafen, disconnect or mark-read. It fails on any `panicked` line in the log, or when Discord exits.
+It opens your most recent channel with Ctrl+K and Return. With the message box focused, it types `i` `abc` Escape into it, then sends `gg`, `G`, `k`, `j`, then `i` `x` Escape, so the box should read `abcx`. Then `g` alone (pending) and `j` (clears it), and it empties the box with `i` Ctrl+A Backspace Escape. Nothing is sent: it never presses Return there. After emptying the box again, it sends `k`, then `i` Escape, and fails if the screen changes (the message list must stay where it was), then `j`. Then it sends `j`, `k`, `gg`, then Ctrl-d and Ctrl-u (each must change the screen), and `G`. Next it finds a channel long enough to page, opening the next channel with `J` if needed, sends `G`, then `u` and `d`, fails if either does not move the list or glides instead of jumping. Then it sends `J`, `K`, `gt`, `gT`, Space Space and Escape, types `i` + text + Escape into the quick switcher. The Escape after `i` stays with vimcord (Ctrl+K, not vimcord, opened the quick switcher), so it sends one Escape to empty the search and another to close it, and sends `k`, which must scroll. It also sends Ctrl+o and Ctrl+i after `gT` and checks that the window title changes for each. Then it sends `]u` and `[u` (it only says whether the title changed, since the account may have no unread channel), `Space i` (inbox), `Space p` (pins) and `?` (vimcord's keys page), each followed by Escape (the keys page is opened and closed twice), and checks that the screen changes left of the member list for each. It never sends mute, deafen, disconnect or mark-read. It fails on any `panicked` line in the log, or when Discord exits.
 
 Where it can, it checks the effect. It reads the window title for `J`, `K`, `gt`, `gT`, Ctrl+o, Ctrl+i, `]u` and `[u`. It compares screenshots for `j`, `k`, `gg`, `G` and Space Space. A screenshot change is a weak sign: an animated avatar also changes the screen. The "box stays empty" check and the new screen checks compare only the area left of the member list (0,0 to 1010x780), because the member list's activity timers tick every second.
 
@@ -27,11 +27,16 @@ vimcord starts in NORMAL. `i` means you are about to type (INSERT), and Escape b
 ## Scrolling and lists (NORMAL)
 
 - [ ] Type some text into the message box (`i`, text, Escape) and leave the cursor at its end. The steps below must leave the text and the cursor as they are.
-- [ ] Press `j` a few times in a channel. The message list scrolls down a page each time.
-- [ ] Press `k` a few times. The message list scrolls up a page each time. Your last message never opens to edit.
-- [ ] Press `d` a few times, then `u`. The message list moves down, then up, a page each time, like `j` and `k`. Each page jumps at once, with no glide; `j`, `k`, `gg` and `G` jump too.
-- [ ] Press `G`. The message list scrolls 10 pages down, toward the newest message.
-- [ ] Press `g` then `g`. The message list scrolls 10 pages up, toward the oldest loaded messages.
+- [ ] Press `j` a few times in a channel. The message cursor moves one message down (newer) each time: a blue bar on the message's left edge and a faint blue wash behind it, with the text keeping its colours. The first `j` only places the cursor, on the newest message on screen.
+- [ ] Press `k` a few times. The cursor moves one message up (older) each time. Your last message never opens to edit.
+- [ ] Press `k` until the cursor is on the top row on screen. The list nudges up a fifth of a page so that row shows whole; the next `k` takes the next row up. Keep pressing `k` past a message taller than the screen: it takes a few presses to pass.
+- [ ] Scroll the list with the mouse so the cursor's message leaves the screen. Press `j`: the cursor jumps to the on-screen row nearest where it was.
+- [ ] Press `d` a few times, then `u`. The message list moves down, then up, a page each time. Each page jumps at once, with no glide; `gg`, `G` and the nudges of `j` and `k` jump too.
+- [ ] Press `Ctrl+e` a few times, then `Ctrl+y`. The list moves a line down, then back up, each time. The cursor stays on its message while that message is on screen.
+- [ ] Press `Ctrl+d`, then `Ctrl+u`. The list moves half its height down, then up. Press `Ctrl+f`, then `Ctrl+b`: a page down, then a page up.
+- [ ] Press `G`. The list scrolls to the bottom, and the cursor lands on the newest message.
+- [ ] Press `g` then `g`. The list scrolls to the top of the loaded messages, and the cursor lands on the oldest message on screen. Discord may then load older ones.
+- [ ] Press `i`: the message cursor disappears. Press Escape: it shows again on the same message.
 - [ ] Press `i` and type `x`. It lands at the end of your text, so `gg` and `G` did not move the cursor. Empty the box and press Escape.
 
 ## Channels and servers (NORMAL)
@@ -44,13 +49,13 @@ vimcord starts in NORMAL. `i` means you are about to type (INSERT), and Escape b
 ## Quick switcher (NORMAL)
 
 - [ ] Press Space twice quickly. The quick switcher opens and vimcord is in INSERT, so you can type a channel name.
-- [ ] Press Escape. The quick switcher closes and vimcord is back in NORMAL. Press `j`: the list scrolls, nothing is typed.
+- [ ] Press Escape. The quick switcher closes and vimcord is back in NORMAL. Press `j`: the cursor moves, nothing is typed.
 
 ## Typing with `i` (INSERT)
 
 - [ ] Click into the message box, press `i`, then type `jgtGJk`. The letters appear in the message box. No scroll, no channel or server change.
-- [ ] Press Escape. vimcord goes back to NORMAL and Discord does not get the Escape: the text stays in the box. Press `j`. It should scroll, not type.
-- [ ] Press `k` to scroll up a page, press `i`, then Escape. The message list stays where it was; it does not jump to the newest message. Press Escape again: now Discord gets it.
+- [ ] Press Escape. vimcord goes back to NORMAL and Discord does not get the Escape: the text stays in the box. Press `j`. The cursor should move, not type.
+- [ ] Press `k` a few times to move the cursor up, press `i`, then Escape. The message list and the cursor stay where they were; the list does not jump to the newest message. Press Escape again: now Discord gets it.
 - [ ] Delete the text you typed before you go on.
 
 ## Escape still closes popups (NORMAL)
@@ -60,13 +65,13 @@ vimcord starts in NORMAL. `i` means you are about to type (INSERT), and Escape b
 
 ## Typing without `i` (known gap)
 
-- [ ] Click into the message box without pressing `i`. Type `jk`. Expect nothing to appear, because vimcord holds `j` and `k`. Confirm that is what happens and note it.
+- [ ] Click into the message box without pressing `i`. Type `jk`. Expect nothing to appear, because vimcord holds `j` and `k`; the message cursor moves instead. Confirm that is what happens and note it.
 - [ ] In the same box, type `gt`. Expect nothing to appear and Discord to open the next server, since vimcord still reads the keys. Note how that feels.
 - [ ] Known gap: this stays until focus detection lands in a later change.
 
 ## Prefix cancel
 
-- [ ] Press `g` then `j`. Nothing scrolls. The `j` is dropped and the `g` is cleared. Press `j` on its own: it scrolls.
+- [ ] Press `g` then `j`. The cursor does not move. The `j` is dropped and the `g` is cleared. Press `j` on its own: the cursor moves.
 - [ ] Press Space then `g`. The quick switcher does not open.
 
 ## More keys (NORMAL)

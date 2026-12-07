@@ -92,6 +92,12 @@ pub fn at() -> Option<u64> {
    AT.get()
 }
 
+/// Asks for the rows on screen once, so the host notes them from now on and
+/// the first j finds them.
+pub fn start() {
+   let _ = drawn_messages();
+}
+
 /// Moves the cursor or scrolls for `step`'s cursor move.
 pub fn go(step: Move) {
    match step {

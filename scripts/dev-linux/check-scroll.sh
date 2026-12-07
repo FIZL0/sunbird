@@ -286,11 +286,13 @@ check_long_channel() {
    return 1
 }
 
-# Holding k must scroll on past the page one k press scrolls (task B12):
-# from the newest message, the list one k leaves is compared with the list
-# k held for 1.5 s leaves. Without key repeat both show the same page.
+# Holding k must go on past where one k press goes (task B12): from the
+# newest message, the list one k leaves is compared with the list k held for
+# 1.5 s leaves. One k moves the message cursor up one message, which may not
+# scroll; held, the cursor reaches the top row and the list scrolls up.
+# Without key repeat both show the same list.
 check_hold_k() {
-   echo "-- k held for 1.5 s scrolls past one page"
+   echo "-- k held for 1.5 s scrolls past where one k goes"
    check_step "G: to the newest message" -M shift -k g -m shift || return 1
    newest=$(check_list)
    check_step "k once" -k k || return 1
@@ -298,14 +300,12 @@ check_hold_k() {
    check_step "G: back to the newest message" -M shift -k g -m shift || return 1
    check_step "k held" -P k -s 1500 -p k || return 1
    held=$(check_list)
-   if [ "$one" = "$newest" ]; then
-      check_fail "one k did not scroll the messages"
-   elif [ "$held" = "$one" ]; then
-      check_fail "k held scrolled only as far as one k"
-   elif [ "$held" = "$newest" ]; then
+   if [ "$held" = "$newest" ]; then
       check_fail "k held did not scroll the messages"
+   elif [ "$held" = "$one" ]; then
+      check_fail "k held went only as far as one k"
    else
-      echo "   held k scrolled past one page"
+      echo "   held k scrolled past where one k goes"
    fi
 }
 
@@ -314,6 +314,9 @@ check_scroll_steps() {
    check_screen_changes "k" -k k -k k -k k || exit 1
    check_screen_changes "j" -k j -k j -k j || exit 1
    check_screen_changes "gg" -k g -k g || exit 1
+   # From the top, Ctrl-d scrolls half a page down and Ctrl-u back up.
+   check_screen_changes "Ctrl-d" -M ctrl -k d -m ctrl || exit 1
+   check_screen_changes "Ctrl-u" -M ctrl -k u -m ctrl || exit 1
    check_screen_changes "G" -M shift -k g -m shift || exit 1
    # From the newest message (G pages down past it), u pages up and d back
    # down: both must move the list.
