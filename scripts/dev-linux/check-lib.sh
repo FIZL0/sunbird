@@ -112,7 +112,8 @@ check_title_note() {
 }
 
 # The headless output's size, which check_bar's strip follows.
-CHECK_W=1280
+# VIMCORD_CHECK_W narrows the window, to see the status bar drop key hints.
+CHECK_W="${VIMCORD_CHECK_W:-1280}"
 CHECK_H=800
 
 # A checksum of the window's bottom 20 pixels, where vimcord's status bar lies.
