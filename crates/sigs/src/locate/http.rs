@@ -72,7 +72,9 @@ pub struct RequestLayout {
    /// The tag of an empty body, the first case `send` dispatches the tag to:
    /// 0 on 2.0.1, 2 once 2.0.100825 gave the enum a niche below it.
    pub empty_tag: u64,
-   /// The tag of a `Bytes` body, the second case.
+   /// The tag of a `Bytes` body, the second case. On 2.0.1 and 2.0.100825
+   /// both cases' code was compared by hand: the first moves no body, the
+   /// second copies the `Bytes` at `body + 8`.
    pub bytes_tag: u64,
    /// The URL `String`.
    pub url:       usize,
