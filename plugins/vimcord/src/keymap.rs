@@ -71,6 +71,22 @@ pub enum Key {
    /// The next pane, wrapping; Shift+Tab the previous one.
    Tab,
    ShiftTab,
+   /// `H`, `M` and `L`: the cursor to the top, middle or bottom row on
+   /// screen.
+   ShiftH,
+   ShiftM,
+   ShiftL,
+   /// `z`: waits for `z`, `t` or `b`, which scroll the cursor's message to
+   /// the middle, top or bottom.
+   Z,
+   /// Opens the message's first link, or the ringed row in a list pane.
+   O,
+   N,
+   /// Held for `z` `b`; alone it does nothing.
+   B,
+   /// The pane to the left or right, stopping at the ends.
+   CtrlH,
+   CtrlL,
    Escape,
    /// Return, held only in INSERT that came from the quick switcher or
    /// search, where it picks a result and comes back to NORMAL.
@@ -83,7 +99,7 @@ pub enum Key {
 
 impl Key {
    /// Every key, its tag being its index here.
-   pub const ALL: [Self; 49] = [
+   pub const ALL: [Self; 58] = [
       Self::I,
       Self::J,
       Self::K,
@@ -131,6 +147,15 @@ impl Key {
       Self::Four,
       Self::Tab,
       Self::ShiftTab,
+      Self::ShiftH,
+      Self::ShiftM,
+      Self::ShiftL,
+      Self::Z,
+      Self::O,
+      Self::N,
+      Self::B,
+      Self::CtrlH,
+      Self::CtrlL,
       Self::Escape,
       Self::Enter,
    ];
@@ -192,6 +217,8 @@ impl Key {
             | Self::CtrlF
             | Self::CtrlB
             | Self::CtrlK
+            | Self::CtrlH
+            | Self::CtrlL
       )
    }
 
@@ -260,6 +287,15 @@ impl Key {
          Self::Four => ("4", false),
          Self::Tab => ("Tab", false),
          Self::ShiftTab => ("Tab", true),
+         Self::ShiftH => ("H", true),
+         Self::ShiftM => ("M", true),
+         Self::ShiftL => ("L", true),
+         Self::Z => ("Z", false),
+         Self::O => ("O", false),
+         Self::N => ("N", false),
+         Self::B => ("B", false),
+         Self::CtrlH => ("H", false),
+         Self::CtrlL => ("L", false),
          Self::Escape => ("Escape", false),
          Self::Enter => ("Enter", false),
          // Many keys, held through [`unbound`]; no one shortcut.
@@ -328,6 +364,16 @@ impl Pane {
       Self::ALL[(self.at() + Self::ALL.len() - 1) % Self::ALL.len()]
    }
 
+   /// The pane Ctrl-h goes to: the one to its left, the first staying put.
+   pub fn left(self) -> Self {
+      Self::ALL[self.at().saturating_sub(1)]
+   }
+
+   /// The pane Ctrl-l goes to: the one to its right, the last staying put.
+   pub fn right(self) -> Self {
+      Self::ALL[(self.at() + 1).min(Self::ALL.len() - 1)]
+   }
+
    /// Whether it is a list (servers, channels, members), where Escape and
    /// Return go back to the messages pane.
    pub fn is_list(self) -> bool {
@@ -368,6 +414,8 @@ pub enum Prefix {
    SpaceS,
    /// `y`: copy something of the message under the cursor.
    Y,
+   /// `z`: scroll the cursor's message to a place on screen.
+   Z,
 }
 
 /// A key press vimcord sends to Discord.
@@ -439,6 +487,52 @@ pub enum Move {
    Oldest,
    /// Scrolls the list, down or up; the cursor stays on screen.
    Scroll { amount: Amount, down: bool },
+   /// To the top, middle or bottom row on screen (`H`, `M`, `L`).
+   Screen(Spot),
+   /// Scrolls the cursor's message to the top, middle or bottom of the
+   /// screen (`zt`, `zz`, `zb`); the cursor stays on it.
+   Align(Spot),
+}
+
+/// A place on screen, for `H`/`M`/`L` and `zt`/`zz`/`zb`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Spot {
+   Top,
+   Middle,
+   Bottom,
+}
+
+/// The row `H`, `M` or `L` takes among `rows` rows on screen: the first, the
+/// middle one (the upper of two) or the last.
+pub const fn screen_row(rows: usize, spot: Spot) -> usize {
+   let last = rows.saturating_sub(1);
+   match spot {
+      Spot::Top => 0,
+      Spot::Middle => last / 2,
+      Spot::Bottom => last,
+   }
+}
+
+/// How many of Page Down's steps `zt`, `zz` or `zb` scroll to bring row
+/// `row` of `rows` on screen to `spot`, down when positive. Phoenix tells
+/// the rows on screen but not where each is drawn, so it takes the rows to be
+/// of one height: a tall row (a picture) throws it off. Page Down's step is
+/// 0.9 of the list's height ([`Amount::pages`]).
+pub fn align_pages(row: usize, rows: usize, spot: Spot) -> f64 {
+   if rows == 0 {
+      return 0.0;
+   }
+   let rows = rows as f64;
+   let row = row as f64;
+   let share = match spot {
+      // The row's top to the list's top.
+      Spot::Top => row / rows,
+      // The row's middle to the list's middle.
+      Spot::Middle => (row + 0.5) / rows - 0.5,
+      // The row's bottom to the list's bottom.
+      Spot::Bottom => (row + 1.0) / rows - 1.0,
+   };
+   share / 0.9
 }
 
 /// What a key leaves behind: the mode, the prefix still pending, the presses
@@ -579,7 +673,8 @@ pub const JUMP_PAGES: usize = 10;
 /// Alt+Shift+Down/Up, `MENTION_CHANNEL_NEXT`/`_PREV` Ctrl+Alt+Shift+Down/Up,
 /// `NAVIGATE_BACK`/`_FORWARD` Alt+Left/Right, `MARK_SERVER_READ` Shift+Escape,
 /// `TOGGLE_INBOX` Ctrl+I, `TOGGLE_CHANNEL_PINS` Ctrl+P, `UPLOAD_FILE`
-/// Ctrl+Shift+U, `FOCUS_SEARCH` Ctrl+F, `TOGGLE_MUTE` Ctrl+Shift+M,
+/// Ctrl+Shift+U, `FOCUS_SEARCH` Ctrl+F (and Ctrl+Shift+F, which vimcord sends
+/// for search everywhere as ~/repos/vimcord does), `TOGGLE_MUTE` Ctrl+Shift+M,
 /// `TOGGLE_DEAFEN` Ctrl+Shift+D, `USER_SETTINGS` Ctrl+,,
 /// `TOGGLE_PREVIOUS_GUILD` Ctrl+Alt+Right, `TOGGLE_USERS` (the member list)
 /// Ctrl+U and `JUMP_TO_FIRST_UNREAD` Shift+PageUp. Disconnecting from voice
@@ -613,11 +708,13 @@ pub fn step_with(
 }
 
 /// As [`step_with`], in `pane`. `1` to `4`, Tab and Shift+Tab pick the pane,
-/// and picking a list pane (servers, channels, members) asks for Discord's
+/// as do Ctrl-h and Ctrl-l (the pane to the left or right, stopping at the
+/// ends), and picking a list pane (servers, channels, members) asks for Discord's
 /// keyboard focus in its list ([`Step::focus`]), which rings a row there. In
 /// a list pane `j`/`k` send Down and Up, which move the ring without opening
-/// anything, and Return sends Enter, which opens the ringed row and goes back
-/// to the messages pane. Escape goes back too, sending nothing; every other
+/// anything, and Return, `l` and `o` send Enter, which opens the ringed row
+/// and goes back to the messages pane. Escape goes back too, sending nothing;
+/// every other
 /// key does what it does in the messages pane, and stays in the pane until
 /// INSERT.
 pub fn step_in(
@@ -636,6 +733,8 @@ pub fn step_in(
          Key::Four => Some(Pane::Members),
          Key::Tab => Some(pane.next()),
          Key::ShiftTab => Some(pane.prev()),
+         Key::CtrlH => Some(pane.left()),
+         Key::CtrlL => Some(pane.right()),
          Key::Escape if pane.is_list() => Some(Pane::Messages),
          _ => None,
       };
@@ -651,7 +750,8 @@ pub fn step_in(
             Key::K => return Step::in_pane(pane, vec![plain("Up")]),
             // Discord gives the message box its focus once a channel opens,
             // so the ring keys would reach it: back to the messages pane.
-            Key::Enter => return Step::normal(vec![plain("Enter")]),
+            // `l` and `o` open the ringed row too, as in vimcord.
+            Key::Enter | Key::L | Key::O => return Step::normal(vec![plain("Enter")]),
             _ => {},
          }
       }
@@ -689,7 +789,7 @@ fn step_keys(mode: Mode, pending: Option<Prefix>, opened: bool, finder: bool, ke
       (Some(Prefix::Space), Key::Space | Key::F) => Step::finder(vec![ctrl("K")]),
       (Some(Prefix::Space), Key::M) => Step::normal(vec![ctrl("U")]),
       (Some(Prefix::Space), Key::R) => Step::normal(vec![press("Escape", false, true, false)]),
-      (Some(Prefix::Space), Key::I) => Step::normal(vec![ctrl("I")]),
+      (Some(Prefix::Space), Key::I | Key::N) => Step::normal(vec![ctrl("I")]),
       (Some(Prefix::Space), Key::P) => Step::normal(vec![ctrl("P")]),
       (Some(Prefix::Space), Key::A) => Step::normal(vec![press("U", true, true, false)]),
       (Some(Prefix::Space), Key::Comma) => Step::normal(vec![ctrl(",")]),
@@ -697,6 +797,10 @@ fn step_keys(mode: Mode, pending: Option<Prefix>, opened: bool, finder: bool, ke
       (Some(Prefix::Space), Key::S) => Step::wait(Prefix::SpaceS),
       (Some(Prefix::Space), Key::V) => Step::wait(Prefix::SpaceV),
       (Some(Prefix::SpaceS), Key::S) => Step::finder(vec![ctrl("F")]),
+      (Some(Prefix::SpaceS), Key::G) => Step::finder(vec![press("F", true, true, false)]),
+      (Some(Prefix::Z), Key::Z) => Step::moving(Move::Align(Spot::Middle)),
+      (Some(Prefix::Z), Key::T) => Step::moving(Move::Align(Spot::Top)),
+      (Some(Prefix::Z), Key::B) => Step::moving(Move::Align(Spot::Bottom)),
       (Some(Prefix::SpaceV), Key::M) => Step::normal(vec![press("M", true, true, false)]),
       (Some(Prefix::SpaceV), Key::D) => Step::normal(vec![press("D", true, true, false)]),
       (Some(Prefix::Next), Key::U) => Step::normal(vec![press("Down", false, true, true)]),
@@ -704,7 +808,14 @@ fn step_keys(mode: Mode, pending: Option<Prefix>, opened: bool, finder: bool, ke
       (Some(Prefix::Next), Key::M) => Step::normal(vec![press("Down", true, true, true)]),
       (Some(Prefix::Prev), Key::M) => Step::normal(vec![press("Up", true, true, true)]),
       (Some(_), _) => Step::normal(Vec::new()),
-      (None, Key::I) => Step::insert(Vec::new()),
+      // `a` types as `i` does: Phoenix's message box has no place after the
+      // cursor to append at.
+      (None, Key::I | Key::A) => Step::insert(Vec::new()),
+      (None, Key::ShiftH) => Step::moving(Move::Screen(Spot::Top)),
+      (None, Key::ShiftM) => Step::moving(Move::Screen(Spot::Middle)),
+      (None, Key::ShiftL) => Step::moving(Move::Screen(Spot::Bottom)),
+      (None, Key::Z) => Step::wait(Prefix::Z),
+      (None, Key::O) => Step::acting(Act::OpenLink),
       (None, Key::BracketRight) => Step::wait(Prefix::Next),
       (None, Key::BracketLeft) => Step::wait(Prefix::Prev),
       (None, Key::CtrlO) => Step::normal(vec![alt("Left")]),
@@ -744,10 +855,13 @@ fn step_keys(mode: Mode, pending: Option<Prefix>, opened: bool, finder: bool, ke
          Key::T
          | Key::ShiftT
          | Key::M
-         | Key::A
          | Key::S
          | Key::V
          | Key::L
+         | Key::N
+         | Key::B
+         | Key::CtrlH
+         | Key::CtrlL
          | Key::Comma
          | Key::Backtick
          | Key::Escape
@@ -767,8 +881,14 @@ fn step_keys(mode: Mode, pending: Option<Prefix>, opened: bool, finder: bool, ke
 /// what it does.
 pub const BINDINGS: &[(&str, &str)] = &[
    ("i", "type (INSERT); Escape comes back"),
+   ("a", "type (INSERT) as i does"),
    ("j / k", "cursor down / up a message"),
    ("G / g g", "newest / oldest message"),
+   ("H", "cursor to the top message on screen"),
+   ("M", "cursor to the middle message on screen"),
+   ("L", "cursor to the bottom message on screen"),
+   ("z z", "scroll the cursor's message to the middle"),
+   ("z t / z b", "scroll the cursor's message to the top / bottom"),
    ("Ctrl-e / Ctrl-y", "scroll down / up a line"),
    ("Ctrl-d / Ctrl-u", "scroll down / up half a page"),
    ("Ctrl-f / Ctrl-b", "scroll down / up a page"),
@@ -782,6 +902,7 @@ pub const BINDINGS: &[(&str, &str)] = &[
    ("+", "react"),
    ("p", "pin or unpin the message"),
    ("f", "forward the message to a DM"),
+   ("o", "open the message's first link (in a list pane: the ringed row)"),
    ("U", "mark unread from the message"),
    ("g d", "go to the message it replies to"),
    ("g i", "first unread message"),
@@ -794,11 +915,16 @@ pub const BINDINGS: &[(&str, &str)] = &[
    ("3", "messages pane (Escape or Return also)"),
    ("4", "members pane (j / k do nothing yet)"),
    ("Tab / Shift-Tab", "next / previous pane"),
+   ("Ctrl-h / Ctrl-l", "pane to the left / right"),
+   ("l", "open the ringed row (in a list pane)"),
+   ("Escape", "back out: keys typed, list pane, reply, then mark the channel read"),
    ("Ctrl-i / Ctrl-o", "forward / back"),
    ("Space Space or Ctrl-k", "quick switcher (then type)"),
    ("Space f", "quick switcher (then type)"),
    ("/ or Space s s", "search (then type)"),
+   ("Space s g", "search everywhere (then type)"),
    ("Space i", "inbox"),
+   ("Space n", "inbox"),
    ("Space p", "pins"),
    ("Space m", "show / hide members"),
    ("Space a", "attach a file"),
@@ -852,6 +978,7 @@ pub const fn pending_label(pending: Option<Prefix>) -> Option<&'static str> {
       Some(Prefix::SpaceV) => Some("Space v"),
       Some(Prefix::SpaceS) => Some("Space s"),
       Some(Prefix::Y) => Some("y"),
+      Some(Prefix::Z) => Some("z"),
    }
 }
 
@@ -1038,9 +1165,10 @@ mod tests {
       }
       assert!(Amount::Line.pages() < Amount::Half.pages());
       assert!(Amount::Half.pages() < Amount::Page.pages());
-      // Held with Ctrl, so plain b stays held and does nothing; plain e, y
-      // and f are message keys.
-      assert!(unbound(Mode::Normal).contains(&("B", false)));
+      // Held with Ctrl, so plain b is held for z b and alone does nothing;
+      // plain e, y and f are message keys.
+      assert!(Key::held(Mode::Normal).contains(&Key::B));
+      assert_eq!(run(&[Key::B]), Step::normal(Vec::new()));
       for key in [Key::E, Key::Y, Key::F] {
          assert!(!key.ctrl(), "{key:?}");
       }
@@ -1151,9 +1279,10 @@ mod tests {
       assert!(!Key::I.ctrl());
       assert_eq!(Key::CtrlO.shortcut(), ("O", false));
       assert_eq!(Key::CtrlI.shortcut(), ("I", false));
-      // Held with Ctrl, so plain o and i stay held as before.
-      assert!(unbound(Mode::Normal).contains(&("O", false)));
+      // Held with Ctrl, so plain o and i are keys of their own.
+      assert!(!unbound(Mode::Normal).contains(&("O", false)));
       assert!(!unbound(Mode::Normal).contains(&("I", false)));
+      assert_eq!(run(&[Key::O]).act, Some(Act::OpenLink));
       // INSERT holds neither.
       assert!(!Key::held(Mode::Insert).contains(&Key::CtrlO));
    }
@@ -1237,10 +1366,11 @@ mod tests {
    fn new_keys_alone_do_nothing() {
       for key in [
          Key::M,
-         Key::A,
          Key::S,
          Key::V,
          Key::L,
+         Key::N,
+         Key::B,
          Key::Comma,
          Key::Backtick,
       ] {
@@ -1535,7 +1665,7 @@ mod tests {
             assert!(held.contains(&(name, shift)), "{name:?} shift {shift} not held");
          }
       }
-      for key in ["Z", "5", "6", "0", ";", "O"] {
+      for key in ["Q", "5", "6", "0", ";", "W"] {
          assert!(unbound.contains(&(key, false)), "{key:?}");
       }
       assert!(!unbound.contains(&("X", false)));
@@ -1560,6 +1690,191 @@ mod tests {
    #[test]
    fn insert_holds_no_unbound_key() {
       assert!(unbound(Mode::Insert).is_empty());
+   }
+
+   /// Asserts `key` is held in NORMAL as `shortcut`, not in INSERT, and not
+   /// among the keys that do nothing.
+   fn held_as(key: Key, shortcut: (&str, bool), ctrl: bool) {
+      assert_eq!(key.shortcut(), shortcut, "{key:?}");
+      assert_eq!(key.ctrl(), ctrl, "{key:?}");
+      assert!(Key::held(Mode::Normal).contains(&key), "{key:?}");
+      assert!(!Key::held(Mode::Insert).contains(&key), "{key:?}");
+      if !ctrl {
+         assert!(!unbound(Mode::Normal).contains(&shortcut), "{key:?}");
+      }
+   }
+
+   #[test]
+   fn big_h_m_l_put_the_cursor_on_the_top_middle_and_bottom_row() {
+      for (key, spot, shortcut) in [
+         (Key::ShiftH, Spot::Top, ("H", true)),
+         (Key::ShiftM, Spot::Middle, ("M", true)),
+         (Key::ShiftL, Spot::Bottom, ("L", true)),
+      ] {
+         assert_eq!(run(&[key]), Step::moving(Move::Screen(spot)), "{key:?}");
+         held_as(key, shortcut, false);
+         // A prefix eats them, and INSERT types them.
+         assert_eq!(run(&[Key::G, key]), Step::normal(Vec::new()), "{key:?}");
+         assert_eq!(run(&[Key::I, key]).cursor, None, "{key:?}");
+      }
+      // Plain m and l are still what they were.
+      assert_eq!(run(&[Key::M]), Step::normal(Vec::new()));
+      assert_eq!(run(&[Key::Y, Key::L]).act, Some(Act::CopyLink));
+      assert_eq!(screen_row(7, Spot::Top), 0);
+      assert_eq!(screen_row(7, Spot::Middle), 3);
+      assert_eq!(screen_row(6, Spot::Middle), 2);
+      assert_eq!(screen_row(7, Spot::Bottom), 6);
+      assert_eq!(screen_row(1, Spot::Middle), 0);
+      assert_eq!(screen_row(0, Spot::Bottom), 0);
+   }
+
+   #[test]
+   fn z_waits_and_zz_zt_zb_align_the_cursors_message() {
+      assert_eq!(run(&[Key::Z]), Step::wait(Prefix::Z));
+      assert_eq!(pending_label(Some(Prefix::Z)), Some("z"));
+      assert_eq!(run(&[Key::Z, Key::Z]), Step::moving(Move::Align(Spot::Middle)));
+      assert_eq!(run(&[Key::Z, Key::T]), Step::moving(Move::Align(Spot::Top)));
+      assert_eq!(run(&[Key::Z, Key::B]), Step::moving(Move::Align(Spot::Bottom)));
+      assert_eq!(run(&[Key::Z, Key::J]), Step::normal(Vec::new()));
+      held_as(Key::Z, ("Z", false), false);
+      held_as(Key::B, ("B", false), false);
+      // t and b alone still do nothing.
+      assert_eq!(run(&[Key::T]), Step::normal(Vec::new()));
+      assert_eq!(run(&[Key::B]), Step::normal(Vec::new()));
+      // With 10 rows on screen, the list is 1/0.9 pages tall, a row 1/9 of
+      // a page: row 0 is at the top already, row 9 at the bottom.
+      let close = |a: f64, b: f64| (a - b).abs() < 1e-9;
+      assert!(close(align_pages(0, 10, Spot::Top), 0.0));
+      assert!(close(align_pages(9, 10, Spot::Bottom), 0.0));
+      assert!(close(align_pages(5, 10, Spot::Top), 0.5 / 0.9));
+      assert!(close(align_pages(2, 10, Spot::Middle), -0.25 / 0.9));
+      assert!(close(align_pages(0, 10, Spot::Bottom), -0.9 / 0.9));
+      assert!(align_pages(8, 10, Spot::Middle) > 0.0);
+      assert!(close(align_pages(0, 0, Spot::Middle), 0.0));
+   }
+
+   #[test]
+   fn a_enters_insert_as_i_does() {
+      assert_eq!(run(&[Key::A]), run(&[Key::I]));
+      assert_eq!(run(&[Key::A, Key::Escape]), Step::normal(Vec::new()));
+      // From a list pane too, back in the messages pane.
+      assert_eq!(run(&[Key::Two, Key::A]).mode, Mode::Insert);
+      assert_eq!(run(&[Key::Two, Key::A]).pane, Pane::Messages);
+      // Space a still attaches a file.
+      assert_eq!(run(&[Key::Space, Key::A]), Step::normal(vec![press("U", true, true, false)]));
+   }
+
+   #[test]
+   fn o_opens_the_messages_first_link() {
+      assert_eq!(run(&[Key::O]), Step::acting(Act::OpenLink));
+      held_as(Key::O, ("O", false), false);
+      assert_eq!(run(&[Key::G, Key::O]), Step::normal(Vec::new()));
+      assert_eq!(run(&[Key::I, Key::O]).act, None);
+      // Ctrl-o still goes back.
+      assert_eq!(run(&[Key::CtrlO]), Step::normal(vec![alt("Left")]));
+   }
+
+   #[test]
+   fn ctrl_h_and_ctrl_l_go_to_the_pane_left_or_right_and_stop_at_the_ends() {
+      assert_eq!(run(&[Key::CtrlH]), Step {
+         focus: true,
+         ..Step::in_pane(Pane::Channels, Vec::new())
+      });
+      assert_eq!(run(&[Key::CtrlH, Key::CtrlH]).pane, Pane::Servers);
+      assert_eq!(run(&[Key::CtrlH, Key::CtrlH, Key::CtrlH]).pane, Pane::Servers);
+      assert_eq!(run(&[Key::CtrlL]).pane, Pane::Members);
+      assert!(run(&[Key::CtrlL]).focus);
+      assert_eq!(run(&[Key::CtrlL, Key::CtrlL]).pane, Pane::Members);
+      assert_eq!(run(&[Key::One, Key::CtrlL]).pane, Pane::Channels);
+      assert_eq!(run(&[Key::Two, Key::CtrlL]), Step::normal(Vec::new()));
+      for pane in Pane::ALL {
+         assert!(pane.left().at() <= pane.at() && pane.right().at() >= pane.at());
+      }
+      held_as(Key::CtrlH, ("H", false), true);
+      held_as(Key::CtrlL, ("L", false), true);
+      // A prefix eats them.
+      assert_eq!(run(&[Key::G, Key::CtrlH]), Step::normal(Vec::new()));
+   }
+
+   #[test]
+   fn l_and_o_in_a_list_pane_open_the_ringed_row() {
+      for pane_key in [Key::One, Key::Two, Key::Four] {
+         for key in [Key::L, Key::O] {
+            assert_eq!(run(&[pane_key, key]), Step::normal(vec![plain("Enter")]), "{key:?}");
+            assert!(run(&[pane_key, key]).sends.iter().all(list_key), "{key:?}");
+            assert_eq!(run(&[pane_key, key]).act, None, "{key:?}");
+         }
+      }
+      // In the messages pane l does nothing and o opens the message's link.
+      assert_eq!(run(&[Key::L]), Step::normal(Vec::new()));
+      assert_eq!(run(&[Key::Two, Key::Three, Key::O]).act, Some(Act::OpenLink));
+   }
+
+   #[test]
+   fn space_n_opens_the_inbox_as_space_i_does() {
+      assert_eq!(run(&[Key::Space, Key::N]), Step::normal(vec![ctrl("I")]));
+      assert_eq!(run(&[Key::Space, Key::N]), run(&[Key::Space, Key::I]));
+      held_as(Key::N, ("N", false), false);
+      assert_eq!(run(&[Key::N]), Step::normal(Vec::new()));
+   }
+
+   #[test]
+   fn space_s_g_searches_everywhere_in_insert() {
+      // FOCUS_SEARCH's second key in Phoenix's list, Ctrl+Shift+F.
+      assert_eq!(
+         run(&[Key::Space, Key::S, Key::G]),
+         Step::finder(vec![press("F", true, true, false)])
+      );
+      let step = run(&[Key::Space, Key::S, Key::G]);
+      assert!(step.opened && step.finder);
+      assert_eq!(
+         run(&[Key::Space, Key::S, Key::G, Key::Escape]),
+         Step::normal(vec![plain("Escape")])
+      );
+      assert_eq!(
+         run(&[Key::Space, Key::S, Key::G, Key::Enter]),
+         Step::normal(vec![plain("Enter")])
+      );
+      // g alone still waits for its own next key.
+      assert_eq!(run(&[Key::G]), Step::wait(Prefix::G));
+   }
+
+   #[test]
+   fn escape_in_normal_backs_out_one_thing_at_a_time() {
+      // Keys typed so far: the prefix goes, nothing is sent (press.rs holds
+      // Escape while one waits).
+      for prefix in [&[Key::G][..], &[Key::Space], &[Key::Space, Key::S], &[Key::Z], &[Key::Y]] {
+         let mut keys = prefix.to_vec();
+         keys.push(Key::Escape);
+         assert_eq!(run(&keys), Step::normal(Vec::new()), "{prefix:?}");
+      }
+      // In a list pane, waiting keys go first, then the pane.
+      assert_eq!(run(&[Key::Two, Key::G, Key::Escape]).pane, Pane::Channels);
+      assert_eq!(run(&[Key::Two, Key::G, Key::Escape, Key::Escape]), Step::normal(Vec::new()));
+      // Then, in the messages pane, Escape is not held: it reaches Discord,
+      // whose Escape drops a pending reply, else marks the channel read.
+      assert!(!Key::held_in(Mode::Normal, Pane::Messages, false, false).contains(&Key::Escape));
+      assert!(BINDINGS.iter().any(|(keys, _)| *keys == "Escape"));
+   }
+
+   #[test]
+   fn every_new_key_is_on_the_keys_page() {
+      for keys in [
+         "a",
+         "H",
+         "M",
+         "L",
+         "z z",
+         "z t / z b",
+         "o",
+         "Ctrl-h / Ctrl-l",
+         "l",
+         "Space n",
+         "Space s g",
+         "Escape",
+      ] {
+         assert!(BINDINGS.iter().any(|(bound, _)| *bound == keys), "{keys:?}");
+      }
    }
 
    #[test]

@@ -28,6 +28,38 @@ pub enum Act {
    MarkUnread,
    /// `gd`: the cursor goes to the message this one replies to.
    GoToReplied,
+   /// `o`: opens the message's first link in the browser.
+   OpenLink,
+}
+
+/// The first web link in `text`, as ~/repos/vimcord finds it: from `http://`
+/// or `https://` up to a space or `<`, `>` or `|`, without a trailing
+/// `.`, `,`, `:`, `;`, `"`, `'`, `)` or `]`.
+pub fn first_link(text: &str) -> Option<&str> {
+   let start = ["https://", "http://"]
+      .iter()
+      .filter_map(|scheme| text.find(scheme))
+      .min()?;
+   let rest = &text[start..];
+   let end = rest
+      .find(|c: char| c.is_whitespace() || matches!(c, '<' | '>' | '|'))
+      .unwrap_or(rest.len());
+   let link = rest[..end].trim_end_matches(['.', ',', ':', ';', '"', '\'', ')', ']']);
+   // A bare scheme is no link.
+   (link.len() > link.find("://")? + 3).then_some(link)
+}
+
+/// The link `o` opens: the first in the message's text, else the first
+/// embed's, else the first attachment's.
+pub fn link_to_open(
+   text: Option<&str>,
+   embeds: &[Option<String>],
+   attachments: &[Option<String>],
+) -> Option<String> {
+   text.and_then(first_link)
+      .map(str::to_owned)
+      .or_else(|| embeds.iter().flatten().next().cloned())
+      .or_else(|| attachments.iter().flatten().next().cloned())
 }
 
 /// The reactions `+` offers, in the order of the list: Discord's usual
@@ -203,6 +235,35 @@ mod tests {
       let dms = vec![dm(1, 10), dm(2, 30), dm(3, 20), dm(4, 40)];
       let latest = latest_dms(dms, 4, 2);
       assert_eq!(latest.iter().map(|dm| dm.channel).collect::<Vec<_>>(), vec![2, 3]);
+   }
+
+   #[test]
+   fn first_link_takes_the_first_url_without_trailing_punctuation() {
+      assert_eq!(first_link("see https://a.example/x."), Some("https://a.example/x"));
+      assert_eq!(first_link("(http://b.example/y), and more"), Some("http://b.example/y"));
+      assert_eq!(first_link("<https://c.example/z> hidden"), Some("https://c.example/z"));
+      assert_eq!(first_link("a http://one.example then https://two.example"), Some(
+         "http://one.example"
+      ));
+      assert_eq!(first_link("||https://spoiler.example||"), Some("https://spoiler.example"));
+      assert_eq!(first_link("no link here"), None);
+      assert_eq!(first_link("just https:// and"), None);
+   }
+
+   #[test]
+   fn link_to_open_prefers_the_text_then_embeds_then_attachments() {
+      let embed = vec![None, Some("https://embed.example".to_owned())];
+      let file = vec![Some("https://cdn.example/f.png".to_owned())];
+      assert_eq!(
+         link_to_open(Some("x https://text.example"), &embed, &file).as_deref(),
+         Some("https://text.example")
+      );
+      assert_eq!(
+         link_to_open(Some("no link"), &embed, &file).as_deref(),
+         Some("https://embed.example")
+      );
+      assert_eq!(link_to_open(None, &[None], &file).as_deref(), Some("https://cdn.example/f.png"));
+      assert_eq!(link_to_open(Some(""), &[], &[]), None);
    }
 
    #[test]

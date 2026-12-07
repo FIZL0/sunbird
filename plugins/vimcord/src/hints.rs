@@ -121,6 +121,7 @@ pub struct NextKey {
 const GROUPS: &[(&str, &str)] = &[
    ("g", "go"),
    ("y", "copy"),
+   ("z", "align"),
    ("]", "next"),
    ("[", "previous"),
    ("Space", "leader"),
@@ -239,13 +240,14 @@ pub const NORMAL_TITLE: &str = "NORMAL";
 const QUESTION_DOES: &str = "show / hide these keys";
 
 /// The prefixes the box `?` opens lists after the keys typed first, in its
-/// order: Space, g, the brackets and y, then the groups after Space.
-const ALL_PREFIXES: [Prefix; 7] = [
+/// order: Space, g, the brackets, y and z, then the groups after Space.
+const ALL_PREFIXES: [Prefix; 8] = [
    Prefix::Space,
    Prefix::G,
    Prefix::Next,
    Prefix::Prev,
    Prefix::Y,
+   Prefix::Z,
    Prefix::SpaceS,
    Prefix::SpaceV,
 ];
@@ -400,6 +402,15 @@ mod tests {
          "R" => Key::ShiftR,
          "U" => Key::ShiftU,
          "+" => Key::Plus,
+         "H" => Key::ShiftH,
+         "M" => Key::ShiftM,
+         "L" => Key::ShiftL,
+         "z" => Key::Z,
+         "o" => Key::O,
+         "n" => Key::N,
+         "b" => Key::B,
+         "Ctrl-h" => Key::CtrlH,
+         "Ctrl-l" => Key::CtrlL,
          _ => return None,
       })
    }
@@ -415,7 +426,8 @@ mod tests {
          || after.mode != Mode::Normal
    }
 
-   const PREFIXES: [Prefix; 7] = [
+   const PREFIXES: [Prefix; 8] = [
+      Prefix::Z,
       Prefix::G,
       Prefix::Space,
       Prefix::Next,
@@ -460,7 +472,8 @@ mod tests {
    fn space_shows_its_next_keys() {
       assert_eq!(
          hints_text(Mode::Normal, Some(Prefix::Space)),
-         "Space quick switcher  ·  f quick switcher  ·  s search  ·  i inbox  ·  p pins  ·  m \
+         "Space quick switcher  ·  f quick switcher  ·  s search / search everywhere  ·  i inbox  \
+          ·  n inbox  ·  p pins  ·  m \
           show / hide members  ·  a attach a file  ·  r mark the server read  ·  v mute / \
           deafen  ·  , Discord settings  ·  ` between the last server and your DMs"
       );
@@ -477,7 +490,15 @@ mod tests {
          "u previous unread channel  ·  m previous channel with a mention"
       );
       assert_eq!(hints_text(Mode::Normal, Some(Prefix::SpaceV)), "m mute  ·  d deafen");
-      assert_eq!(hints_text(Mode::Normal, Some(Prefix::SpaceS)), "s search");
+      assert_eq!(
+         hints_text(Mode::Normal, Some(Prefix::SpaceS)),
+         "s search  ·  g search everywhere"
+      );
+      assert_eq!(
+         hints_text(Mode::Normal, Some(Prefix::Z)),
+         "z scroll the cursor's message to the middle  ·  t scroll the cursor's message to the \
+          top  ·  b scroll the cursor's message to the bottom"
+      );
    }
 
    #[test]
@@ -542,6 +563,7 @@ mod tests {
          "f → quick switcher",
          "s → +search",
          "i → inbox",
+         "n → inbox",
          "p → pins",
          "m → show / hide members",
          "a → attach a file",
@@ -549,6 +571,16 @@ mod tests {
          "v → +voice",
          ", → Discord settings",
          "` → between the last server and your DMs",
+      ]);
+   }
+
+   #[test]
+   fn which_key_after_z_lists_where_it_scrolls_the_message() {
+      assert_eq!(which_key(Some(Prefix::Z)).expect("a box after z").0, "z  +align");
+      assert_eq!(which_key_text(Some(Prefix::Z)), [
+         "z → scroll the cursor's message to the middle",
+         "t → scroll the cursor's message to the top",
+         "b → scroll the cursor's message to the bottom",
       ]);
    }
 
@@ -569,7 +601,7 @@ mod tests {
    fn which_key_after_space_v_brackets_and_space_s() {
       assert_eq!(which_key(Some(Prefix::SpaceV)).expect("a box").0, "Space v  +voice");
       assert_eq!(which_key_text(Some(Prefix::SpaceV)), ["m → mute", "d → deafen"]);
-      assert_eq!(which_key_text(Some(Prefix::SpaceS)), ["s → search"]);
+      assert_eq!(which_key_text(Some(Prefix::SpaceS)), ["s → search", "g → search everywhere"]);
       assert_eq!(which_key_text(Some(Prefix::Next)), [
          "u → next unread channel",
          "m → next channel with a mention",
@@ -638,10 +670,15 @@ mod tests {
       assert_eq!(all_keys_text(12), [
          "NORMAL",
          "i → type; Escape comes back",
+         "a → type as i does",
          "j → cursor down a message",
          "k → cursor up a message",
          "G → newest message",
          "g → +go",
+         "H → cursor to the top message on screen",
+         "M → cursor to the middle message on screen",
+         "L → cursor to the bottom message on screen",
+         "z → +align",
          "Ctrl-e → scroll down a line",
          "Ctrl-y → scroll up a line",
          "Ctrl-d → scroll down half a page",
@@ -658,6 +695,7 @@ mod tests {
          "+ → react",
          "p → pin or unpin the message",
          "f → forward the message to a DM",
+         "o → open the message's first link",
          "U → mark unread from the message",
          "J → next channel",
          "K → previous channel",
@@ -669,6 +707,10 @@ mod tests {
          "4 → members pane",
          "Tab → next pane",
          "Shift-Tab → previous pane",
+         "Ctrl-h → pane to the left",
+         "Ctrl-l → pane to the right",
+         "l → open the ringed row",
+         "Escape → back out: keys typed, list pane, reply, then mark the channel read",
          "Ctrl-i → forward",
          "Ctrl-o → back",
          "Space → +leader",
@@ -681,6 +723,7 @@ mod tests {
          "f → quick switcher",
          "s → +search",
          "i → inbox",
+         "n → inbox",
          "p → pins",
          "m → show / hide members",
          "a → attach a file",
@@ -706,8 +749,14 @@ mod tests {
          "y → copy the message's text",
          "l → copy the message's link",
          "i → copy the message's ID",
+         "z  +align",
+         "z → scroll the cursor's message to the middle",
+         "t → scroll the cursor's message to the top",
+         "b → scroll the cursor's message to the bottom",
          "Space s  +search",
          "s → search",
+         "g → search everywhere",
+         "|",
          "Space v  +voice",
          "m → mute",
          "d → deafen",

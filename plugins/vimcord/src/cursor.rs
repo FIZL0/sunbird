@@ -3,7 +3,9 @@
 //! the message list drew last (`drawn-messages`), oldest first. When it
 //! reaches the top or bottom row, which may be cut off, the list scrolls a
 //! nudge so the row shows whole. gg and G scroll to an end and take the first
-//! or last row, and the scroll keys keep it on a row on screen. Where the
+//! or last row, and the scroll keys keep it on a row on screen. H, M and L
+//! put it on the top, middle or bottom row; zt, zz and zb scroll its row
+//! toward the top, middle or bottom by an estimate. Where the
 //! host draws no cursor or cannot scroll by a share of a page, the keys page
 //! as before.
 
@@ -17,6 +19,9 @@ use crate::{
       JUMP_PAGES,
       Mode,
       Move,
+      Spot,
+      align_pages,
+      screen_row,
    },
    sunbird::plugin::{
       host::{
@@ -110,6 +115,32 @@ pub fn go(step: Move) {
             page(down, 1);
          }
       },
+      Move::Screen(spot) => to_screen_row(spot),
+      Move::Align(spot) => align(spot),
+   }
+}
+
+/// `H`, `M`, `L`: the cursor to the top, middle or bottom row on screen,
+/// without scrolling.
+fn to_screen_row(spot: Spot) {
+   let drawn = drawn_messages();
+   if drawn.is_empty() || REFUSED.get() {
+      return;
+   }
+   put(drawn[screen_row(drawn.len(), spot)]);
+}
+
+/// `zt`, `zz`, `zb`: scrolls the cursor's message to the top, middle or
+/// bottom of the screen, by an estimate from its place among the rows on
+/// screen ([`align_pages`]). The cursor stays on it. With no cursor on
+/// screen it does nothing, as there is no message to scroll.
+fn align(spot: Spot) {
+   let drawn = drawn_messages();
+   let Some(here) = AT.get().and_then(|id| drawn.iter().position(|&row| row == id)) else {
+      return;
+   };
+   if scroll(align_pages(here, drawn.len(), spot)) {
+      settle(Then::Stay, SETTLE_MS);
    }
 }
 
