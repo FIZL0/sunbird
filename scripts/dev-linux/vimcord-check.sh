@@ -52,7 +52,9 @@ so their screenshots are deleted as soon as their step ends. It never sends
 mute, deafen, disconnect or mark-read, which change the account.
 
 Needs sway, swaymsg, wtype, grim and jq, and Discord Phoenix logged in. Refuses
-to run while Discord Phoenix or another debug shell is already running.
+to run while Discord Phoenix or another debug shell is already running. A
+second vimcord-check started meanwhile waits for the first to end, up to
+VIMCORD_CHECK_WAIT seconds (default 1800; 0 refuses at once).
 Log: SUNBIRD_LOG (default: /tmp/sunbird-vimcord-check.log).
 HELP
 }
@@ -72,6 +74,36 @@ vimcord_check_cleanup() {
    return 0
 }
 
+# One check at a time on this machine: every check shares debug shell port
+# 4242, the data folder and the log, so two at once would send one's keys and
+# api calls to the other's Discord. The lock is taken before the 'Discord
+# Phoenix is running' refusal, which two checks starting in the same second
+# both pass. It sits in XDG_RUNTIME_DIR, not the data folder, because the port
+# is shared even by checks with different LIBDISCORD_DATA_DIR. It is held on
+# fd 9 by this shell only (the processes the check starts get fd 9 closed),
+# so it ends when the check does. A second check waits for it up to
+# VIMCORD_CHECK_WAIT seconds (default 1800; 0 refuses at once).
+vimcord_check_lock() {
+   if ! command -v flock >/dev/null 2>&1; then
+      echo "vimcord-check needs flock" >&2
+      return 1
+   fi
+   lock="${VIMCORD_CHECK_LOCK:-${XDG_RUNTIME_DIR:-/tmp}/sunbird-vimcord-check.lock}"
+   wait_s="${VIMCORD_CHECK_WAIT:-1800}"
+   exec 9>>"$lock"
+   flock -n 9 && return 0
+   if [ "$wait_s" -le 0 ]; then
+      echo "Another vimcord-check is running (lock: $lock); refusing (VIMCORD_CHECK_WAIT=0)" >&2
+      return 1
+   fi
+   echo "Another vimcord-check is running (lock: $lock); waiting up to $wait_s s for it to end" >&2
+   if ! flock -w "$wait_s" 9; then
+      echo "The other vimcord-check still runs after $wait_s s; giving up" >&2
+      return 1
+   fi
+   echo "The other vimcord-check ended; starting" >&2
+}
+
 vimcord_check() {
    case "${1:-}" in
       -h|--help|help)
@@ -85,6 +117,7 @@ vimcord_check() {
          exit 1
       fi
    done
+   vimcord_check_lock || exit 1
    if pgrep -x discord-phoenix >/dev/null 2>&1 || api /health >/dev/null 2>&1; then
       echo "Discord Phoenix is running; close it first (vimcord-check never closes yours)" >&2
       exit 1
@@ -106,7 +139,7 @@ exec sh -c 'printf "%s %s\\n" "\$WAYLAND_DISPLAY" "\$SWAYSOCK" >"$CHECK_DIR/env.
 EOF
    # Headless and with no input devices: nothing here reaches the desktop.
    env -u WAYLAND_DISPLAY -u DISPLAY -u SWAYSOCK WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 \
-      sway -c "$CHECK_DIR/config" >"$CHECK_DIR/sway.log" 2>&1 &
+      sway -c "$CHECK_DIR/config" >"$CHECK_DIR/sway.log" 2>&1 9>&- &
    SWAY_PID=$!
    deadline=$(($(date +%s) + 20))
    while [ ! -s "$CHECK_DIR/env" ]; do
@@ -123,10 +156,10 @@ EOF
    # A virtual keyboard held for the whole check, so the seat keeps one and
    # Discord's wl_keyboard lives between the wtype runs.
    # shellcheck disable=SC2086 # WTYPE_US is a word list on purpose.
-   timeout 3600 wtype $WTYPE_US -s 3600000 &
+   timeout 3600 wtype $WTYPE_US -s 3600000 9>&- &
    HOLD_PID=$!
 
-   SUNBIRD_NO_X11=1 vimcord "${1:-}"
+   SUNBIRD_NO_X11=1 vimcord "${1:-}" 9>&-
    if ! api /plugins 2>/dev/null | tr -d ' \n' | grep -q '"name":"vimcord","enabled":true'; then
       echo "FAIL: vimcord is not on (log: $LOG)" >&2
       exit 1
