@@ -12,7 +12,8 @@
 //! One byte, so a thread runs the old or the new compare whole.
 //!
 //! Linux only: only the Linux build has been read, where the paint is
-//! `0x143370b0` on the build of 2026-11-23. (`gpui-base`'s `BlinkCursor`,
+//! `0x143370b0` on the build of 2026-11-23 and `0xb840610` on 2.0.1, which
+//! moved the diagnostic into a function of its own. (`gpui-base`'s `BlinkCursor`,
 //! which other text boxes blink with, does not drive this caret.)
 
 use phoenix_hook::image::Format;
@@ -23,6 +24,7 @@ use crate::{
       Index,
       Isa,
       Op,
+      Step,
    },
    locate::CodePatch,
 };
@@ -50,8 +52,9 @@ pub fn caret_paint(ix: &Index<'_>) -> Found<CodePatch> {
    let [paint] = paints[..] else {
       return Err(format!("{} functions load the caret diagnostic, not one", paints.len()));
    };
-   let steps = ix.func(paint)?.steps();
-   // The fields whose address the paint takes for its trace events.
+   let func = ix.func(paint)?;
+   let steps = func.steps();
+   // The fields whose address the diagnostic takes for its trace events.
    let traced = steps
       .iter()
       .filter_map(|step| {
@@ -61,7 +64,46 @@ pub fn caret_paint(ix: &Index<'_>) -> Found<CodePatch> {
          }
       })
       .collect::<Vec<_>>();
-   let compares = steps
+   let compares = phase_compares(&steps, |offset| traced.contains(&offset));
+   let Some(&(phase, first)) = compares.first() else {
+      return Err(format!("the caret paint at {paint:#x} tests no traced byte for 1"));
+   };
+   if compares.iter().any(|&(offset, _)| offset != phase) {
+      return Err(format!(
+         "the caret paint at {paint:#x} tests {} different traced bytes for 1",
+         compares.len()
+      ));
+   }
+   // 2026-11-23 inlines the diagnostic into the paint, which tests the byte
+   // again for it. 2.0.1 calls the diagnostic as a function of its own,
+   // which tests the byte once, and the paint is the one caller testing the
+   // same byte for 1 before drawing.
+   let gate = if compares.len() >= 2 {
+      first
+   } else {
+      let gates = func
+         .callers()
+         .iter()
+         .flat_map(|caller| phase_compares(&caller.steps(), |offset| offset == phase))
+         .map(|(_, step)| step)
+         .collect::<Vec<_>>();
+      let [gate] = gates[..] else {
+         return Err(format!(
+            "the caret diagnostic at {paint:#x} tests its byte once, and its callers test it \
+             {} times, not once",
+            gates.len()
+         ));
+      };
+      gate
+   };
+   let site = phase_imm(ix, gate.at, usize::from(gate.len))
+      .ok_or_else(|| format!("the caret compare at {:#x} is no cmp byte, 1", gate.at))?;
+   CodePatch::at(ix, site, &[HIDDEN_PHASE])
+}
+
+/// Each `cmp byte [reg + offset], 1` in `steps` whose offset `keep` takes.
+fn phase_compares(steps: &[Step], keep: impl Fn(isize) -> bool) -> Vec<(isize, Step)> {
+   steps
       .iter()
       .filter_map(|step| {
          match step.op {
@@ -70,23 +112,11 @@ pub fn caret_paint(ix: &Index<'_>) -> Found<CodePatch> {
                size: 1,
                value: 1,
                ..
-            } if traced.contains(&offset) => Some((offset, step)),
+            } if keep(offset) => Some((offset, *step)),
             _ => None,
          }
       })
-      .collect::<Vec<_>>();
-   let Some(&(phase, gate)) = compares.first() else {
-      return Err(format!("the caret paint at {paint:#x} tests no traced byte for 1"));
-   };
-   if compares.iter().any(|&(offset, _)| offset != phase) || compares.len() < 2 {
-      return Err(format!(
-         "the caret paint at {paint:#x} tests {} traced bytes for 1, not one byte at least twice",
-         compares.len()
-      ));
-   }
-   let site = phase_imm(ix, gate.at, usize::from(gate.len))
-      .ok_or_else(|| format!("the caret compare at {:#x} is no cmp byte, 1", gate.at))?;
-   CodePatch::at(ix, site, &[HIDDEN_PHASE])
+      .collect()
 }
 
 /// The shown-phase byte never holds this.
