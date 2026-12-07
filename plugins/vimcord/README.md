@@ -47,12 +47,12 @@ While a prefix waits (`g`, `y`, `Space`, `]`, `[`, `Space` `v` or `Space` `s`), 
 window's bottom right, just above the status bar, lists the keys that can come next. It has a
 dark background and a thin border. Its first line shows the keys typed so far and their group
 name, such as `Space  +leader`, `g  +go` or `y  +copy`. Each line after it is one next key: the
-key in a blue block, then what it does, in the order of the `?` keys page and without that
-page's parenthetical asides. A key that starts a longer sequence shows its group name in purple
-instead: after Space, `s` shows `+search` and `v` shows `+voice`.
+key in a blue block, then what it does, in the order of the keymap's BINDINGS table and without
+that table's parenthetical asides. A key that starts a longer sequence shows its group name in
+purple instead: after Space, `s` shows `+search` and `v` shows `+voice`.
 
-A list longer than 12 lines goes on in a second column beside the first. No vimcord list is
-that long today.
+A list longer than 12 lines goes on in a second column beside the first. The `?` list is longer
+than that, so it is set out in columns (see below).
 
 The box lets clicks through. It goes away when the sequence finishes, when a key the prefix does
 not take is pressed, or on Escape. While a prefix waits, vimcord holds Escape, so Escape only
@@ -65,6 +65,27 @@ keeps its short hints, and it still lists the prefix's next keys too.
 
 This works on Linux desktop only. Where Sunbird cannot draw the box, vimcord logs
 `no which-key box` once, and the status bar hints still show.
+
+### The `?` box
+
+`?` in NORMAL opens the same box with every NORMAL binding. The first group is titled `NORMAL`
+and lists every key typed first. A key that starts a sequence shows its group name in purple:
+`g` +go, `y` +copy, `]` +next, `[` +previous and `Space` +leader. After it come one group per
+prefix, in this order: `Space  +leader`, `g  +go`, `]  +next`, `[  +previous`, `y  +copy`,
+`Space s  +search` and `Space v  +voice`. Each group title is a line, then one line per key.
+
+Small groups share a column while they fit in 12 lines. The NORMAL group is longer, so the box
+goes on in columns beside it: three columns of 11 keys. Today that is NORMAL in the three
+columns, then Space, then g, ] and [, then y, Space s and Space v.
+
+In the box, `?` reads "show / hide these keys". Escape or `?` again closes it. While the box is
+open, vimcord holds Escape, so Escape only closes the box. Other keys still work, and no prefix
+box shows then, since this box already lists everything. Going to INSERT (`i`, `r`, `R`, `e`,
+search and so on) closes it.
+
+Where Sunbird cannot draw the box (anything but Linux desktop), `?` opens the old keys page
+instead: one page with every binding in one code block, closed by Escape or its Close button.
+vimcord logs `no which-key box for ?, opening the keys page` then.
 
 ## Keymap
 
@@ -106,7 +127,7 @@ This works on Linux desktop only. Where Sunbird cannot draw the box, vimcord log
 | `Space` `v` `d` | Ctrl+Shift+D | deafen |
 | `Space` `,` | Ctrl+, | Discord's user settings |
 | `Space` then `` ` `` | Ctrl+Alt+Right | switches between the last server and your DMs (Phoenix's TOGGLE_PREVIOUS_GUILD) |
-| `?` (Shift+/) | nothing | opens a page listing every binding; Escape or its Close button closes it |
+| `?` (Shift+/) | nothing | opens the which-key box listing every NORMAL binding, grouped by prefix; Escape or `?` again closes it. Where no box can be drawn, it opens the keys page instead |
 
 ### On the message under the cursor
 
