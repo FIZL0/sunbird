@@ -128,10 +128,18 @@ pub fn text_fields(ix: &Index<'_>) -> Found<TextFields> {
       entity_map_call(ix, text_get).ok_or("App entity map offset not found in text_get")?;
    let set_value = pick_set_value(ix, &rich, text_get, entity_map_get)?;
 
-   let (text_input_into_any, text_input_size) =
-      into_any(ix, b"mana_html::hosted::text_input::TextInput")?;
-   let (text_area_into_any, text_area_size) =
-      into_any(ix, b"mana_html::hosted::text_area::TextArea")?;
+   // 2.0.100825 renamed `mana_html` to `leyline`.
+   let hosted_into_any = |old: &[u8], new: &[u8]| {
+      into_any(ix, old).or_else(|err| into_any(ix, new).map_err(|other| format!("{err}; {other}")))
+   };
+   let (text_input_into_any, text_input_size) = hosted_into_any(
+      b"mana_html::hosted::text_input::TextInput",
+      b"leyline::hosted::text_input::TextInput",
+   )?;
+   let (text_area_into_any, text_area_size) = hosted_into_any(
+      b"mana_html::hosted::text_area::TextArea",
+      b"leyline::hosted::text_area::TextArea",
+   )?;
    let placeholders = placeholders(
       ix,
       slots,
