@@ -105,6 +105,7 @@ fn hold(mode: Mode) {
    }
    HELD.set(held);
    MODE.set(mode);
+   crate::show_caret_for(mode);
 }
 
 /// Takes one press of a held key: changes mode, redraws and sends Discord's

@@ -50,6 +50,7 @@ pub enum Hold {
    StayAfterForward,
    QuickReactions(u8),
    HiddenGift,
+   HiddenCaret,
    HiddenCalls,
    Spotify(Tweak),
    WheelLineHeight,
@@ -81,6 +82,7 @@ pub fn take(owner: &str, hold: Hold) -> Option<u64> {
       Hold::NoPageGlide => false,
       Hold::QuickReactions(_) => reactions::ready(),
       Hold::HiddenGift => composer::hide_gift(true),
+      Hold::HiddenCaret => composer::caret::hide(true),
       Hold::Spotify(tweak) => spotify::acquire(tweak),
       Hold::AvatarViewer => avatar_viewer::ready(),
       #[cfg(x86_desktop)]
@@ -145,6 +147,9 @@ fn drop_where(gone: impl Fn(&Held) -> bool) {
          Hold::NoPageGlide => {},
          Hold::HiddenGift => {
             composer::hide_gift(false);
+         },
+         Hold::HiddenCaret => {
+            composer::caret::hide(false);
          },
          Hold::Spotify(tweak) => spotify::release(tweak),
          Hold::QuickReactions(_) => reactions_gone = true,

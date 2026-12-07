@@ -1349,6 +1349,7 @@ fn hide<'js>(ctx: &Ctx<'js>, plugin: &str, id: &str) -> rquickjs::Result<Functio
    }
    match id {
       "composer.gift" => hold_handle(ctx, plugin, Hold::HiddenGift),
+      "composer.caret" => hold_handle(ctx, plugin, Hold::HiddenCaret),
       "dm.call" => hold_handle(ctx, plugin, Hold::HiddenCalls),
       _ => noop_handle(ctx),
    }

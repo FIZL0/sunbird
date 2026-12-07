@@ -56,6 +56,68 @@ pub fn hide_gift(hide: bool) -> bool {
    true
 }
 
+pub mod caret {
+   //! The text caret, which `phoenix.ui.hide("composer.caret")` keeps out of
+   //! sight by turning each blink into a hide. One function blinks every
+   //! text box, so the rest go with the message box's. Linux only.
+
+   use std::sync::{
+      Mutex,
+      OnceLock,
+      PoisonError,
+   };
+
+   use phoenix_sigs::locate::{
+      CodePatch,
+      apply_all,
+      caret::caret_blink,
+   };
+
+   static BLINK: OnceLock<CodePatch> = OnceLock::new();
+   /// Plugins holding the caret hidden.
+   static HIDERS: Mutex<usize> = Mutex::new(0);
+
+   /// Finds the caret's blink from [`crate::prepare`].
+   #[cfg_attr(
+      not(target_os = "linux"),
+      expect(dead_code, reason = "only the Linux build has been read")
+   )]
+   pub fn install(ix: &crate::located::LazyIndex<'_>) {
+      match crate::located::get("caret::caret_blink", || caret_blink(ix)) {
+         Ok(patch) => {
+            let _ = BLINK.set(patch);
+         },
+         Err(err) => log::warn!("caret blink: {err}, the caret stays"),
+      }
+   }
+
+   /// Hides the caret until the matching `hide(false)`. False when this
+   /// build's blink was not found.
+   pub fn hide(hide: bool) -> bool {
+      let (Some(patch), Some(state)) = (BLINK.get(), phoenix_runtime::state()) else {
+         return false;
+      };
+      let mut hiders = HIDERS.lock().unwrap_or_else(PoisonError::into_inner);
+      let next = if hide {
+         *hiders + 1
+      } else {
+         hiders.saturating_sub(1)
+      };
+      if (*hiders > 0) != (next > 0) {
+         // SAFETY: the changed bytes lie in one aligned word, which the
+         // locator checked, and either instruction leaves only the blink's
+         // own bool changed.
+         let written = unsafe { apply_all(&state.image, std::slice::from_ref(patch), hide) };
+         if let Err(err) = written {
+            log::error!("caret blink: {err}");
+            return false;
+         }
+      }
+      *hiders = next;
+      true
+   }
+}
+
 pub mod buttons {
    use std::{
       cell::Cell,

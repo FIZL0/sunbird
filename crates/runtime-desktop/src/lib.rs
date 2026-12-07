@@ -388,6 +388,8 @@ pub fn prepare(home: &Path) -> Result<(), Error> {
    feature("icons", || icons::install(&image, &ix));
    feature("composer", || composer::install(&ix));
    feature("composer_buttons", || composer::buttons::install(&image, &ix));
+   #[cfg(target_os = "linux")]
+   feature("caret", || composer::caret::install(&ix));
    feature("user_panel", || user_panel::install(&image, &ix));
    if X86_CODE {
       views::install(&ix);
@@ -948,6 +950,7 @@ impl Platform for Desktop {
    fn hide(&self, plugin: &str, id: &str) -> Result<Holding, UiRefusal> {
       let hold = match id {
          "composer.gift" => Hold::HiddenGift,
+         "composer.caret" if cfg!(target_os = "linux") => Hold::HiddenCaret,
          "dm.call" => Hold::HiddenCalls,
          _ => return Err(UiRefusal::NotOnThisPlatform),
       };

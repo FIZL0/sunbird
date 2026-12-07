@@ -3,10 +3,16 @@ mod keymap;
 mod press;
 mod status;
 
-use std::cell::RefCell;
+use std::cell::{
+   Cell,
+   RefCell,
+};
 
 use exports::sunbird::plugin::ui_handler::Event;
-use keymap::Key;
+use keymap::{
+   Key,
+   Mode,
+};
 use sunbird::plugin::{
    log::{
       Level,
@@ -14,6 +20,7 @@ use sunbird::plugin::{
    },
    tweaks::{
       Held,
+      hide,
       take,
    },
    types::Place,
@@ -23,6 +30,29 @@ use sunbird_sdk::Tweak;
 thread_local! {
    // The no-page-glide tweak, held while vimcord runs so pages jump.
    static PAGE_JUMP: RefCell<Option<Held>> = const { RefCell::new(None) };
+   // The message box's caret, hidden in NORMAL so the box does not look
+   // ready for typing.
+   static CARET: RefCell<Option<Held>> = const { RefCell::new(None) };
+   // Whether the host refused to hide the caret, said once in the log.
+   static CARET_REFUSED: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Hides the message box's caret in NORMAL and lets it blink in INSERT.
+pub fn show_caret_for(mode: Mode) {
+   if mode == Mode::Insert {
+      CARET.set(None);
+      return;
+   }
+   if CARET.with_borrow(Option::is_some) || CARET_REFUSED.get() {
+      return;
+   }
+   match hide("composer.caret") {
+      Ok(held) => CARET.set(Some(held)),
+      Err(err) => {
+         CARET_REFUSED.set(true);
+         write(Level::Info, &format!("the caret blinks in NORMAL on this build: {}", err.name()));
+      },
+   }
 }
 
 // Vim keys for Discord, after ~/repos/vimcord's keymap and modes. The plugin

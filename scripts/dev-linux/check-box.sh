@@ -142,6 +142,42 @@ check_list_put() {
    fi
 }
 
+# How many looks the message box takes in 1.5 s: a checksum every 0.25 s,
+# so two of them are half a second apart wherever a blink falls.
+check_caret_looks() {
+   for _ in 1 2 3 4 5 6 7; do
+      grim -g "$CHECK_BOX" - 2>/dev/null | cksum | cut -d ' ' -f 1
+      sleep 0.25
+   done | sort -u | wc -l
+}
+
+# NORMAL hides the message box's caret, so the empty box holds still and
+# does not look ready for typing; i (INSERT) blinks it again and Escape
+# hides it (task F20).
+check_caret_steps() {
+   echo "-- NORMAL: the message box shows no blinking caret"
+   looks=$(check_caret_looks)
+   if [ "$looks" -eq 1 ]; then
+      echo "   the box holds still"
+   else
+      check_fail "in NORMAL the message box took $looks looks in 1.5 s: its caret still blinks"
+   fi
+   check_step "i: INSERT shows the caret" -k i || return 1
+   looks=$(check_caret_looks)
+   if [ "$looks" -gt 1 ]; then
+      echo "   the caret blinks"
+   else
+      check_fail "in INSERT the message box held still: no caret blinks"
+   fi
+   check_step "Escape: NORMAL hides the caret again" -k Escape || return 1
+   looks=$(check_caret_looks)
+   if [ "$looks" -eq 1 ]; then
+      echo "   the box holds still"
+   else
+      check_fail "after Escape the message box took $looks looks in 1.5 s: its caret still blinks"
+   fi
+}
+
 check_box_steps() {
    check_box_place || exit 1
    # The message box has focus now, as it has by default. With text in it,
@@ -159,6 +195,7 @@ check_box_steps() {
    check_bar_changes "g: the status bar shows g pending" -k g || exit 1
    check_bar_changes "j clears the pending g" -k j || exit 1
    check_step "empty the message box" -k i -M ctrl -k a -m ctrl -k BackSpace -s 300 -k Escape || exit 1
+   check_caret_steps || exit 1
    # NORMAL holds every printable key, bound or not, so none of them types
    # into the empty message box: the box stays as it was, whatever animates
    # in the messages above it. INSERT still types, and the box is emptied

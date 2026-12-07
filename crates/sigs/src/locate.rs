@@ -8,6 +8,8 @@ pub mod build_expiry;
 #[cfg(desktop_locators)]
 pub mod calls;
 #[cfg(desktop_locators)]
+pub mod caret;
+#[cfg(desktop_locators)]
 pub mod channel;
 #[cfg(desktop_locators)]
 pub mod chat;
@@ -539,6 +541,18 @@ pub const LOCATORS: &[Locator] = &[
       name:     "composer gift",
       families: DESKTOP,
       run:      |ix| composer::composer_gift(ix).map(|patch| format!("{patch:x?}")),
+   },
+   #[cfg(desktop_locators)]
+   Locator {
+      name:     "caret blink",
+      families: DESKTOP,
+      run:      |ix| {
+         if ix.image.format == phoenix_hook::image::Format::Elf {
+            caret::caret_blink(ix).map(|patch| format!("{patch:x?}"))
+         } else {
+            Ok(caret::LINUX_ONLY.to_owned())
+         }
+      },
    },
    #[cfg(desktop_locators)]
    Locator {
