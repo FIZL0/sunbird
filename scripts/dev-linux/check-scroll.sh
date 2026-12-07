@@ -75,13 +75,8 @@ check_list_jumps() {
       else
          # Task B16: the page the keys land on animates (a GIF). Go back,
          # send the keys again and count only the bands that hold still.
-         case "$*" in
-            "-k u") back="-M shift -k g -m shift" ;;
-            "-k d") back="-k u" ;;
-            *) back="" ;;
-         esac
-         if [ -n "$back" ]; then
-            check_list_jumps_past_animation "$paged" "$back" "$@"
+         if [ "$*" = "-k u" ]; then
+            check_list_jumps_past_animation "$paged" "-M shift -k g -m shift" "$@" || return 1
          else
             check_fail "'$paged' changed the list $moved times, but the list also moves with no key pressed, so a glide cannot be told from an animation ($frames_of in $SHOT_DIR)"
          fi
@@ -152,7 +147,7 @@ check_list_band_changes() {
 
 # Watches the list with no key pressed, 8 grabs over about 1.2 s, and sets
 # CHECK_STILL_BANDS to the bands that held still in all of them. Returns 1
-# when none did or grim could not take the list.
+# when none did, 2 when grim could not take the list (already reported).
 check_list_still_bands() {
    s_dir="$SHOT_DIR/still-bands"
    mkdir -p "$s_dir"
@@ -162,7 +157,17 @@ check_list_still_bands() {
          rm -f "$s_dir"/*.ppm
          rmdir "$s_dir"
          check_fail "grim could not take the message list"
-         return 1
+         return 2
+      fi
+      # The bands are cut by byte offsets: only an 8-bit grab at scale 1
+      # (pixels plus a header of a few bytes) can be cut.
+      s_w=${CHECK_LIST##* }
+      s_head=$(($(wc -c <"$s_dir/$s_n.ppm") - ${s_w%x*} * ${s_w#*x} * 3))
+      if [ "$s_head" -lt 7 ] || [ "$s_head" -gt 40 ]; then
+         rm -f "$s_dir"/*.ppm
+         rmdir "$s_dir"
+         check_fail "grim's grab of the message list is not 8-bit at scale 1, so it cannot be cut into bands"
+         return 2
       fi
       s_grabs="$s_grabs $s_dir/$s_n.ppm"
       sleep 0.15
@@ -196,11 +201,15 @@ check_list_jumps_past_animation() {
    shift 2
    a_tag=$(printf '%s' "$a_what" | tr -c 'A-Za-z0-9' '_')
    echo "-- '$a_what' lands on a page that animates: count only the bands that hold still"
-   if ! check_list_still_bands; then
+   a_rc=0
+   check_list_still_bands || a_rc=$?
+   if [ "$a_rc" -eq 2 ]; then
+      return 0
+   elif [ "$a_rc" -ne 0 ]; then
       check_fail "'$a_what': every part of the page it lands on moves with no key pressed, so a glide cannot be told from an animation (jump-$a_tag-*.png in $SHOT_DIR)"
       return 0
    fi
-   a_bands=$CHECK_STILL_BANDS
+   a_still=$CHECK_STILL_BANDS
    # shellcheck disable=SC2086 # a_back is a word list on purpose.
    check_step "back before '$a_what'" $a_back || return 1
    rm -f "$SHOT_DIR/jump-$a_tag"-*.ppm
@@ -221,9 +230,31 @@ check_list_jumps_past_animation() {
       a_n=$((a_n + 1))
       a_frames="$a_frames $a_frame"
    done
+   # A band counts only when it holds still after the keys too, in the
+   # frames after the first 600 ms, when a glide is over: one that held
+   # still in the watch above may animate slowly (as check_list_put does).
+   a_late=""
+   a_i=0
+   for a_frame in $a_frames; do
+      if [ "$a_i" -gt $((a_n / 2)) ]; then
+         a_late="$a_late $a_frame"
+      fi
+      a_i=$((a_i + 1))
+   done
+   a_bands=""
+   for a_band in $a_still; do
+      # shellcheck disable=SC2086 # a_late is a word list on purpose.
+      if [ "$(check_list_band_changes "$a_band" $a_late)" -eq 0 ]; then
+         a_bands="$a_bands $a_band"
+      fi
+   done
+   if [ -z "$a_bands" ]; then
+      check_fail "'$a_what': every band of the page it lands on moved with no key pressed, before or after the keys, so a glide cannot be told from an animation (jump-$a_tag-*.ppm in $SHOT_DIR)"
+      return 0
+   fi
    # shellcheck disable=SC2086 # a_frames is a word list on purpose.
    a_changes=$(check_list_band_changes "$a_bands" $a_frames)
-   echo "   $a_n frames, $a_changes changes in the bands that hold still"
+   echo "   $a_n frames, $a_changes changes in the bands that hold still:$a_bands"
    if [ "$a_changes" -eq 0 ]; then
       check_fail "'$a_what' did not scroll the messages (the bands that hold still did not change; jump-$a_tag-*.ppm in $SHOT_DIR)"
    elif [ "$a_changes" -gt "$CHECK_MOST_CHANGES" ]; then
