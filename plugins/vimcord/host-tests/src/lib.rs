@@ -2,3 +2,6 @@
 
 #[path = "../../src/keymap.rs"]
 pub mod keymap;
+
+#[path = "../../src/hints.rs"]
+pub mod hints;

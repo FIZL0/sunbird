@@ -194,6 +194,10 @@ check_box_steps() {
    check_bar_changes "x Escape: the box reads abcx, the bar NORMAL" -k x -s 300 -k Escape || exit 1
    check_bar_changes "g: the status bar shows g pending" -k g || exit 1
    check_bar_changes "j clears the pending g" -k j || exit 1
+   # Space has the most next keys: on a narrow window (VIMCORD_CHECK_W) the
+   # bar drops the last hints whole, and the open channel's name stays.
+   check_bar_changes "Space: the status bar shows Space's next keys" -k space || exit 1
+   check_bar_changes "j clears the pending Space" -k j || exit 1
    check_step "empty the message box" -k i -M ctrl -k a -m ctrl -k BackSpace -s 300 -k Escape || exit 1
    check_caret_steps || exit 1
    # NORMAL holds every printable key, bound or not, so none of them types
