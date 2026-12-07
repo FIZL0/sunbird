@@ -21,6 +21,11 @@ find_discord() {
       return
    fi
    found=$(command -v discord-phoenix 2>/dev/null || true)
+   # Where Sunbird's install-discord.sh puts Discord by default: a build
+   # Sunbird supports, so it comes before an AppImage that may have expired.
+   if [ -z "$found" ] && [ -f "$HOME/.local/opt/discord-phoenix/bin/discord-phoenix" ]; then
+      found="$HOME/.local/opt/discord-phoenix/bin/discord-phoenix"
+   fi
    if [ -z "$found" ]; then
       found=$(ls -t "$PWD"/*[Dd]iscord*.AppImage "$HOME"/Applications/*[Dd]iscord*.AppImage \
          "$HOME"/Downloads/*[Dd]iscord*.AppImage "$HOME"/Desktop/*[Dd]iscord*.AppImage \

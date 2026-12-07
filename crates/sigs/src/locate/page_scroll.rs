@@ -45,6 +45,10 @@ const MOST_BYTES: usize = 0x200;
 /// bytes in the chat pane on the 2026-11-23 build, less in the others).
 const ASK_REACH: usize = 0x100;
 
+/// A caller this small is a stub jumping on to the page scroll (6 bytes on
+/// the 2026-12-02 build), not a caller asking Reduced Motion.
+const STUB_BYTES: usize = 0x10;
+
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct PageScroll {
    /// The page scroll function.
@@ -61,7 +65,7 @@ pub fn page_scroll(ix: &Index<'_>) -> Found<PageScroll> {
       return Err(LINUX_ONLY.to_owned());
    }
    let func = func(ix)?;
-   let mut sites = ix.call_sites(func);
+   let mut sites = callers(ix, func);
    sites.sort_unstable();
    sites.dedup();
    if sites.is_empty() {
@@ -107,6 +111,22 @@ pub fn page_scroll(ix: &Index<'_>) -> Found<PageScroll> {
       reduced_motion,
       asks,
    })
+}
+
+/// The calls to the page scroll, with each stub that only jumps on to it
+/// (`jmp [rip + slot]`, 6 bytes) replaced by the calls to that stub: the
+/// Linux build of 2026-12-02 reaches it through one from four of its five
+/// callers, and the Reduced Motion ask sits in those callers.
+fn callers(ix: &Index<'_>, func: usize) -> Vec<usize> {
+   ix.call_sites(func)
+      .into_iter()
+      .flat_map(|site| {
+         let stub = ix
+            .function(site)
+            .is_some_and(|stub| stub.start == site && stub.size() <= STUB_BYTES);
+         if stub { ix.call_sites(site) } else { vec![site] }
+      })
+      .collect()
 }
 
 /// The page scroll: the one small loader of [`PAGE`] that keeps its `animate`

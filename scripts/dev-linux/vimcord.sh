@@ -12,8 +12,9 @@ vimcord.wasm into
 relaunches Discord Phoenix, and turns vimcord on through the debug shell.
 Then try the keys with plugins/vimcord/FEEL.md.
 
-Needs Discord Phoenix on PATH as discord-phoenix, an AppImage in a usual
-folder, or DISCORD_APP=/path/to/Discord.AppImage.
+Needs Discord Phoenix on PATH as discord-phoenix, in ~/.local/opt/discord-phoenix
+(where Sunbird's install-discord.sh puts it), an AppImage in a usual folder,
+or DISCORD_APP=/path/to/Discord.AppImage.
 HELP
 }
 
@@ -94,8 +95,9 @@ It does not start or close Discord. Run it again after pulling to update.
 vimcord-uninstall removes that folder, the menu entry and vimcord.wasm.
 The site's Sunbird launcher is left as it is.
 
-Needs Discord Phoenix on PATH as discord-phoenix, an AppImage in a usual
-folder, or DISCORD_APP=/path/to/Discord.AppImage.
+Needs Discord Phoenix on PATH as discord-phoenix, in ~/.local/opt/discord-phoenix
+(where Sunbird's install-discord.sh puts it), an AppImage in a usual folder,
+or DISCORD_APP=/path/to/Discord.AppImage.
 HELP
 }
 
