@@ -59,7 +59,12 @@ pub fn pending_counts(ix: &Index<'_>) -> Found<PendingCounts> {
    };
    let friend_requests = count_source(ix, &list, friends_call)?;
    let message_requests = count_source(ix, &requests_list, requests_call)?;
-   if !counts_incoming(&ix.func(friend_requests)?) {
+   // 2.0.100825 adds the incoming words of two tallies, which compare it.
+   let incoming = counts_incoming(&ix.func(friend_requests)?)
+      || tallies_of(ix, friend_requests)?
+         .iter()
+         .any(|&tally| ix.func(tally).is_ok_and(|func| counts_incoming(&func)));
+   if !incoming {
       return Err(format!(
          "friend requests count at {friend_requests:#x} compares no type with 3"
       ));
@@ -133,6 +138,13 @@ fn home(
       })
       .map(|func| home(func, FriendRequests::Inlined))
       .or_else(|err| {
+         // 2.0.100825 adds the tallies' incoming words itself, as the
+         // friend requests count does.
+         tallied(ix, friend_requests, &called)
+            .map(|func| home(func, FriendRequests::Inlined))
+            .map_err(|_| err)
+      })
+      .or_else(|err| {
          ix.func(friend_requests)?
             .callers()
             .filter(|func| {
@@ -143,6 +155,53 @@ fn home(
             .map(|func| home(func, FriendRequests::Called))
             .map_err(|_| err)
       })
+}
+
+/// The tallies `friend_requests` passes its store to as their first argument
+/// past the return slot, `fn(out, &Store) -> out`.
+fn tallies_of(ix: &Index<'_>, friend_requests: usize) -> Found<Vec<usize>> {
+   let store = ix.isa.arg(0).ok_or("no first argument register")?;
+   let passed = ix.isa.slot_arg(0).ok_or("no slot argument register")?;
+   let mut tallies = Vec::new();
+   flow::follow(ix.isa, &ix.func(friend_requests)?.steps(), store, |step, holds| {
+      if let Op::Call(target) = step.op
+         && holds(passed)
+         && !tallies.contains(&target)
+      {
+         tallies.push(target);
+      }
+   });
+   Ok(tallies)
+}
+
+/// The one caller of every tally `friend_requests` adds, but for it, that
+/// `accept` takes: a Home count or badge that counts the friend requests
+/// itself.
+fn tallied<'ix>(
+   ix: &'ix Index<'ix>,
+   friend_requests: usize,
+   accept: impl Fn(&Func<'_>) -> bool,
+) -> Found<Func<'ix>> {
+   let tallies = tallies_of(ix, friend_requests)?;
+   // With one tally, every caller of it would qualify.
+   let [first, ref rest @ ..] = tallies[..] else {
+      return Err(format!(
+         "friend requests count at {friend_requests:#x} adds no tally"
+      ));
+   };
+   if rest.is_empty() {
+      return Err(format!(
+         "friend requests count at {friend_requests:#x} adds 1 tally, not 2 or more"
+      ));
+   }
+   ix.func(first)?
+      .callers()
+      .filter(|func| {
+         func.start != friend_requests
+            && rest.iter().all(|tally| func.calls().contains(tally))
+            && accept(func)
+      })
+      .one("tallied Home count")
 }
 
 /// What `func` calls while its first argument register still holds the store
@@ -212,37 +271,25 @@ pub const TALLIES: usize = 2;
 /// `out[1]`, and shows the tab while `out[1..=4]` adds up to more than 0. A
 /// tally is what the page, which loads the tab's label, reaches in at most two
 /// calls that compares a relationship type with 3 and 4 and fills its return
-/// slot. Tallies the entry hook can't take are left out.
+/// slot. Tallies the entry hook can't take are left out. 2.0.100825 switches
+/// on the type through a jump table instead, which only counts where no
+/// tally compares it with 3 and 4.
 pub fn relationship_counts(ix: &Index<'_>) -> Found<Vec<usize>> {
    let near = ix
       .literal(PENDING_TAB)
       .iter()
       .flat_map(Func::calls)
       .collect::<Vec<_>>();
-   let mut sorting = near
+   let reached = near
       .iter()
       .filter_map(|&callee| ix.func(callee).ok())
       .flat_map(|func| func.calls())
       .chain(near.iter().copied())
-      .filter_map(|callee| {
-         let func = ix.func(callee).ok()?;
-         sorts_relationships(&func).then(|| (callee, filled_words(ix, &func)))
-      })
       .collect::<Vec<_>>();
-   sorting.sort_unstable();
-   sorting.dedup();
-   // arm64 builds keep a 5-word tally beside the 8-word one, so the 5 words
-   // the page reads only qualify where no 8-word tally is left.
-   let widest = if sorting.iter().any(|&(_, words)| words == u8::MAX) {
-      u8::MAX
-   } else {
-      TAB_WORDS
-   };
-   let tallies = sorting
-      .into_iter()
-      .filter(|&(_, words)| words & widest == widest)
-      .map(|(callee, _)| callee)
-      .collect::<Vec<_>>();
+   let mut tallies = tallies_by(ix, &reached, sorts_relationships);
+   if tallies.is_empty() {
+      tallies = tallies_by(ix, &reached, switches_on_type);
+   }
    if tallies.len() > TALLIES {
       return Err(format!(
          "relationship counts matched {} times",
@@ -260,19 +307,62 @@ pub fn relationship_counts(ix: &Index<'_>) -> Found<Vec<usize>> {
    Ok(hookable)
 }
 
+/// The functions in `reached` that `sorts` takes and that fill the words the
+/// Friends page reads.
+fn tallies_by(ix: &Index<'_>, reached: &[usize], sorts: fn(&Func<'_>) -> bool) -> Vec<usize> {
+   let mut sorting = reached
+      .iter()
+      .filter_map(|&callee| {
+         let func = ix.func(callee).ok()?;
+         sorts(&func).then(|| (callee, filled_words(ix, &func)))
+      })
+      .collect::<Vec<_>>();
+   sorting.sort_unstable();
+   sorting.dedup();
+   // arm64 builds keep a 5-word tally beside the 8-word one, so the 5 words
+   // the page reads only qualify where no 8-word tally is left.
+   let widest = if sorting.iter().any(|&(_, words)| words == u8::MAX) {
+      u8::MAX
+   } else {
+      TAB_WORDS
+   };
+   sorting
+      .into_iter()
+      .filter(|&(_, words)| words & widest == widest)
+      .map(|(callee, _)| callee)
+      .collect()
+}
+
+/// The registers `func` compares with `value`, a bit per register.
+fn compared(func: &Func<'_>, value: u64) -> u32 {
+   func.steps().iter().fold(0_u32, |regs, step| {
+      match step.op {
+         Op::Cmp { reg, value: with } if with == value => regs | 1 << reg,
+         _ => regs,
+      }
+   })
+}
+
 /// Whether `func` compares one register with 3 and with 4, the last two
 /// relationship types.
 fn sorts_relationships(func: &Func<'_>) -> bool {
+   compared(func, 3) & compared(func, 4) != 0
+}
+
+/// How many steps past the bound check a jump table's jump may be.
+const SWITCH_REACH: usize = 8;
+
+/// Whether `func` checks a register against 3 and jumps through a table soon
+/// after, as 2.0.100825's tally switches on `type - 1`.
+fn switches_on_type(func: &Func<'_>) -> bool {
    let steps = func.steps();
-   let compared = |value| {
-      steps.iter().fold(0_u32, |regs, step| {
-         match step.op {
-            Op::Cmp { reg, value: with } if with == value => regs | 1 << reg,
-            _ => regs,
-         }
-      })
-   };
-   compared(3) & compared(4) != 0
+   steps.iter().enumerate().any(|(at, step)| {
+      matches!(step.op, Op::Cmp { value: 3, .. })
+         && steps[at + 1..]
+            .iter()
+            .take(SWITCH_REACH)
+            .any(flow::jumps_away)
+   })
 }
 
 /// The words of the counts `func` returns through a slot that it writes, as a
@@ -337,14 +427,53 @@ fn badge_call<'ix>(ix: &'ix Index<'ix>, id: &[u8]) -> Found<(Func<'ix>, usize, u
 }
 
 /// Follows the count argument of the call at `site` in `list` back through
-/// register copies to the call that returned it.
+/// register copies and stack spills to the call that returned it.
 fn count_source(ix: &Index<'_>, list: &Func<'_>, site: usize) -> Found<usize> {
    let mut reg = ix.isa.slot_arg(2).ok_or("no count argument register")?;
+   let sp = ix.isa.sp();
+   // The stack slot the count was reloaded from, while it is followed there:
+   // 2.0.100825 spills it across the call that drops the store's guard.
+   let mut spilled: Option<isize> = None;
    let steps = list.steps();
    let before = steps.partition_point(|step| step.at < site);
    for step in steps[..before].iter().rev() {
+      if let Some(slot) = spilled {
+         match step.op {
+            Op::Store {
+               value: Value::Reg(value),
+               base,
+               offset,
+               ..
+            } if base == sp && offset == slot => {
+               reg = value;
+               spilled = None;
+            },
+            Op::Store { base, offset, .. } if base == sp && offset == slot => {
+               return Err(format!(
+                  "the count's stack slot is stored no register at {:#x}",
+                  step.at
+               ));
+            },
+            _ if step.writeback.is_some_and(|(base, _)| base == sp)
+               || matches!(step.op, Op::Offset { reg, .. } if reg == sp) =>
+            {
+               return Err(format!(
+                  "the stack moves at {:#x} while the count is spilled",
+                  step.at
+               ));
+            },
+            _ => {},
+         }
+         continue;
+      }
       match step.op {
          Op::Move { dst, src } if dst == reg => reg = src,
+         Op::Load {
+            reg: dst,
+            base,
+            offset,
+            ..
+         } if dst == reg && base == sp => spilled = Some(offset),
          Op::Call(target) if reg == ix.isa.ret() => {
             if let Some(callee) = list.through_outlined(target) {
                return Ok(callee);
