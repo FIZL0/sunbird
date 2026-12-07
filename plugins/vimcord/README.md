@@ -11,7 +11,7 @@ The plugin ships disabled and unlisted. Enable it in the plugin settings.
   and turns them into Discord's own shortcuts. It also holds every other printable key and
   drops it, so nothing typed in NORMAL reaches the message box. Escape is not held, so it
   still closes popups. Enter, the arrows and Ctrl or Alt chords still pass through,
-  except Ctrl+o, Ctrl+i, Ctrl+e, Ctrl+y, Ctrl+d, Ctrl+u, Ctrl+f, Ctrl+b and Ctrl+k,
+  except Ctrl+o, Ctrl+i, Ctrl+e, Ctrl+y, Ctrl+d, Ctrl+u, Ctrl+f, Ctrl+b, Ctrl+h, Ctrl+l and Ctrl+k,
   which NORMAL holds. Tab and Shift+Tab are always held in NORMAL, to move between panes
   (see Panes). The message cursor (below) shows only in NORMAL.
 - **INSERT**: only Escape is held, so you can type. After `i`, Escape only returns to
@@ -32,7 +32,7 @@ Keys follow their place on a US QWERTY keyboard, whatever the layout.
 The mode shows in a status bar along the very bottom of the Discord Phoenix window, like
 Neovim's lualine. It is a full-width strip, 20 pixels tall. The mode is a colored block at
 the left end: `-- NORMAL --` on a blue fill, or `-- INSERT --` on a green fill. A pending
-`g`, `y`, `Space`, `]`, `[`, `Space v` or `Space s` shows as separate text right after the block,
+`g`, `y`, `z`, `Space`, `]`, `[`, `Space v` or `Space s` shows as separate text right after the block,
 as in `-- NORMAL --` then `g`.
 It is redrawn on every mode or prefix change.
 
@@ -49,7 +49,7 @@ this Discord build, vimcord works without it and logs `no status bar`.
 
 ## Which-key box
 
-While a prefix waits (`g`, `y`, `Space`, `]`, `[`, `Space` `v` or `Space` `s`), a box near the
+While a prefix waits (`g`, `y`, `z`, `Space`, `]`, `[`, `Space` `v` or `Space` `s`), a box near the
 window's bottom right, just above the status bar, lists the keys that can come next. It has a
 dark background and a thin border. Its first line shows the keys typed so far and their group
 name, such as `Space  +leader`, `g  +go` or `y  +copy`. Each line after it is one next key: the
@@ -76,13 +76,13 @@ This works on Linux desktop only. Where Sunbird cannot draw the box, vimcord log
 
 `?` in NORMAL opens the same box with every NORMAL binding. The first group is titled `NORMAL`
 and lists every key typed first. A key that starts a sequence shows its group name in purple:
-`g` +go, `y` +copy, `]` +next, `[` +previous and `Space` +leader. After it come one group per
-prefix, in this order: `Space  +leader`, `g  +go`, `]  +next`, `[  +previous`, `y  +copy`,
+`g` +go, `y` +copy, `z` +align, `]` +next, `[` +previous and `Space` +leader. After it come one group per
+prefix, in this order: `Space  +leader`, `g  +go`, `]  +next`, `[  +previous`, `y  +copy`, `z  +align`,
 `Space s  +search` and `Space v  +voice`. Each group title is a line, then one line per key.
 
 Small groups share a column while they fit in 12 lines. The NORMAL group is longer, so the box
 goes on in columns beside it: three columns of 11 keys. Today that is NORMAL in the three
-columns, then Space, then g, ] and [, then y, Space s and Space v.
+columns, then Space, then g, ] and [, then y, z, Space s and Space v.
 
 In the box, `?` reads "show / hide these keys". Escape or `?` again closes it. While the box is
 open, vimcord holds Escape, so Escape only closes the box. Other keys still work, and no prefix
@@ -99,7 +99,7 @@ vimcord logs `no which-key box for ?, opening the keys page` then.
 
 NORMAL has four panes, as in lazygit: the servers list, the channels list, the messages and
 the members list. `1` to `4` pick one, and Tab and Shift+Tab go to the next or previous one,
-wrapping: from messages, Tab goes to members, then servers. A list pane is one of the three
+wrapping: from messages, Tab goes to members, then servers. Ctrl+h and Ctrl+l pick the pane to the left or right as Tab does, but stop at the ends (Ctrl+h stays in servers, Ctrl+l stays in members). A list pane is one of the three
 lists (servers, channels, members).
 
 | Keys | Sends to Discord | Does |
@@ -110,9 +110,12 @@ lists (servers, channels, members).
 | `4` | F6 into the members list | picks the members pane |
 | `Tab` | F6 into the list, if it lands on one | next pane, wrapping |
 | `Shift+Tab` | F6 into the list, if it lands on one | previous pane, wrapping |
+| `Ctrl+h` | F6 into the list, if it lands on one | the pane to the left (servers ← channels ← messages ← members); stops at servers, no wrapping |
+| `Ctrl+l` | F6 into the list, if it lands on one | the pane to the right; stops at members |
 | `j` in a list pane | Down | moves Discord's ring one row down; nothing opens or is read |
 | `k` in a list pane | Up | moves Discord's ring one row up |
 | `Return` in a list pane | Enter | opens the ringed row (a channel, a server) and goes back to the messages pane, since Discord moves its focus to the message box when a channel opens |
+| `l` or `o` in a list pane | Enter | opens the ringed row, same as Return (goes back to the messages pane) |
 | `Escape` or `3` in a list pane | nothing | back to the messages pane; Escape is not sent to Discord |
 
 Picking a list pane moves Discord's own keyboard focus into that list, as Discord's F6 does, so
@@ -134,6 +137,7 @@ Phoenix's own Tab navigation works only in INSERT.
 | Keys | Sends to Discord | Does |
 | --- | --- | --- |
 | `i` | nothing | enters INSERT |
+| `a` | nothing | enters INSERT, as `i` does (Phoenix's message box has no "after the cursor" place to append at) |
 | `j` | nothing | moves the message cursor one message down (newer) |
 | `k` | nothing | moves the message cursor one message up (older) |
 | `u` | Page Up | scrolls the messages up a page |
@@ -142,6 +146,12 @@ Phoenix's own Tab navigation works only in INSERT.
 | `K` (Shift+k) | Alt+Up | previous channel |
 | `g` `g` | nothing | scrolls to the top of the loaded messages, cursor on the oldest on screen |
 | `G` (Shift+g) | nothing | scrolls to the bottom, cursor on the newest message |
+| `H` (Shift+h) | nothing | message cursor to the top message on screen |
+| `M` (Shift+m) | nothing | message cursor to the middle message on screen (the upper of the two middle ones) |
+| `L` (Shift+l) | nothing | message cursor to the bottom message on screen |
+| `z` `z` | nothing | scrolls the cursor's message to the middle of the screen; the cursor stays on it |
+| `z` `t` | nothing | scrolls the cursor's message to the top |
+| `z` `b` | nothing | scrolls the cursor's message to the bottom |
 | `Ctrl+e` | nothing | scrolls the list a line down |
 | `Ctrl+y` | nothing | scrolls the list a line up |
 | `Ctrl+d` | nothing | scrolls the list down half its height |
@@ -162,7 +172,9 @@ Phoenix's own Tab navigation works only in INSERT.
 | `Ctrl+i` | Alt+Right | forward |
 | `/` | Ctrl+F | search this channel, and enters INSERT |
 | `Space` `s` `s` | Ctrl+F | same as `/` |
+| `Space` `s` `g` | Ctrl+Shift+F | search everywhere, and enters INSERT (Escape closes it, Return picks a result, as after `/`) |
 | `Space` `i` | Ctrl+I | opens the inbox |
+| `Space` `n` | Ctrl+I | opens the inbox, same as `Space` `i` (as in the original vimcord) |
 | `Space` `p` | Ctrl+P | opens the pins |
 | `Space` `m` | Ctrl+U | shows or hides the member list (Phoenix's TOGGLE_USERS) |
 | `Space` `a` | Ctrl+Shift+U | attach a file (opens the file picker) |
@@ -172,6 +184,11 @@ Phoenix's own Tab navigation works only in INSERT.
 | `Space` `,` | Ctrl+, | Discord's user settings |
 | `Space` then `` ` `` | Ctrl+Alt+Right | switches between the last server and your DMs (Phoenix's TOGGLE_PREVIOUS_GUILD) |
 | `?` (Shift+/) | nothing | opens the which-key box listing every NORMAL binding, grouped by prefix; Escape or `?` again closes it. Where no box can be drawn, it opens the keys page instead |
+| `Escape` | nothing, or Discord's own Escape | backs out one thing per press (the Escape ladder): first any keys typed so far (a waiting `g`, `Space`, `z`…), then a list pane (back to messages), then, in the messages pane where vimcord lets Escape through to Discord, Discord's own Escape, which drops a pending reply; on the next press it marks the channel read |
+
+`z` waits for its next key like `g`: the status bar shows it, and the which-key box lists `z`, `t` and `b` under "+align". Phoenix tells vimcord which messages are on screen but not where each row is drawn, so `zt`, `zz` and `zb` estimate how far to scroll from the message's place among the rows on screen, taking all rows to be one height: with a tall row on screen (a picture, a long message) the message lands near the spot, not on it. `H` and `L` take the first and last row on screen, which may be partly cut off at the list's edge.
+
+`Space` `s` `g` sends Ctrl+Shift+F, the second default key of Phoenix's FOCUS_SEARCH in its keyboard shortcuts list, as the original vimcord sends it for "search everywhere". Whether Phoenix's search then covers every server rather than this channel was not checked.
 
 ### On the message under the cursor
 
@@ -192,6 +209,7 @@ on screen, each one only shows a toast: "Put the cursor on a message first (j or
 | `f` | Discord API request (forward) | forwards it to one of your 8 latest DMs or group DMs, picked from a list |
 | `U` (Shift+u) | Discord API request (mark unread) | marks the channel unread from this message on |
 | `g` `d` | nothing | moves the cursor to the message this one replies to |
+| `o` | nothing | opens the message's first link in the browser: the first http/https link in its text, else its first embed's link, else its first attachment; a toast "The message has no link" when there is none |
 
 `y` waits for the next key, as `g` does, and the status bar shows it. A toast says what was
 copied. Pin, unpin, delete, react, forward and mark unread are sent as Discord API requests
@@ -216,8 +234,8 @@ Every other printable key is held and dropped too: letters, digits, the US punct
 (`-`, `=`, `[`, `]`, `;`, `'`, ``` ` ```, `\`, `,`, `.`, `/`), each plain and with Shift, and
 Shift+Space. Nothing typed in NORMAL reaches the message box. Escape, Enter, Tab, the arrows
 (while no prefix waits) and Ctrl or Alt chords still pass through to Discord, except Ctrl+o,
-Ctrl+i, Ctrl+e, Ctrl+y, Ctrl+d, Ctrl+u, Ctrl+f, Ctrl+b and Ctrl+k, which are held. Ctrl+k goes on
-to Discord once vimcord is in INSERT; the other eight never reach it in NORMAL, so its Ctrl+F search
+Ctrl+i, Ctrl+e, Ctrl+y, Ctrl+d, Ctrl+u, Ctrl+f, Ctrl+b, Ctrl+h, Ctrl+l and Ctrl+k, which are held. Ctrl+k goes on
+to Discord once vimcord is in INSERT; the other ten never reach it in NORMAL, so its Ctrl+F search
 is still `/`.
 
 A key that does not finish a pending `g`, `y` or `Space` clears it and does nothing else. `t` and
@@ -269,7 +287,7 @@ for about half a second. Delete is `x` and mark unread is `U`, because `d` and `
 | --- | --- | --- |
 | `Escape` | Escape only after Space Space, `/`, Space `f` or Space `s` `s`; nothing after `i` | returns to NORMAL |
 
-A second Escape, in NORMAL, is not held, so it reaches Discord as before.
+A second Escape, in NORMAL, is not held, so it reaches Discord as before, unless a prefix waits or a list pane is picked: then vimcord holds it (see Escape in the NORMAL table).
 
 Every other key reaches Discord as typed.
 
@@ -305,6 +323,11 @@ Every other key reaches Discord as typed.
   server in a check run, yet vimcord still goes back to the messages pane.
 - If you click into the message box while in a list pane, `j` and `k` go there as Down and Up
   (press `2` or `1` again to put the focus back in the list).
+
+- `gu` (profile) and profile/menu popout navigation are not ported yet (out of this task).
+- `zt`, `zz`, `zb` are estimates (see the paragraph under NORMAL). A Phoenix call that tells where a message's row is drawn, or scrolls a message to a place on screen, would make them exact.
+- The Escape ladder's last two steps are Discord's own Escape. Whether one Escape with a pending reply in NORMAL only drops the reply, or also marks the channel read, was not checked on Phoenix. (After `r` the reply is usually dropped by INSERT's Escape already, which vimcord-check covers.)
+- On the Friends page, `H` and `L` move the cursor as anywhere else; the original vimcord's Friends tab switching is not ported, as Phoenix gives no way to tell the Friends page apart.
 
 ## Install for everyday use
 
