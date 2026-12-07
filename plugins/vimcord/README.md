@@ -169,8 +169,8 @@ entry, so if `Space` `v` `d` opens something else, report it.
 Every other printable key is held and dropped too: letters, digits, the US punctuation keys
 (`-`, `=`, `[`, `]`, `;`, `'`, ``` ` ```, `\`, `,`, `.`, `/`), each plain and with Shift, and
 Shift+Space. Nothing typed in NORMAL reaches the message box. Escape, Enter, Tab, the arrows
-(while no prefix waits) and Ctrl or Alt chords still pass through to Discord, except Ctrl+o, Ctrl+i, Ctrl+e, Ctrl+y,
-Ctrl+d, Ctrl+u, Ctrl+f and Ctrl+b, which are held. So Discord does not get those six chords in
+(while no prefix waits) and Ctrl or Alt chords still pass through to Discord, except Ctrl+o,
+Ctrl+i, Ctrl+e, Ctrl+y, Ctrl+d, Ctrl+u, Ctrl+f and Ctrl+b, which are held. So Discord does not get those six chords in
 NORMAL; its Ctrl+F search is still `/`.
 
 A key that does not finish a pending `g`, `y` or `Space` clears it and does nothing else. `t` and

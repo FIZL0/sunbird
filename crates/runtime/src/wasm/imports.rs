@@ -1965,7 +1965,7 @@ fn shortcut_key(name: &str, linux: bool) -> Option<u8> {
    Some(match (name, name.as_bytes()) {
       ("Escape", _) if linux => ShortcutSpec::ESCAPE,
       ("Space", _) if linux => b' ',
-      ("Enter", _) if linux => ShortcutSpec::ENTER,
+      ("Enter" | "Return", _) if linux => ShortcutSpec::ENTER,
       ("Tab", _) if linux => ShortcutSpec::TAB,
       ("Up", _) if linux => ShortcutSpec::UP,
       ("Down", _) if linux => ShortcutSpec::DOWN,
@@ -2469,6 +2469,7 @@ mod tests {
    #[test]
    fn shortcuts_take_enter_tab_and_arrows_on_linux() {
       assert_eq!(shortcut_key("Enter", true), Some(ShortcutSpec::ENTER));
+      assert_eq!(shortcut_key("Return", true), Some(ShortcutSpec::ENTER));
       assert_eq!(shortcut_key("Tab", true), Some(ShortcutSpec::TAB));
       assert_eq!(shortcut_key("Up", true), Some(ShortcutSpec::UP));
       assert_eq!(shortcut_key("Down", true), Some(ShortcutSpec::DOWN));
@@ -2482,7 +2483,7 @@ mod tests {
          assert_eq!(shortcut_key(name, false), None, "{name:?} off Linux");
       }
       assert_eq!(shortcut_key("j", false), Some(b'J'));
-      for name in ["", "Return", "enter", "up", "F1", "Home", "JJ", "\t"] {
+      for name in ["", "enter", "up", "F1", "Home", "JJ", "\t"] {
          assert_eq!(shortcut_key(name, true), None, "{name:?}");
       }
    }
