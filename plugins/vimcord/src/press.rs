@@ -45,13 +45,49 @@ thread_local! {
    /// Escape, held while a prefix waits, so it reaches vimcord, which drops
    /// the prefix and hides the which-key box.
    static ESCAPE: RefCell<Option<Mounted>> = const { RefCell::new(None) };
+   /// Enter, Tab and the arrows, held under [`keymap::UNBOUND_TAG`] while a
+   /// prefix waits, so they cancel it as every other key does instead of
+   /// reaching Discord.
+   static CANCEL: RefCell<Vec<Mounted>> = const { RefCell::new(Vec::new()) };
+}
+
+/// The keys [`CANCEL`] holds, each with and without Shift.
+const CANCEL_KEYS: [&str; 6] = ["Enter", "Tab", "Up", "Down", "Left", "Right"];
+
+/// Holds [`CANCEL_KEYS`] under [`keymap::UNBOUND_TAG`]; refused ones only
+/// warn, as they then reach Discord.
+fn hold_cancel() {
+   let held = CANCEL_KEYS
+      .iter()
+      .flat_map(|name| [(*name, false), (*name, true)])
+      .filter_map(|(name, shift)| {
+         let shortcut = Shortcut {
+            key: name.to_owned(),
+            ctrl: false,
+            shift,
+            alt: false,
+         };
+         add_shortcut(keymap::UNBOUND_TAG, &shortcut)
+            .inspect_err(|err| {
+               write(Level::Warn, &format!("cannot hold {name:?}: {}", err.name()));
+            })
+            .ok()
+      })
+      .collect();
+   CANCEL.set(held);
 }
 
 /// Shows the which-key box for the prefix waiting now, or hides it, and holds
-/// Escape while one waits. The keys page holds Escape itself while open.
+/// Escape, Enter, Tab and the arrows while one waits. The keys page holds
+/// Escape itself while open.
 fn show_pending() {
    let pending = PENDING.get();
    let want = pending.is_some() && MODE.get() == Mode::Normal && !help::is_open();
+   if !want {
+      CANCEL.with_borrow_mut(Vec::clear);
+   } else if CANCEL.with_borrow(Vec::is_empty) {
+      hold_cancel();
+   }
    if !want {
       ESCAPE.set(None);
    } else if ESCAPE.with_borrow(Option::is_none) {
@@ -101,6 +137,7 @@ fn hold(mode: Mode) {
    // Let go of Escape first, so the mode can hold it itself; the next
    // show_pending holds it again while a prefix waits.
    ESCAPE.set(None);
+   CANCEL.with_borrow_mut(Vec::clear);
    let held = Key::held_with_keys_page(mode, help::is_open())
       .iter()
       .filter_map(|key| {
