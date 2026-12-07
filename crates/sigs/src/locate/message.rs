@@ -101,7 +101,7 @@ pub fn message_row(ix: &Index<'_>) -> Found<MessageRow> {
             .map_err(|_| err)
       });
    let (func, any_element) = match render {
-      Ok(render) => (render.start, true),
+      Ok(func) => (func.start, true),
       // Then only a table of renderers reaches the row's helper.
       Err(err) => {
          let helper = inlined
