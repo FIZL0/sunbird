@@ -550,8 +550,8 @@ static ORIG_ROW_HELPER: OnceLock<RenderRowFn> = OnceLock::new();
 
 /// Hooks the row's helper beside the render, for builds that draw chat rows
 /// through a table of renderers calling the helper without the render
-/// (Linux 2.0.100825): there [`row_helper_detour`] notes each row drawn for
-/// the message cursor.
+/// (Linux 2.0.100825): there [`row_helper_detour`] notes that rows are drawn
+/// so, and keeps each row's message, for the message cursor.
 fn install_row_helper(image: &Image<'static>, helper: usize) {
    // SAFETY: runs from `prepare` before Discord threads execute; the helper
    // takes its return slot and the row first, like `MessageRow::render`, and
@@ -573,7 +573,8 @@ fn install_row_helper(image: &Image<'static>, helper: usize) {
 
 /// The row helper's detour. Inside [`render_row_detour`] the render has
 /// noted the row already; drawn from a renderer table, without the render,
-/// the row and its message are noted here.
+/// its message is kept here, and the row is noted as on screen when its body
+/// is built ([`highlighting_body`]).
 #[allow(clippy::too_many_arguments)]
 unsafe extern "C" fn row_helper_detour(
    sret: *mut RawAnyElement,
@@ -596,7 +597,8 @@ unsafe extern "C" fn row_helper_detour(
       // SAFETY: `row` is Discord's live `&MessageRow`, as for the render, and
       // `offset` was decoded from the helper's own `message-content-{id}` read.
       let message_id = unsafe { row.cast::<u8>().add(offset).cast::<u64>().read_unaligned() };
-      crate::message_cursor::note(message_id);
+      // The row is noted as on screen when its body is built
+      // (`highlighting_body`).
       crate::message_cursor::table_drawn();
       // SAFETY: as in the render's detour, the row holds its message's `Arc`
       // at `ROW_RC`, the message `ROW_VALUE` into it, alive while it draws.
@@ -607,8 +609,11 @@ unsafe extern "C" fn row_helper_detour(
 }
 
 /// Hooks Discord's inner message body builder (`build_message_body`, called
-/// once per row from `MessageRow::render`) so message tints also recolor the
-/// rendered message body text natively via `config.row_colors` (`0xRRGGBBAA`).
+/// once per row from `MessageRow::render`, or on Linux 2.0.100825 from the
+/// chat list's own row renderer) so message tints also recolor the rendered
+/// message body text natively via `config.row_colors` (`0xRRGGBBAA`), and
+/// rows the render never wraps show the message cursor as their highlighted
+/// look ([`highlighting_body`]).
 fn install_body_tint(
    image: &Image<'static>,
    ix: &crate::located::LazyIndex<'_>,
@@ -690,9 +695,6 @@ unsafe fn highlighting_body<R>(
    config: *mut c_void,
    build: impl FnOnce() -> R,
 ) -> R {
-   let Some(highlight) = BODY_HIGHLIGHT.get() else {
-      return build();
-   };
    if msg.is_null()
       || config.is_null()
       || current_rendering_message_id() != 0
@@ -704,7 +706,13 @@ unsafe fn highlighting_body<R>(
    // SAFETY: the caller's guarantee; `offset` was decoded from the builder's
    // own `message_id` read.
    let message_id = unsafe { ptr::read_unaligned(msg.cast::<u8>().add(offset).cast::<u64>()) };
-   let Some(colors) = crate::message_cursor::look_on(message_id) else {
+   // The row helper builds a row's data only when it changes, so a row the
+   // list scrolls back to is drawn without it: the body is built each time
+   // its row is drawn, so the rows on screen are noted here.
+   crate::message_cursor::note(message_id);
+   let (Some(highlight), Some(colors)) =
+      (BODY_HIGHLIGHT.get(), crate::message_cursor::look_on(message_id))
+   else {
       return build();
    };
    let base = ROW_COLORS_OFFSET.load(Ordering::Relaxed);
