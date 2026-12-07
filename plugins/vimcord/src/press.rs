@@ -16,7 +16,7 @@ use crate::{
       Key,
       Mode,
       Prefix,
-      step,
+      step_with,
    },
    message::Act,
    status::redraw,
@@ -40,6 +40,9 @@ thread_local! {
    /// In INSERT, whether vimcord opened what the person types into, so
    /// Escape goes on to Discord to close it.
    static OPENED: Cell<bool> = const { Cell::new(false) };
+   /// In INSERT, whether what vimcord opened is the quick switcher or
+   /// search, so Return is held to come back to NORMAL.
+   static FINDER: Cell<bool> = const { Cell::new(false) };
    /// The shortcuts held for the current mode. Dropping one lets the key through.
    static HELD: RefCell<Vec<Mounted>> = const { RefCell::new(Vec::new()) };
    /// Escape, held while a prefix waits, so it reaches vimcord, which drops
@@ -116,6 +119,7 @@ pub fn mode() -> Mode {
 pub fn start() {
    PENDING.set(None);
    OPENED.set(false);
+   FINDER.set(false);
    hold(Mode::Normal);
 }
 
@@ -138,7 +142,7 @@ fn hold(mode: Mode) {
    // show_pending holds it again while a prefix waits.
    ESCAPE.set(None);
    CANCEL.with_borrow_mut(Vec::clear);
-   let held = Key::held_with_keys_page(mode, help::is_open())
+   let held = Key::held_for(mode, help::is_open(), FINDER.get())
       .iter()
       .filter_map(|key| {
          let (name, shift) = key.shortcut();
@@ -189,6 +193,7 @@ pub fn insert_after_act() {
    }
    PENDING.set(None);
    OPENED.set(true);
+   FINDER.set(false);
    hold(Mode::Insert);
    redraw(MODE.get(), None);
    show_pending();
@@ -210,9 +215,10 @@ pub fn press(key: Key) -> Option<Act> {
       show_pending();
       return None;
    }
-   let next = step(mode, PENDING.get(), OPENED.get(), key);
+   let next = step_with(mode, PENDING.get(), OPENED.get(), FINDER.get(), key);
    PENDING.set(next.pending);
    OPENED.set(next.opened);
+   FINDER.set(next.finder);
    if next.mode != mode {
       hold(next.mode);
    }

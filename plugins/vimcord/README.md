@@ -11,13 +11,15 @@ The plugin ships disabled and unlisted. Enable it in the plugin settings.
   and turns them into Discord's own shortcuts. It also holds every other printable key and
   drops it, so nothing typed in NORMAL reaches the message box. Escape is not held, so it
   still closes popups. Enter, Tab, the arrows and Ctrl or Alt chords still pass through,
-  except Ctrl+o, Ctrl+i, Ctrl+e, Ctrl+y, Ctrl+d, Ctrl+u, Ctrl+f and Ctrl+b, which NORMAL holds.
-  The message cursor (below) shows only in NORMAL.
+  except Ctrl+o, Ctrl+i, Ctrl+e, Ctrl+y, Ctrl+d, Ctrl+u, Ctrl+f, Ctrl+b and Ctrl+k,
+  which NORMAL holds. The message cursor (below) shows only in NORMAL.
 - **INSERT**: only Escape is held, so you can type. After `i`, Escape only returns to
   NORMAL and is not sent to Discord, so the draft, a reply and your place in the messages
   stay. Discord's own Escape marks the channel read and jumps the messages to the newest one.
-  After Space Space, `/` or Space `s` `s`, Escape is sent, so it closes the quick switcher or
-  search that vimcord opened. INSERT hides the message cursor; Escape brings it back.
+  After Space Space, Ctrl+K, `/` or Space `s` `s`, Escape is sent, so it closes the quick
+  switcher or search that vimcord opened. Return is sent on too, so it picks the result, and
+  vimcord goes back to NORMAL. After `i`, a reply or an edit, Return is not held: it types or
+  sends, and vimcord stays in INSERT. INSERT hides the message cursor; Escape brings it back.
 
 The plugin does not see where focus is, so press `i` before you type. If Escape cannot be
 held, INSERT falls back to NORMAL, so you are never locked out of the keyboard.
@@ -111,6 +113,7 @@ vimcord logs `no which-key box for ?, opening the keys page` then.
 | `g` `t` | Ctrl+Alt+Down | next server |
 | `g` `T` (`g` then Shift+t) | Ctrl+Alt+Up | previous server |
 | `Space` `Space` | Ctrl+K | opens the quick switcher and enters INSERT |
+| `Ctrl+K` | Ctrl+K | same as `Space` `Space` |
 | `]` `u` | Alt+Shift+Down | next unread channel |
 | `[` `u` | Alt+Shift+Up | previous unread channel |
 | `]` `m` | Ctrl+Alt+Shift+Down | next unread channel with a mention |
@@ -170,8 +173,9 @@ Every other printable key is held and dropped too: letters, digits, the US punct
 (`-`, `=`, `[`, `]`, `;`, `'`, ``` ` ```, `\`, `,`, `.`, `/`), each plain and with Shift, and
 Shift+Space. Nothing typed in NORMAL reaches the message box. Escape, Enter, Tab, the arrows
 (while no prefix waits) and Ctrl or Alt chords still pass through to Discord, except Ctrl+o,
-Ctrl+i, Ctrl+e, Ctrl+y, Ctrl+d, Ctrl+u, Ctrl+f and Ctrl+b, which are held. So Discord does not get those six chords in
-NORMAL; its Ctrl+F search is still `/`.
+Ctrl+i, Ctrl+e, Ctrl+y, Ctrl+d, Ctrl+u, Ctrl+f, Ctrl+b and Ctrl+k, which are held. Ctrl+k goes on
+to Discord once vimcord is in INSERT; the other eight never reach it in NORMAL, so its Ctrl+F search
+is still `/`.
 
 A key that does not finish a pending `g`, `y` or `Space` clears it and does nothing else. `t` and
 `T` alone do nothing; Escape in NORMAL is not held. Any other printable key does nothing too.

@@ -351,11 +351,13 @@ pub mod linux {
    }
 
    /// The evdev code for a key name `ui.send-key` takes: a letter, a digit,
-   /// a US punctuation key, `Escape`, `Space`, `Up`, `Down`, `Left`,
-   /// `Right`, `Home`, `End`, `PageUp` or `PageDown`.
+   /// a US punctuation key, `Escape`, `Enter` (or `Return`), `Space`, `Up`,
+   /// `Down`, `Left`, `Right`, `Home`, `End`, `PageUp` or `PageDown`.
    fn evdev(name: &str) -> Option<u32> {
-      const NAMED: [(&str, u32); 10] = [
+      const NAMED: [(&str, u32); 12] = [
          ("Escape", 1),
+         ("Enter", 28),
+         ("Return", 28),
          ("Space", 57),
          ("Home", 102),
          ("Up", 103),
@@ -974,6 +976,8 @@ pub mod linux {
          assert_eq!(evdev("0"), Some(11));
          assert_eq!(evdev("Left"), Some(105));
          assert_eq!(evdev("Right"), Some(106));
+         assert_eq!(evdev("Enter"), Some(28));
+         assert_eq!(evdev("Return"), Some(28));
          assert_eq!(evdev(","), Some(51));
          assert_eq!(evdev("/"), Some(53));
          assert_eq!(evdev("`"), Some(41));
