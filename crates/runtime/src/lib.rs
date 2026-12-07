@@ -100,6 +100,7 @@ pub use platform::{
    WasmAction,
    WasmDecorator,
    WasmTab,
+   WhichKeySpec,
 };
 
 #[derive(Debug, flub::Error)]

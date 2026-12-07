@@ -26,6 +26,7 @@ pub mod regex;
 pub mod session;
 pub mod status_bar;
 pub mod tabs;
+pub mod which_key;
 
 use std::{
    collections::{

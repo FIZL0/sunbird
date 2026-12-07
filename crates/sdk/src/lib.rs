@@ -158,6 +158,10 @@ names! {
       /// to right; a divider sends the texts after it to the right end, and a `label` text is
       /// a block filled with its color, like an editor's mode tag.
       StatusBar = "status-bar",
+      /// A box near the window's bottom right, above the status bar, on Linux Desktop. The root
+      /// is a column: each row in it is a line of texts drawn like the status bar's, a text is a
+      /// line of its own, and a divider starts the next column. A root with no texts hides it.
+      WhichKey = "which-key",
    }
 }
 

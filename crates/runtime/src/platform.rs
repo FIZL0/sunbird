@@ -83,6 +83,21 @@ pub struct StatusBarSpec {
    pub right: Vec<StatusSegment>,
 }
 
+/// What one plugin shows in the which-key box near the window's bottom right:
+/// columns of lines, each line texts drawn left to right like the status
+/// bar's.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct WhichKeySpec {
+   pub columns: Vec<Vec<Vec<StatusSegment>>>,
+}
+
+impl WhichKeySpec {
+   /// Whether it has no line to draw, which hides the box.
+   pub fn is_empty(&self) -> bool {
+      self.columns.iter().all(Vec::is_empty)
+   }
+}
+
 /// A bar filled to `value` (0 to 1), with `start` and `end` under its ends.
 #[derive(Clone, Debug)]
 pub struct ProgressSpec {
@@ -671,6 +686,20 @@ pub trait Platform: Sync {
    }
 
    fn unmount_status_bar(&self, _id: u64) {}
+
+   /// Shows `keys` as plugin `plugin`'s part `id` of the which-key box near
+   /// the window's bottom right, or redraws it. [`Self::unmount_which_key`]
+   /// takes it down.
+   fn show_which_key(
+      &self,
+      _plugin: &str,
+      _id: u64,
+      _keys: &WhichKeySpec,
+   ) -> Result<(), UiRefusal> {
+      Err(UiRefusal::NotOnThisPlatform)
+   }
+
+   fn unmount_which_key(&self, _id: u64) {}
 
    /// Draws the picture at `url`, an `http(s)` URL the plugin may load, in
    /// place of server folder `folder`'s icons as picture `id`, until

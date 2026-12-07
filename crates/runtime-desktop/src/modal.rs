@@ -2478,6 +2478,9 @@ unsafe extern "C" fn overlay_render_detour(
          if let Some(bar) = crate::status_bar::build() {
             push_overlay(sret, bar);
          }
+         if let Some(keys) = crate::which_key::build() {
+            push_overlay(sret, keys);
+         }
       });
       push_modal(sret, window, cx);
       // Banners go here even while Settings is open and draws its own copy over

@@ -66,6 +66,12 @@ pub fn remove(id: u64) {
    }
 }
 
+/// How tall the bar is drawn: none while no plugin fills it.
+pub(crate) fn height() -> f32 {
+   let shown = bars().values().any(|bar| !bar.left.is_empty() || !bar.right.is_empty());
+   if shown { HEIGHT } else { 0.0 }
+}
+
 /// Every part's left segments, then every part's right ones.
 fn segments() -> (Vec<StatusSegment>, Vec<StatusSegment>) {
    let bars = bars();
@@ -81,12 +87,19 @@ const fn opaque(rgb: u32) -> u32 {
 }
 
 fn segment(segment: &StatusSegment) -> Option<RawDiv> {
+   // The bar's top border takes a pixel.
+   segment_in(segment, HEIGHT - 1.0, color_to_argb(sunbird_palette().text_muted))
+}
+
+/// One segment as a text `line_height` tall: a block filled with its color, or
+/// its text in its color or `plain`. The which-key box draws its texts so too.
+pub(crate) fn segment_in(segment: &StatusSegment, line_height: f32, plain: u32) -> Option<RawDiv> {
    let pal = sunbird_palette();
    let color = segment.color.map(opaque);
    let (text, fill) = if segment.block {
       (color_to_argb(pal.bg_code), Some(color.unwrap_or_else(|| color_to_argb(pal.accent))))
    } else {
-      (color.unwrap_or_else(|| color_to_argb(pal.text_muted)), None)
+      (color.unwrap_or(plain), None)
    };
    let mut div = gpui::h_row(0.0, false)?;
    gpui::style_div(&mut div, |s| {
@@ -95,8 +108,7 @@ fn segment(segment: &StatusSegment) -> Option<RawDiv> {
       // wrapping its text.
       s.float(s.at.flex_shrink, 0.0);
       s.length(s.at.font_size, gpui_px(FONT_PX));
-      // The bar's top border takes a pixel.
-      s.length(s.at.line_height, gpui_px(HEIGHT - 1.0));
+      s.length(s.at.line_height, gpui_px(line_height));
       s.hsla(s.at.text_color, argb_to_hsla(text));
       if let Some(fill) = fill {
          s.solid_background(argb_to_hsla(fill));
