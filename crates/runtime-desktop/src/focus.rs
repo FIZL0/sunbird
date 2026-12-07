@@ -2,10 +2,13 @@
 //! ([`phoenix_sigs::locate::focus`]).
 //!
 //! A call queues the list and presses F6, Phoenix's next jump section. The
-//! detour on the jump finds the list's section among the window's and runs
-//! Phoenix's own jump until the focus is there, so it lands on the list's own
-//! focus stop and rings a row (the open channel, a server) without opening
-//! it. Linux only, like the locator and the key it sends.
+//! detour on the jump finds the list's section among the window's, runs one
+//! of Phoenix's own jumps toward it and presses F6 again, until the section
+//! holds the focus: it lands on the list's own focus stop and rings a row
+//! (the open channel, a server) without opening it. When the window's
+//! keyboard navigation is off there are no sections: the detour turns it on
+//! and presses F6 once more. The call waits for the detour's outcome. Linux
+//! only, like the locator and the key it sends.
 
 use std::{
    sync::{
@@ -39,13 +42,23 @@ type SectionsFn = unsafe extern "C" fn(*mut Sections, usize, usize);
 type HoldsFn = unsafe extern "C" fn(*const u8, usize, usize) -> bool;
 /// `(&mut Sections)`.
 type DropFn = unsafe extern "C" fn(*mut Sections);
+/// `(on: bool, &mut Window, &mut App)`, keyboard navigation on or off.
+type KeyboardFn = unsafe extern "C" fn(bool, usize, usize);
 
 /// F6's evdev code, Phoenix's next jump section.
 const F6: u32 = 64;
 
-/// How long after a first F6 that found no sections the second is pressed:
-/// a few frames, so Discord has drawn its sections by then.
-const AGAIN_AFTER: Duration = Duration::from_millis(150);
+/// How long after an F6 that found no sections the next is pressed: a few
+/// frames, so Discord has had one with keyboard navigation on.
+const KEYBOARD_AFTER: Duration = Duration::from_millis(150);
+
+/// How long after a jump the next F6 is pressed: a few frames, so the focus
+/// the jump gave is in place before the next asks which section holds it.
+const JUMP_AFTER: Duration = Duration::from_millis(50);
+
+/// More jumps than any window has sections: a list the focus has not reached
+/// by then is given up on.
+const MOST_JUMPS: u8 = 8;
 
 /// The size of one section in the vector the jump gathers.
 const SECTION: usize = 0x38;
@@ -55,8 +68,8 @@ const SECTION: usize = 0x38;
 const STALE: Duration = Duration::from_secs(1);
 
 /// How long a call waits to hear whether the focus reached its list: past
-/// the second F6 of a first call, and short of [`STALE`].
-const WAIT: Duration = Duration::from_millis(600);
+/// [`KEYBOARD_AFTER`] and [`MOST_JUMPS`] jumps [`JUMP_AFTER`] apart.
+const WAIT: Duration = Duration::from_millis(1500);
 
 /// The jump's `Vec<Section>` as it lays it out: capacity, pointer, length.
 #[repr(C)]
@@ -71,20 +84,24 @@ struct Found {
    sections: SectionsFn,
    holds:    HoldsFn,
    drop:     DropFn,
+   keyboard: KeyboardFn,
 }
 
 static FOUND: OnceLock<Found> = OnceLock::new();
 
-/// A list waiting for its F6 to reach the jump.
+/// A list waiting for its next F6 to reach the jump.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Queued {
    /// Which call it is, so it hears its own outcome.
-   call:  u64,
-   list:  FocusList,
-   at:    Instant,
-   /// Whether F6 was pressed a second time for it: Phoenix gathers no
-   /// sections until the first F6 has turned its keyboard navigation on.
-   again: bool,
+   call:     u64,
+   list:     FocusList,
+   /// When this F6 was pressed.
+   at:       Instant,
+   /// Whether an F6 for it found no sections and turned keyboard navigation
+   /// on.
+   keyboard: bool,
+   /// The jumps made for it so far, one per F6.
+   jumps:    u8,
 }
 
 static QUEUED: Mutex<Option<Queued>> = Mutex::new(None);
@@ -132,6 +149,7 @@ pub fn install(image: &Image<'static>, ix: &crate::located::LazyIndex<'_>) {
          sections: std::mem::transmute::<usize, SectionsFn>(found.sections),
          holds: std::mem::transmute::<usize, HoldsFn>(holds),
          drop: std::mem::transmute::<usize, DropFn>(found.drop),
+         keyboard: std::mem::transmute::<usize, KeyboardFn>(found.keyboard),
       }
    };
    let _ = FOUND.set(found_fns);
@@ -151,7 +169,8 @@ pub fn focus_list(list: FocusList) -> Result<(), UiRefusal> {
       call,
       list,
       at: Instant::now(),
-      again: false,
+      keyboard: false,
+      jumps: 0,
    })?;
    match wait_for(call) {
       Some(Outcome::Focused) => Ok(()),
@@ -165,13 +184,15 @@ pub fn focus_list(list: FocusList) -> Result<(), UiRefusal> {
 
 /// What the jump did for `call`, waiting up to [`WAIT`].
 fn wait_for(call: u64) -> Option<Outcome> {
-   let outcome = OUTCOME.lock().unwrap_or_else(PoisonError::into_inner);
-   let (outcome, _) = SETTLED
-      .wait_timeout_while(outcome, WAIT, |outcome| {
-         !matches!(*outcome, Some((settled, _)) if settled == call)
-      })
-      .unwrap_or_else(PoisonError::into_inner);
-   outcome.filter(|&(settled, _)| settled == call).map(|(_, outcome)| outcome)
+   let last = *SETTLED
+      .wait_timeout_while(
+         OUTCOME.lock().unwrap_or_else(PoisonError::into_inner),
+         WAIT,
+         |outcome| !matches!(*outcome, Some((settled, _)) if settled == call),
+      )
+      .unwrap_or_else(PoisonError::into_inner)
+      .0;
+   last.filter(|&(settled, _)| settled == call).map(|(_, outcome)| outcome)
 }
 
 /// Tells the call waiting on `call` what the jump did.
@@ -185,6 +206,22 @@ fn queue_and_press(queued: Queued) -> Result<(), UiRefusal> {
    crate::shortcuts::linux::send_code(F6, 0).inspect_err(|_| {
       QUEUED.lock().unwrap_or_else(PoisonError::into_inner).take();
    })
+}
+
+/// Presses F6 for `queued` again after `delay`, off Discord's thread, which
+/// the detour runs on and must not hold up.
+fn press_after(queued: Queued, delay: Duration) {
+   std::thread::spawn(move || {
+      std::thread::sleep(delay);
+      let next = Queued {
+         at: Instant::now(),
+         ..queued
+      };
+      if let Err(err) = queue_and_press(next) {
+         log::warn!("focus list: F6 again: {err:?}");
+         settle(queued.call, Outcome::NotShown);
+      }
+   });
 }
 
 /// The list queued if it is still due at `now`, taken off the queue.
@@ -213,23 +250,22 @@ unsafe extern "C" fn jump_detour(forward: bool, window: usize, app: usize) -> bo
    // SAFETY: the gathering's own arguments, the window and app the jump got.
    unsafe { (found.sections)(&raw mut sections, window, app) };
    if sections.cap == usize::MAX {
-      // The first F6 since Discord started turns its keyboard navigation on
-      // and finds no sections; they are there for the next.
-      if !queued.again {
-         // Pressed at once, the second F6 comes before Discord has drawn a
-         // frame with its sections, and finds none either.
-         std::thread::spawn(move || {
-            std::thread::sleep(AGAIN_AFTER);
-            let again = Queued {
-               at: Instant::now(),
-               again: true,
+      // Phoenix gathers no sections while the window's keyboard navigation
+      // is off (after a click, or once a closed page or a quick switcher
+      // moved the focus), and F6 alone does not turn it on. Turn it on as
+      // Phoenix does, then press F6 again once Discord has had a frame with
+      // it: an F6 at once still finds none.
+      if !queued.keyboard {
+         // SAFETY: the window and app the jump got, and the setter's own
+         // `on`.
+         unsafe { (found.keyboard)(true, window, app) };
+         press_after(
+            Queued {
+               keyboard: true,
                ..queued
-            };
-            if let Err(err) = queue_and_press(again) {
-               log::warn!("focus list: F6 again: {err:?}");
-               settle(queued.call, Outcome::NotShown);
-            }
-         });
+            },
+            KEYBOARD_AFTER,
+         );
          return true;
       }
       log::info!("focus list: the window has no jump sections");
@@ -250,13 +286,32 @@ unsafe extern "C" fn jump_detour(forward: bool, window: usize, app: usize) -> bo
       settle(queued.call, Outcome::NotShown);
       return true;
    };
-   // Phoenix's own jump, as often as it takes to reach the target: it focuses
-   // each section its own way (its ringed row, a remembered one, a handle).
-   for _ in 0..steps(held, target, len) {
-      // SAFETY: the jump's own arguments.
-      unsafe { (found.jump)(true, window, app) };
+   if held == Some(target) {
+      log::info!(
+         "focus list: {list:?}, section {target} of {len}, holds the focus after {} jumps",
+         queued.jumps
+      );
+      settle(queued.call, Outcome::Focused);
+      return true;
    }
-   settle(queued.call, Outcome::Focused);
+   if queued.jumps >= MOST_JUMPS {
+      log::info!("focus list: {list:?} does not hold the focus after {MOST_JUMPS} jumps");
+      settle(queued.call, Outcome::NotShown);
+      return true;
+   }
+   // One of Phoenix's own jumps per F6: it focuses each section its own way
+   // (its ringed row, a remembered one, a handle), some only by the next
+   // frame, so several jumps at once can start from where the focus was and
+   // all land on the same section. The next F6 asks again where it is.
+   // SAFETY: the jump's own arguments.
+   unsafe { (found.jump)(toward(held, target, len), window, app) };
+   press_after(
+      Queued {
+         jumps: queued.jumps + 1,
+         ..queued
+      },
+      JUMP_AFTER,
+   );
    true
 }
 
@@ -283,12 +338,14 @@ const fn pick(list: FocusList, len: usize) -> Option<usize> {
    if len >= least { Some(index) } else { None }
 }
 
-/// How many forward jumps take the focus from section `held` (none when no
-/// section holds it, where the first jump lands on the first) to `target`.
-const fn steps(held: Option<usize>, target: usize, len: usize) -> usize {
+/// Whether to jump forward (F6) rather than back (Shift+F6) from section
+/// `held` to `target` among `len`: whichever way is shorter, forward on a
+/// tie, and forward when no section holds the focus, where it lands on the
+/// first.
+const fn toward(held: Option<usize>, target: usize, len: usize) -> bool {
    match held {
-      None => target + 1,
-      Some(held) => (target + len - held) % len,
+      None => true,
+      Some(held) => (target + len - held) % len <= (held + len - target) % len,
    }
 }
 
@@ -326,25 +383,27 @@ mod tests {
    }
 
    #[test]
-   fn steps_go_forward_and_wrap() {
-      // From the chat to the channels, past the members and the title bar.
-      assert_eq!(steps(Some(4), 2, SERVER_WITH_MEMBERS), 4);
+   fn each_jump_goes_the_shorter_way() {
+      // From the chat back to the channels, not on past the members.
+      assert!(!toward(Some(4), 2, SERVER_WITH_MEMBERS));
+      // From the members on to the servers, past the title bar.
+      assert!(toward(Some(5), 1, SERVER_WITH_MEMBERS));
       // From the title bar to the servers.
-      assert_eq!(steps(Some(0), 1, SERVER), 1);
-      // Nothing to do where the focus already is.
-      assert_eq!(steps(Some(2), 2, SERVER), 0);
-      // With no section focused the first jump lands on the title bar.
-      assert_eq!(steps(None, 2, SERVER), 3);
+      assert!(toward(Some(0), 1, SERVER));
+      // With no section focused, forward: the first jump lands on the title
+      // bar.
+      assert!(toward(None, 2, SERVER));
    }
 
    #[test]
    fn a_stale_list_is_dropped() {
       let then = Instant::now();
       let mut queued = Some(Queued {
-         call:  1,
-         list:  FocusList::Channels,
-         at:    then,
-         again: false,
+         call:     1,
+         list:     FocusList::Channels,
+         at:       then,
+         keyboard: false,
+         jumps:    0,
       });
       assert_eq!(take_queued(&mut queued, then + Duration::from_secs(2)), None);
       assert!(queued.is_none());
@@ -354,10 +413,11 @@ mod tests {
    fn a_fresh_list_is_taken_once() {
       let now = Instant::now();
       let fresh = Queued {
-         call:  2,
-         list:  FocusList::Members,
-         at:    now,
-         again: true,
+         call:     2,
+         list:     FocusList::Members,
+         at:       now,
+         keyboard: true,
+         jumps:    3,
       };
       let mut queued = Some(fresh);
       assert_eq!(take_queued(&mut queued, now), Some(fresh));

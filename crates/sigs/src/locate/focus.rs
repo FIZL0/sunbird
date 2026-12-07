@@ -15,6 +15,13 @@
 //! (through a pointer to `FocusHandle::contains_focused`, `(&section, &Window,
 //! &App) -> bool`, a section starting with its focus handle), focuses the one
 //! after (or before) it, or the first when none does, and drops the vector.
+//!
+//! The gathering finds no sections while the window state (`mana-foundation`'s
+//! `window_state.rs`) has keyboard navigation off, as it is once the pointer
+//! or a closed page moved the focus. `focus_memory.rs` turns it on and off
+//! (`(on: bool, &mut Window, &mut App)`): both it and the gathering first read
+//! the flag through one getter, which tells the setter from the file's other
+//! functions.
 
 use phoenix_hook::image::Format;
 
@@ -41,6 +48,9 @@ const MOST_BYTES: usize = 0x800;
 /// How far into the jump its sections are gathered: the first call.
 const HEAD: usize = 16;
 
+/// The source file of the keyboard navigation setter, named by its panics.
+pub const FOCUS_MEMORY: &str = "mana-gpui/src/components/focus_memory.rs";
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct FocusJump {
    /// `(forward: bool, &mut Window, &mut App) -> bool`, what F6 and Shift+F6
@@ -54,6 +64,9 @@ pub struct FocusJump {
    pub holds:    usize,
    /// `(&mut Vec<Section>)`, which drops the sections.
    pub drop:     usize,
+   /// `(on: bool, &mut Window, &mut App)`, which turns the window's keyboard
+   /// navigation on or off; the gathering finds nothing while it is off.
+   pub keyboard: usize,
 }
 
 pub fn focus_jump(ix: &Index<'_>) -> Found<FocusJump> {
@@ -98,10 +111,20 @@ pub fn focus_jump(ix: &Index<'_>) -> Found<FocusJump> {
       .map(|(&callee, _)| callee)
       .collect::<Vec<_>>();
    let drop = crate::one("the jump's drop of its sections", &drops)?;
+   // The gathering first reads whether keyboard navigation is on; of
+   // focus_memory.rs's functions, only the setter reads it first too.
+   let gathering = ix.function(sections).ok_or("the gathering is no function")?;
+   let &flag = gathering.calls().first().ok_or("the gathering calls nothing")?;
+   let keyboard = ix
+      .source(FOCUS_MEMORY)
+      .filter(|func| func.calls().first() == Some(&flag))
+      .one("keyboard navigation setter")?
+      .start;
    Ok(FocusJump {
       jump: jump.start,
       sections,
       holds,
       drop,
+      keyboard,
    })
 }

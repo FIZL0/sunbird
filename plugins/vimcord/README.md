@@ -120,8 +120,9 @@ Discord draws its ring on one row there without opening it. The ring starts on t
 in the channels list, on the row Discord remembers in the servers list (the first time, Direct
 Messages at the top), and on the first member in the members list. Picking the pane you are
 already in does the same again. The focus call is Linux desktop only. Down, Up and Enter are sent
-only if the focus call succeeded when the pane was picked; where it fails (a Discord build where
-F6 was not found), `j`, `k` and `Return` in a list pane send nothing and vimcord logs a warning.
+only if the focus call succeeded when the pane was picked. Where it fails (the list is not on
+screen, such as a hidden member list or Favorites' channels, or a Discord build where F6 was not
+found), `j`, `k` and `Return` in a list pane send nothing and vimcord logs a warning.
 
 In a list pane, every other key works as in the messages pane, and the pane stays. INSERT
 always goes back to the messages pane. A waiting prefix (`g`, `Space` and so on) eats `1` to
@@ -298,7 +299,8 @@ Every other key reaches Discord as typed.
 - On the Friends page Discord drew no ring in the DM list, after `2` nor after `j`, so there is
   nothing to see there.
 - Return does what Discord's own Enter does on the ringed row: on a voice channel that would
-  join it, so look before pressing Return on one (not tried).
+  join it, so look before pressing Return on one (not tried). On a server folder it opened no
+  server in a check run, yet vimcord still goes back to the messages pane.
 - If you click into the message box while in a list pane, `j` and `k` go there as Down and Up
   (press `2` or `1` again to put the focus back in the list).
 

@@ -204,8 +204,9 @@ check_box_steps() {
    # into the empty message box: the box stays as it was, whatever animates
    # in the messages above it. INSERT still types, and the box is emptied
    # again after. Never a message key here (plain x deletes the message
-   # under the cursor, after a dialog).
-   check_box_same "qwz123; X ! in NORMAL: the box stays empty" -k q -k w -k z -k 1 -k 2 -k 3 \
+   # under the cursor, after a dialog). Not 1 to 4 either: they pick a pane,
+   # and a list pane takes Discord's focus out of the message box.
+   check_box_same "qwz567; X ! in NORMAL: the box stays empty" -k q -k w -k z -k 5 -k 6 -k 7 \
       -k semicolon -M shift -k x -k 1 -m shift || exit 1
    check_box_changes "i def: INSERT still types" -k i -k d -k e -k f || exit 1
    check_step "empty the message box again" -M ctrl -k a -m ctrl -k BackSpace -s 300 -k Escape || exit 1
