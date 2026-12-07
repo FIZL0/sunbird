@@ -1,15 +1,29 @@
 //! The software video decoders Linux playback allows under its hardware ones.
 
 use iced_x86::Mnemonic;
-use phoenix_hook::{arm64::Insn, image::Image};
+use phoenix_hook::{
+   arm64::Insn,
+   image::Image,
+};
 
 use crate::{
    Found,
    index::{
-      Func, Index, Isa, Native, Op, Step,
-      flow::{self, Val},
+      Func,
+      Index,
+      Isa,
+      Native,
+      Op,
+      Step,
+      flow::{
+         self,
+         Val,
+      },
    },
-   locate::{CodePatch, arm64_b},
+   locate::{
+      CodePatch,
+      arm64_b,
+   },
    one,
 };
 
@@ -34,7 +48,7 @@ const ENTRY: usize = 32;
 #[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub struct VideoFallbacks {
    /// `[(plugin, element); N]`, ending in `("dav1d", "dav1ddec")`.
-   pub table: usize,
+   pub table:    usize,
    /// `fn(key: &(&str, &str), table, len) -> bool`.
    pub contains: usize,
 }
@@ -101,17 +115,19 @@ pub fn video_fallbacks(ix: &Index<'_>) -> Found<VideoFallbacks> {
          flat.len()
       ));
    }
-   if let Some(other) = calls
-      .iter()
-      .find(|call| call.len != len && call.len != Val::Imm(ALLOWLIST_LEN))
-   {
+   if let Some(other) = calls.iter().find(|call| {
+      call.len != len && call.len != Val::Imm(ALLOWLIST_LEN)
+   }) {
       return Err(format!(
          "{:#x} calls {contains:#x} with length {:?}, not an allowlist check",
          other.site, other.len
       ));
    }
    crate::locate::entry_hookable(ix, contains)?;
-   Ok(VideoFallbacks { table, contains })
+   Ok(VideoFallbacks {
+      table,
+      contains,
+   })
 }
 
 /// The `[(&str, &str); N]` holding one of [`FALLBACKS`] and its length, found
@@ -127,13 +143,10 @@ fn fallback_table(image: &Image<'_>) -> Found<(usize, usize)> {
             == Some(text)
    };
    let is_table = |table: usize, entries: &[(&[u8], &[u8])]| {
-      entries
-         .iter()
-         .enumerate()
-         .all(|(index, &(plugin, element))| {
-            let entry = table + index * ENTRY;
-            holds(entry, plugin) && holds(entry + 16, element)
-         })
+      entries.iter().enumerate().all(|(index, &(plugin, element))| {
+         let entry = table + index * ENTRY;
+         holds(entry, plugin) && holds(entry + 16, element)
+      })
    };
    let slots = image
       .find_data(b"dav1ddec")
@@ -158,9 +171,9 @@ fn fallback_table(image: &Image<'_>) -> Found<(usize, usize)> {
 
 /// A direct call and what its third argument, the length, holds.
 struct Check {
-   site: usize,
+   site:   usize,
    callee: usize,
-   len: Val,
+   len:    Val,
 }
 
 /// The direct calls in `funcs` whose second argument passes `keep`.
@@ -210,23 +223,24 @@ pub fn va_scaler(ix: &Index<'_>) -> Found<CodePatch> {
          }
       }
    }
-   let skips_lookup = |step: &Step| match step.native {
-      Native::X86(mnemonic) => mnemonic == Mnemonic::Jne,
-      _ => matches!(step.op, Op::Branch(_)),
+   let skips_lookup = |step: &Step| {
+      match step.native {
+         Native::X86(mnemonic) => mnemonic == Mnemonic::Jne,
+         _ => matches!(step.op, Op::Branch(_)),
+      }
    };
-   let lookup_failed = |step: &Step| match step.native {
-      Native::X86(mnemonic) => mnemonic == Mnemonic::Je,
-      Native::Arm64(insn) => {
-         matches!(
-            insn,
-            Insn::Cbz {
+   let lookup_failed = |step: &Step| {
+      match step.native {
+         Native::X86(mnemonic) => mnemonic == Mnemonic::Je,
+         Native::Arm64(insn) => {
+            matches!(insn, Insn::Cbz {
                rt: 0,
                nonzero: false,
                ..
-            }
-         )
-      },
-      Native::Thumb(_) => false,
+            })
+         },
+         Native::Thumb(_) => false,
+      }
    };
    let mut skips = sites
       .into_iter()

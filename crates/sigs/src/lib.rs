@@ -8,12 +8,11 @@
 
 use std::ffi::c_void;
 
-#[cfg(feature = "file")]
-pub mod file;
+#[cfg(feature = "file")] pub mod file;
 pub mod index;
-pub mod ios;
 #[cfg(desktop_locators)]
 pub mod layout;
+pub mod ios;
 pub mod locate;
 pub mod registry;
 
@@ -46,7 +45,7 @@ fn only<T: Copy + Ord>(mut found: Vec<T>, what: &str) -> Found<T> {
    Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
 )]
 pub struct StaffField {
-   pub tag: usize,
+   pub tag:   usize,
    pub value: usize,
 }
 
@@ -124,9 +123,17 @@ pub struct GatewayEvent {
 /// macOS `Discord`), 32 on mobile 64-bit and 16 on armeabi-v7a. Its first word
 /// is the `Ok` niche [`GatewayRegistry::ok_word`](registry::GatewayRegistry::ok_word)
 /// reads, which moves between builds.
-#[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
+#[cfg(any(
+   target_os = "windows",
+   target_os = "macos",
+   target_os = "linux"
+))]
 pub const RESULT_WORDS: usize = 12;
-#[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
+#[cfg(not(any(
+   target_os = "windows",
+   target_os = "macos",
+   target_os = "linux"
+)))]
 pub const RESULT_WORDS: usize = 4;
 
 #[repr(C)]
@@ -158,11 +165,19 @@ mod tests {
 
    #[test]
    fn handler_result_abi_matches_target() {
-      #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
+      #[cfg(any(
+         target_os = "windows",
+         target_os = "macos",
+         target_os = "linux"
+      ))]
       assert_eq!(size_of::<HandlerResult>(), 96);
       #[cfg(all(
          target_pointer_width = "64",
-         not(any(target_os = "windows", target_os = "macos", target_os = "linux"))
+         not(any(
+            target_os = "windows",
+            target_os = "macos",
+            target_os = "linux"
+         ))
       ))]
       assert_eq!(size_of::<HandlerResult>(), 32);
       #[cfg(target_arch = "arm")]

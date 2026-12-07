@@ -3,14 +3,19 @@
 
 use crate::{
    Found,
-   index::{Index, Op, Value, flow},
+   index::{
+      Index,
+      Op,
+      Value,
+      flow,
+   },
 };
 
 #[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub struct CallButtons {
    /// `call_buttons(out, client: &Client, channel_id) -> out`, which answers
    /// both buttons as `Option<CallButton>` in its return slot.
-   pub func: usize,
+   pub func:  usize,
    /// Where the video button sits in the return slot, the voice button at 0.
    pub video: usize,
 }
@@ -61,10 +66,12 @@ pub fn call_buttons(ix: &Index<'_>) -> Found<CallButtons> {
       }
    }
    match none[..] {
-      [0, video] if video > 0 => Ok(CallButtons {
-         func: func.start,
-         video: video.unsigned_abs(),
-      }),
+      [0, video] if video > 0 => {
+         Ok(CallButtons {
+            func:  func.start,
+            video: video.unsigned_abs(),
+         })
+      },
       _ => Err(format!("{func:?} answers no button at {none:x?}")),
    }
 }

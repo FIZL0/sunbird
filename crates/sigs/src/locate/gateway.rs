@@ -6,8 +6,16 @@ use phoenix_hook::arm64::Insn;
 use crate::{
    Found,
    index::{
-      Func, Index, Native, Op, Step, Value,
-      flow::{self, Val},
+      Func,
+      Index,
+      Native,
+      Op,
+      Step,
+      Value,
+      flow::{
+         self,
+         Val,
+      },
    },
    locate::regs_of,
    one,
@@ -24,8 +32,8 @@ pub const WS_MESSAGE_TEXT_TAG: u64 = 2;
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct GatewaySend {
    pub start_send_slots: Vec<usize>,
-   pub start_send_fn: usize,
-   pub ok_tag: u64,
+   pub start_send_fn:    usize,
+   pub ok_tag:           u64,
 }
 
 /// A `dyn Stream` of `WsMessage`s the gateway reads, with every vtable slot
@@ -33,7 +41,7 @@ pub struct GatewaySend {
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct GatewayStream {
    pub poll_next: usize,
-   pub slots: Vec<usize>,
+   pub slots:     Vec<usize>,
 }
 
 /// The read halves Discord splits from a gateway socket, one per connect path.

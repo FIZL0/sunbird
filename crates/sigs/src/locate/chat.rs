@@ -5,7 +5,14 @@ use phoenix_hook::arm64::Insn;
 
 use crate::{
    Found,
-   index::{Func, Index, Isa, Native, Op, Step},
+   index::{
+      Func,
+      Index,
+      Isa,
+      Native,
+      Op,
+      Step,
+   },
    one,
 };
 
@@ -15,8 +22,8 @@ pub struct PaneCommands {
    /// `fn(pane: &WeakEntity<ChatPaneView>, app: &&mut App, message_id: &u64,
    /// window: &mut Window)`, which upgrades the pane and runs the command
    /// in its update.
-   pub reply: usize,
-   pub edit: usize,
+   pub reply:     usize,
+   pub edit:      usize,
    /// `TypeId::of::<ChatPaneView>()`, which every pane handle carries.
    pub pane_type: [u8; 16],
 }
@@ -115,15 +122,12 @@ fn menu_item_runs(ix: &Index<'_>, id: &[u8], handler: usize) -> bool {
          if !named(target) || !sized {
             return false;
          }
-         let Some(ctor) = steps[..at]
-            .iter()
-            .rev()
-            .take(16)
-            .find_map(|step| match step.op {
+         let Some(ctor) = steps[..at].iter().rev().take(16).find_map(|step| {
+            match step.op {
                Op::Call(callee) => Some(callee),
                _ => None,
-            })
-         else {
+            }
+         }) else {
             return false;
          };
          let mut frontier = vec![ctor];
@@ -164,16 +168,13 @@ fn passes(ix: &Index<'_>, func: &Func<'_>, shim: usize, command: u64) -> bool {
    let steps = func.flat_steps();
    steps.iter().enumerate().any(|(at, step)| {
       (step.op == Op::Call(shim) || step.at == shim)
-         && steps[..at]
-            .iter()
-            .rev()
-            .take(6)
-            .find_map(|step| match step.op {
+         && steps[..at].iter().rev().take(6).find_map(|step| {
+            match step.op {
                Op::Imm { reg, value } if reg == arg => Some(value == command),
                _ if step.writes & (1 << arg) != 0 => Some(false),
                _ => None,
-            })
-            == Some(true)
+            }
+         }) == Some(true)
    })
 }
 
@@ -185,12 +186,14 @@ fn pane_type(ix: &Index<'_>, callback: &Func<'_>) -> Found<[u8; 16]> {
    let target = callback
       .steps()
       .iter()
-      .find_map(|step| match step.op {
-         Op::Global {
-            target,
-            store: false,
-         } => Some(target),
-         _ => None,
+      .find_map(|step| {
+         match step.op {
+            Op::Global {
+               target,
+               store: false,
+            } => Some(target),
+            _ => None,
+         }
       })
       .ok_or("pane command callback reads no type")?;
    ix.image

@@ -8,8 +8,16 @@
 use crate::{
    Found,
    index::{
-      Func, Index, Isa, Op, Step, Value,
-      flow::{self, Val},
+      Func,
+      Index,
+      Isa,
+      Op,
+      Step,
+      Value,
+      flow::{
+         self,
+         Val,
+      },
    },
    locate::x86_frame,
 };
@@ -33,8 +41,8 @@ pub struct BuildExpiry {
    pub state: usize,
    /// Where the tail storing the "not expiring" tag and returning starts. It
    /// reads nothing relative to where it runs, so its bytes work at `state`.
-   pub tail: usize,
-   pub len: usize,
+   pub tail:  usize,
+   pub len:   usize,
 }
 
 /// Finds [`BuildExpiry`] among what the functions panicking in
@@ -78,9 +86,9 @@ fn opens(head: &[Step]) -> bool {
    ) {
       return true;
    }
-   let Some(load) = head.iter().position(
-      |step| matches!(step.op, Op::Load { offset, size: 1, .. } if CHANNEL.contains(&offset)),
-   ) else {
+   let Some(load) = head.iter().position(|step| {
+      matches!(step.op, Op::Load { offset, size: 1, .. } if CHANNEL.contains(&offset))
+   }) else {
       return false;
    };
    head[load..]
@@ -93,10 +101,12 @@ fn expiry(ix: &Index<'_>, func: &Func<'_>) -> Option<BuildExpiry> {
    // x86 adds the 14 days to a register and compares with the 7; arm64 builds
    // both with `mov` and `movk`.
    let holds = |want: u64| {
-      steps.iter().any(|step| match step.op {
-         Op::Imm { value, .. } | Op::Cmp { value, .. } => value == want,
-         Op::Offset { offset, .. } => u64::try_from(offset).is_ok_and(|offset| offset == want),
-         _ => false,
+      steps.iter().any(|step| {
+         match step.op {
+            Op::Imm { value, .. } | Op::Cmp { value, .. } => value == want,
+            Op::Offset { offset, .. } => u64::try_from(offset).is_ok_and(|offset| offset == want),
+            _ => false,
+         }
       })
    };
    if !holds(EXPIRY) || !holds(NAG) {
@@ -111,9 +121,13 @@ fn expiry(ix: &Index<'_>, func: &Func<'_>) -> Option<BuildExpiry> {
             base,
             offset: 0,
             size: 4,
-         } if base == slot => match value {
-            Value::Imm(value) => value == 0,
-            Value::Reg(reg) => ix.isa.zero() == Some(reg) || regs[usize::from(reg)] == Val::Imm(0),
+         } if base == slot => {
+            match value {
+               Value::Imm(value) => value == 0,
+               Value::Reg(reg) => {
+                  ix.isa.zero() == Some(reg) || regs[usize::from(reg)] == Val::Imm(0)
+               },
+            }
          },
          _ => false,
       };
@@ -143,27 +157,17 @@ fn expiry(ix: &Index<'_>, func: &Func<'_>) -> Option<BuildExpiry> {
          });
       }
       steps.windows(2).find_map(|pair| {
-         matches!(
-            (pair[0].op, pair[1].op),
-            (Op::Imm { reg: 0, value: 0 }, Op::Ret)
-         )
-         .then(|| {
-            (
-               None,
-               pair[0].at,
-               usize::from(pair[0].len) + usize::from(pair[1].len),
-            )
-         })
+         matches!((pair[0].op, pair[1].op), (Op::Imm { reg: 0, value: 0 }, Op::Ret))
+            .then(|| (None, pair[0].at, usize::from(pair[0].len) + usize::from(pair[1].len)))
       })
    };
-   let found = tails
-      .into_iter()
-      .find_map(|at| tail(&steps, at, slot, zero))
-      .or_else(in_register);
-   found.map(|(site, tail, len)| BuildExpiry {
-      state: site.unwrap_or(func.start),
-      tail,
-      len,
+   let found = tails.into_iter().find_map(|at| tail(&steps, at, slot, zero)).or_else(in_register);
+   found.map(|(site, tail, len)| {
+      BuildExpiry {
+         state: site.unwrap_or(func.start),
+         tail,
+         len,
+      }
    })
 }
 
@@ -184,31 +188,14 @@ fn tail(
          .iter()
          .any(|step| matches!(step.op, Op::Branch(_) | Op::Jump(_) | Op::Call(_) | Op::Ret))
    };
-   let (site, start) = match (
-      at.checked_sub(1).map(|before| steps[before].op),
-      steps[at].op,
-   ) {
-      (
-         _,
-         Op::Store {
-            value: Value::Imm(0),
-            ..
-         },
-      ) => (None, at),
-      (
-         _,
-         Op::Store {
-            value: Value::Reg(stored),
-            ..
-         },
-      ) if zero == Some(stored) => (None, at),
-      (
-         Some(Op::Imm { reg, value: 0 }),
-         Op::Store {
-            value: Value::Reg(stored),
-            ..
-         },
-      ) if reg == stored => (None, at - 1),
+   let (site, start) = match (at.checked_sub(1).map(|before| steps[before].op), steps[at].op) {
+      (_, Op::Store { value: Value::Imm(0), .. }) => (None, at),
+      (_, Op::Store { value: Value::Reg(stored), .. }) if zero == Some(stored) => (None, at),
+      (Some(Op::Imm { reg, value: 0 }), Op::Store { value: Value::Reg(stored), .. })
+         if reg == stored =>
+      {
+         (None, at - 1)
+      },
       // `expiry` only passes stores of a register holding zero.
       (Some(Op::Branch(_)), Op::Store { .. }) if straight(&steps[..at - 1]) => {
          (Some(steps[at - 1].at), at)

@@ -3,7 +3,14 @@
 
 use crate::{
    Found,
-   index::{Func, Index, Isa, Op, Step, Value},
+   index::{
+      Func,
+      Index,
+      Isa,
+      Op,
+      Step,
+      Value,
+   },
 };
 
 /// How many quick reactions Phoenix ships.
@@ -119,13 +126,15 @@ fn take_store(isa: Isa, steps: &[Step], at: usize) -> Option<usize> {
          )
       },
       Op::Imm { reg, value } if value == three => {
-         let stored = steps[at + 1..].iter().position(|step| match step.op {
-            Op::Store {
-               value: Value::Reg(from),
-               ..
-            } => from == reg,
-            Op::StorePair { values, .. } => values[1] == reg,
-            _ => false,
+         let stored = steps[at + 1..].iter().position(|step| {
+            match step.op {
+               Op::Store {
+                  value: Value::Reg(from),
+                  ..
+               } => from == reg,
+               Op::StorePair { values, .. } => values[1] == reg,
+               _ => false,
+            }
          })?;
          if steps[at + 1..at + 1 + stored]
             .iter()

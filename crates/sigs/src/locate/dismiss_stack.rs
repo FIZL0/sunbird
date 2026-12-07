@@ -8,7 +8,13 @@
 
 use crate::{
    Found,
-   index::{Funcs, Index, Op, Step, op::Value},
+   index::{
+      Funcs,
+      Index,
+      Op,
+      Step,
+      op::Value,
+   },
 };
 
 /// What registering an entry takes, copied from the modal User Settings
@@ -18,12 +24,12 @@ pub struct DismissStack {
    /// `build(out: *mut Config, name: *const u8, len, kind: u8, closure:
    /// *const C)`, which moves `closure` into the entry's on-dismiss
    /// `Rc<dyn Fn(&mut Window, &mut App)>`.
-   pub build: usize,
+   pub build:      usize,
    /// `register(config: *mut Config, window, cx: &mut App)`, which takes the
    /// config and must run while a view renders.
-   pub register: usize,
+   pub register:   usize,
    /// The modal kind, which the stack dismisses before layers.
-   pub kind: u8,
+   pub kind:       u8,
    /// The on-dismiss vtable `build` stores in the config, `{drop, size,
    /// align, call_once, call_mut, call}`.
    pub on_dismiss: usize,

@@ -1,10 +1,21 @@
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{
+   BTreeMap,
+   HashMap,
+   HashSet,
+};
 
 use phoenix_hook::image::Image;
 
 use crate::{
-   Found, GATEWAY_HANDLER_FIELD,
-   index::{Isa, Op, Reg, Value, op},
+   Found,
+   GATEWAY_HANDLER_FIELD,
+   index::{
+      Isa,
+      Op,
+      Reg,
+      Value,
+      op,
+   },
 };
 
 /// Every Phoenix build has this event, so its entry seeds the walk.
@@ -29,7 +40,7 @@ pub enum Error {
    NotFound { seed: &'static str },
    #[error("{} gateway tables hold {seed}", .slots.len())]
    Ambiguous {
-      seed: &'static str,
+      seed:  &'static str,
       slots: Vec<usize>,
    },
 }
@@ -49,11 +60,11 @@ impl EventId {
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct GatewayEntry {
-   pub name: String,
+   pub name:    String,
    /// All registry table slots holding this event's `{name_ptr, name_len,
    /// handler}` record. Android has one slot per event; desktop builds can
    /// emit duplicate copies of the static domain table across codegen units.
-   pub slots: Vec<usize>,
+   pub slots:   Vec<usize>,
    pub handler: usize,
 }
 
@@ -144,11 +155,7 @@ impl GatewayRegistry {
          .iter()
          .map(|entry| {
             // Thumb handler pointers carry bit 0.
-            if matches!(isa, Isa::Thumb2) {
-               entry.handler & !1
-            } else {
-               entry.handler
-            }
+            if matches!(isa, Isa::Thumb2) { entry.handler & !1 } else { entry.handler }
          })
          .collect::<HashSet<usize>>();
       for handler in handlers {
@@ -293,10 +300,12 @@ fn locate_primary(image: &Image<'_>) -> Result<Vec<GatewayEntry>, Error> {
 
    match seeds.as_slice() {
       [(slot, _)] => Ok(walk_from_slot(image, *slot)),
-      _ => Err(Error::Ambiguous {
-         seed: SEED,
-         slots: seeds.iter().map(|(slot, _)| *slot).collect(),
-      }),
+      _ => {
+         Err(Error::Ambiguous {
+            seed:  SEED,
+            slots: seeds.iter().map(|(slot, _)| *slot).collect(),
+         })
+      },
    }
 }
 
@@ -365,10 +374,12 @@ fn walk_flat(image: &Image<'_>, seed: &'static str) -> Result<Vec<GatewayEntry>,
    match seeds.as_slice() {
       [(slot, _)] => Ok(walk_from_slot(image, *slot)),
       [] => Err(Error::NotFound { seed }),
-      _ => Err(Error::Ambiguous {
-         seed,
-         slots: seeds.iter().map(|(slot, _)| *slot).collect(),
-      }),
+      _ => {
+         Err(Error::Ambiguous {
+            seed,
+            slots: seeds.iter().map(|(slot, _)| *slot).collect(),
+         })
+      },
    }
 }
 

@@ -2,8 +2,19 @@
 
 use crate::{
    Found,
-   index::{Func, Index, Isa, Op, Reg, Value, flow},
-   locate::{entry_hookable, stack_arity},
+   index::{
+      Func,
+      Index,
+      Isa,
+      Op,
+      Reg,
+      Value,
+      flow,
+   },
+   locate::{
+      entry_hookable,
+      stack_arity,
+   },
    one,
 };
 
@@ -22,10 +33,10 @@ pub struct PendingCounts {
    /// The DM list's row badge, `fn(out, id: &str, count: u32, _, _) -> out`,
    /// which draws [`FRIENDS_BADGE`] and [`MESSAGE_REQUESTS_BADGE`] only. Linux
    /// builds give each id its own copy of it.
-   pub badges: Vec<usize>,
+   pub badges:           Vec<usize>,
    /// `u32 f(&RelationshipStore)`, the incoming friend and game friend
    /// requests the DM list's Friends row and the inbox's Friends tab show.
-   pub friend_requests: usize,
+   pub friend_requests:  usize,
    /// `u32 f(&Store)`, the message requests the DM list's Message Requests
    /// row and the Home button's count show.
    pub message_requests: usize,
@@ -72,7 +83,7 @@ pub enum FriendRequests {
 /// A Home count or badge and how it gets the friend requests.
 #[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Home {
-   pub func: usize,
+   pub func:            usize,
    pub friend_requests: FriendRequests,
 }
 
@@ -107,9 +118,11 @@ fn home(
    inlined: impl Fn(&Func<'_>) -> bool,
    called: impl Fn(&Func<'_>) -> bool,
 ) -> Found<Home> {
-   let home = |func: Func<'_>, how| Home {
-      func: func.start,
-      friend_requests: how,
+   let home = |func: Func<'_>, how| {
+      Home {
+         func:            func.start,
+         friend_requests: how,
+      }
    };
    game_requests(ix, friend_requests)
       .and_then(|game| {
@@ -252,9 +265,11 @@ pub fn relationship_counts(ix: &Index<'_>) -> Found<Vec<usize>> {
 fn sorts_relationships(func: &Func<'_>) -> bool {
    let steps = func.steps();
    let compared = |value| {
-      steps.iter().fold(0_u32, |regs, step| match step.op {
-         Op::Cmp { reg, value: with } if with == value => regs | 1 << reg,
-         _ => regs,
+      steps.iter().fold(0_u32, |regs, step| {
+         match step.op {
+            Op::Cmp { reg, value: with } if with == value => regs | 1 << reg,
+            _ => regs,
+         }
       })
    };
    compared(3) & compared(4) != 0
@@ -274,23 +289,25 @@ fn filled_words(ix: &Index<'_>, func: &Func<'_>) -> u8 {
          words |= 1 << word;
       }
    };
-   flow::follow(ix.isa, &func.steps(), slot, |step, holds| match step.op {
-      Op::Store {
-         base,
-         offset,
-         size: 8,
-         ..
-      } if holds(base) => fill(offset),
-      Op::StorePair {
-         base,
-         offset,
-         size: 8,
-         ..
-      } if holds(base) => {
-         fill(offset);
-         fill(offset + 8);
-      },
-      _ => {},
+   flow::follow(ix.isa, &func.steps(), slot, |step, holds| {
+      match step.op {
+         Op::Store {
+            base,
+            offset,
+            size: 8,
+            ..
+         } if holds(base) => fill(offset),
+         Op::StorePair {
+            base,
+            offset,
+            size: 8,
+            ..
+         } if holds(base) => {
+            fill(offset);
+            fill(offset + 8);
+         },
+         _ => {},
+      }
    });
    words
 }
@@ -388,7 +405,7 @@ fn returns_badge(ix: &Index<'_>, func: &Func<'_>) -> bool {
       .rposition(|step| matches!(step.op, Op::Call(_)))
       .map_or(&steps[..], |last| &steps[last + 1..]);
    let state = Op::Imm {
-      reg: ix.isa.ret(),
+      reg:   ix.isa.ret(),
       value: 2,
    };
    steps.iter().any(|step| step.op == state)

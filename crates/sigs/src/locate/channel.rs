@@ -6,12 +6,27 @@ use iced_x86::Mnemonic;
 
 use crate::{
    Found,
-   index::{
-      Func, Index, Isa, Native, Op, Reg, Step, Value,
-      flow::{self, Val},
-   },
    layout,
-   locate::{CodePatch, Frame, rows, selectable::holders},
+   index::{
+      Func,
+      Index,
+      Isa,
+      Native,
+      Op,
+      Reg,
+      Step,
+      Value,
+      flow::{
+         self,
+         Val,
+      },
+   },
+   locate::{
+      CodePatch,
+      Frame,
+      rows,
+      selectable::holders,
+   },
    one,
 };
 
@@ -40,17 +55,17 @@ const HANDLE_REACH: usize = 0x400;
 #[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub struct ChannelSidebar {
    /// `f32 width(&RootModel, &App)`.
-   pub width: usize,
+   pub width:        usize,
    /// `f32 column(&RootModel, &App)`.
-   pub column: usize,
+   pub column:       usize,
    /// `call width` in `column`, for x86 builds whose `column` opens with a
    /// `call [rip + slot]` sunhook can't move.
-   pub column_site: usize,
+   pub column_site:  usize,
    /// `publish(&RootModel, target, &App)`.
-   pub publish: usize,
+   pub publish:      usize,
    /// `f32 rail()`, the server rail's width.
-   pub rail: usize,
-   pub gate: HandleGate,
+   pub rail:         usize,
+   pub gate:         HandleGate,
 }
 
 /// What leaves out the resize handle in `Workspace::render` when true.
@@ -117,9 +132,13 @@ pub fn channel_sidebar(ix: &Index<'_>) -> Found<ChannelSidebar> {
    let column_site = column
       .steps()
       .iter()
-      .find_map(|step| match step.op {
-         Op::Call(callee) if column.through_outlined(callee) == Some(width.start) => Some(step.at),
-         _ => None,
+      .find_map(|step| {
+         match step.op {
+            Op::Call(callee) if column.through_outlined(callee) == Some(width.start) => {
+               Some(step.at)
+            },
+            _ => None,
+         }
       })
       .ok_or_else(|| format!("sidebar column width {column:?} never calls the width"))?;
    if ix.func(rail)?.size() > SMALL {
@@ -184,9 +203,11 @@ fn covered(ix: &Index<'_>, publish: usize) -> Found<HandleGate> {
    let steps = render.steps();
    let calls = steps
       .iter()
-      .filter_map(|step| match step.op {
-         Op::Call(callee) => Some((step.at, render.through_outlined(callee)?)),
-         _ => None,
+      .filter_map(|step| {
+         match step.op {
+            Op::Call(callee) => Some((step.at, render.through_outlined(callee)?)),
+            _ => None,
+         }
       })
       .collect::<Vec<_>>();
    let after = calls
@@ -231,12 +252,16 @@ fn covered(ix: &Index<'_>, publish: usize) -> Found<HandleGate> {
 /// to `sp` past `__chkstk`, which only the epilogue restores.
 fn field_gate(ix: &Index<'_>, steps: &[Step], publish_at: usize) -> Option<Found<CodePatch>> {
    let sp = ix.isa.sp();
-   let restores = |step: &Step| matches!(step.op, Op::Load { base, .. } | Op::LoadPair { base, .. } if base == sp);
+   let restores = |step: &Step| {
+      matches!(step.op, Op::Load { base, .. } | Op::LoadPair { base, .. } if base == sp)
+   };
    let frame = steps
       .iter()
-      .find_map(|step| match step.op {
-         Op::Move { dst, src } if src == sp => Some(dst),
-         _ => None,
+      .find_map(|step| {
+         match step.op {
+            Op::Move { dst, src } if src == sp => Some(dst),
+            _ => None,
+         }
       })
       .filter(|&reg| {
          steps
@@ -254,13 +279,12 @@ fn field_gate(ix: &Index<'_>, steps: &[Step], publish_at: usize) -> Option<Found
       .iter()
       .take_while(|step| !flow::calls(step))
       .collect::<Vec<_>>();
-   let (at, offset) = window
-      .iter()
-      .enumerate()
-      .find_map(|(at, step)| match step.op {
+   let (at, offset) = window.iter().enumerate().find_map(|(at, step)| {
+      match step.op {
          Op::Load { base, offset, .. } if in_frame(base) => Some((at, offset)),
          _ => None,
-      })?;
+      }
+   })?;
    if !window[at + 1..]
       .iter()
       .any(|step| matches!(step.op, Op::Branch(_)))
@@ -314,18 +338,18 @@ fn field_gate(ix: &Index<'_>, steps: &[Step], publish_at: usize) -> Option<Found
 pub struct ChannelToolbar {
    /// `button(out, id, id_len, icon: u16, tooltip: &mut SharedString,
    /// selected, _, cx) -> out`, the toolbar icon button builder.
-   pub button: usize,
+   pub button:       usize,
    /// `append(out, &mut toolbar, &mut button) -> out`, which pushes the button
    /// into the toolbar in place and then moves the toolbar to `out`.
-   pub append: usize,
+   pub append:       usize,
    /// The member list button's id, the `id` the builder gets for it.
-   pub members_id: usize,
+   pub members_id:   usize,
    /// The button's bytes.
-   pub button_size: usize,
+   pub button_size:  usize,
    /// Bytes `append` moves from the toolbar to its return slot.
    pub toolbar_size: usize,
    /// The button's `Option<Rc<dyn Fn>>` click handler: data, then vtable.
-   pub on_click: usize,
+   pub on_click:     usize,
 }
 
 /// Finds [`ChannelToolbar`] from the member list button's id.
@@ -364,9 +388,11 @@ pub fn channel_toolbar(ix: &Index<'_>) -> Found<ChannelToolbar> {
       .iter()
       .enumerate()
       .rev()
-      .find_map(|(index, step)| match step.op {
-         Op::Call(callee) => Some((index, callee)),
-         _ => None,
+      .find_map(|(index, step)| {
+         match step.op {
+            Op::Call(callee) => Some((index, callee)),
+            _ => None,
+         }
       })
       .ok_or("the members toolbar calls nothing before it returns")?;
    if append == button || appended <= built {
@@ -377,9 +403,11 @@ pub fn channel_toolbar(ix: &Index<'_>) -> Found<ChannelToolbar> {
 
    let between = steps[built + 1..appended]
       .iter()
-      .filter_map(|step| match step.op {
-         Op::Call(callee) => Some(callee),
-         _ => None,
+      .filter_map(|step| {
+         match step.op {
+            Op::Call(callee) => Some(callee),
+            _ => None,
+         }
       })
       .collect::<Vec<_>>();
    // The runtime adds plugin buttons after the next `append` the member list
@@ -487,9 +515,11 @@ fn copies_from(ix: &Index<'_>, steps: &[Step], src: Reg) -> Vec<usize> {
    let mut sizes = Vec::new();
    flow::walk(ix.isa, steps, |index, step, regs| {
       let holds = |reg: Reg| held[index] & 1 << reg != 0;
-      let imm = |reg: Reg| match regs[usize::from(reg)] {
-         Val::Imm(value) => usize::try_from(value).ok(),
-         _ => None,
+      let imm = |reg: Reg| {
+         match regs[usize::from(reg)] {
+            Val::Imm(value) => usize::try_from(value).ok(),
+            _ => None,
+         }
       };
       let size = match (step.op, step.native) {
          (Op::Call(_) | Op::Jump(_), _) if holds(from) => imm(len),
@@ -510,9 +540,11 @@ fn flat_calls(func: &Func<'_>) -> Vec<(usize, usize)> {
       .flat_steps()
       .iter()
       .enumerate()
-      .filter_map(|(index, step)| match step.op {
-         Op::Call(callee) => Some((index, callee)),
-         _ => None,
+      .filter_map(|(index, step)| {
+         match step.op {
+            Op::Call(callee) => Some((index, callee)),
+            _ => None,
+         }
       })
       .collect()
 }
@@ -553,22 +585,22 @@ const PROLOGUE: usize = 32;
 /// it into the `AnyElement` kept in one of the item's slots.
 #[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub struct ChannelRow {
-   pub func: usize,
+   pub func:    usize,
    /// The one call setting a `ListItem` label in the row.
-   pub site: usize,
-   pub setter: usize,
+   pub site:    usize,
+   pub setter:  usize,
    /// What the island hands the detour, which the slot is read from.
-   pub frame: Frame,
+   pub frame:   Frame,
    /// `[frame+channel]` is the row's channel id.
    pub channel: usize,
    /// `frame+name` is the name the setter is handed, from which arm64's
    /// entry hook on the setter finds the frame.
-   pub name: usize,
+   pub name:    usize,
    /// The label's `AnyElement` in the list item the setter returns.
-   pub label: usize,
+   pub label:   usize,
    /// Where the row keeps its `window` and `cx`, when its prologue spills
    /// them as decoded.
-   pub args: Option<RenderArgs>,
+   pub args:    Option<RenderArgs>,
 }
 
 /// Where the row's prologue spills `RenderOnce::render(self, window, cx)`'s
@@ -579,7 +611,7 @@ pub struct ChannelRow {
 #[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub struct RenderArgs {
    pub window: usize,
-   pub app: usize,
+   pub app:    usize,
 }
 
 /// Finds [`ChannelRow`] from the row's `sidebar-channel` id.
@@ -608,56 +640,61 @@ fn frame_row(ix: &Index<'_>, func: Func<'_>) -> Found<ChannelRow> {
    let loads = steps
       .iter()
       .enumerate()
-      .filter_map(|(at, step)| match step.op {
-         Op::Addr { reg, target } if names.contains(&target) => Some((at, reg)),
-         _ => None,
+      .filter_map(|(at, step)| {
+         match step.op {
+            Op::Addr { reg, target } if names.contains(&target) => Some((at, reg)),
+            _ => None,
+         }
       })
       .collect::<Vec<_>>();
    let (name_at, name) = one("channel name id load", &loads)?;
    let keyed = name_at + 1..steps.len().min(name_at + 1 + ID_WINDOW);
    let ids = keyed
       .clone()
-      .filter_map(|at| match steps[at].op {
-         Op::Store {
-            value: Value::Reg(reg),
-            base,
-            size: 8,
-            ..
-         } if reg == name && setter_of(ix, &steps, at, reg) == Some(name_at) => Some(base),
-         _ => None,
+      .filter_map(|at| {
+         match steps[at].op {
+            Op::Store {
+               value: Value::Reg(reg),
+               base,
+               size: 8,
+               ..
+            } if reg == name && setter_of(ix, &steps, at, reg) == Some(name_at) => Some(base),
+            _ => None,
+         }
       })
       .collect::<Vec<_>>();
    let id = one("channel name id store", &ids)?;
    let channels = keyed
-      .filter_map(|at| match steps[at].op {
-         Op::Store {
-            value: Value::Reg(reg),
-            base,
-            offset: 8,
-            size: 8,
-         } if base == id => Some((at, reg)),
-         _ => None,
+      .filter_map(|at| {
+         match steps[at].op {
+            Op::Store {
+               value: Value::Reg(reg),
+               base,
+               offset: 8,
+               size: 8,
+            } if base == id => Some((at, reg)),
+            _ => None,
+         }
       })
       .collect::<Vec<_>>();
    let (stored_at, channel) = one("channel id store", &channels)?;
    let (loaded_at, channel) = setter_of(ix, &steps, stored_at, channel)
-      .and_then(|at| match steps[at].op {
-         Op::Load {
-            base: RBP,
-            offset,
-            size: 8,
-            ..
-         } => Some((at, usize::try_from(offset).ok()?)),
-         _ => None,
+      .and_then(|at| {
+         match steps[at].op {
+            Op::Load {
+               base: RBP,
+               offset,
+               size: 8,
+               ..
+            } => Some((at, usize::try_from(offset).ok()?)),
+            _ => None,
+         }
       })
       .ok_or("the channel id is not loaded from the frame")?;
    let (call_at, label, name) = label_call(ix, &steps, stored_at, (loaded_at, channel))?;
    let call = steps[call_at];
    let Op::Call(setter) = call.op else {
-      return Err(format!(
-         "the label call at {:#x} is no direct call",
-         call.at
-      ));
+      return Err(format!("the label call at {:#x} is no direct call", call.at));
    };
    if !rows::hookable(ix, &call) {
       return Err(format!("the label call at {:#x} cannot be hooked", call.at));
@@ -707,9 +744,11 @@ fn stack_row(ix: &Index<'_>, func: Func<'_>) -> Found<ChannelRow> {
       .filter(|&&(index, slot, _)| {
          index.abs_diff(name_at) <= ID_WINDOW && slot == name_field - CHANNEL_BELOW_NAME
       })
-      .filter_map(|&(index, _, val)| match val {
-         Val::Spilled { slot, bias: 0 } => Some((index, slot)),
-         _ => None,
+      .filter_map(|&(index, _, val)| {
+         match val {
+            Val::Spilled { slot, bias: 0 } => Some((index, slot)),
+            _ => None,
+         }
       })
       .collect::<Vec<_>>();
    let (stored_at, channel) = one("channel id store", &channels)?;
@@ -729,22 +768,13 @@ fn stack_row(ix: &Index<'_>, func: Func<'_>) -> Found<ChannelRow> {
       ));
    }
    let Val::Stack(sp_at) = sp_at else {
-      return Err(format!(
-         "the stack pointer is lost at the label call {:#x}",
-         call.at
-      ));
+      return Err(format!("the stack pointer is lost at the label call {:#x}", call.at));
    };
    let Some(Val::Stack(name)) = passed[2] else {
-      return Err(format!(
-         "the label call at {:#x} passes no name slot",
-         call.at
-      ));
+      return Err(format!("the label call at {:#x} passes no name slot", call.at));
    };
    if !passed.iter().all(|arg| matches!(arg, Some(Val::Stack(_)))) {
-      return Err(format!(
-         "the label call at {:#x} passes no stack slots",
-         call.at
-      ));
+      return Err(format!("the label call at {:#x} passes no stack slots", call.at));
    }
    if matches!(ix.isa, Isa::X86_64 { .. }) && !rows::hookable(ix, &call) {
       return Err(format!("the label call at {:#x} cannot be hooked", call.at));
@@ -752,11 +782,7 @@ fn stack_row(ix: &Index<'_>, func: Func<'_>) -> Found<ChannelRow> {
    let overlaps = |slot: isize, from: usize| {
       writes.iter().any(|&(index, at, size)| {
          (from..call_at).contains(&index)
-            && if size == 0 {
-               at == slot
-            } else {
-               at < slot + 8 && slot < at + size
-            }
+            && if size == 0 { at == slot } else { at < slot + 8 && slot < at + size }
       })
    };
    if overlaps(channel, stored_at) {
@@ -764,15 +790,11 @@ fn stack_row(ix: &Index<'_>, func: Func<'_>) -> Found<ChannelRow> {
    }
    let from_sp = |slot: isize| usize::try_from(slot - sp_at).ok();
    let spill = |reg: Reg| {
-      let (index, _, slot) = spills
-         .iter()
-         .find(|&&(index, of, _)| of == reg && index < call_at)?;
+      let (index, _, slot) = spills.iter().find(|&&(index, of, _)| of == reg && index < call_at)?;
       (!overlaps(*slot, index + 1)).then_some(())?;
       from_sp(*slot)
    };
-   let args = spill(window)
-      .zip(spill(app))
-      .map(|(window, app)| RenderArgs { window, app });
+   let args = spill(window).zip(spill(app)).map(|(window, app)| RenderArgs { window, app });
    Ok(ChannelRow {
       func: func.start,
       site: call.at,
@@ -797,7 +819,7 @@ struct FrameAccesses {
    spills: Vec<(usize, Reg, isize)>,
    /// Direct calls with the stack pointer and the return slot, first and
    /// second slot arguments.
-   calls: Vec<(usize, usize, Val, [Option<Val>; 3])>,
+   calls:  Vec<(usize, usize, Val, [Option<Val>; 3])>,
 }
 
 fn frame_accesses(ix: &Index<'_>, steps: &[Step], args: [Reg; 2]) -> FrameAccesses {
@@ -807,12 +829,14 @@ fn frame_accesses(ix: &Index<'_>, steps: &[Step], args: [Reg; 2]) -> FrameAccess
       stores: Vec::new(),
       writes: Vec::new(),
       spills: Vec::new(),
-      calls: Vec::new(),
+      calls:  Vec::new(),
    };
    flow::walk(ix.isa, steps, |index, step, regs| {
-      let at = |base: Reg, offset: isize| match regs[usize::from(base)] {
-         Val::Stack(slot) => Some(slot + offset),
-         _ => None,
+      let at = |base: Reg, offset: isize| {
+         match regs[usize::from(base)] {
+            Val::Stack(slot) => Some(slot + offset),
+            _ => None,
+         }
       };
       match step.op {
          Op::Store {
@@ -843,9 +867,7 @@ fn frame_accesses(ix: &Index<'_>, steps: &[Step], args: [Reg; 2]) -> FrameAccess
             found.writes.extend(write);
          },
          Op::Offset { base, offset, .. } => {
-            found
-               .writes
-               .extend(at(base, offset).map(|slot| (index, slot, 0)));
+            found.writes.extend(at(base, offset).map(|slot| (index, slot, 0)));
          },
          Op::Call(callee) => {
             let arg = |reg: Option<Reg>| reg.map(|reg| regs[usize::from(reg)]);
@@ -885,7 +907,7 @@ fn render_args(ix: &Index<'_>, steps: &[Step], call_at: usize) -> Option<RenderA
    };
    Some(RenderArgs {
       window: spill(2)?,
-      app: spill(3)?,
+      app:    spill(3)?,
    })
 }
 
@@ -902,9 +924,11 @@ fn label_call(
    let setters = steps
       .iter()
       .enumerate()
-      .filter_map(|(at, step)| match step.op {
-         Op::Call(callee) => Some((at, label_slot(ix, callee)?)),
-         _ => None,
+      .filter_map(|(at, step)| {
+         match step.op {
+            Op::Call(callee) => Some((at, label_slot(ix, callee)?)),
+            _ => None,
+         }
       })
       .collect::<Vec<_>>();
    let (call_at, label) = one("channel row label setter call", &setters)?;
@@ -965,11 +989,13 @@ fn frame_arg(ix: &Index<'_>, steps: &[Step], at: usize, reg: Reg) -> Option<isiz
       Op::Offset {
          base: RBP, offset, ..
       } => Some(offset),
-      Op::Move { src, .. } => match steps[setter_of(ix, steps, set, src)?].op {
-         Op::Offset {
-            base: RBP, offset, ..
-         } => Some(offset),
-         _ => None,
+      Op::Move { src, .. } => {
+         match steps[setter_of(ix, steps, set, src)?].op {
+            Op::Offset {
+               base: RBP, offset, ..
+            } => Some(offset),
+            _ => None,
+         }
       },
       _ => None,
    }
@@ -1031,34 +1057,38 @@ fn label_slot(ix: &Index<'_>, setter: usize) -> Option<usize> {
    let item = ix.isa.arg(1)?;
    let saves = steps
       .iter()
-      .filter_map(|step| match step.op {
-         Op::Store {
-            value: Value::Reg(reg),
-            base,
-            offset,
-            size: 8,
-         } if reg == item => Some((base, offset)),
-         _ => None,
+      .filter_map(|step| {
+         match step.op {
+            Op::Store {
+               value: Value::Reg(reg),
+               base,
+               offset,
+               size: 8,
+            } if reg == item => Some((base, offset)),
+            _ => None,
+         }
       })
       .collect::<Vec<_>>();
    let (base, offset) = one("saved list item", &saves).ok()?;
    let mut fields = steps
       .windows(2)
-      .filter_map(|pair| match (pair[0].op, pair[1].op) {
-         (
-            Op::Load {
-               reg,
-               base: from,
-               offset: at,
-               size: 8,
-            },
-            Op::Offset {
-               base: field_of,
-               offset: field,
-               ..
-            },
-         ) if from == base && at == offset && field_of == reg => usize::try_from(field).ok(),
-         _ => None,
+      .filter_map(|pair| {
+         match (pair[0].op, pair[1].op) {
+            (
+               Op::Load {
+                  reg,
+                  base: from,
+                  offset: at,
+                  size: 8,
+               },
+               Op::Offset {
+                  base: field_of,
+                  offset: field,
+                  ..
+               },
+            ) if from == base && at == offset && field_of == reg => usize::try_from(field).ok(),
+            _ => None,
+         }
       })
       .collect::<Vec<_>>();
    fields.dedup();
@@ -1098,11 +1128,13 @@ fn item_field(ix: &Index<'_>, func: &Func<'_>) -> Option<usize> {
    let mut fields = steps
       .iter()
       .zip(&held)
-      .filter_map(|(step, mask)| match step.op {
-         Op::Offset { base, offset, .. } if mask & 1 << base != 0 && offset > 0 => {
-            usize::try_from(offset).ok()
-         },
-         _ => None,
+      .filter_map(|(step, mask)| {
+         match step.op {
+            Op::Offset { base, offset, .. } if mask & 1 << base != 0 && offset > 0 => {
+               usize::try_from(offset).ok()
+            },
+            _ => None,
+         }
       })
       .collect::<Vec<_>>();
    fields.sort_unstable();

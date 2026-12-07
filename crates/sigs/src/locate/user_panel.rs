@@ -11,17 +11,25 @@
 
 use crate::{
    Found,
-   index::{Index, Isa, Op, Reg, Step, Value, flow},
+   index::{
+      Index,
+      Isa,
+      Op,
+      Reg,
+      Step,
+      Value,
+      flow,
+   },
 };
 
 #[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub struct UserPanel {
    /// The render, which takes five arguments and returns its element through
    /// the return slot.
-   pub render: usize,
+   pub render:  usize,
    /// The render's call that wraps the finished stack `Div` into the returned
    /// element, which x86 builds redirect.
-   pub wrap: usize,
+   pub wrap:    usize,
    /// What that call reaches, which arm64 builds hook and tell this call from
    /// the others by its return address.
    pub wrapper: usize,
@@ -35,9 +43,7 @@ pub fn user_panels(ix: &Index<'_>) -> Found<UserPanel> {
    let callers = render.callers();
    let count = callers.iter().count();
    if count != 1 {
-      return Err(format!(
-         "user panel render {render:?} has {count} callers, not 1"
-      ));
+      return Err(format!("user panel render {render:?} has {count} callers, not 1"));
    }
    let (wrap, target) = wrap_call(ix.isa, &render.flat_steps())
       .map_err(|err| format!("user panel render {render:?}: {err}"))?;
@@ -75,9 +81,11 @@ fn wrap_call(isa: Isa, steps: &[Step]) -> Result<(usize, usize), String> {
    // callee-saved register. Windows arm64 frames over a page address their
    // locals from a copy of `sp` taken after `__chkstk`.
    let prologue = &steps[..steps.len().min(PROLOGUE)];
-   let sp_copy = prologue.iter().find_map(|step| match step.op {
-      Op::Move { dst, src } if src == isa.sp() && isa == Isa::Aarch64 => Some(dst),
-      _ => None,
+   let sp_copy = prologue.iter().find_map(|step| {
+      match step.op {
+         Op::Move { dst, src } if src == isa.sp() && isa == Isa::Aarch64 => Some(dst),
+         _ => None,
+      }
    });
    let mut saves = Vec::new();
    flow::follow(isa, prologue, slot_reg, |step, holds| {
@@ -129,11 +137,13 @@ fn wrap_call(isa: Isa, steps: &[Step]) -> Result<(usize, usize), String> {
    // Whether the setup leaves `reg` reloaded from the saved slot, directly or
    // through a callee-saved register Windows arm64 reloads it into earlier.
    let reloads = |before: &[Step], setup: &[Step], reg: Reg| {
-      let reload = |reg| Op::Load {
-         reg,
-         base: frame,
-         offset: slot,
-         size: 8,
+      let reload = |reg| {
+         Op::Load {
+            reg,
+            base: frame,
+            offset: slot,
+            size: 8,
+         }
       };
       match last_write(setup, reg).map(|(_, op)| op) {
          Some(op) if op == reload(reg) => true,
@@ -154,9 +164,11 @@ fn wrap_call(isa: Isa, steps: &[Step]) -> Result<(usize, usize), String> {
             && local(setup, div_reg)
             && local(setup, rc_reg)
       })
-      .filter_map(|(_, call)| match call.op {
-         Op::Call(target) => Some((call.at, target)),
-         _ => None,
+      .filter_map(|(_, call)| {
+         match call.op {
+            Op::Call(target) => Some((call.at, target)),
+            _ => None,
+         }
       })
       .collect::<Vec<_>>();
    match sites[..] {

@@ -8,14 +8,30 @@
 //! the layouts are read off `movups` copies [`Op`] does not decode.
 
 use iced_x86::{
-   Decoder, DecoderOptions, InstructionInfoFactory, Mnemonic, OpAccess, OpKind, Register,
+   Decoder,
+   DecoderOptions,
+   InstructionInfoFactory,
+   Mnemonic,
+   OpAccess,
+   OpKind,
+   Register,
 };
 
 use crate::{
    Found,
    index::{
-      Func, Index, Isa, Native, Op, Reg, Step, Value,
-      flow::{self, Val},
+      Func,
+      Index,
+      Isa,
+      Native,
+      Op,
+      Reg,
+      Step,
+      Value,
+      flow::{
+         self,
+         Val,
+      },
    },
    layout,
 };
@@ -33,48 +49,48 @@ const SHORT: usize = 0x100;
 /// `SelectableText`, a `RenderOnce` moved into its `into_any_element`.
 #[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub struct TextLayout {
-   pub size: usize,
+   pub size:       usize,
    /// `u64` tag of the selection key: 0 hashes the `&Location` in `key`, 1
    /// takes `key` as the `u64` itself.
-   pub key_tag: usize,
-   pub key: usize,
+   pub key_tag:    usize,
+   pub key:        usize,
    /// `Vec<(Range<usize>, HighlightStyle)>` as `(cap, ptr, len)`.
    pub highlights: usize,
    /// The `SharedString` drawn.
-   pub text: usize,
+   pub text:       usize,
    /// `&'static Location` the styled text is built with.
-   pub caller: usize,
+   pub caller:     usize,
 }
 
 /// The selection scope: an `AnyElement` child, the handle and the key, with
 /// any other bytes zeroed.
 #[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub struct ScopeLayout {
-   pub size: usize,
-   pub child: usize,
+   pub size:   usize,
+   pub child:  usize,
    /// Both `Rc`s of the handle, each holding a strong count of its own.
    pub handle: usize,
    /// A `u64` naming the scope among its siblings, like a message id.
-   pub key: usize,
+   pub key:    usize,
 }
 
 #[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Selectable {
    /// `fn(out: *mut AnyElement, text: *mut SelectableText, caller: &Location)`.
-   pub text_into_any: usize,
-   pub text: TextLayout,
+   pub text_into_any:   usize,
+   pub text:            TextLayout,
    /// `fn() -> (Rc<_>, Rc<_>)`, returned in the first two return registers.
-   pub handle_new: usize,
-   pub scope: ScopeLayout,
+   pub handle_new:      usize,
+   pub scope:           ScopeLayout,
    /// `fn(out: *mut AnyElement, scope: *mut Scope)`.
-   pub scope_into_any: usize,
+   pub scope_into_any:  usize,
    /// `fn(out: *mut Region, handle: &(Rc<_>, Rc<_>), scope: *mut Scope)`.
-   pub region_new: usize,
-   pub region_size: usize,
+   pub region_new:      usize,
+   pub region_size:     usize,
    /// `fn(out: *mut AnyElement, region: *mut Region)`.
    pub region_into_any: usize,
    /// A `&'static Location` in `selectable.rs`, for the caller a text takes.
-   pub location: usize,
+   pub location:        usize,
 }
 
 pub fn selectable(ix: &Index<'_>) -> Found<Selectable> {
@@ -179,10 +195,10 @@ pub(super) fn holders(isa: Isa, steps: &[Step], entry: Reg) -> Vec<u32> {
 
 /// A memory operand an instruction reads or writes: base, displacement, size.
 pub(super) struct Access {
-   pub(super) base: Reg,
+   pub(super) base:   Reg,
    pub(super) offset: isize,
-   pub(super) size: usize,
-   pub(super) write: bool,
+   pub(super) size:   usize,
+   pub(super) write:  bool,
 }
 
 #[expect(
@@ -201,14 +217,16 @@ pub(super) fn accesses(ix: &Index<'_>, step: &Step) -> Vec<Access> {
       .used_memory()
       .iter()
       .filter(|used| used.index() == Register::None && used.base().is_gpr64())
-      .map(|used| Access {
-         base: used.base().number() as Reg,
-         offset: used.displacement() as i64 as isize,
-         size: used.memory_size().size(),
-         write: matches!(
-            used.access(),
-            OpAccess::Write | OpAccess::ReadWrite | OpAccess::CondWrite
-         ),
+      .map(|used| {
+         Access {
+            base:   used.base().number() as Reg,
+            offset: used.displacement() as i64 as isize,
+            size:   used.memory_size().size(),
+            write:  matches!(
+               used.access(),
+               OpAccess::Write | OpAccess::ReadWrite | OpAccess::CondWrite
+            ),
+         }
       })
       .collect()
 }
@@ -238,11 +256,13 @@ fn extent(ix: &Index<'_>, func: &Func<'_>, entry: Reg, write: bool) -> usize {
       .zip(masks)
       .zip(copies)
       .flat_map(|((step, mask), copied)| {
-         let copy = copied.map(|size| Access {
-            base: if write { 7 } else { 6 },
-            offset: 0,
-            size,
-            write,
+         let copy = copied.map(|size| {
+            Access {
+               base: if write { 7 } else { 6 },
+               offset: 0,
+               size,
+               write,
+            }
          });
          accesses(ix, step)
             .into_iter()
@@ -367,12 +387,12 @@ fn new_layout(ix: &Index<'_>, func: &Func<'_>) -> Option<TextLayout> {
    }
    let field = |at: isize| usize::try_from(at).ok();
    Some(TextLayout {
-      size: field(caller + 8)?,
-      key_tag: field(key_tag)?,
-      key: field(key)?,
+      size:       field(caller + 8)?,
+      key_tag:    field(key_tag)?,
+      key:        field(key)?,
       highlights: field(highlights)?,
-      text: field(text?)?,
-      caller: field(caller)?,
+      text:       field(text?)?,
+      caller:     field(caller)?,
    })
 }
 
@@ -549,15 +569,15 @@ enum Field {
 /// A store the scope constructor makes into its own frame.
 #[derive(Clone, Copy)]
 struct FrameStore {
-   at: isize,
-   size: usize,
+   at:    isize,
+   size:  usize,
    field: Field,
 }
 
 /// A field of the scope, as the constructor fills it.
 #[derive(Clone, Copy)]
 struct ScopeField {
-   at: usize,
+   at:   usize,
    size: usize,
    kind: Field,
 }
@@ -572,8 +592,8 @@ enum Source {
 
 #[derive(Clone, Copy)]
 struct ScopeStore {
-   at: usize,
-   size: usize,
+   at:     usize,
+   size:   usize,
    source: Source,
 }
 
@@ -583,7 +603,10 @@ struct ScopeStore {
    clippy::cast_possible_wrap,
    reason = "register numbers and displacements are bounded by the encoding"
 )]
-fn scope_stores(ix: &Index<'_>, scope_new: &Func<'_>) -> Found<(Vec<FrameStore>, Vec<ScopeStore>)> {
+fn scope_stores(
+   ix: &Index<'_>,
+   scope_new: &Func<'_>,
+) -> Found<(Vec<FrameStore>, Vec<ScopeStore>)> {
    let (out, key) = (arg(ix, 0)?, arg(ix, 2)?);
    let steps = scope_new.steps();
    let (outs, keys) = (holders(ix.isa, &steps, out), holders(ix.isa, &steps, key));
@@ -599,9 +622,11 @@ fn scope_stores(ix: &Index<'_>, scope_new: &Func<'_>) -> Found<(Vec<FrameStore>,
       let base = insn.memory_base();
       let slot = (base.is_gpr64() && insn.memory_index() == Register::None)
          .then(|| regs[base.number()])
-         .and_then(|val| match val {
-            Val::Stack(at) => Some(at + insn.memory_displacement64() as i64 as isize),
-            _ => None,
+         .and_then(|val| {
+            match val {
+               Val::Stack(at) => Some(at + insn.memory_displacement64() as i64 as isize),
+               _ => None,
+            }
          });
       let into_scope = base.is_gpr64()
          && insn.memory_index() == Register::None
@@ -695,10 +720,12 @@ fn scope_layout(ix: &Index<'_>, scope_new: &Func<'_>) -> Found<ScopeLayout> {
          .filter(|store| {
             store.at >= from && store.at + store.size.cast_signed() <= from + size.cast_signed()
          })
-         .map(|store| ScopeField {
-            at: at + (store.at - from).cast_unsigned(),
-            size: store.size,
-            kind: store.field,
+         .map(|store| {
+            ScopeField {
+               at:   at + (store.at - from).cast_unsigned(),
+               size: store.size,
+               kind: store.field,
+            }
          })
          .collect::<Vec<_>>();
       if inner.is_empty() {
@@ -807,9 +834,11 @@ fn region_into_any(ix: &Index<'_>, region_new: &Func<'_>, region_size: usize) ->
          parent
             .steps()
             .iter()
-            .filter_map(|step| match step.op {
-               Op::Call(target) => Some(target),
-               _ => None,
+            .filter_map(|step| {
+               match step.op {
+                  Op::Call(target) => Some(target),
+                  _ => None,
+               }
             })
             .skip_while(|&target| target != region_new.start)
             .nth(1)

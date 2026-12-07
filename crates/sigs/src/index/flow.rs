@@ -10,7 +10,14 @@
 
 use std::collections::HashMap;
 
-use crate::index::{Isa, Native, Op, Reg, Step, Value};
+use crate::index::{
+   Isa,
+   Native,
+   Op,
+   Reg,
+   Step,
+   Value,
+};
 
 /// What a register holds before a step, as far as the walk can tell.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -33,9 +40,11 @@ impl Val {
    const fn offset(self, by: isize) -> Self {
       match self {
          Self::Stack(at) => Self::Stack(at + by),
-         Self::Spilled { slot, bias } => Self::Spilled {
-            slot,
-            bias: bias + by,
+         Self::Spilled { slot, bias } => {
+            Self::Spilled {
+               slot,
+               bias: bias + by,
+            }
          },
          Self::Addr(at) => Self::Addr(at.wrapping_add_signed(by)),
          Self::Unknown | Self::Imm(_) => Self::Unknown,
@@ -44,9 +53,11 @@ impl Val {
 
    const fn loaded(self, offset: isize) -> Self {
       match self {
-         Self::Stack(at) => Self::Spilled {
-            slot: at + offset,
-            bias: 0,
+         Self::Stack(at) => {
+            Self::Spilled {
+               slot: at + offset,
+               bias: 0,
+            }
          },
          _ => Self::Unknown,
       }
@@ -61,9 +72,11 @@ pub type Regs = [Val; 32];
 pub(crate) fn imm_of(value: Value, regs: &Regs) -> Option<u64> {
    match value {
       Value::Imm(imm) => Some(imm),
-      Value::Reg(reg) => match regs[usize::from(reg)] {
-         Val::Imm(imm) => Some(imm),
-         _ => None,
+      Value::Reg(reg) => {
+         match regs[usize::from(reg)] {
+            Val::Imm(imm) => Some(imm),
+            _ => None,
+         }
       },
    }
 }
@@ -205,10 +218,12 @@ pub fn follow(
             base,
             offset,
             size: 8,
-         } if holds(first) || holds(second) => (
-            Some((base, if holds(first) { offset } else { offset + 8 })),
-            None,
-         ),
+         } if holds(first) || holds(second) => {
+            (
+               Some((base, if holds(first) { offset } else { offset + 8 })),
+               None,
+            )
+         },
          Op::Move { dst, src } if holds(src) => (None, Some(dst)),
          Op::Load {
             reg,

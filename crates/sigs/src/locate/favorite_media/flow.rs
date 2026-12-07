@@ -7,32 +7,43 @@
 use std::collections::HashMap;
 
 use iced_x86::{
-   Decoder, DecoderOptions, FlowControl, Instruction, InstructionInfoFactory, Mnemonic, OpAccess,
-   OpKind, Register,
+   Decoder,
+   DecoderOptions,
+   FlowControl,
+   Instruction,
+   InstructionInfoFactory,
+   Mnemonic,
+   OpAccess,
+   OpKind,
+   Register,
 };
 use phoenix_hook::x86;
 
 use crate::{
    Found,
-   index::{Func, Index, Isa},
+   index::{
+      Func,
+      Index,
+      Isa,
+   },
 };
 
 /// An x86-64 calling convention.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Abi {
    /// Integer argument registers.
-   regs: &'static [Register],
+   regs:       &'static [Register],
    /// Callee-saved registers.
-   saved: &'static [Register],
+   saved:      &'static [Register],
    /// Room the caller leaves above the return address.
-   shadow: i64,
+   shadow:     i64,
    /// Win64 numbers integer and float arguments together, System V apart.
    positional: bool,
 }
 
 const WIN64: Abi = Abi {
-   regs: x86::Abi::Win64.arg_regs(),
-   saved: &[
+   regs:       x86::Abi::Win64.arg_regs(),
+   saved:      &[
       Register::RBX,
       Register::RBP,
       Register::RDI,
@@ -53,13 +64,13 @@ const WIN64: Abi = Abi {
       Register::ZMM14,
       Register::ZMM15,
    ],
-   shadow: 32,
+   shadow:     32,
    positional: true,
 };
 
 const SYSV: Abi = Abi {
-   regs: x86::Abi::SysV.arg_regs(),
-   saved: &[
+   regs:       x86::Abi::SysV.arg_regs(),
+   saved:      &[
       Register::RBX,
       Register::RBP,
       Register::R12,
@@ -67,7 +78,7 @@ const SYSV: Abi = Abi {
       Register::R14,
       Register::R15,
    ],
-   shadow: 0,
+   shadow:     0,
    positional: false,
 };
 
@@ -144,10 +155,10 @@ pub enum Val {
 /// A call and the values its arguments hold.
 pub struct Call {
    /// The call's index in [`Body::code`].
-   pub index: usize,
+   pub index:  usize,
    pub target: Option<usize>,
-   ints: Vec<Option<Val>>,
-   floats: Vec<Option<Val>>,
+   ints:       Vec<Option<Val>>,
+   floats:     Vec<Option<Val>>,
 }
 
 impl Call {
@@ -170,8 +181,8 @@ impl Call {
 /// A `rep movs` copy.
 pub struct Copy {
    pub index: usize,
-   pub src: Option<Val>,
-   pub len: Option<Val>,
+   pub src:   Option<Val>,
+   pub len:   Option<Val>,
 }
 
 /// A `cmp` against an immediate, or a register `test`ed against itself
@@ -179,30 +190,30 @@ pub struct Copy {
 pub struct Compare {
    pub index: usize,
    pub value: Option<Val>,
-   pub imm: Option<u64>,
-   pub size: usize,
+   pub imm:   Option<u64>,
+   pub size:  usize,
 }
 
 /// A store of a constant through a register, `[base + offset] = value`.
 pub struct Store {
-   pub index: usize,
-   pub base: Option<Val>,
+   pub index:  usize,
+   pub base:   Option<Val>,
    pub offset: i64,
-   pub value: u64,
-   pub size: usize,
+   pub value:  u64,
+   pub size:   usize,
 }
 
 #[derive(Default)]
 pub struct Flow {
-   pub calls: Vec<Call>,
-   pub copies: Vec<Copy>,
+   pub calls:    Vec<Call>,
+   pub copies:   Vec<Copy>,
    pub compares: Vec<Compare>,
-   pub stores: Vec<Store>,
+   pub stores:   Vec<Store>,
 }
 
 #[derive(Default)]
 struct State {
-   regs: HashMap<Register, Val>,
+   regs:  HashMap<Register, Val>,
    slots: HashMap<i64, Val>,
 }
 
@@ -210,20 +221,21 @@ struct State {
 pub struct Body {
    pub code: Vec<Instruction>,
    /// Bytes below the entry stack pointer before each instruction.
-   depth: Vec<Option<i64>>,
+   depth:    Vec<Option<i64>>,
    /// `rbp` from the entry stack pointer, once the prologue makes it the
    /// frame pointer.
-   rbp: Option<i64>,
-   abi: Abi,
+   rbp:      Option<i64>,
+   abi:      Abi,
 }
 
 /// The function `insn` calls, directly or through a pointer slot.
 pub fn callee(ix: &Index<'_>, insn: &Instruction) -> Option<usize> {
    let target = match insn.flow_control() {
       FlowControl::Call => usize::try_from(insn.near_branch_target()).ok()?,
-      FlowControl::IndirectCall if insn.is_ip_rel_memory_operand() => ix
-         .image
-         .read_usize(usize::try_from(insn.ip_rel_memory_address()).ok()?)?,
+      FlowControl::IndirectCall if insn.is_ip_rel_memory_operand() => {
+         ix.image
+            .read_usize(usize::try_from(insn.ip_rel_memory_address()).ok()?)?
+      },
       _ => return None,
    };
    ix.image.is_code(target).then_some(target)
@@ -299,10 +311,12 @@ impl Body {
          let slot = self.slot(n);
          let read = |state: &State, op: u32| -> Option<Val> {
             match insn.op_kind(op) {
-               OpKind::Register => state
-                  .regs
-                  .get(&insn.op_register(op).full_register())
-                  .copied(),
+               OpKind::Register => {
+                  state
+                     .regs
+                     .get(&insn.op_register(op).full_register())
+                     .copied()
+               },
                OpKind::Memory => {
                   if let Some(slot) = slot {
                      return state.slots.get(&slot).copied();
@@ -368,8 +382,8 @@ impl Body {
          if insn.has_rep_prefix() && matches!(mnemonic, Mnemonic::Movsb | Mnemonic::Movsq) {
             flow.copies.push(Copy {
                index: n,
-               src: state.regs.get(&Register::RSI).copied(),
-               len: state.regs.get(&Register::RCX).copied(),
+               src:   state.regs.get(&Register::RSI).copied(),
+               len:   state.regs.get(&Register::RCX).copied(),
             });
          }
          let size = insn.memory_size().size();
@@ -378,8 +392,8 @@ impl Body {
                flow.compares.push(Compare {
                   index: n,
                   value: read(&state, 0),
-                  imm: Some(insn.immediate(1)),
-                  size: if insn.op0_kind() == OpKind::Memory {
+                  imm:   Some(insn.immediate(1)),
+                  size:  if insn.op0_kind() == OpKind::Memory {
                      size
                   } else {
                      insn.op0_register().size()
@@ -394,8 +408,8 @@ impl Body {
                flow.compares.push(Compare {
                   index: n,
                   value: read(&state, 0),
-                  imm: None,
-                  size: insn.op0_register().size(),
+                  imm:   None,
+                  size:  insn.op0_register().size(),
                });
             },
             _ => {},
@@ -416,14 +430,19 @@ impl Body {
             Mnemonic::Lea if insn.is_ip_rel_memory_operand() => {
                Some(Val::Addr(insn.ip_rel_memory_address()))
             },
-            Mnemonic::Lea => slot.map(Val::Frame).or_else(|| {
-               match state.regs.get(&insn.memory_base().full_register()) {
-                  Some(&Val::Arg(arg)) if insn.memory_index() == Register::None => Some(
-                     Val::FieldAddr(arg, insn.memory_displacement64().cast_signed()),
-                  ),
-                  _ => None,
-               }
-            }),
+            Mnemonic::Lea => {
+               slot.map(Val::Frame).or_else(|| {
+                  match state.regs.get(&insn.memory_base().full_register()) {
+                     Some(&Val::Arg(arg)) if insn.memory_index() == Register::None => {
+                        Some(Val::FieldAddr(
+                           arg,
+                           insn.memory_displacement64().cast_signed(),
+                        ))
+                     },
+                     _ => None,
+                  }
+               })
+            },
             Mnemonic::Xor
                if insn.op0_kind() == OpKind::Register
                   && insn.op1_kind() == OpKind::Register

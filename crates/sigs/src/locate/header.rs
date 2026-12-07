@@ -11,11 +11,26 @@ use phoenix_hook::arm64::Insn;
 use crate::{
    Found,
    index::{
-      Index, Isa, Native, Op, Reg, Step, Value,
-      flow::{self, Regs, Val},
+      Index,
+      Isa,
+      Native,
+      Op,
+      Reg,
+      Step,
+      Value,
+      flow::{
+         self,
+         Regs,
+         Val,
+      },
    },
-   locate::{clears, regs_of, rows},
-   one, only,
+   locate::{
+      clears,
+      regs_of,
+      rows,
+   },
+   one,
+   only,
 };
 
 /// The app tag's element id template, loaded by every header row builder.
@@ -32,10 +47,10 @@ const PUSH_REACH: usize = 24;
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct MessageHeader {
    /// The calls adding the name, one per display mode.
-   pub sites: Vec<HeaderSite>,
+   pub sites:      Vec<HeaderSite>,
    /// `child_node(node, child) -> node`, adding a node as a child.
    pub child_node: usize,
-   pub svg: NodeSvg,
+   pub svg:        NodeSvg,
 }
 
 impl MessageHeader {
@@ -60,27 +75,27 @@ impl MessageHeader {
 /// A `child_node` call adding the name wrapper to a header row.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct HeaderSite {
-   pub site: usize,
+   pub site:     usize,
    /// The row builder making the call, itself or through a helper.
-   pub builder: usize,
+   pub builder:  usize,
    /// The function whose result is the name wrapper.
    pub producer: usize,
    /// The message id sits at this offset from the frame at the call: `rbp` on
    /// Win64, the stack pointer elsewhere.
-   pub slot: usize,
+   pub slot:     usize,
 }
 
 /// Discord's node SVG leaf, drawn from an asset path.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct NodeSvg {
    /// `svg_new(out, path ptr, path len, size: f32)`.
-   pub new: usize,
+   pub new:   usize,
    /// `push_svg(node, &leaf) -> node`, moving the leaf into a boxed child.
-   pub push: usize,
+   pub push:  usize,
    /// The leaf's color tag (`1` when set); the packed color follows it.
    pub color: usize,
    /// The leaf's size, which `push_svg` copies.
-   pub size: usize,
+   pub size:  usize,
 }
 
 /// The register frame slots are addressed from.
@@ -110,9 +125,11 @@ pub fn message_header(ix: &Index<'_>) -> Found<MessageHeader> {
    let child_nodes = flat
       .iter()
       .flat_map(|(_, steps)| steps)
-      .filter_map(|step| match step.op {
-         Op::Call(callee) => Some(callee),
-         _ => None,
+      .filter_map(|step| {
+         match step.op {
+            Op::Call(callee) => Some(callee),
+            _ => None,
+         }
       })
       .filter(|&callee| is_child_node(ix, callee))
       .collect::<Vec<_>>();
@@ -141,9 +158,11 @@ fn is_child_node(ix: &Index<'_>, func: usize) -> bool {
    };
    let steps = func.head(HEAD);
    let regs = regs_of(ix, &steps);
-   let stack = |at: usize, base: Reg| match regs[at][usize::from(base)] {
-      Val::Stack(sp) => Some(sp),
-      _ => None,
+   let stack = |at: usize, base: Reg| {
+      match regs[at][usize::from(base)] {
+         Val::Stack(sp) => Some(sp),
+         _ => None,
+      }
    };
    let mut tags = Vec::new();
    let mut handles = Vec::new();
@@ -353,9 +372,11 @@ fn node_svg(ix: &Index<'_>, child_node: usize) -> Found<NodeSvg> {
          let at = steps.iter().position(|step| step.at == site)?;
          steps[at + 1..steps.len().min(at + CALL_REACH)]
             .iter()
-            .find_map(|step| match step.op {
-               Op::Call(callee) => Some(callee),
-               _ => None,
+            .find_map(|step| {
+               match step.op {
+                  Op::Call(callee) => Some(callee),
+                  _ => None,
+               }
             })
       })
       .filter(|&callee| !svg_zeroes(ix, callee).is_empty())
@@ -415,30 +436,38 @@ fn svg_zeroes(ix: &Index<'_>, func: usize) -> Vec<usize> {
       return Vec::new();
    };
    let steps = func.head(HEAD);
-   let Some(kept) = steps.iter().find_map(|step| match step.op {
-      Op::Move { dst, src } if src == out => Some(dst),
-      _ => None,
+   let Some(kept) = steps.iter().find_map(|step| {
+      match step.op {
+         Op::Move { dst, src } if src == out => Some(dst),
+         _ => None,
+      }
    }) else {
       return Vec::new();
    };
-   let Some(path) = steps.iter().find_map(|step| match step.op {
-      Op::Offset { reg, base, offset } if reg == out && base == out && offset >= 8 => Some(offset),
-      _ => None,
+   let Some(path) = steps.iter().find_map(|step| {
+      match step.op {
+         Op::Offset { reg, base, offset } if reg == out && base == out && offset >= 8 => {
+            Some(offset)
+         },
+         _ => None,
+      }
    }) else {
       return Vec::new();
    };
    steps
       .iter()
-      .filter_map(|step| match step.op {
-         Op::Store {
-            value,
-            base,
-            offset,
-            size: 4,
-         } if base == kept && ix.isa.is_zero(value) && (4..path).contains(&offset) => {
-            usize::try_from(offset).ok()
-         },
-         _ => None,
+      .filter_map(|step| {
+         match step.op {
+            Op::Store {
+               value,
+               base,
+               offset,
+               size: 4,
+            } if base == kept && ix.isa.is_zero(value) && (4..path).contains(&offset) => {
+               usize::try_from(offset).ok()
+            },
+            _ => None,
+         }
       })
       .collect()
 }
@@ -459,9 +488,11 @@ fn leaf_push(ix: &Index<'_>, steps: &[Step], site: usize, new: usize) -> Option<
    let mut tag = None;
    for (index, step) in steps.iter().enumerate().skip(at + 1).take(PUSH_REACH) {
       let regs = &regs[index];
-      let stack = |base: Reg| match regs[usize::from(base)] {
-         Val::Stack(sp) => Some(sp),
-         _ => None,
+      let stack = |base: Reg| {
+         match regs[usize::from(base)] {
+            Val::Stack(sp) => Some(sp),
+            _ => None,
+         }
       };
       let is_one = |reg: Reg| regs[usize::from(reg)] == Val::Imm(1);
       match step.op {
@@ -505,9 +536,11 @@ fn leaf_size(ix: &Index<'_>, push: usize, color: usize, outlined: bool) -> Found
       push
          .flat_steps()
          .iter()
-         .filter_map(|step| match step.op {
-            Op::Call(callee) => ix.func(callee).ok().map(|callee| callee.flat_steps()),
-            _ => None,
+         .filter_map(|step| {
+            match step.op {
+               Op::Call(callee) => ix.func(callee).ok().map(|callee| callee.flat_steps()),
+               _ => None,
+            }
          })
          .collect::<Vec<_>>()
    } else {
@@ -552,11 +585,11 @@ fn leaf_size(ix: &Index<'_>, push: usize, color: usize, outlined: bool) -> Found
 #[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub struct NodeText {
    /// `node_new() -> node`, taking nothing.
-   pub new: usize,
+   pub new:   usize,
    /// `text_color(node, rgba: u32) -> node`, `0xRRGGBBAA` as GPUI's `rgba`.
    pub color: usize,
    /// `push_text(node, &text) -> node`, moving a 24-byte `SmolStr` in.
-   pub push: usize,
+   pub push:  usize,
 }
 
 /// The typography of the author's name in message headers.
@@ -564,15 +597,15 @@ pub struct NodeText {
 pub struct NameStyle {
    /// `typography(node, style: u32) -> node`, setting the font, size, weight
    /// and line height of Discord's text style `style`.
-   pub typography: usize,
+   pub typography:  usize,
    /// The name's text style, before a setting adds to it for bolder names.
-   pub style: u32,
+   pub style:       u32,
    /// `scale(px: f32) -> f32`, applying Discord's zoom to a size.
-   pub scale: usize,
+   pub scale:       usize,
    /// `line_height(node, px: f32) -> node`.
    pub line_height: usize,
    /// The name's line height before `scale`, in px.
-   pub height: f32,
+   pub height:      f32,
 }
 
 /// The header name producers whose fourth argument is the name's color, an
@@ -601,37 +634,32 @@ pub fn name_color(ix: &Index<'_>, header: &MessageHeader) -> Found<NameColor> {
       };
       let flat = func.flat_steps();
       let mut tagged = false;
-      flow::follow(
-         ix.isa,
-         &flat[..flat.len().min(REACH)],
-         color,
-         |step, holds| {
-            if let Op::CmpMem {
-               base,
-               offset: 0,
-               size: 1 | 4,
-               value: 0,
-            }
-            | Op::Load {
-               base,
-               offset: 0,
-               size: 1 | 4,
-               ..
-            } = step.op
-            {
-               tagged |= holds(base);
-            }
-            if let Native::Arm64(Insn::Writeback {
-               rn,
-               imm: 4,
-               load: true,
-               ..
-            }) = step.native
-            {
-               tagged |= holds(rn);
-            }
-         },
-      );
+      flow::follow(ix.isa, &flat[..flat.len().min(REACH)], color, |step, holds| {
+         if let Op::CmpMem {
+            base,
+            offset: 0,
+            size: 1 | 4,
+            value: 0,
+         }
+         | Op::Load {
+            base,
+            offset: 0,
+            size: 1 | 4,
+            ..
+         } = step.op
+         {
+            tagged |= holds(base);
+         }
+         if let Native::Arm64(Insn::Writeback {
+            rn,
+            imm: 4,
+            load: true,
+            ..
+         }) = step.native
+         {
+            tagged |= holds(rn);
+         }
+      });
       tagged
    });
    if producers.is_empty() {
@@ -654,7 +682,12 @@ fn builders(header: &MessageHeader) -> Vec<usize> {
 
 /// The registers `step` reads.
 fn reads(ix: &Index<'_>, step: &Step) -> u32 {
-   use iced_x86::{Decoder, DecoderOptions, InstructionInfoFactory, OpAccess};
+   use iced_x86::{
+      Decoder,
+      DecoderOptions,
+      InstructionInfoFactory,
+      OpAccess,
+   };
    let bit = |reg: Reg| 1_u32 << reg;
    if let Native::X86(_) = step.native {
       let Some(code) = ix.image.read(step.at, usize::from(step.len)) else {
@@ -794,9 +827,11 @@ pub fn node_text(ix: &Index<'_>, header: &MessageHeader) -> Found<NodeText> {
    let child_node = ix.func(header.child_node)?;
    let push_child = child_node.call(0)?;
    let kind_of = |steps: &[Step]| {
-      steps.iter().find_map(|step| match step.op {
-         Op::Addr { reg, target } if reg == kind_arg => Some(target),
-         _ => None,
+      steps.iter().find_map(|step| {
+         match step.op {
+            Op::Addr { reg, target } if reg == kind_arg => Some(target),
+            _ => None,
+         }
       })
    };
    let child_kind = kind_of(&child_node.head(HEAD)).ok_or("child_node passes no node kind")?;
@@ -926,9 +961,11 @@ fn styles_name(ix: &Index<'_>, func: usize) -> Option<NameStyle> {
             return None;
          };
          let height = f32::from_le_bytes(ix.image.read(target, 4)?.try_into().ok()?);
-         let line_height = after[load + 2..].iter().find_map(|step| match step.op {
-            Op::Call(callee) => Some(callee),
-            _ => None,
+         let line_height = after[load + 2..].iter().find_map(|step| {
+            match step.op {
+               Op::Call(callee) => Some(callee),
+               _ => None,
+            }
          })?;
          (8.0..=64.0).contains(&height).then_some(NameStyle {
             typography,

@@ -1,13 +1,27 @@
 //! The chat's message rows: `MessageRow::render`, the body builder it calls,
 //! and the fields their arguments keep the message in.
 
-use std::{cmp::Reverse, ops::Range};
+use std::{
+   cmp::Reverse,
+   ops::Range,
+};
 
-use phoenix_hook::arm64::{self, Insn};
+use phoenix_hook::arm64::{
+   self,
+   Insn,
+};
 
 use crate::{
    Found,
-   index::{Func, Index, Native, Op, Reg, Step, flow},
+   index::{
+      Func,
+      Index,
+      Native,
+      Op,
+      Reg,
+      Step,
+      flow,
+   },
 };
 
 /// Where a row or a message keeps a field the locators read.
@@ -20,13 +34,13 @@ const ARG_REACH: usize = 32;
 /// `MessageRow::render`, and both paths from its row to the message id.
 #[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub struct MessageRow {
-   pub func: usize,
+   pub func:       usize,
    /// `row + id` holds the row's own copy of the id.
-   pub id: usize,
+   pub id:         usize,
    /// `row + rc` holds the message's `Rc`.
-   pub rc: usize,
+   pub rc:         usize,
    /// The message inside the `Rc` allocation.
-   pub value: usize,
+   pub value:      usize,
    /// `message + message_id` holds the id.
    pub message_id: usize,
    /// Whether `func` hands back an `AnyElement`, which the runtime may wrap.
@@ -118,19 +132,16 @@ pub(crate) fn frame(ix: &Index<'_>, steps: &[Step]) -> Vec<Reg> {
    const PROLOGUE: usize = 16;
    let sp = ix.isa.sp();
    let mut regs = vec![sp];
-   regs.extend(
-      steps
-         .iter()
-         .take(PROLOGUE)
-         .filter_map(|step| match step.op {
-            Op::Offset { reg, base, .. }
-            | Op::Move {
-               dst: reg,
-               src: base,
-            } if base == sp => Some(reg),
-            _ => None,
-         }),
-   );
+   regs.extend(steps.iter().take(PROLOGUE).filter_map(|step| {
+      match step.op {
+         Op::Offset { reg, base, .. }
+         | Op::Move {
+            dst: reg,
+            src: base,
+         } if base == sp => Some(reg),
+         _ => None,
+      }
+   }));
    regs
 }
 
@@ -145,13 +156,15 @@ fn formatted(ix: &Index<'_>, steps: &[Step], templates: &[usize]) -> Option<usiz
          steps[at.saturating_sub(ARG_REACH)..at]
             .iter()
             .rev()
-            .find_map(|step| match step.op {
-               Op::Offset { base, offset, .. }
-                  if !frame.contains(&base) && FIELD.contains(&offset) =>
-               {
-                  usize::try_from(offset).ok()
-               },
-               _ => None,
+            .find_map(|step| {
+               match step.op {
+                  Op::Offset { base, offset, .. }
+                     if !frame.contains(&base) && FIELD.contains(&offset) =>
+                  {
+                     usize::try_from(offset).ok()
+                  },
+                  _ => None,
+               }
             })
       })
 }
@@ -209,7 +222,7 @@ fn rc_deref(ix: &Index<'_>, steps: &[Step]) -> Option<(usize, usize)> {
 /// message keeps its id and the config its text colors.
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct MessageBody {
-   pub func: usize,
+   pub func:       usize,
    pub message_id: usize,
    /// `&config.row_colors`, a block of `u32` colors.
    pub row_colors: usize,
@@ -292,7 +305,7 @@ pub fn message_body(ix: &Index<'_>, render_row: usize) -> Found<MessageBody> {
 #[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub struct MessageJson {
    /// `fn(out: *mut Result<Value, Error>, message: *const Message)`.
-   pub to_value: usize,
+   pub to_value:   usize,
    /// `fn(value: *mut Value)`.
    pub drop_value: usize,
 }
@@ -311,10 +324,12 @@ pub fn message_json(ix: &Index<'_>) -> Found<MessageJson> {
          let strings = func
             .flat_steps()
             .windows(2)
-            .filter_map(|pair| match (pair[0].op, pair[1].op) {
-               (Op::Addr { reg, .. }, Op::Addr { reg: next, .. }) if next == reg => None,
-               (Op::Addr { target, .. }, _) => ix.image.read(target, 16),
-               _ => None,
+            .filter_map(|pair| {
+               match (pair[0].op, pair[1].op) {
+                  (Op::Addr { reg, .. }, Op::Addr { reg: next, .. }) if next == reg => None,
+                  (Op::Addr { target, .. }, _) => ix.image.read(target, 16),
+                  _ => None,
+               }
             })
             .collect::<Vec<&[u8]>>();
          let [first, id, channel, guild, ..] = strings.as_slice() else {
@@ -329,7 +344,7 @@ pub fn message_json(ix: &Index<'_>) -> Found<MessageJson> {
       })
       .one("Message to_value")?;
    Ok(MessageJson {
-      to_value: to_value.start,
+      to_value:   to_value.start,
       drop_value: value_drop(ix, &to_value)?,
    })
 }
@@ -341,9 +356,9 @@ pub fn message_json(ix: &Index<'_>) -> Found<MessageJson> {
 pub struct MessageWriter {
    /// `fn(x0 &Message, x1 &mut Serializer<&mut Vec<u8>>) -> x0
    /// Option<Box<Error>>`.
-   pub serialize: usize,
+   pub serialize:  usize,
    /// `__rust_dealloc(x0 ptr, x1 size, x2 align)`.
-   pub dealloc: usize,
+   pub dealloc:    usize,
    /// The message's id, the first field it writes.
    pub message_id: usize,
 }
@@ -386,9 +401,11 @@ fn serializer(ix: &Index<'_>, func: &Func<'_>) -> Option<(usize, usize)> {
    let loads = code
       .iter()
       .enumerate()
-      .filter_map(|(at, step)| match (step.op, step.native) {
-         (Op::Addr { target, .. }, Native::Arm64(Insn::AddImm { .. })) => Some((at, target)),
-         _ => None,
+      .filter_map(|(at, step)| {
+         match (step.op, step.native) {
+            (Op::Addr { target, .. }, Native::Arm64(Insn::AddImm { .. })) => Some((at, target)),
+            _ => None,
+         }
       })
       .collect::<Vec<_>>();
    let strings = loads
@@ -407,26 +424,27 @@ fn serializer(ix: &Index<'_>, func: &Func<'_>) -> Option<(usize, usize)> {
    {
       return None;
    }
-   let (moved, base) = code.iter().take(16).find_map(|step| match step.native {
-      Native::Arm64(Insn::Writeback {
-         rn,
-         imm,
-         load: true,
-         ..
-      }) => Some((usize::try_from(imm).ok()?, rn)),
-      _ => None,
+   let (moved, base) = code.iter().take(16).find_map(|step| {
+      match step.native {
+         Native::Arm64(Insn::Writeback {
+            rn,
+            imm,
+            load: true,
+            ..
+         }) => Some((usize::try_from(imm).ok()?, rn)),
+         _ => None,
+      }
    })?;
-   let field = code[*id_at..]
-      .iter()
-      .take(6)
-      .find_map(|step| match step.op {
+   let field = code[*id_at..].iter().take(6).find_map(|step| {
+      match step.op {
          Op::Offset {
             reg: 3,
             base: from,
             offset,
          } if from == base => usize::try_from(offset).ok(),
          _ => None,
-      })?;
+      }
+   })?;
    Some((func.start, moved.checked_add(field)?))
 }
 
@@ -443,9 +461,11 @@ fn dealloc(ix: &Index<'_>) -> Found<usize> {
                Some(Insn::MovZ { rd: 2, imm: 1, .. })
             )
       })
-      .map(|(_, target)| match insn(target) {
-         Some(Insn::B { target: tail }) => tail,
-         _ => target,
+      .map(|(_, target)| {
+         match insn(target) {
+            Some(Insn::B { target: tail }) => tail,
+            _ => target,
+         }
       })
       .collect::<Vec<_>>();
    targets.sort_unstable();
@@ -480,11 +500,7 @@ fn value_drop(ix: &Index<'_>, to_value: &Func<'_>) -> Found<usize> {
    };
    let calls_of = |func: usize| ix.function(func).map_or_default(|func| func.calls());
    let serializers = to_value.calls();
-   let mut near = serializers
-      .iter()
-      .copied()
-      .flat_map(calls_of)
-      .collect::<Vec<usize>>();
+   let mut near = serializers.iter().copied().flat_map(calls_of).collect::<Vec<usize>>();
    near.extend(serializers);
    near.extend(to_value.callers().iter().flat_map(Func::calls));
    near.sort_unstable();
@@ -504,9 +520,11 @@ fn value_drop(ix: &Index<'_>, to_value: &Func<'_>) -> Found<usize> {
       // `Option<Value>`'s drop glue tests its own niche (`-1`) first.
       let mut cmps = steps
          .iter()
-         .filter_map(|step| match step.op {
-            Op::Cmp { value, .. } => Some(value),
-            _ => None,
+         .filter_map(|step| {
+            match step.op {
+               Op::Cmp { value, .. } => Some(value),
+               _ => None,
+            }
          })
          .collect::<Vec<u64>>();
       cmps.sort_unstable();

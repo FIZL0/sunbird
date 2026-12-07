@@ -2,7 +2,11 @@
 
 use crate::{
    Found,
-   index::{Index, Op, flow},
+   index::{
+      Index,
+      Op,
+      flow,
+   },
    one,
 };
 
@@ -17,7 +21,7 @@ pub struct Tooltip {
    /// and streams, or nothing.
    pub render: usize,
    /// Where `self` keeps the server's id.
-   pub guild: isize,
+   pub guild:  isize,
 }
 
 /// The tooltip's render, the one function loading `JOIN_PENDING`, and the

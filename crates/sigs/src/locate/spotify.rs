@@ -5,7 +5,13 @@ use phoenix_hook::pattern::Pattern;
 
 use crate::{
    Found,
-   index::{Func, Index, Isa, Op, Reg},
+   index::{
+      Func,
+      Index,
+      Isa,
+      Op,
+      Reg,
+   },
    locate::CodePatch,
 };
 
@@ -43,17 +49,14 @@ pub fn auto_pause(ix: &Index<'_>) -> Found<CodePatch> {
          .ok_or_else(|| format!("spotify auto pause call {site:#x} does not decode"))?;
       let Some(Op::Offset { reg, base, offset }) = at.checked_sub(1).map(|lend| steps[lend].op)
       else {
-         return Err(format!(
-            "spotify auto pause call {site:#x} passes no local's address"
-         ));
+         return Err(format!("spotify auto pause call {site:#x} passes no local's address"));
       };
-      let kept = steps[at + 1..].iter().take(REACH).any(|step| {
-         takes_slot(step.op, base, offset) || outlined_takes(ix, step.op, base, offset)
-      });
+      let kept = steps[at + 1..]
+         .iter()
+         .take(REACH)
+         .any(|step| takes_slot(step.op, base, offset) || outlined_takes(ix, step.op, base, offset));
       if reg != this || !kept {
-         return Err(format!(
-            "spotify auto pause call {site:#x} gives its argument away"
-         ));
+         return Err(format!("spotify auto pause call {site:#x} gives its argument away"));
       }
    }
    match ix.isa {
@@ -116,13 +119,14 @@ pub fn idle_activity(ix: &Index<'_>) -> Found<CodePatch> {
    let shown = arg_after_return_slot(ix.isa, 4);
    let candidates = match ix.isa {
       #[cfg(desktop_locators)]
-      Isa::X86_64 { win64 } => ix
-         .image
-         .scan(Pattern::new("?? 85 ?? 0F 94 ??"))
-         .into_iter()
-         .filter(|&site| x86::tests_since_and_shown(ix, site, win64, shown))
-         .map(|site| (site, site + 1))
-         .collect::<Vec<_>>(),
+      Isa::X86_64 { win64 } => {
+         ix.image
+            .scan(Pattern::new("?? 85 ?? 0F 94 ??"))
+            .into_iter()
+            .filter(|&site| x86::tests_since_and_shown(ix, site, win64, shown))
+            .map(|site| (site, site + 1))
+            .collect::<Vec<_>>()
+      },
       Isa::Aarch64 => {
          let shown = shown.ok_or("no fifth argument register")?;
          let mut sites = ix
@@ -191,14 +195,20 @@ fn reads_idle_state(func: &Func<'_>, site: usize, state: Reg) -> bool {
             | Op::Load { base, offset: IDLE, size: 1 | 4, .. } if base == state
       )
    });
-   let loads_since = before.clone().any(
-      |step| matches!(step.op, Op::Load { base, offset: SINCE, size: 8, .. } if base == state),
-   );
+   let loads_since = before.clone().any(|step| {
+      matches!(step.op, Op::Load { base, offset: SINCE, size: 8, .. } if base == state)
+   });
    reads_idle && loads_since
 }
 
 mod arm64 {
-   use crate::index::{Index, Op, Reg, Value, op};
+   use crate::index::{
+      Index,
+      Op,
+      Reg,
+      Value,
+      op,
+   };
 
    const CSEL_W: u32 = 0x1A80_0000;
    const NE: u32 = 1;
@@ -257,16 +267,18 @@ mod arm64 {
             })?;
             let sp = ix.isa.sp();
             let after = op::decode(ix.image, ix.isa, at + 4, at + 4 + 8 * 4);
-            let stores = after.iter().find_map(|step| match step.op {
-               Op::Store {
-                  value: Value::Reg(value),
-                  base,
-                  size: 1,
-                  ..
-               } if value == flag && base == sp => Some(true),
-               Op::Call(_) | Op::Jump(_) | Op::Branch(_) | Op::Ret => Some(false),
-               _ if step.writes & (1 << flag) != 0 => Some(false),
-               _ => None,
+            let stores = after.iter().find_map(|step| {
+               match step.op {
+                  Op::Store {
+                     value: Value::Reg(value),
+                     base,
+                     size: 1,
+                     ..
+                  } if value == flag && base == sp => Some(true),
+                  Op::Call(_) | Op::Jump(_) | Op::Branch(_) | Op::Ret => Some(false),
+                  _ if step.writes & (1 << flag) != 0 => Some(false),
+                  _ => None,
+               }
             });
             (stores == Some(true)).then_some((cmp, at))
          })
@@ -283,9 +295,19 @@ mod arm64 {
 
 #[cfg(desktop_locators)]
 mod x86 {
-   use iced_x86::{Decoder, DecoderOptions, Instruction, Mnemonic, OpKind, Register};
+   use iced_x86::{
+      Decoder,
+      DecoderOptions,
+      Instruction,
+      Mnemonic,
+      OpKind,
+      Register,
+   };
 
-   use crate::index::{Index, Reg};
+   use crate::index::{
+      Index,
+      Reg,
+   };
 
    // Above the return address, the 32-byte shadow space and the fifth argument.
    const WIN64_SIXTH: u64 = 0x30;

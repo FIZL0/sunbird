@@ -3,16 +3,37 @@
 //! x86 hooks the `Div::child` calls adding the name through islands, arm64
 //! the name closure and the DM row at their entries.
 
-use iced_x86::{Decoder, DecoderOptions, Instruction, Mnemonic, OpKind, Register};
+use iced_x86::{
+   Decoder,
+   DecoderOptions,
+   Instruction,
+   Mnemonic,
+   OpKind,
+   Register,
+};
 use phoenix_hook::arm64::Insn;
 
 use crate::{
    Found,
    index::{
-      Func, Index, Isa, Native, Op, Reg, Step, Value,
-      flow::{self, Regs, Val},
+      Func,
+      Index,
+      Isa,
+      Native,
+      Op,
+      Reg,
+      Step,
+      Value,
+      flow::{
+         self,
+         Regs,
+         Val,
+      },
    },
-   locate::{Frame, regs_of},
+   locate::{
+      Frame,
+      regs_of,
+   },
 };
 
 const MEMBER_ID: &[u8] = b"member-{}-{}";
@@ -37,7 +58,7 @@ const SAVED: [(Reg, Register); 5] = [
 pub struct MemberRow {
    pub func: usize,
    /// `[env+env]` of the name closure points at the member's user id.
-   pub env: usize,
+   pub env:  usize,
    pub name: MemberName,
 }
 
@@ -47,8 +68,8 @@ pub enum MemberName {
    /// The name closure's `Div::child(sret, div, &name)` calls, one per branch.
    /// `[frame+closure_slot]` holds the environment, or `frame` is it.
    Calls {
-      sites: Vec<usize>,
-      frame: Frame,
+      sites:        Vec<usize>,
+      frame:        Frame,
       closure_slot: Option<usize>,
    },
    /// The name closure, `(sret: x8, row: x0, env: x1) -> Div`.
@@ -59,10 +80,10 @@ pub enum MemberName {
 /// recipient is an `Option<UserId>`, `[some]` its tag and `[user]` its id.
 #[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub struct DmRow {
-   pub func: usize,
-   pub site: usize,
-   pub some: usize,
-   pub user: usize,
+   pub func:      usize,
+   pub site:      usize,
+   pub some:      usize,
+   pub user:      usize,
    pub recipient: Recipient,
 }
 
@@ -79,7 +100,7 @@ pub enum Recipient {
 /// A function's steps with the registers before each.
 struct Code {
    steps: Vec<Step>,
-   regs: Vec<Regs>,
+   regs:  Vec<Regs>,
 }
 
 impl Code {
@@ -377,15 +398,17 @@ fn is_child(ix: &Index<'_>, target: usize) -> bool {
       || ix.func(target).is_ok_and(|child| {
          let head = child.head(10);
          let keeps = |reg| {
-            head.iter().any(|step| match step.op {
-               Op::Move { src, .. } => src == reg,
-               Op::Store {
-                  value: Value::Reg(value),
-                  base: 29,
-                  size: 8,
-                  ..
-               } => value == reg,
-               _ => false,
+            head.iter().any(|step| {
+               match step.op {
+                  Op::Move { src, .. } => src == reg,
+                  Op::Store {
+                     value: Value::Reg(value),
+                     base: 29,
+                     size: 8,
+                     ..
+                  } => value == reg,
+                  _ => false,
+               }
             })
          };
          child.size() / 4 <= 64 && keeps(0) && keeps(8)
@@ -398,9 +421,11 @@ fn is_child(ix: &Index<'_>, target: usize) -> bool {
 fn option_user(steps: &[Step], anchor: usize, base: Reg) -> Option<(usize, usize)> {
    // `(register, frame offset)`. The copies go through `rax` up to build 2383,
    // which uses `rcx`.
-   let frame_slot = |found: Option<(Reg, Reg, isize)>| match found? {
-      (reg, from, offset) if from == base => Some((reg, offset)),
-      _ => None,
+   let frame_slot = |found: Option<(Reg, Reg, isize)>| {
+      match found? {
+         (reg, from, offset) if from == base => Some((reg, offset)),
+         _ => None,
+      }
    };
    let (_, user) = steps
       .get(anchor..)?
@@ -481,26 +506,27 @@ fn tested(steps: &[Step], from: usize, reg: Reg) -> bool {
          && !(flow::calls(step) && Isa::Aarch64.caller_saved() & 1 << reg != 0)
    };
    let frame = |base: Reg| base == 31 || base == 29;
-   let spill =
-      steps
-         .iter()
-         .skip(from)
-         .take_while(live)
-         .find_map(|step| match (store(step), step.op) {
-            (Some((value, base, offset)), _) if value == reg && frame(base) => Some((base, offset)),
-            (
-               _,
-               Op::StorePair {
-                  values: [first, second],
-                  base: 31,
-                  offset,
-                  size: 8,
-               },
-            ) => (first == reg)
+   let spill = steps.iter().skip(from).take_while(live).find_map(|step| {
+      match (store(step), step.op) {
+         (Some((value, base, offset)), _) if value == reg && frame(base) => {
+            Some((base, offset))
+         },
+         (
+            _,
+            Op::StorePair {
+               values: [first, second],
+               base: 31,
+               offset,
+               size: 8,
+            },
+         ) => {
+            (first == reg)
                .then_some((31, offset))
-               .or_else(|| (second == reg).then_some((31, offset + 8))),
-            _ => None,
-         });
+               .or_else(|| (second == reg).then_some((31, offset + 8)))
+         },
+         _ => None,
+      }
+   });
    within(from, reg)
       || spill.is_some_and(|spill| {
          steps.iter().enumerate().skip(from).any(|(at, step)| {
@@ -533,15 +559,14 @@ fn returned_into(
          if copied {
             return None;
          }
-         let (load, source) =
-            (from..index)
-               .rev()
-               .find_map(|earlier| match vector(ix, &code.steps[earlier])? {
-                  (true, loaded, base, offset) if loaded == vreg => {
-                     Some((earlier, code.stack(earlier, base, offset)?))
-                  },
-                  _ => None,
-               })?;
+         let (load, source) = (from..index).rev().find_map(|earlier| {
+            match vector(ix, &code.steps[earlier])? {
+               (true, loaded, base, offset) if loaded == vreg => {
+                  Some((earlier, code.stack(earlier, base, offset)?))
+               },
+               _ => None,
+            }
+         })?;
          return returned_into(ix, code, from, load, source, true);
       }
       if let Op::Store {
@@ -558,15 +583,14 @@ fn returned_into(
          if copied || store(step).is_none() {
             return None;
          }
-         let (copy, source) =
-            (from..index)
-               .rev()
-               .find_map(|earlier| match load(&code.steps[earlier])? {
-                  (loaded, base, offset) if loaded == held => {
-                     Some((earlier, code.stack(earlier, base, offset)?))
-                  },
-                  _ => None,
-               })?;
+         let (copy, source) = (from..index).rev().find_map(|earlier| {
+            match load(&code.steps[earlier])? {
+               (loaded, base, offset) if loaded == held => {
+                  Some((earlier, code.stack(earlier, base, offset)?))
+               },
+               _ => None,
+            }
+         })?;
          return returned_into(ix, code, from, copy, source, true);
       }
    }
@@ -656,12 +680,14 @@ fn same_code(ix: &Index<'_>, first: usize, second: usize) -> bool {
       let steps = func.head(0x100);
       let end = steps.iter().position(|step| step.op == Op::Ret)?;
       let local = func.start..func.end;
-      let shape = |step: &Step| match step.op {
-         Op::Branch(target) | Op::Jump(target) if local.contains(&target) => {
-            (Op::Branch(target - func.start), None)
-         },
-         Op::Other => (Op::Other, decode(ix, step)),
-         op => (op, None),
+      let shape = |step: &Step| {
+         match step.op {
+            Op::Branch(target) | Op::Jump(target) if local.contains(&target) => {
+               (Op::Branch(target - func.start), None)
+            },
+            Op::Other => (Op::Other, decode(ix, step)),
+            op => (op, None),
+         }
       };
       Some(steps[..end].iter().map(shape).collect::<Vec<_>>())
    };

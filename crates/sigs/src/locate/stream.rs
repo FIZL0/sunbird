@@ -6,7 +6,13 @@ use phoenix_hook::arm64::Insn;
 
 use crate::{
    Found,
-   index::{Func, Index, Native, Op, Reg},
+   index::{
+      Func,
+      Index,
+      Native,
+      Op,
+      Reg,
+   },
 };
 
 /// The first 3 rows (Source at 60, 30 and 15 FPS) of Phoenix's static
@@ -41,11 +47,11 @@ pub enum HdGate {
 
 #[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub struct StreamQuality {
-   pub hd: HdGate,
+   pub hd:          HdGate,
    /// `perks(out, store) -> out`, which fills the account's `Perks` struct.
-   pub perks: usize,
+   pub perks:       usize,
    /// Byte offsets of the two stream quality booleans in `Perks`.
-   pub stream_mid: u8,
+   pub stream_mid:  u8,
    pub stream_high: u8,
 }
 

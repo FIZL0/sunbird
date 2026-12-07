@@ -26,7 +26,11 @@ use phoenix_hook::image::Format;
 
 use crate::{
    Found,
-   index::{Func, Index, Op},
+   index::{
+      Func,
+      Index,
+      Op,
+   },
 };
 
 /// Why a build other than Linux reports no page scroll.
@@ -60,12 +64,12 @@ const STUB_BYTES: usize = 0x10;
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct PageScroll {
    /// The page scroll function.
-   pub func: usize,
+   pub func:           usize,
    /// Reduced Motion's check, `(&App) -> bool`.
    pub reduced_motion: usize,
    /// In each caller of the page scroll, the call to [`Self::reduced_motion`]
    /// whose answer becomes `animate`, in address order.
-   pub asks: Vec<usize>,
+   pub asks:           Vec<usize>,
 }
 
 pub fn page_scroll(ix: &Index<'_>) -> Found<PageScroll> {
@@ -97,11 +101,7 @@ pub fn page_scroll(ix: &Index<'_>) -> Found<PageScroll> {
       .first()
       .map(|calls| calls.iter().map(|&(_, callee)| callee).collect::<Vec<_>>())
       .unwrap_or_default();
-   shared.retain(|callee| {
-      before
-         .iter()
-         .all(|calls| calls.iter().any(|(_, c)| c == callee))
-   });
+   shared.retain(|callee| before.iter().all(|calls| calls.iter().any(|(_, c)| c == callee)));
    shared.sort_unstable();
    shared.dedup();
    let reduced_motion = crate::one("Reduced Motion check before every page scroll", &shared)?;
@@ -136,11 +136,7 @@ fn callers(ix: &Index<'_>, func: usize) -> Vec<usize> {
          let stub = ix
             .function(site)
             .is_some_and(|stub| stub.start == site && stub.size() <= STUB_BYTES);
-         if stub {
-            ix.call_sites(site)
-         } else {
-            vec![site]
-         }
+         if stub { ix.call_sites(site) } else { vec![site] }
       })
       .collect()
 }
@@ -159,18 +155,9 @@ fn func(ix: &Index<'_>) -> Found<usize> {
       .text(&PAGE.to_le_bytes())
       .into_iter()
       .flat_map(|at| ix.loaders(at..at + 8).iter().copied().collect::<Vec<_>>())
-      .chain(
-         page_target(ix)
-            .iter()
-            .flat_map(|helper| helper.callers().into_iter()),
-      )
+      .chain(page_target(ix).iter().flat_map(|helper| helper.callers().into_iter()))
       .filter(|func| func.size() < MOST_BYTES)
-      .filter(|func| {
-         func
-            .calls()
-            .iter()
-            .any(|callee| state.binary_search(callee).is_ok())
-      })
+      .filter(|func| func.calls().iter().any(|callee| state.binary_search(callee).is_ok()))
       .filter(|func| {
          func
             .head(16)

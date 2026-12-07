@@ -1,18 +1,39 @@
 //! [`GpuiLayout`], the GPUI and Mana structs the runtime builds by hand, read
 //! off the builders [`crate::locate::gpui::gpui`] finds.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{
+   HashMap,
+   HashSet,
+};
 
 use phoenix_hook::arm64::Insn;
 
 use crate::{
    Found,
    index::{
-      Func, Index, Native, Op, Reg, Step, Value,
-      flow::{self, Regs, Val},
+      Func,
+      Index,
+      Native,
+      Op,
+      Reg,
+      Step,
+      Value,
+      flow::{
+         self,
+         Regs,
+         Val,
+      },
    },
    layout,
-   locate::{arg_offset, clears, copies, gpui::Gpui, off_stack, regs_of, seeded_steps},
+   locate::{
+      arg_offset,
+      clears,
+      copies,
+      gpui::Gpui,
+      off_stack,
+      regs_of,
+      seeded_steps,
+   },
 };
 
 /// `StyleRefinement` field offsets, read by name from its derived `Debug`.
@@ -21,76 +42,76 @@ use crate::{
 #[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize)]
 pub struct StyleOffsets {
    /// `StyleRefinement` bytes, from `Interactivity::default`'s box.
-   pub bytes: usize,
-   pub font_size: usize,
-   pub line_height: usize,
-   pub font_family: usize,
+   pub bytes:           usize,
+   pub font_size:       usize,
+   pub line_height:     usize,
+   pub font_family:     usize,
    /// `Option<FontWeight>`, which builds from before it may not print.
-   pub font_weight: Option<usize>,
-   pub text_color: usize,
-   pub white_space: usize,
-   pub flex_shrink: usize,
-   pub opacity: usize,
-   pub background: usize,
-   pub border_color: usize,
-   pub overflow_x: usize,
+   pub font_weight:     Option<usize>,
+   pub text_color:      usize,
+   pub white_space:     usize,
+   pub flex_shrink:     usize,
+   pub opacity:         usize,
+   pub background:      usize,
+   pub border_color:    usize,
+   pub overflow_x:      usize,
    /// `Option<bool>`: a box scrolling one axis keeps the other axis's wheel
    /// for its parents. Builds from before it may not print.
    pub restrict_scroll: Option<usize>,
-   pub overflow_y: usize,
-   pub position: usize,
-   pub flex_wrap: usize,
-   pub display: usize,
-   pub align_items: usize,
+   pub overflow_y:      usize,
+   pub position:        usize,
+   pub flex_wrap:       usize,
+   pub display:         usize,
+   pub align_items:     usize,
    pub justify_content: usize,
    /// `Option<CursorStyle>`, the pointer shown over the element.
-   pub mouse_cursor: usize,
-   pub border_widths: [usize; 4],
-   pub corner_radii: [usize; 4],
-   pub padding: [usize; 4],
-   pub inset: [usize; 4],
-   pub gap: [usize; 2],
-   pub size: [usize; 2],
-   pub min_size: [usize; 2],
-   pub max_size: [usize; 2],
+   pub mouse_cursor:    usize,
+   pub border_widths:   [usize; 4],
+   pub corner_radii:    [usize; 4],
+   pub padding:         [usize; 4],
+   pub inset:           [usize; 4],
+   pub gap:             [usize; 2],
+   pub size:            [usize; 2],
+   pub min_size:        [usize; 2],
+   pub max_size:        [usize; 2],
 }
 
 /// `gpui::Div`: its size, `SmallVec<[AnyElement; 2]>` children, and boxed
 /// `Interactivity`.
 #[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize)]
 pub struct DivLayout {
-   pub size: usize,
-   pub children: usize,
-   pub interactivity: usize,
+   pub size:               usize,
+   pub children:           usize,
+   pub interactivity:      usize,
    pub interactivity_size: usize,
 }
 
 /// `mana_gpui::components::switch::Switch`.
 #[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize)]
 pub struct SwitchLayout {
-   pub size: usize,
-   pub label: usize,
+   pub size:        usize,
+   pub label:       usize,
    pub description: usize,
-   pub on_change: usize,
+   pub on_change:   usize,
 }
 
 /// `mana_gpui::components::button::Button`.
 #[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize)]
 pub struct ButtonLayout {
-   pub size: usize,
+   pub size:     usize,
    pub on_click: usize,
    /// [`layout::SCRATCH_CAP`] when no store stands out, which the runtime
    /// skips.
-   pub variant: usize,
+   pub variant:  usize,
    /// The `ButtonSize` field, [`layout::SCRATCH_CAP`] like `variant`.
-   pub scale: usize,
+   pub scale:    usize,
 }
 
 /// What the settings page and accessories build by hand.
 #[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize)]
 pub struct GpuiLayout {
-   pub style: StyleOffsets,
-   pub div: DivLayout,
+   pub style:  StyleOffsets,
+   pub div:    DivLayout,
    pub switch: SwitchLayout,
    pub button: ButtonLayout,
 }
@@ -105,12 +126,12 @@ fn const_calls(ix: &Index<'_>, steps: &[Step], regs: &[Regs]) -> Vec<(usize, u64
       .iter()
       .enumerate()
       .filter(|&(_, step)| flow::calls(step))
-      .filter_map(
-         |(at, _)| match (regs[at][usize::from(first)], regs[at][usize::from(second)]) {
+      .filter_map(|(at, _)| {
+         match (regs[at][usize::from(first)], regs[at][usize::from(second)]) {
             (Val::Imm(arg0), Val::Imm(arg1)) => Some((at, arg0, arg1)),
             _ => None,
-         },
-      )
+         }
+      })
       .collect()
 }
 
@@ -456,14 +477,16 @@ fn debug_fields(ix: &Index<'_>, func: &Func<'_>, depth: usize) -> HashMap<String
          .enumerate()
          .rev()
          .take_while(|(_, step)| !flow::calls(step))
-         .find_map(|(store, step)| match step.op {
-            Op::Store {
-               value: Value::Reg(reg),
-               base,
-               offset: WIN64_ARG4,
-               size: 8,
-            } if base == sp => Some(regs[store][usize::from(reg)]),
-            _ => None,
+         .find_map(|(store, step)| {
+            match step.op {
+               Op::Store {
+                  value: Value::Reg(reg),
+                  base,
+                  offset: WIN64_ARG4,
+                  size: 8,
+               } if base == sp => Some(regs[store][usize::from(reg)]),
+               _ => None,
+            }
          })
          .unwrap_or_default()
    };
@@ -754,13 +777,9 @@ pub fn gpui_layouts(ix: &Index<'_>, gpui: &Gpui) -> Found<GpuiLayout> {
    if label.max(description) + 24 > switch_size || on_change + 16 > switch_size {
       return Err("Switch fields sit past the Switch".to_owned());
    }
-   check(
-      ix,
-      "Switch::new",
-      gpui.switch_new,
-      switch_size,
-      &[on_change],
-   )?;
+   check(ix, "Switch::new", gpui.switch_new, switch_size, &[
+      on_change,
+   ])?;
    let switch = SwitchLayout {
       size: switch_size,
       label,

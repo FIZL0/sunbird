@@ -4,14 +4,25 @@
 use std::borrow::Cow;
 
 use phoenix_hook::{
-   arm64::{self, Insn, cond},
+   arm64::{
+      self,
+      Insn,
+      cond,
+   },
    image::Image,
    pattern::Pattern,
 };
 
 use crate::{
    Found,
-   index::{Isa, Native, Op, Reg, Step, op::decode},
+   index::{
+      Isa,
+      Native,
+      Op,
+      Reg,
+      Step,
+      op::decode,
+   },
    one,
 };
 
@@ -41,12 +52,12 @@ pub const HOST_CALL: usize = 0x18;
 
 /// The two vtables between the Swift host and the Rust guest.
 pub struct Bridge {
-   pub call: usize,
+   pub call:        usize,
    /// The guest's, which the host calls every view and host event through.
-   pub vtable: usize,
+   pub vtable:      usize,
    /// Offset of `dispatch` in `vtable`, 0x20 on 357.0, after drop, size,
    /// align and one method.
-   pub dispatch: usize,
+   pub dispatch:    usize,
    /// The host callbacks', which the guest makes every host call through.
    pub host_vtable: usize,
 }
@@ -121,9 +132,7 @@ fn dispatch_call(image: &Image<'_>, at: usize) -> Option<usize> {
    let steps = decode(image, Isa::Aarch64, at.checked_sub(12)?, at + 20);
    let csinc = steps.iter().position(|step| step.at == at)?;
    let untouched = |from: usize, to: usize, reg: Reg| {
-      steps[from + 1..to]
-         .iter()
-         .all(|step| step.writes & 1 << reg == 0)
+      steps[from + 1..to].iter().all(|step| step.writes & 1 << reg == 0)
    };
    let matches = (csinc + 1..csinc + 3)
       .filter_map(|load| {
@@ -137,9 +146,9 @@ fn dispatch_call(image: &Image<'_>, at: usize) -> Option<usize> {
             return None;
          };
          let blr = (load + 1..load + 3).find(|&blr| {
-            steps.get(blr).is_some_and(
-               |step| matches!(step.native, Native::Arm64(Insn::Blr { rn }) if rn == vtable),
-            )
+            steps.get(blr).is_some_and(|step| {
+               matches!(step.native, Native::Arm64(Insn::Blr { rn }) if rn == vtable)
+            })
          })?;
          let pair = steps[..csinc].iter().rposition(|step| {
             matches!(
@@ -221,9 +230,11 @@ pub fn host_names(image: &Image<'_>, names: &[&str]) -> Vec<Option<u16>> {
    }
    seen
       .into_iter()
-      .map(|seen| match seen {
-         Seen::Once(number) => Some(number),
-         Seen::Not | Seen::Conflict => None,
+      .map(|seen| {
+         match seen {
+            Seen::Once(number) => Some(number),
+            Seen::Not | Seen::Conflict => None,
+         }
       })
       .collect()
 }
@@ -357,15 +368,15 @@ enum Literal {
 /// The tables of a Hermes bundle that object literals read, laid out as
 /// `BytecodeFileFormat.h` writes version 98.
 struct Hermes<'a> {
-   bundle: &'a [u8],
-   strings: &'a [u8],
+   bundle:   &'a [u8],
+   strings:  &'a [u8],
    overflow: &'a [u8],
-   storage: &'a [u8],
-   values: &'a [u8],
-   keys: &'a [u8],
-   shapes: &'a [u8],
+   storage:  &'a [u8],
+   values:   &'a [u8],
+   keys:     &'a [u8],
+   shapes:   &'a [u8],
    /// Where the tables end and the function bodies begin.
-   code: usize,
+   code:     usize,
 }
 
 impl<'a> Hermes<'a> {
@@ -384,12 +395,8 @@ impl<'a> Hermes<'a> {
          let len = u32_at(bundle, 32 + 4 * field)
             .and_then(|count| usize::try_from(count).ok()?.checked_mul(size))
             .ok_or("hermes header is truncated")?;
-         let end = at
-            .checked_add(len)
-            .ok_or("hermes tables overrun the bundle")?;
-         *section = bundle
-            .get(at..end)
-            .ok_or("hermes tables overrun the bundle")?;
+         let end = at.checked_add(len).ok_or("hermes tables overrun the bundle")?;
+         *section = bundle.get(at..end).ok_or("hermes tables overrun the bundle")?;
          at = end.next_multiple_of(4);
       }
       let [_, _, _, strings, overflow, storage, values, keys, shapes] = sections;
@@ -448,9 +455,11 @@ impl<'a> Hermes<'a> {
       literals(self.keys, keys, count)?
          .into_iter()
          .zip(values)
-         .map(|(key, value)| match key {
-            Literal::String(id) => Some((self.string(id)?, value)),
-            _ => None,
+         .map(|(key, value)| {
+            match key {
+               Literal::String(id) => Some((self.string(id)?, value)),
+               _ => None,
+            }
          })
          .collect()
    }

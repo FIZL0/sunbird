@@ -1,55 +1,79 @@
 //! Native media construction and serialized layouts used by the GIF star
 //! overlay.
 
-use iced_x86::{Instruction, Mnemonic, OpKind, Register};
+use iced_x86::{
+   Instruction,
+   Mnemonic,
+   OpKind,
+   Register,
+};
 
 mod flow;
 
-use self::flow::{Abi, Body, Flow, Val, decode};
+use self::flow::{
+   Abi,
+   Body,
+   Flow,
+   Val,
+   decode,
+};
 use crate::{
    Found,
-   index::{Func, Index, Isa, Native, Op, Reg, Step, Value},
-   locate::{self, header, serde_layout},
+   index::{
+      Func,
+      Index,
+      Isa,
+      Native,
+      Op,
+      Reg,
+      Step,
+      Value,
+   },
+   locate::{
+      self,
+      header,
+      serde_layout,
+   },
    only,
 };
 
 #[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub struct FavoriteMedia {
-   pub build: usize,
-   pub string_from_slice: usize,
-   pub accessory: usize,
-   pub gif_format: u8,
-   pub animated_call: usize,
+   pub build:               usize,
+   pub string_from_slice:   usize,
+   pub accessory:           usize,
+   pub gif_format:          u8,
+   pub animated_call:       usize,
    /// The embed media helper's call to the same animated format test, which
    /// decides for linked images.
    pub embed_animated_call: usize,
-   pub render: usize,
-   pub clickable: usize,
-   pub animation: usize,
-   pub item_size: usize,
-   pub url: usize,
-   pub favorite: usize,
-   pub width: usize,
-   pub height: usize,
-   pub kind: usize,
-   pub image_kind: u8,
-   pub gif: GifLayout,
-   pub video: VideoStar,
+   pub render:              usize,
+   pub clickable:           usize,
+   pub animation:           usize,
+   pub item_size:           usize,
+   pub url:                 usize,
+   pub favorite:            usize,
+   pub width:               usize,
+   pub height:              usize,
+   pub kind:                usize,
+   pub image_kind:          u8,
+   pub gif:                 GifLayout,
+   pub video:               VideoStar,
    /// `None` where the poster's video builder takes a shape the locator does
    /// not know, leaving the other stars on.
-   pub poster: Option<PosterStar>,
+   pub poster:              Option<PosterStar>,
 }
 
 /// `GifFavorite { url: String, src: String, width: u32, height: u32, video:
 /// bool }`'s field offsets and size.
 #[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub struct GifLayout {
-   pub url: usize,
-   pub src: usize,
-   pub width: usize,
+   pub url:    usize,
+   pub src:    usize,
+   pub width:  usize,
    pub height: usize,
-   pub video: usize,
-   pub size: usize,
+   pub video:  usize,
+   pub size:   usize,
 }
 
 /// Room the runtime reserves for a `GifFavorite` it builds.
@@ -81,11 +105,12 @@ impl GifLayout {
 
 pub fn favorite_media(ix: &Index<'_>) -> Found<FavoriteMedia> {
    let abi = Abi::of(ix.isa)?;
-   let fields = serde_layout::serializer(
-      ix,
-      b"MediaItem",
-      &[b"url", b"kind", b"playable", b"gif_favorite"],
-   )?
+   let fields = serde_layout::serializer(ix, b"MediaItem", &[
+      b"url",
+      b"kind",
+      b"playable",
+      b"gif_favorite",
+   ])?
    .steps();
    let field = |name: &[u8]| serde_layout::offset(ix, &fields, name);
    let (url, favorite, kind, animation) = (
@@ -129,17 +154,14 @@ pub fn favorite_media(ix: &Index<'_>) -> Found<FavoriteMedia> {
    let clickable = clickable_wrapper(ix, abi, render)?;
    let item_size = item_stride(ix, abi, build)?;
    let image_kind = media_kind(ix, b"image")?;
-   validate_ranges(
-      item_size,
-      &mut [
-         (url, 24),
-         (favorite, gif.size),
-         (width, 8),
-         (height, 8),
-         (kind, 1),
-         (animation, 24),
-      ],
-   )?;
+   validate_ranges(item_size, &mut [
+      (url, 24),
+      (favorite, gif.size),
+      (width, 8),
+      (height, 8),
+      (kind, 1),
+      (animation, 24),
+   ])?;
    Ok(FavoriteMedia {
       build: build.start,
       string_from_slice,
@@ -172,21 +194,21 @@ pub const VIDEO_DIV_CAP: usize = 0x200;
 #[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub struct VideoStar {
    /// `render(out, component, window, cx)`.
-   pub render: usize,
+   pub render:       usize,
    /// The player branch's `into_any(out, root)` call.
-   pub finish: usize,
+   pub finish:       usize,
    /// `children(out, root, Option<AnyElement>)`, moving `root` into `out`.
-   pub children: usize,
-   pub div_size: usize,
+   pub children:     usize,
+   pub div_size:     usize,
    /// Component offsets: the accessory context, whose `no_accessory` tag
    /// means Discord draws none, the optional `GifFavorite`, the media id, the
    /// source `String` and the `f32` width then height.
-   pub context: usize,
+   pub context:      usize,
    pub no_accessory: u32,
-   pub favorite: usize,
-   pub id: usize,
-   pub src: usize,
-   pub size: usize,
+   pub favorite:     usize,
+   pub id:           usize,
+   pub src:          usize,
+   pub size:         usize,
 }
 
 /// The render's return slot and component, after the hidden return pointer.
@@ -211,9 +233,11 @@ fn video_star(ix: &Index<'_>, abi: Abi, accessory: usize, animated: usize) -> Fo
       .iter()
       .find(|c| body.code[c.index].ip() == select as u64)
       .ok_or("video accessory call is not an instruction")?;
-   let field_addr = |n| match call.int(n) {
-      Some(Val::FieldAddr(COMPONENT, at)) => Some(at),
-      _ => None,
+   let field_addr = |n| {
+      match call.int(n) {
+         Some(Val::FieldAddr(COMPONENT, at)) => Some(at),
+         _ => None,
+      }
    };
    let context = field_addr(1).ok_or("video accessory has no context")?;
    let favorite = field_addr(2).ok_or("video accessory has no metadata")?;
@@ -258,9 +282,11 @@ fn at_offset(value: i64) -> Found<usize> {
 /// integer arguments, the floats as consecutive float arguments. The media
 /// id travels next to a pointer the same way, so no String holds it.
 fn media_args(flow: &Flow, id: i64) -> Found<(usize, usize)> {
-   let field = |v: Option<Val>| match v {
-      Some(Val::Field(COMPONENT, at)) => Some(at),
-      _ => None,
+   let field = |v: Option<Val>| {
+      match v {
+         Some(Val::Field(COMPONENT, at)) => Some(at),
+         _ => None,
+      }
    };
    let src = flow
       .calls
@@ -330,11 +356,15 @@ fn div_size(ix: &Index<'_>, children: usize) -> Found<usize> {
       .ok_or("video children is not a small function")?
       .steps()
       .iter()
-      .filter_map(|s| match s.op {
-         Op::Imm { reg, value } if reg == len && matches!(s.native, Native::X86(Mnemonic::Mov)) => {
-            usize::try_from(value).ok()
-         },
-         _ => None,
+      .filter_map(|s| {
+         match s.op {
+            Op::Imm { reg, value }
+               if reg == len && matches!(s.native, Native::X86(Mnemonic::Mov)) =>
+            {
+               usize::try_from(value).ok()
+            },
+            _ => None,
+         }
       })
       .collect::<Vec<_>>();
    match sizes[..] {
@@ -604,20 +634,20 @@ pub struct PosterStar {
    /// `child(cover, node)` where the renderer adds the poster image and play
    /// overlay to the cover after naming it (a star added before them paints
    /// under the image), else the naming call `(node, id, len)` itself.
-   pub cover: usize,
+   pub cover:         usize,
    /// `() -> node`, a fresh node.
-   pub node_new: usize,
+   pub node_new:      usize,
    /// `(out, key, len, rc, vtable, node) -> out`: a keyed component around
    /// the closure in `rc`, holding `node` as its fallback.
-   pub component: usize,
+   pub component:     usize,
    /// `(node, &component) -> node`, moving the component into `node`.
-   pub push: usize,
-   pub element_size: usize,
+   pub push:          usize,
+   pub element_size:  usize,
    /// The accessory context's `clone(out, &context)` and `drop(&mut
    /// context)`.
    pub context_clone: usize,
-   pub context_drop: usize,
-   pub context_size: usize,
+   pub context_drop:  usize,
+   pub context_size:  usize,
 }
 
 /// [`FavoriteMedia::poster`] with why it is `None`, for `sigscan check`.
@@ -801,9 +831,11 @@ fn node_new(ix: &Index<'_>, render: usize) -> Found<usize> {
    let calls = steps
       .iter()
       .enumerate()
-      .filter_map(|(at, s)| match s.op {
-         Op::Call(callee) => Some((at, callee)),
-         _ => None,
+      .filter_map(|(at, s)| {
+         match s.op {
+            Op::Call(callee) => Some((at, callee)),
+            _ => None,
+         }
       })
       .collect::<Vec<_>>();
    // Pointer helpers share the shape but take their pointer first.
@@ -875,17 +907,16 @@ fn context_clone(flow: &Flow) -> Found<(usize, usize)> {
          else {
             return None;
          };
-         let size = flow
-            .copies
-            .iter()
-            .find_map(|copy| match (copy.src, copy.len) {
+         let size = flow.copies.iter().find_map(|copy| {
+            match (copy.src, copy.len) {
                (Some(Val::Frame(from)), Some(Val::Imm(len)))
                   if from == slot && copy.index > call.index =>
                {
                   usize::try_from(len).ok()
                },
                _ => None,
-            })?;
+            }
+         })?;
          Some((call.target?, size))
       })
       .ok_or_else(|| "video builder does not clone its accessory context".to_owned())
@@ -901,9 +932,11 @@ fn keyed_component(ix: &Index<'_>, abi: Abi, wrapper: usize) -> Found<(usize, us
       .flow(ix)
       .calls
       .iter()
-      .find_map(|c| match c.int(VTABLE) {
-         Some(Val::Addr(vtable)) => Some((c.target?, usize::try_from(vtable).ok()?)),
-         _ => None,
+      .find_map(|c| {
+         match c.int(VTABLE) {
+            Some(Val::Addr(vtable)) => Some((c.target?, usize::try_from(vtable).ok()?)),
+            _ => None,
+         }
       })
       .ok_or_else(|| "video component wrapper passes no closure vtable".to_owned())
 }
@@ -988,16 +1021,18 @@ fn context_drop(ix: &Index<'_>, vtable: usize, context: usize) -> Found<usize> {
    let found = drop
       .steps()
       .windows(2)
-      .filter_map(|w| match (w[0].op, w[1].op) {
-         (Op::Offset { reg, base, offset }, Op::Call(callee))
-            if reg == this
-               && base != ix.isa.sp()
-               && base != RBP
-               && usize::try_from(offset).ok() == Some(context) =>
-         {
-            Some(callee)
-         },
-         _ => None,
+      .filter_map(|w| {
+         match (w[0].op, w[1].op) {
+            (Op::Offset { reg, base, offset }, Op::Call(callee))
+               if reg == this
+                  && base != ix.isa.sp()
+                  && base != RBP
+                  && usize::try_from(offset).ok() == Some(context) =>
+            {
+               Some(callee)
+            },
+            _ => None,
+         }
       })
       .collect();
    only(found, "accessory context drops")
@@ -1072,7 +1107,10 @@ fn item_stride(ix: &Index<'_>, abi: Abi, build: Func<'_>) -> Found<usize> {
 
 #[cfg(test)]
 mod tests {
-   use super::{GifLayout, validate_ranges};
+   use super::{
+      GifLayout,
+      validate_ranges,
+   };
 
    #[test]
    fn media_fields_cannot_overlap_or_leave_the_allocation() {

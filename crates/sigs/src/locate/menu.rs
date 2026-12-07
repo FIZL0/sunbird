@@ -1,23 +1,41 @@
 //! `MenuItem::Submenu`, which plugin message actions copy for their submenus.
 
 #[cfg(desktop_locators)]
-use std::collections::{HashMap, HashSet};
+use std::collections::{
+   HashMap,
+   HashSet,
+};
 
-#[cfg(desktop_locators)]
-use phoenix_hook::image::Image;
+#[cfg(desktop_locators)] use phoenix_hook::image::Image;
 
 use crate::{
    Found,
-   index::{Index, Op, Reg, Step, Value},
+   index::{
+      Index,
+      Op,
+      Reg,
+      Step,
+      Value,
+   },
 };
 #[cfg(desktop_locators)]
 use crate::{
    index::{
       Func,
-      flow::{self, Regs, Val},
+      flow::{
+         self,
+         Regs,
+         Val,
+      },
    },
    layout,
-   locate::{arg_offset, clears, copies, regs_of, seeded_steps},
+   locate::{
+      arg_offset,
+      clears,
+      copies,
+      regs_of,
+      seeded_steps,
+   },
    one,
 };
 
@@ -27,15 +45,15 @@ use crate::{
    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
 )]
 pub struct SubmenuLayout {
-   pub tag: u64,
+   pub tag:        u64,
    /// The `Rc<dyn Fn() -> Vec<MenuItem>>` that builds the items on opening,
    /// its vtable in the next word.
-   pub builder: usize,
+   pub builder:    usize,
    /// A word the constructor sets to `kind_value` past the builder.
-   pub kind: usize,
+   pub kind:       usize,
    pub kind_value: u64,
    /// `MenuItemProps`, `props_size` bytes.
-   pub props: usize,
+   pub props:      usize,
    pub props_size: usize,
 }
 
@@ -66,12 +84,12 @@ pub fn submenu(ix: &Index<'_>) -> Found<SubmenuLayout> {
       .filter_map(|func| {
          shape(&func.head(HEAD), sp, |target| {
             // The length goes to memcpy's third argument.
-            ix.outlined(target, 4)?
-               .iter()
-               .find_map(|step| match step.op {
+            ix.outlined(target, 4)?.iter().find_map(|step| {
+               match step.op {
                   Op::Imm { reg, value } if reg == len => Some(value),
                   _ => None,
-               })
+               }
+            })
          })
       })
       .collect::<Vec<_>>();
@@ -80,9 +98,11 @@ pub fn submenu(ix: &Index<'_>) -> Found<SubmenuLayout> {
    match found.as_slice() {
       [layout] => Ok(*layout),
       [] => Err("no MenuItem::submenu constructor".to_owned()),
-      layouts => Err(format!(
-         "MenuItem::submenu constructors disagree: {layouts:x?}"
-      )),
+      layouts => {
+         Err(format!(
+            "MenuItem::submenu constructors disagree: {layouts:x?}"
+         ))
+      },
    }
 }
 
@@ -97,10 +117,10 @@ enum Word {
 
 struct Stored {
    /// Its place in the head.
-   step: usize,
-   base: Reg,
+   step:   usize,
+   base:   Reg,
    offset: isize,
-   word: Word,
+   word:   Word,
 }
 
 /// `(step, base, offset)`: a field's address.
@@ -119,9 +139,11 @@ fn trace(head: &[Step]) -> (Vec<Stored>, Vec<Field>) {
    let mut fields: Vec<Field> = Vec::new();
    let mut stores = Vec::new();
    for (index, step) in head.iter().enumerate() {
-      let word = |value: Value| match value {
-         Value::Imm(imm) => Word::Imm(imm),
-         Value::Reg(reg) => regs.get(usize::from(reg)).copied().unwrap_or(Word::Other),
+      let word = |value: Value| {
+         match value {
+            Value::Imm(imm) => Word::Imm(imm),
+            Value::Reg(reg) => regs.get(usize::from(reg)).copied().unwrap_or(Word::Other),
+         }
       };
       match step.op {
          Op::Store {
@@ -204,23 +226,24 @@ fn shape(head: &[Step], sp: Reg, copied: impl Fn(usize) -> Option<u64>) -> Optio
    let &(field, _, props) = fields.iter().find(|&&(step, field_base, offset)| {
       step < tag.step && field_base == base && offset > kind.offset
    })?;
-   let size = head
-      .get(field + 1..tag.step)?
-      .iter()
-      .find_map(|step| match step.op {
+   let size = head.get(field + 1..tag.step)?.iter().find_map(|step| {
+      match step.op {
          Op::Call(target) | Op::Jump(target) => Some(copied(target)),
          op => imm(op).map(Some),
-      })?;
-   let word = |word| match word {
-      Word::Imm(imm) => Some(imm),
-      Word::Addr | Word::Other => None,
+      }
+   })?;
+   let word = |word| {
+      match word {
+         Word::Imm(imm) => Some(imm),
+         Word::Addr | Word::Other => None,
+      }
    };
    Some(SubmenuLayout {
-      tag: word(tag.word)?,
-      builder: usize::try_from(builder.offset).ok()?,
-      kind: usize::try_from(kind.offset).ok()?,
+      tag:        word(tag.word)?,
+      builder:    usize::try_from(builder.offset).ok()?,
+      kind:       usize::try_from(kind.offset).ok()?,
       kind_value: word(kind.word)?,
-      props: usize::try_from(props).ok()?,
+      props:      usize::try_from(props).ok()?,
       props_size: usize::try_from(size?).ok()?,
    })
 }
@@ -229,13 +252,13 @@ fn shape(head: &[Step], sp: Reg, copied: impl Fn(usize) -> Option<u64>) -> Optio
 #[cfg(desktop_locators)]
 #[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize)]
 pub struct MenuLayout {
-   pub size: usize,
+   pub size:         usize,
    /// `MenuItemProps` inside `MenuItem::Action`.
-   pub props: usize,
-   pub props_size: usize,
-   pub action_tag: u64,
+   pub props:        usize,
+   pub props_size:   usize,
+   pub action_tag:   u64,
    /// The click handler `Rc<dyn Fn>`, and the word before it Discord zeroes.
-   pub on_click: usize,
+   pub on_click:     usize,
    pub on_click_tag: usize,
 }
 
@@ -247,27 +270,27 @@ pub struct MenuLayout {
 pub struct MessageMenu {
    /// Takes the input by value and returns `Vec<MenuItem>` through its
    /// return slot.
-   pub build_fn: usize,
+   pub build_fn:               usize,
    /// The input field holding `&Message`.
-   pub message: usize,
-   pub message_id_offset: usize,
-   pub channel_id_offset: usize,
+   pub message:                usize,
+   pub message_id_offset:      usize,
+   pub channel_id_offset:      usize,
    /// `Message::channel_id`, which the builder's permission check reads.
    pub message_channel_offset: usize,
    /// `props_new(out, &SharedString, ..)`.
-   pub props_new: usize,
+   pub props_new:              usize,
    /// `with_id(out, item, ptr, len)`.
-   pub with_id: usize,
+   pub with_id:                usize,
    /// `with_icon(out, item, icon)`.
-   pub with_icon: usize,
+   pub with_icon:              usize,
    /// `with_color(out, item, color)`, which Discord calls with 2 (danger) on
    /// destructive actions.
-   pub with_color: Option<usize>,
+   pub with_color:             Option<usize>,
    /// `Vec<MenuItem>::push(vec, item)`.
-   pub vec_push: usize,
+   pub vec_push:               usize,
    /// `MenuItem::Separator`'s tag, from a push of an item that is only a tag.
-   pub separator_tag: Option<u64>,
-   pub layout: MenuLayout,
+   pub separator_tag:          Option<u64>,
+   pub layout:                 MenuLayout,
 }
 
 /// The most common value occurring at least `least` times.
@@ -291,9 +314,11 @@ fn constant(ix: &Index<'_>, regs: &Regs, value: Value) -> Option<u64> {
    match value {
       Value::Imm(imm) => Some(imm),
       Value::Reg(reg) if Some(reg) == ix.isa.zero() => Some(0),
-      Value::Reg(reg) => match regs[usize::from(reg)] {
-         Val::Imm(imm) => Some(imm),
-         _ => None,
+      Value::Reg(reg) => {
+         match regs[usize::from(reg)] {
+            Val::Imm(imm) => Some(imm),
+            _ => None,
+         }
       },
    }
 }
@@ -319,11 +344,13 @@ fn stored_words(ix: &Index<'_>, step: &Step) -> Vec<(Reg, isize, Value)> {
             (base, offset + 8, Value::Reg(second)),
          ]
       },
-      _ => clears(ix, step)
-         .filter(|&(.., size)| size == 8)
-         .map_or_else(Vec::new, |(base, offset, _)| {
-            vec![(base, offset, Value::Imm(0))]
-         }),
+      _ => {
+         clears(ix, step)
+            .filter(|&(.., size)| size == 8)
+            .map_or_else(Vec::new, |(base, offset, _)| {
+               vec![(base, offset, Value::Imm(0))]
+            })
+      },
    }
 }
 
@@ -384,17 +411,14 @@ fn action_core(ix: &Index<'_>, core: &Func<'_>) -> Option<(usize, MenuLayout)> {
       handler.then_some(field)
    })?;
    let on_click = usize::try_from(on_click).ok()?;
-   (on_click + 16 <= props).then_some((
-      props_new,
-      MenuLayout {
-         size: 0,
-         props,
-         props_size,
-         action_tag,
-         on_click,
-         on_click_tag: on_click - 8,
-      },
-   ))
+   (on_click + 16 <= props).then_some((props_new, MenuLayout {
+      size: 0,
+      props,
+      props_size,
+      action_tag,
+      on_click,
+      on_click_tag: on_click - 8,
+   }))
 }
 
 /// The tag of the payload-less `MenuItem` other menus push: the only word
@@ -551,20 +575,24 @@ pub fn message_context_menu(ix: &Index<'_>) -> Found<MessageMenu> {
       .ok_or("MessageContextMenu name load not decoded")?;
    let message_channel_offset = steps[anchor..steps.len().min(anchor + ANCHOR)]
       .iter()
-      .filter_map(|step| match step.op {
-         Op::Call(callee) => ix.func(callee).ok(),
-         _ => None,
+      .filter_map(|step| {
+         match step.op {
+            Op::Call(callee) => ix.func(callee).ok(),
+            _ => None,
+         }
       })
       .find_map(|check| {
          let mut head = check.flat_steps();
          head.truncate(CHECK);
-         head.iter().find_map(|step| match step.op {
-            Op::Offset { reg, base, offset }
-               if reg == second && base != ix.isa.sp() && (0x100..=0x300).contains(&offset) =>
-            {
-               Some(offset)
-            },
-            _ => None,
+         head.iter().find_map(|step| {
+            match step.op {
+               Op::Offset { reg, base, offset }
+                  if reg == second && base != ix.isa.sp() && (0x100..=0x300).contains(&offset) =>
+               {
+                  Some(offset)
+               },
+               _ => None,
+            }
          })
       })
       .ok_or("MessageContextMenu channel_id offset not found")?;
@@ -573,9 +601,11 @@ pub fn message_context_menu(ix: &Index<'_>) -> Found<MessageMenu> {
    let calls = steps
       .iter()
       .enumerate()
-      .filter_map(|(at, step)| match step.op {
-         Op::Call(callee) => Some((at, callee)),
-         _ => None,
+      .filter_map(|(at, step)| {
+         match step.op {
+            Op::Call(callee) => Some((at, callee)),
+            _ => None,
+         }
       })
       .collect::<Vec<_>>();
    let id_calls = calls.iter().filter_map(|&(at, callee)| {

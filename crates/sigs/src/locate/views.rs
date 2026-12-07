@@ -16,13 +16,27 @@
 
 use std::collections::HashMap;
 
-use iced_x86::{Decoder, DecoderOptions, Mnemonic, OpKind};
+use iced_x86::{
+   Decoder,
+   DecoderOptions,
+   Mnemonic,
+   OpKind,
+};
 
 use crate::{
    Found,
    index::{
-      Func, Index, Native, Op, Reg, Step, Value,
-      flow::{self, Val},
+      Func,
+      Index,
+      Native,
+      Op,
+      Reg,
+      Step,
+      Value,
+      flow::{
+         self,
+         Val,
+      },
    },
 };
 
@@ -41,7 +55,7 @@ pub struct ViewEntry {
    /// `type_name::<V>()` for an entity, like
    /// `discord_desktop::ui::user_panel_view::PanelView`, or the cached
    /// component's own type name.
-   pub name: String,
+   pub name:   String,
    /// Whether the closure renders an `Entity<V>` rather than a component.
    pub entity: bool,
    /// The closure's `call_mut`, `fn(out: *mut AnyElement, closure: *mut u8,
@@ -53,24 +67,24 @@ pub struct ViewEntry {
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Views {
    /// The cached view helper taking the render closure.
-   pub cached: usize,
+   pub cached:      usize,
    /// How many calls it has. A closure pushed from memory is in neither
    /// `entries` nor `unnamed`.
-   pub calls: usize,
+   pub calls:       usize,
    /// The placeholder taking `type_name::<T>()` as `(ptr, len)` past the
    /// return slot.
    pub placeholder: usize,
    /// `Entity::update`, taking `type_name::<V>()` as its third and fourth
    /// arguments.
-   pub update: usize,
+   pub update:      usize,
    /// Named render closures, sorted by name. A type cached from two places has
    /// two.
-   pub entries: Vec<ViewEntry>,
+   pub entries:     Vec<ViewEntry>,
    /// How many entity views' closures update the entity they are built for,
    /// which every one that updates one must.
-   pub checked: usize,
+   pub checked:     usize,
    /// Render closures no single name reaches, or more than one.
-   pub unnamed: Vec<usize>,
+   pub unnamed:     Vec<usize>,
 }
 
 /// `(callee, string)` for each call in `func` passing a string `(ptr, len)`
@@ -185,9 +199,11 @@ fn sites<'ix>(ix: &'ix Index<'ix>, cached: usize) -> Vec<Site<'ix>> {
                found = stores
                   .iter()
                   .filter(|&(&at, _)| (top..top + OUTGOING).contains(&at))
-                  .filter_map(|(&at, &val)| match val {
-                     Val::Addr(table) => vtable(table).map(|call| (at - top, call)),
-                     _ => None,
+                  .filter_map(|(&at, &val)| {
+                     match val {
+                        Val::Addr(table) => vtable(table).map(|call| (at - top, call)),
+                        _ => None,
+                     }
                   })
                   .max_by_key(|&(slot, _)| slot);
             }
@@ -305,7 +321,7 @@ pub fn views(ix: &Index<'_>) -> Found<Views> {
          checked += 1;
       }
       entries.push(ViewEntry {
-         name: view.unwrap_or(built).to_owned(),
+         name:   view.unwrap_or(built).to_owned(),
          entity: view.is_some(),
          render: site.call,
       });

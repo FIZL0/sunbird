@@ -17,7 +17,10 @@ use phoenix_hook::image::Format;
 
 use crate::{
    Found,
-   index::{Index, Op},
+   index::{
+      Index,
+      Op,
+   },
 };
 
 /// Why a build other than Linux reports no wheel handlers: other platforms
@@ -30,14 +33,14 @@ pub const PER_LINE: f64 = 53.0 / 3.0;
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Wheel {
    /// The message list's handler.
-   pub list: usize,
+   pub list:        usize,
    /// `wheel_glide`'s handler, the DM list's, when this build has it.
-   pub glide: Option<usize>,
+   pub glide:       Option<usize>,
    /// The `f64` [`PER_LINE`] both handlers load.
-   pub per_line: usize,
+   pub per_line:    usize,
    /// The list's px per line for lines that are not whole notches, which it
    /// scrolls at once (20 on build 459899112).
-   pub step: Option<f64>,
+   pub step:        Option<f64>,
    /// `Window::line_height(&Window) -> f32`.
    pub line_height: usize,
 }
@@ -83,21 +86,25 @@ pub fn wheel(ix: &Index<'_>) -> Found<Wheel> {
       .iter()
       .position(|step| loads_three(step.op))
       .and_then(|at| {
-         steps[at..].iter().find_map(|step| match step.op {
-            Op::Call(callee) => Some(callee),
-            _ => None,
+         steps[at..].iter().find_map(|step| {
+            match step.op {
+               Op::Call(callee) => Some(callee),
+               _ => None,
+            }
          })
       })
       .ok_or("the wheel handler's notch test did not decode")?;
    // The list multiplies other lines by `-step`, its one negative constant.
    let mut negative = steps
       .iter()
-      .filter_map(|step| match step.op {
-         Op::Global {
-            target,
-            store: false,
-         } => f64_at(target),
-         _ => None,
+      .filter_map(|step| {
+         match step.op {
+            Op::Global {
+               target,
+               store: false,
+            } => f64_at(target),
+            _ => None,
+         }
       })
       .filter(|&value| value < -1.0 && value > -100.0 && value.fract() == 0.0)
       .collect::<Vec<_>>();

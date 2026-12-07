@@ -12,13 +12,26 @@
 //! 4-byte `u32` color in its epilogue while `get_mut` returns `&mut u32`
 //! directly.
 
-use phoenix_hook::{arm64::Insn, image::Format};
+use phoenix_hook::{
+   arm64::Insn,
+   image::Format,
+};
 
 use crate::{
    Found,
    index::{
-      Func, Index, Isa, Native, Op, Reg, Step, Value,
-      flow::{Val, walk},
+      Func,
+      Index,
+      Isa,
+      Native,
+      Op,
+      Reg,
+      Step,
+      Value,
+      flow::{
+         Val,
+         walk,
+      },
    },
    one,
 };
@@ -29,21 +42,21 @@ use crate::{
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ManaThemeLayout {
    /// `ThemeRef` enum (`tag` at +0, `payload` at +8).
-   pub theme_ref: usize,
+   pub theme_ref:        usize,
    /// Active `SemanticColorsRef` enum (`tag` at +0, `payload` at +8).
-   pub colors_ref: usize,
+   pub colors_ref:       usize,
    /// `Option<SemanticColorsRef>` pre-filter colors (`u64::MAX` = `None`).
-   pub pre_filter: usize,
+   pub pre_filter:       usize,
    /// Byte offset of `SemanticColors` inside `ArcInner<Theme>` (tag 1).
    pub arc_theme_colors: usize,
    /// Byte offset of `SemanticColors` inside `ArcInner<SemanticColors>` (tag 2).
-   pub arc_colors_data: usize,
+   pub arc_colors_data:  usize,
    /// `base_theme: u8` (`0` = Dark, `1` = Light, `2` = Darker, `3` = Midnight).
-   pub base_theme: usize,
+   pub base_theme:       usize,
    /// `Option<GradientTheme>` discriminant byte offset inside `ManaTheme`.
-   pub gradient_tag: usize,
+   pub gradient_tag:     usize,
    /// `Option<GradientTheme>::None` discriminant value.
-   pub gradient_none: u8,
+   pub gradient_none:    u8,
 }
 
 /// Everything the desktop theming engine needs to hook `ManaTheme` and mutate
@@ -51,23 +64,23 @@ pub struct ManaThemeLayout {
 #[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub struct ManaTheme {
    /// `gpui::App::set_global::<ManaTheme>(&mut self, global: ManaTheme)`.
-   pub set_global: usize,
+   pub set_global:    usize,
    /// Per-window `ManaTheme` pool sync helper (`fn(*const c_void, *mut c_void) -> bool`)
    /// that copies `App::global::<ManaTheme>` into every window's cached theme slot.
-   pub sync_pool: usize,
+   pub sync_pool:     usize,
    /// Post-`set_global` sync helper (`fn(&mut gpui::App)`) that rebuilds
    /// Discord's GPUI component `Theme` global from the installed `ManaTheme`.
-   pub sync_theme: usize,
+   pub sync_theme:    usize,
    /// `core::ptr::drop_in_place::<ManaTheme>` from the `dyn Any` vtable.
    pub drop_in_place: usize,
    /// `size_of::<ManaTheme>()` read from the `dyn Any` vtable.
-   pub size: usize,
+   pub size:          usize,
    /// `SemanticColors::get_mut(&mut self, name: &str) -> Option<&mut u32>`.
-   pub get_mut: usize,
+   pub get_mut:       usize,
    /// `size_of::<SemanticColors>()` decoded from `get_mut`'s max token offset.
-   pub colors_size: usize,
+   pub colors_size:   usize,
    /// Field and `Arc` payload offsets decoded from `drop_in_place` and `eq`.
-   pub layout: ManaThemeLayout,
+   pub layout:        ManaThemeLayout,
 }
 
 /// Locates `ManaTheme` global hooks, `SemanticColors::get_mut`, and the
@@ -422,7 +435,10 @@ fn decode_colors_size(ix: &Index<'_>, get_mut: usize) -> Found<usize> {
 
 /// Tracks registers and stack spill slots holding `arg0` through a small
 /// function.
-fn collect_self_regs(steps: &[crate::index::Step], arg0: u8) -> (Vec<u8>, Vec<(u8, isize)>) {
+fn collect_self_regs(
+   steps: &[crate::index::Step],
+   arg0: u8,
+) -> (Vec<u8>, Vec<(u8, isize)>) {
    let mut regs = vec![arg0];
    let mut spills = Vec::new();
    for step in steps {
@@ -539,8 +555,11 @@ fn decode_drop_layout(
             return None;
          };
          let off = usize::try_from(offset).ok()?;
-         (inner_regs.contains(&base) && off > 0 && colors_ref + off < size && off.is_multiple_of(8))
-            .then_some(off)
+         (inner_regs.contains(&base)
+            && off > 0
+            && colors_ref + off < size
+            && off.is_multiple_of(8))
+         .then_some(off)
       })
       .ok_or_else(|| format!("ManaTheme::pre_filter offset not found in {inner_addr:#x}"))?;
 
@@ -553,7 +572,11 @@ fn decode_drop_layout(
 /// newly installed `ManaTheme`.
 fn locate_sync_theme(ix: &Index<'_>, set_global: usize) -> Found<usize> {
    let func = ix.func(set_global)?;
-   let shadow_loaders: Vec<usize> = ix.literal(b"shadow-low").iter().map(|f| f.start).collect();
+   let shadow_loaders: Vec<usize> = ix
+      .literal(b"shadow-low")
+      .iter()
+      .map(|f| f.start)
+      .collect();
    let mut next_callees = Vec::new();
    for caller in func.callers() {
       let calls = caller.calls();
@@ -690,9 +713,11 @@ fn find_gradient_tag(
                let cmps = steps[idx + 2..]
                   .iter()
                   .take(4)
-                  .filter_map(|next| match next.op {
-                     Op::Cmp { reg: r, value } => Some((r, value)),
-                     _ => None,
+                  .filter_map(|next| {
+                     match next.op {
+                        Op::Cmp { reg: r, value } => Some((r, value)),
+                        _ => None,
+                     }
                   })
                   .collect::<Vec<_>>();
                return match cmps[..] {
@@ -703,11 +728,7 @@ fn find_gradient_tag(
                   _ => None,
                };
             }
-            let Op::Cmp {
-               reg: cmp_reg,
-               value,
-            } = steps.get(idx + 1)?.op
-            else {
+            let Op::Cmp { reg: cmp_reg, value } = steps.get(idx + 1)?.op else {
                return None;
             };
             let none = u8::try_from(value).ok().filter(|&v| v > 0 && v < 16)?;
@@ -819,9 +840,9 @@ fn decode_eq_layout(
 pub struct SceneDraw {
    /// `WgpuRenderer::draw` (Linux), `DirectXRenderer::draw` (Windows), or
    /// `MetalRenderer::draw` (macOS), taking `(renderer, scene, ...)`.
-   pub draw: usize,
+   pub draw:    usize,
    /// Byte offset of `Vec<Quad>` (`cap`, `ptr`, `len`) inside `gpui::Scene`.
-   pub quads: usize,
+   pub quads:   usize,
    /// Byte offset of `Vec<Shadow>` inside `gpui::Scene`, where the binary
    /// names it in its scene-size panic and confirms the `Shadow` layout.
    pub shadows: Option<usize>,
@@ -887,14 +908,16 @@ fn scene_draw_formatted(ix: &Index<'_>) -> Found<SceneDraw> {
       let lens = steps
          .iter()
          .take_while(|step| step.at < template_at)
-         .filter_map(|step| match step.op {
-            Op::Load {
-               size: 8,
-               base,
-               offset,
-               ..
-            } if base == scene_reg && offset >= 0x10 => usize::try_from(offset).ok(),
-            _ => None,
+         .filter_map(|step| {
+            match step.op {
+               Op::Load {
+                  size: 8,
+                  base,
+                  offset,
+                  ..
+               } if base == scene_reg && offset >= 0x10 => usize::try_from(offset).ok(),
+               _ => None,
+            }
          })
          .collect::<Vec<_>>();
       if lens.len() == names.len()
@@ -980,9 +1003,11 @@ fn reads_arg_field(isa: Isa, steps: &[Step], arg: Reg, disps: &[isize]) -> bool 
    let mut found = false;
    walk(isa, steps, |_, step, regs| {
       let held = |reg: Reg| holders & 1 << reg != 0;
-      let slot = |base: Reg, offset: isize| match regs[usize::from(base)] {
-         Val::Stack(at) => Some(at + offset),
-         _ => None,
+      let slot = |base: Reg, offset: isize| {
+         match regs[usize::from(base)] {
+            Val::Stack(at) => Some(at + offset),
+            _ => None,
+         }
       };
       let mut next = holders & !step.writes;
       match step.op {
@@ -1179,7 +1204,13 @@ fn reflects_layout(ix: &Index<'_>, fields: &[(&[u8], u32)]) -> bool {
 }
 
 fn has_x64_quad_stride(code: &[u8], ip: u64) -> bool {
-   use iced_x86::{Decoder, DecoderOptions, Mnemonic, OpKind, Register};
+   use iced_x86::{
+      Decoder,
+      DecoderOptions,
+      Mnemonic,
+      OpKind,
+      Register,
+   };
 
    let mut decoder = Decoder::with_ip(64, code, ip, DecoderOptions::NONE);
    let mut mul5_dst: Option<(Register, u8)> = None;

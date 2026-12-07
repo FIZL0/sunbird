@@ -2,7 +2,14 @@
 
 use crate::{
    Found,
-   index::{Func, Index, Op, Reg, Value, flow},
+   index::{
+      Func,
+      Index,
+      Op,
+      Reg,
+      Value,
+      flow,
+   },
 };
 
 /// How many instructions open a READY caller before what tells it apart.
@@ -79,14 +86,14 @@ fn stores_text(func: &Func<'_>, ptr: Reg, len: Reg) -> bool {
 /// gateway payload and parses READY itself, past the registry.
 #[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub struct ReadySession {
-   pub func: usize,
+   pub func:     usize,
    /// The payload's kind byte, and the kind whose READY is parsed from the raw
    /// text. Other kinds carry the gateway's own parse of it.
-   pub kind: usize,
+   pub kind:     usize,
    pub raw_kind: u8,
    /// The raw text's pointer and length.
-   pub raw: usize,
-   pub raw_len: usize,
+   pub raw:      usize,
+   pub raw_len:  usize,
 }
 
 /// The caller of [`ready_parse`] that opens by checking the payload's kind
@@ -155,10 +162,10 @@ fn session_reads(ix: &Index<'_>, func: &Func<'_>, payload: Reg) -> Option<ReadyS
    let (kind, raw_kind) = check?;
    let raw = *words.iter().find(|&&word| words.contains(&(word + 8)))?;
    Some(ReadySession {
-      func: func.start,
-      kind: usize::try_from(kind).ok()?,
+      func:     func.start,
+      kind:     usize::try_from(kind).ok()?,
       raw_kind: u8::try_from(raw_kind).ok()?,
-      raw: usize::try_from(raw).ok()?,
-      raw_len: usize::try_from(raw + 8).ok()?,
+      raw:      usize::try_from(raw).ok()?,
+      raw_len:  usize::try_from(raw + 8).ok()?,
    })
 }

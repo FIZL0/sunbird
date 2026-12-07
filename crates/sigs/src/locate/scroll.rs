@@ -8,12 +8,25 @@
 
 use std::collections::HashMap;
 
-use super::selectable::{accesses, allocations, holders};
+use super::selectable::{
+   accesses,
+   allocations,
+   holders,
+};
 use crate::{
    Found,
    index::{
-      Func, Index, Isa, Op, Reg, Step, Value,
-      flow::{self, Val},
+      Func,
+      Index,
+      Isa,
+      Op,
+      Reg,
+      Step,
+      Value,
+      flow::{
+         self,
+         Val,
+      },
    },
    locate::x86_frame,
 };
@@ -34,22 +47,22 @@ const BORROW_REACH: usize = 8;
 #[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub struct ScrollHandle {
    /// `fn() -> ScrollHandle`, the `Rc` pointer in the return register.
-   pub new: usize,
+   pub new:           usize,
    /// `fn(&ScrollHandle, x: Pixels, y: Pixels)`, the point as two floats.
-   pub set_offset: usize,
+   pub set_offset:    usize,
    /// The `RefCell` borrow flag in each `Rc` allocation.
-   pub borrow: usize,
+   pub borrow:        usize,
    /// `offset: Rc<RefCell<Point<Pixels>>>`, shared with the element's state.
-   pub offset: usize,
+   pub offset:        usize,
    /// The point in the `offset` allocation, `x` then `y`. GPUI keeps it in
    /// `-max_offset..=0`.
-   pub point: usize,
+   pub point:         usize,
    /// `Bounds<Pixels>` of the box, `origin` then `size`, as last laid out.
-   pub bounds: usize,
+   pub bounds:        usize,
    /// `Size<Pixels>` the box scrolls through.
-   pub max_offset: usize,
+   pub max_offset:    usize,
    /// `Interactivity::tracked_scroll_handle: Option<ScrollHandle>`.
-   pub tracked: usize,
+   pub tracked:       usize,
    /// `Interactivity::scroll_offset: Option<Rc<RefCell<Point<Pixels>>>>`.
    pub scroll_offset: usize,
 }
@@ -59,20 +72,20 @@ pub struct ScrollHandle {
 #[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub struct MouseMove {
    /// `Interactivity` offset of the listener `Vec<Box<dyn Fn(..)>>`.
-   pub listeners: usize,
+   pub listeners:      usize,
    /// The listener `Vec`'s `push(vec, data, vtable)`. Windows folds every
    /// boxed-listener `Vec`'s into one.
-   pub push: usize,
+   pub push:           usize,
    /// `MouseMoveEvent::position`, `x` then `y`.
-   pub position: usize,
+   pub position:       usize,
    /// `MouseMoveEvent::pressed_button: Option<MouseButton>`, one byte.
    pub pressed_button: usize,
    /// `Some(MouseButton::Left)`, as Discord's own move listeners compare it.
    /// `None` where none compare it in place: ELF builds keep a `push` per
    /// codegen unit, so their listeners are not all reachable from this one.
-   pub left: Option<u8>,
+   pub left:           Option<u8>,
    /// `Hitbox::bounds`, `origin` then `size`.
-   pub hitbox_bounds: usize,
+   pub hitbox_bounds:  usize,
 }
 
 fn arg(ix: &Index<'_>, index: usize) -> Found<Reg> {
@@ -129,11 +142,11 @@ pub fn scroll_handle(ix: &Index<'_>) -> Found<ScrollHandle> {
 
 #[derive(Clone, Copy)]
 struct Clamp {
-   tracked: usize,
+   tracked:       usize,
    scroll_offset: usize,
-   borrow: usize,
-   bounds: usize,
-   max_offset: usize,
+   borrow:        usize,
+   bounds:        usize,
+   max_offset:    usize,
 }
 
 /// `Interactivity::clamp_scroll_position(&self, bounds, style, window, cx)`:
@@ -148,14 +161,16 @@ fn clamp_layout(ix: &Index<'_>, func: &Func<'_>) -> Option<Clamp> {
       .iter()
       .zip(&masks)
       .enumerate()
-      .filter_map(|(at, (step, mask))| match step.op {
-         Op::Load {
-            reg,
-            base,
-            offset,
-            size: 8,
-         } if mask & 1 << base != 0 && LISTENERS.contains(&offset) => Some((at, reg, offset)),
-         _ => None,
+      .filter_map(|(at, (step, mask))| {
+         match step.op {
+            Op::Load {
+               reg,
+               base,
+               offset,
+               size: 8,
+            } if mask & 1 << base != 0 && LISTENERS.contains(&offset) => Some((at, reg, offset)),
+            _ => None,
+         }
       })
       .collect::<Vec<_>>();
    let (handle_at, handle, tracked, borrow) = loads.iter().find_map(|&(at, reg, offset)| {
@@ -179,11 +194,11 @@ fn clamp_layout(ix: &Index<'_>, func: &Func<'_>) -> Option<Clamp> {
       }
    };
    Some(Clamp {
-      tracked: usize::try_from(tracked).ok()?,
+      tracked:       usize::try_from(tracked).ok()?,
       scroll_offset: usize::try_from(scroll_offset).ok()?,
-      borrow: usize::try_from(borrow).ok()?,
-      bounds: sized(16)?,
-      max_offset: sized(8)?,
+      borrow:        usize::try_from(borrow).ok()?,
+      bounds:        sized(16)?,
+      max_offset:    sized(8)?,
    })
 }
 
@@ -301,10 +316,8 @@ fn setter_layout(ix: &Index<'_>, func: &Func<'_>, borrow: usize) -> Option<(usiz
    let borrow = isize::try_from(borrow).ok()?;
    let steps = func.steps();
    let masks = holders(ix.isa, &steps, this);
-   let handle = steps
-      .iter()
-      .zip(&masks)
-      .find_map(|(step, mask)| match step.op {
+   let handle = steps.iter().zip(&masks).find_map(|(step, mask)| {
+      match step.op {
          Op::Load {
             reg,
             base,
@@ -312,11 +325,10 @@ fn setter_layout(ix: &Index<'_>, func: &Func<'_>, borrow: usize) -> Option<(usiz
             size: 8,
          } if mask & 1 << base != 0 => Some(reg),
          _ => None,
-      })?;
-   let (at, cell, field) = steps
-      .iter()
-      .enumerate()
-      .find_map(|(at, step)| match step.op {
+      }
+   })?;
+   let (at, cell, field) = steps.iter().enumerate().find_map(|(at, step)| {
+      match step.op {
          Op::Load {
             reg,
             base,
@@ -324,14 +336,15 @@ fn setter_layout(ix: &Index<'_>, func: &Func<'_>, borrow: usize) -> Option<(usiz
             size: 8,
          } if base == handle && offset > borrow => Some((at, reg, offset)),
          _ => None,
-      })?;
+      }
+   })?;
    let tail = &steps[at + 1..];
    // The write needs no other borrow, so the flag is only tested.
    let unborrowed = Op::CmpMem {
-      base: cell,
+      base:   cell,
       offset: borrow,
-      size: 8,
-      value: 0,
+      size:   8,
+      value:  0,
    };
    if !tail
       .iter()
@@ -391,13 +404,15 @@ fn reads_args(ix: &Index<'_>, steps: &[Step]) -> bool {
    steps
       .iter()
       .take_while(|step| !matches!(step.op, Op::Call(_)))
-      .any(|step| match step.op {
-         Op::Move { src, .. } => args.contains(&src),
-         Op::Load { base, .. } | Op::Offset { base, .. } => args.contains(&base),
-         Op::Store { value, base, .. } => {
-            args.contains(&base) || matches!(value, Value::Reg(reg) if args.contains(&reg))
-         },
-         _ => false,
+      .any(|step| {
+         match step.op {
+            Op::Move { src, .. } => args.contains(&src),
+            Op::Load { base, .. } | Op::Offset { base, .. } => args.contains(&base),
+            Op::Store { value, base, .. } => {
+               args.contains(&base) || matches!(value, Value::Reg(reg) if args.contains(&reg))
+            },
+            _ => false,
+         }
       })
 }
 
@@ -406,9 +421,9 @@ fn reads_args(ix: &Index<'_>, steps: &[Step]) -> bool {
 /// listener captures nothing.
 #[derive(Clone, Copy)]
 struct Pushed {
-   push: usize,
+   push:      usize,
    listeners: isize,
-   wrapper: usize,
+   wrapper:   usize,
 }
 
 pub fn mouse_move(ix: &Index<'_>) -> Found<MouseMove> {
@@ -430,17 +445,23 @@ pub fn mouse_move(ix: &Index<'_>) -> Found<MouseMove> {
       .into_iter()
       .filter_map(|func| {
          let head = func.head(HEAD);
-         let listeners = head.iter().find_map(|step| match step.op {
-            Op::Offset { reg, base, offset } if reg == vec && base == vec => Some(offset),
-            _ => None,
+         let listeners = head.iter().find_map(|step| {
+            match step.op {
+               Op::Offset { reg, base, offset } if reg == vec && base == vec => Some(offset),
+               _ => None,
+            }
          })?;
-         let table = head.iter().find_map(|step| match step.op {
-            Op::Addr { reg, target } if reg == vtable => Some(target),
-            _ => None,
+         let table = head.iter().find_map(|step| {
+            match step.op {
+               Op::Addr { reg, target } if reg == vtable => Some(target),
+               _ => None,
+            }
          })?;
-         let push = head.iter().find_map(|step| match step.op {
-            Op::Jump(target) | Op::Call(target) => Some(target),
-            _ => None,
+         let push = head.iter().find_map(|step| {
+            match step.op {
+               Op::Jump(target) | Op::Call(target) => Some(target),
+               _ => None,
+            }
          })?;
          let wrapper = ix
             .image
@@ -587,14 +608,16 @@ fn pushed_wrappers(ix: &Index<'_>, push: usize, listeners: isize) -> Vec<usize> 
          let field = steps[at.saturating_sub(REACH)..at]
             .iter()
             .rev()
-            .find_map(|prev| match prev.op {
-               Op::Offset { reg, offset, .. } if reg == held => Some(offset),
-               Op::Move { dst, src } if dst == held => {
-                  held = src;
-                  None
-               },
-               _ if prev.writes & 1 << held != 0 => Some(isize::MIN),
-               _ => None,
+            .find_map(|prev| {
+               match prev.op {
+                  Op::Offset { reg, offset, .. } if reg == held => Some(offset),
+                  Op::Move { dst, src } if dst == held => {
+                     held = src;
+                     None
+                  },
+                  _ if prev.writes & 1 << held != 0 => Some(isize::MIN),
+                  _ => None,
+               }
             });
          if field == Some(listeners)
             && let Some(wrapper) = ix

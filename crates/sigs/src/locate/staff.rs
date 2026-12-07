@@ -12,15 +12,28 @@
 //! nothing at the state read it also makes 0x10 lower.
 
 use std::{
-   collections::{BTreeMap, HashMap},
+   collections::{
+      BTreeMap,
+      HashMap,
+   },
    fmt,
 };
 
 use crate::{
-   Found, StaffField,
+   Found,
+   StaffField,
    index::{
-      Func, Index, Isa, Native, Op, Reg, Value,
-      flow::{self, Val},
+      Func,
+      Index,
+      Isa,
+      Native,
+      Op,
+      Reg,
+      Value,
+      flow::{
+         self,
+         Val,
+      },
    },
 };
 
@@ -36,10 +49,10 @@ const PAIR_REACH: usize = 3;
 /// moved the guard's pointer, and the call that filled the guard.
 #[derive(Clone, Copy)]
 struct Read {
-   step: usize,
-   base: Reg,
+   step:   usize,
+   base:   Reg,
    offset: isize,
-   lock: usize,
+   lock:   usize,
 }
 
 /// The 4- and 8-byte reads and in-place compares in `func` whose base is a
@@ -95,9 +108,11 @@ fn points_at_lock(ix: &Index<'_>, lock: usize) -> bool {
    let steps = func.steps();
    let atomics = steps
       .iter()
-      .filter_map(|step| match step.op {
-         Op::Atomic { base, offset: 0 } => Some(base),
-         _ => None,
+      .filter_map(|step| {
+         match step.op {
+            Op::Atomic { base, offset: 0 } => Some(base),
+            _ => None,
+         }
       })
       .collect::<Vec<Reg>>();
    steps.iter().any(|step| {

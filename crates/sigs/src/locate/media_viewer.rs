@@ -11,7 +11,14 @@
 
 use crate::{
    Found,
-   index::{Func, Index, Op, Reg, Step, Value},
+   index::{
+      Func,
+      Index,
+      Op,
+      Reg,
+      Step,
+      Value,
+   },
 };
 
 /// The libdiscord file the `avatar_viewer` op panics in.
@@ -29,15 +36,15 @@ const START_FIELD: &[u8] = b"has_gallery";
 #[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub struct AvatarViewer {
    /// `fn(out: &mut ViewerStart, url, len, animated, options) -> out`.
-   pub build: usize,
+   pub build:        usize,
    /// Where `ViewerStart` keeps the pointer to its items.
-   pub items: isize,
+   pub items:        isize,
    /// `ViewerStart::hide_media_options`.
    pub hide_options: isize,
    /// `ViewerItem::can_copy_image`.
-   pub copy: isize,
+   pub copy:         isize,
    /// `ViewerItem::can_save`.
-   pub save: isize,
+   pub save:         isize,
 }
 
 pub fn avatar_viewer(ix: &Index<'_>) -> Found<AvatarViewer> {
@@ -141,10 +148,12 @@ fn items(ix: &Index<'_>, steps: &[Step], hide_options: isize) -> Found<isize> {
       let immediate = match value {
          Value::Imm(_) => true,
          // arm64 has no store of an immediate, so it goes through a register.
-         Value::Reg(reg) => steps[..at]
-            .iter()
-            .rfind(|step| step.writes & 1 << reg != 0)
-            .is_some_and(|step| matches!(step.op, Op::Imm { .. })),
+         Value::Reg(reg) => {
+            steps[..at]
+               .iter()
+               .rfind(|step| step.writes & 1 << reg != 0)
+               .is_some_and(|step| matches!(step.op, Op::Imm { .. }))
+         },
       };
       (immediate && size <= 2 && covers(offset, size)).then_some((at, base))
    });
@@ -186,10 +195,12 @@ fn items(ix: &Index<'_>, steps: &[Step], hide_options: isize) -> Found<isize> {
    }
    match stored[..] {
       [items] => Ok(items),
-      _ => Err(format!(
-         "the ViewerStart gets {} allocations stored, not one",
-         stored.len()
-      )),
+      _ => {
+         Err(format!(
+            "the ViewerStart gets {} allocations stored, not one",
+            stored.len()
+         ))
+      },
    }
 }
 
@@ -253,9 +264,11 @@ fn fields<const N: usize>(ix: &Index<'_>, anchor: &[u8], names: [&[u8]; N]) -> F
          .iter()
          .position(is_call)
          .map_or(steps.len(), |call| loaded + call);
-      let mut found = (from..to).filter_map(|at| match steps[at].op {
-         Op::Offset { reg, offset, .. } if reg == field_reg => Some((at, offset)),
-         _ => None,
+      let mut found = (from..to).filter_map(|at| {
+         match steps[at].op {
+            Op::Offset { reg, offset, .. } if reg == field_reg => Some((at, offset)),
+            _ => None,
+         }
       });
       let (Some((set, offset)), None) = (found.next(), found.next()) else {
          return Err(format!(
