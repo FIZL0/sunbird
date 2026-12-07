@@ -15,6 +15,42 @@ check_list() {
 # changes the list once, plus up to 4 frames while an image fades in.
 CHECK_MOST_CHANGES=8
 
+# How long the list must hold still before a page key is sent, and the most
+# to wait for that, in ms (task T12).
+CHECK_SETTLE_MS=600
+CHECK_SETTLE_MOST_MS=4000
+
+# Waits until the list has held still for CHECK_SETTLE_MS, at most
+# CHECK_SETTLE_MOST_MS (task T12). A page key sent while Discord still draws
+# what the last one brought in (older messages, images fading in) can be
+# handled after the 1.2 s check_list_frames watches: in T10's run 'u after
+# G' changed the list 4 times and 'd after u' then saw no change at all.
+# A list that never holds still (a GIF) is left to the checks after.
+check_list_settle() {
+   l_start=$(date +%s%N)
+   l_last=$(check_list)
+   l_since=$l_start
+   while :; do
+      l_now=$(date +%s%N)
+      if [ $(((l_now - l_since) / 1000000)) -ge "$CHECK_SETTLE_MS" ]; then
+         if [ "$l_since" != "$l_start" ]; then
+            echo "   waited for the list to settle: it last changed $(((l_since - l_start) / 1000000)) ms in"
+         fi
+         return 0
+      fi
+      if [ $(((l_now - l_start) / 1000000)) -ge "$CHECK_SETTLE_MOST_MS" ]; then
+         echo "   the list still changes after $CHECK_SETTLE_MOST_MS ms; going on"
+         return 0
+      fi
+      sleep 0.05
+      l_sum=$(check_list)
+      if [ "$l_sum" != "$l_last" ]; then
+         l_last=$l_sum
+         l_since=$(date +%s%N)
+      fi
+   done
+}
+
 # Sends the keys, then takes the list's checksum as fast as grim allows for
 # about a second, keeping the frames as jump-<what>-N.png. Sets CHANGES to
 # how often it changed: 0 when the list did not move.
@@ -41,13 +77,17 @@ check_list_frames() {
       frames="$frames $(cksum <"$frame" | cut -d ' ' -f 1)"
    done
    last=$before
+   at=""
+   i=0
    for frame in $frames; do
+      i=$((i + 1))
       if [ "$frame" != "$last" ]; then
          CHANGES=$((CHANGES + 1))
+         at="$at $i"
          last=$frame
       fi
    done
-   echo "   $n frames, $CHANGES changes"
+   echo "   $n frames, $CHANGES changes${at:+ (at frames$at)}"
 }
 
 # Says whether a page scroll jumped or glided, and fails when it did not
@@ -58,11 +98,19 @@ check_list_jumps() {
    what="$1"
    shift
    echo "-- $what"
+   check_list_settle
    check_list_frames "$what" "$@" || return 1
    check_snap "$what"
    tag=$(printf '%s' "$what" | tr -c 'A-Za-z0-9' '_')
    if [ "$CHANGES" -eq 0 ]; then
-      check_fail "'$what' did not scroll the messages"
+      # Look once more, to tell a key handled late from one that did nothing
+      # (the list already at that end, or the key lost).
+      check_list_settle
+      if [ "$(check_list)" != "$before" ]; then
+         check_fail "'$what' moved the messages only after the 1.2 s watch: Discord handled the key late"
+      else
+         check_fail "'$what' did not scroll the messages (still the same after the list settled)"
+      fi
    elif [ "$CHANGES" -gt "$CHECK_MOST_CHANGES" ]; then
       # check_list_still sets what, tag and CHANGES again: keep them.
       moved=$CHANGES
