@@ -293,30 +293,41 @@ fn media_args(flow: &Flow, id: i64) -> Found<(usize, usize)> {
          _ => None,
       }
    };
-   let src = flow
-      .calls
-      .iter()
-      .flat_map(|c| c.ints().windows(2))
-      .filter_map(|w| {
-         let (ptr, len) = (field(w[0])?, field(w[1])?);
-         (len == ptr + 8 && id != len)
-            .then(|| ptr.checked_sub(8))
-            .flatten()
-      })
-      .collect();
-   let size = flow
-      .calls
-      .iter()
-      .flat_map(|c| c.floats().windows(3))
-      .filter_map(|w| {
-         let width = field(w[0])?;
-         (field(w[1]) == Some(width + 4) && field(w[2]) == Some(width + 8)).then_some(width)
-      })
-      .collect();
-   Ok((
-      at_offset(only(src, "video sources")?)?,
-      at_offset(only(size, "video sizes")?)?,
-   ))
+   let sources = |call: &Call| {
+      call
+         .ints()
+         .windows(2)
+         .filter_map(|w| {
+            let (ptr, len) = (field(w[0])?, field(w[1])?);
+            (len == ptr + 8 && id != len)
+               .then(|| ptr.checked_sub(8))
+               .flatten()
+         })
+         .collect::<Vec<_>>()
+   };
+   let sizes = |call: &Call| {
+      call
+         .floats()
+         .windows(3)
+         .filter_map(|w| {
+            let width = field(w[0])?;
+            (field(w[1]) == Some(width + 4) && field(w[2]) == Some(width + 8)).then_some(width)
+         })
+         .collect::<Vec<_>>()
+   };
+   let size = only(flow.calls.iter().flat_map(sizes).collect(), "video sizes")?;
+   let src = only(flow.calls.iter().flat_map(sources).collect(), "video sources").or_else(|why| {
+      // Linux 2.0.100825 leaves another String's fields in stack argument
+      // slots of every later call, so look only in the call taking the size.
+      let beside = flow
+         .calls
+         .iter()
+         .filter(|call| sizes(call).contains(&size))
+         .flat_map(sources)
+         .collect();
+      only(beside, "video sources beside the size").map_err(|err| format!("{why}; {err}"))
+   })?;
+   Ok((at_offset(src)?, at_offset(size)?))
 }
 
 /// The render's `into_any(out, root)` calls on its return slot each follow
@@ -740,8 +751,14 @@ fn poster_star(ix: &Index<'_>, abi: Abi, render: usize, video: &VideoStar) -> Fo
       .function(keyed)
       .and_then(|f| f.calls().first().copied())
       .ok_or("keyed component constructor makes no calls")?;
+   let cover = match cover_id(ix, abi, &flow, shared, 1) {
+      Ok(id) => cover(&body, &flow, id)?,
+      Err(why) => {
+         cover_in_helper(ix, abi, &flow, shared).map_err(|err| format!("{why}; {err}"))?
+      },
+   };
    Ok(PosterStar {
-      cover: cover(&body, &flow, cover_id(ix, abi, &flow, shared)?)?,
+      cover,
       node_new: node_new(ix, render)?,
       component: node_component(ix, abi, keyed)?,
       push,
@@ -800,13 +817,22 @@ fn video_builder_call(ix: &Index<'_>, body: &Body, flow: &Flow) -> Found<usize> 
    only(found, "video builder calls")
 }
 
+const COVER_ID: &[u8] = b"attachment-play-cover";
+
 /// The renderer's call naming its cover: `(node, "attachment-play-cover",
 /// len)`, through a helper that first makes the id a `SharedString` with
 /// `shared`. The cover's children name it too, as the group whose hover they
 /// follow, through helpers that take more arguments. Returns the call's index
-/// in `flow.calls`.
-fn cover_id(ix: &Index<'_>, abi: Abi, flow: &Flow, shared: usize) -> Found<usize> {
-   const ID: &[u8] = b"attachment-play-cover";
+/// in `flow.calls`. `within` is how many of the helper's first calls may
+/// come before `shared`'s.
+fn cover_id(
+   ix: &Index<'_>,
+   abi: Abi,
+   flow: &Flow,
+   shared: usize,
+   within: usize,
+) -> Found<usize> {
+   const ID: &[u8] = COVER_ID;
    let more = abi.reg(3);
    let sites = flow
       .calls
@@ -826,10 +852,34 @@ fn cover_id(ix: &Index<'_>, abi: Abi, flow: &Flow, shared: usize) -> Found<usize
                i.op_kind(n) == OpKind::Register && i.op_register(n).full_register() == more
             })
          });
-         (three && callee.calls().first() == Some(&shared)).then_some(at)
+         (three && callee.calls().iter().take(within).any(|&call| call == shared)).then_some(at)
       })
       .collect();
    only(sites, "play cover ids")
+}
+
+/// Linux 2.0.100825 builds the cover in a helper the renderer calls, which
+/// still runs inside the render. [`cover`] in the one callee of the renderer
+/// that names the cover.
+fn cover_in_helper(ix: &Index<'_>, abi: Abi, flow: &Flow, shared: usize) -> Found<usize> {
+   let naming = ix
+      .literal(COVER_ID)
+      .into_iter()
+      .map(|func| func.start)
+      .collect::<Vec<_>>();
+   let mut helpers = flow
+      .calls
+      .iter()
+      .filter_map(|call| call.target)
+      .filter(|target| naming.contains(target))
+      .collect::<Vec<_>>();
+   helpers.sort_unstable();
+   helpers.dedup();
+   let helper = crate::one("play cover helpers", &helpers)?;
+   let body = Body::at(ix, abi, helper).ok_or("play cover helper is unreadable")?;
+   let flow = body.flow(ix);
+   // Its id helper first loads the node it takes by reference.
+   cover(&body, &flow, cover_id(ix, abi, &flow, shared, 2)?)
 }
 
 /// The cover's last `child(cover, node)`: of the calls on the cover's handle

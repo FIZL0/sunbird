@@ -24,6 +24,8 @@ pub mod dismiss_stack;
 #[cfg(desktop_locators)]
 pub mod fields;
 #[cfg(desktop_locators)]
+pub mod emoji_inlined;
+#[cfg(desktop_locators)]
 pub mod favorite_media;
 #[cfg(desktop_locators)]
 pub mod serde_layout;
@@ -680,8 +682,16 @@ pub const LOCATORS: &[Locator] = &[
       name:     "emoji check",
       families: ALL,
       run:      |ix| {
-         emoji_check(ix)
-            .map(|check| format!("{:#x}, intention +{:#x}", check.func, check.intention))
+         emoji_check(ix).map(|check| {
+            if check.context == EmojiCheck::CHECK_CONTEXT {
+               format!("{:#x}, intention +{:#x}", check.func, check.intention)
+            } else {
+               format!(
+                  "{:#x}, intention +{:#x} of argument {}",
+                  check.func, check.intention, check.context
+               )
+            }
+         })
       },
    },
    #[cfg(desktop_locators)]
@@ -1475,7 +1485,23 @@ pub fn notification_gate(ix: &Index<'_>) -> Found<usize> {
          ])
       })
       .filter(|func| x86_enforced_shape(ix, body(ix, &func.head(ENFORCED + 2)), this))
-      .one("client_access::enforced")?;
+      .one("client_access::enforced")
+      .or_else(|why| {
+         // Linux 2.0.100825 loads the handle first: `mov rdi, [rdi]; add
+         // rdi, state`.
+         ix.heads(3, |head| {
+            matches!(body(ix, head), [
+               Step {
+                  op: Op::Load { reg, base, offset: 0, size: 8 },
+                  ..
+               },
+               ..
+            ] if *reg == this && *base == this)
+         })
+         .filter(|func| x86_enforced_loaded(ix, body(ix, &func.head(ENFORCED + 1)), this))
+         .one("client_access::enforced")
+         .map_err(|loaded| format!("{why}; loading the handle first: {loaded}"))
+      })?;
    if !win64 {
       return Ok(enforced.start);
    }
@@ -1551,6 +1577,41 @@ fn x86_enforced_shape(ix: &Index<'_>, body: &[Step], this: Reg) -> bool {
          && insn.op1_kind() == OpKind::Immediate8
          && insn.immediate8() == 1
    })
+}
+
+/// [`x86_enforced_shape`] for `mov this, [this]; add this, state; call read;
+/// mov al, [rax + flag]; xor al, 1; pop; ret`.
+#[cfg(desktop_locators)]
+fn x86_enforced_loaded(ix: &Index<'_>, body: &[Step], this: Reg) -> bool {
+   use iced_x86::{
+      Decoder,
+      DecoderOptions,
+      Mnemonic,
+      OpKind,
+      Register,
+   };
+   let [load, add, call, flag, xor, _, ret] = body else {
+      return false;
+   };
+   matches!(
+      (load.op, add.op, call.op, flag.op, ret.op),
+      (
+         Op::Load { reg: loaded, base: from, offset: 0, size: 8 },
+         Op::Offset { reg: added, base: onto, .. },
+         Op::Call(_),
+         Op::Load { reg: 0, base: 0, size: 1, .. },
+         Op::Ret,
+      ) if loaded == this && from == this && added == this && onto == this
+   ) && ix
+      .image
+      .read(xor.at, usize::from(xor.len))
+      .map(|code| Decoder::new(64, code, DecoderOptions::NONE).decode())
+      .is_some_and(|insn| {
+         insn.mnemonic() == Mnemonic::Xor
+            && insn.op0_register() == Register::AL
+            && insn.op1_kind() == OpKind::Immediate8
+            && insn.immediate8() == 1
+      })
 }
 
 /// The 3-byte `movzx eax, cl` of each `cmp al, 1; mov cl, 2; sbb cl, 0;
@@ -2004,6 +2065,20 @@ pub struct EmojiCheck {
    pub func:      usize,
    /// `EmojiContext.intention`, 3 (`CHAT`) for the message box.
    pub intention: usize,
+   /// The argument holding the context: 1 for the check, or another for the
+   /// caller Linux 2.0.100825 inlines it into, which takes up to six integer
+   /// arguments in registers and answers the same reason.
+   #[serde(default = "EmojiCheck::second")]
+   pub context:   usize,
+}
+
+impl EmojiCheck {
+   /// [`EmojiCheck::context`] for the check itself.
+   pub const CHECK_CONTEXT: usize = 1;
+
+   const fn second() -> usize {
+      Self::CHECK_CONTEXT
+   }
 }
 
 /// Every build opens it `intention = ctx.intention; if intention | 2 == 14
@@ -2034,7 +2109,14 @@ pub fn emoji_check(ix: &Index<'_>) -> Found<EmojiCheck> {
             && ops.clone().any(|op| op == Op::Ret)
             && ops.clone().any(|op| matches!(op, Op::Branch(_)))
       });
-   let func = checks.one("emoji check")?;
+   let func = match checks.one("emoji check") {
+      Ok(func) => func,
+      #[cfg(desktop_locators)]
+      Err(why) if checks.is_empty() => {
+         return emoji_inlined::emoji_wrapper(ix).map_err(|err| format!("{why}; {err}"));
+      },
+      Err(why) => return Err(why),
+   };
    let head = func.head(FRAME + 1);
    let Some(Op::Load { offset, .. }) = head.get(x86_frame(ix, &head)).map(|step| step.op) else {
       return Err(format!("emoji check at {func:?} reads no context byte"));
@@ -2043,6 +2125,7 @@ pub fn emoji_check(ix: &Index<'_>) -> Found<EmojiCheck> {
       func:      func.start,
       intention: usize::try_from(offset)
          .map_err(|_| format!("emoji check at {func:?} reads a negative offset"))?,
+      context:   EmojiCheck::CHECK_CONTEXT,
    })
 }
 

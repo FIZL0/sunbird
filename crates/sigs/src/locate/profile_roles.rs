@@ -47,7 +47,35 @@ pub fn expand_roles(ix: &Index<'_>) -> Found<[CodePatch; 2]> {
       .collect::<Vec<_>>();
    twice.sort_unstable();
    twice.dedup();
-   let expanded = one("profile roles expanded byte", &twice)?;
+   if twice.len() < 2 {
+      let expanded = one("profile roles expanded byte", &twice)?;
+      return patches_for(ix, &steps, &reads, expanded);
+   }
+   // Linux 2.0.100825 reads another byte twice; only the expanded one is
+   // flipped after its first read and skipped to before its second.
+   let fits = twice
+      .iter()
+      .filter_map(|&offset| patches_for(ix, &steps, &reads, offset).ok())
+      .collect::<Vec<_>>();
+   match <[_; 1]>::try_from(fits) {
+      Ok([patches]) => Ok(patches),
+      Err(fits) => {
+         Err(format!(
+            "profile roles expanded byte matched {} times, {} with its flip and skip",
+            twice.len(),
+            fits.len()
+         ))
+      },
+   }
+}
+
+/// The two patches for the byte at `expanded`, which `reads` holds twice.
+fn patches_for(
+   ix: &Index<'_>,
+   steps: &[Step],
+   reads: &[(usize, isize)],
+   expanded: isize,
+) -> Found<[CodePatch; 2]> {
    let [first, second] = reads
       .iter()
       .filter(|&&(_, offset)| offset == expanded)
@@ -61,7 +89,7 @@ pub fn expand_roles(ix: &Index<'_>) -> Found<[CodePatch; 2]> {
       .iter()
       .rfind(|step| matches!(step.op, Op::Branch(target) if target > read_at))
       .ok_or_else(|| format!("no branch skips the roles button before {read_at:#x}"))?;
-   Ok([collapsed_off(ix, &steps, first)?, always_skip(ix, guard)?])
+   Ok([collapsed_off(ix, steps, first)?, always_skip(ix, guard)?])
 }
 
 /// The offset of the byte `step` reads off a non-stack base, or on arm64 the
