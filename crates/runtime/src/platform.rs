@@ -274,13 +274,26 @@ pub struct WasmDecorator {
    pub title:      String,
 }
 
-/// A letter or digit key, `A`-`Z` or `0`-`9`, held with Ctrl or Alt.
+/// A letter or digit key, `A`-`Z` or `0`-`9`, held with Ctrl or Alt. On
+/// Linux also a US punctuation key, Space or one of the named codes below,
+/// with or without a modifier.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ShortcutSpec {
    pub key:   u8,
    pub ctrl:  bool,
    pub shift: bool,
    pub alt:   bool,
+}
+
+/// The [`ShortcutSpec::key`] codes of keys that type no character (Linux).
+impl ShortcutSpec {
+   pub const DOWN: u8 = 0x12;
+   pub const ENTER: u8 = b'\r';
+   pub const ESCAPE: u8 = 0x1B;
+   pub const LEFT: u8 = 0x13;
+   pub const RIGHT: u8 = 0x14;
+   pub const TAB: u8 = b'\t';
+   pub const UP: u8 = 0x11;
 }
 
 /// A key a wasm plugin sends to Discord as if pressed: its name as

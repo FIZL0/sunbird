@@ -56,9 +56,9 @@ than that, so it is set out in columns (see below).
 
 The box lets clicks through. It goes away when the sequence finishes, when a key the prefix does
 not take is pressed, or on Escape. While a prefix waits, vimcord holds Escape, so Escape only
-cancels the prefix and hides the box; it does not reach Discord. Enter, Tab and the arrow keys
-are not held: they still go to Discord, and the prefix keeps waiting with the box showing until
-the next key.
+cancels the prefix and hides the box; it does not reach Discord. The same goes for Enter, Tab and
+the four arrow keys, plain and with Shift: while a prefix waits, each of them only cancels the
+prefix and hides the box, and none reaches Discord. Ctrl or Alt chords of them still pass.
 
 The rows come from the keymap's own table, so they cannot drift from the keys. The status bar
 keeps its short hints, and it still lists the prefix's next keys too.
@@ -169,7 +169,7 @@ entry, so if `Space` `v` `d` opens something else, report it.
 Every other printable key is held and dropped too: letters, digits, the US punctuation keys
 (`-`, `=`, `[`, `]`, `;`, `'`, ``` ` ```, `\`, `,`, `.`, `/`), each plain and with Shift, and
 Shift+Space. Nothing typed in NORMAL reaches the message box. Escape, Enter, Tab, the arrows
-and Ctrl or Alt chords still pass through to Discord, except Ctrl+o, Ctrl+i, Ctrl+e, Ctrl+y,
+(while no prefix waits) and Ctrl or Alt chords still pass through to Discord, except Ctrl+o, Ctrl+i, Ctrl+e, Ctrl+y,
 Ctrl+d, Ctrl+u, Ctrl+f and Ctrl+b, which are held. So Discord does not get those six chords in
 NORMAL; its Ctrl+F search is still `/`.
 

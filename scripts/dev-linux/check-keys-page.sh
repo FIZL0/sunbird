@@ -40,6 +40,18 @@ check_keys_page_steps() {
       # The member list's timers or a new message can change it meanwhile.
       echo "   bottom right not as before Space (the member list may have ticked)"
    fi
+   # Down drops Space too and hides the box: vimcord holds Enter, Tab and
+   # the arrows while a prefix waits, so Discord never scrolls the list.
+   check_corner_changes "Space again: the which-key box shows" -k space || exit 1
+   list=$(check_list)
+   check_corner_changes "Down hides the which-key box" -k Down || exit 1
+   if [ "$list" = "$(check_list)" ]; then
+      echo "   message list did not move"
+   elif check_list_still "after Down"; then
+      check_fail "Down with Space waiting reached Discord: the message list moved"
+   else
+      echo "   message list animates by itself: cannot tell whether Down moved it"
+   fi
    # ? opens the which-key box with every binding, grouped by prefix in
    # columns, at the bottom right. vimcord holds Escape while it is open and
    # closes it itself: after the steps before these, Discord took a

@@ -1958,6 +1958,25 @@ impl ui::HostUserPanel for Guest {
    }
 }
 
+/// The [`ShortcutSpec::key`] for a `ui.shortcut` key name. Linux desktop takes
+/// plain keys, Escape, Space, Enter, Tab, the arrows and US punctuation;
+/// macOS and Windows hooks still need a letter or digit.
+fn shortcut_key(name: &str, linux: bool) -> Option<u8> {
+   Some(match (name, name.as_bytes()) {
+      ("Escape", _) if linux => ShortcutSpec::ESCAPE,
+      ("Space", _) if linux => b' ',
+      ("Enter", _) if linux => ShortcutSpec::ENTER,
+      ("Tab", _) if linux => ShortcutSpec::TAB,
+      ("Up", _) if linux => ShortcutSpec::UP,
+      ("Down", _) if linux => ShortcutSpec::DOWN,
+      ("Left", _) if linux => ShortcutSpec::LEFT,
+      ("Right", _) if linux => ShortcutSpec::RIGHT,
+      (_, [key]) if key.is_ascii_alphanumeric() => key.to_ascii_uppercase(),
+      (_, [key]) if linux && b"-=[];'`\\,./".contains(key) => *key,
+      _ => return None,
+   })
+}
+
 fn button_of(component: &ui::Component) -> Option<ButtonSpec> {
    let ui::Component::Button(button) = component else {
       return None;
@@ -2172,16 +2191,8 @@ impl ui::Host for Guest {
       shortcut: ui::Shortcut,
    ) -> Result<Resource<Mounted>, ui::UiError> {
       let platform = crate::platform().ok_or(ui::UiError::NotOnThisPlatform)?;
-      // Linux desktop takes plain keys, Escape, Space and US punctuation;
-      // macOS and Windows hooks still need a modifier and a letter or digit.
       let linux = cfg!(target_os = "linux");
-      let key = match (shortcut.key.as_str(), shortcut.key.as_bytes()) {
-         ("Escape", _) if linux => 0x1B,
-         ("Space", _) if linux => b' ',
-         (_, [key]) if key.is_ascii_alphanumeric() => key.to_ascii_uppercase(),
-         (_, [key]) if linux && b"-=[];'`\\,./".contains(key) => *key,
-         _ => return Err(ui::UiError::Invalid),
-      };
+      let key = shortcut_key(&shortcut.key, linux).ok_or(ui::UiError::Invalid)?;
       if !linux && !shortcut.ctrl && !shortcut.alt {
          return Err(ui::UiError::Invalid);
       }
@@ -2450,8 +2461,31 @@ mod tests {
       Permissions,
       Vouched,
       button_ids,
+      shortcut_key,
       written,
    };
+   use crate::platform::ShortcutSpec;
+
+   #[test]
+   fn shortcuts_take_enter_tab_and_arrows_on_linux() {
+      assert_eq!(shortcut_key("Enter", true), Some(ShortcutSpec::ENTER));
+      assert_eq!(shortcut_key("Tab", true), Some(ShortcutSpec::TAB));
+      assert_eq!(shortcut_key("Up", true), Some(ShortcutSpec::UP));
+      assert_eq!(shortcut_key("Down", true), Some(ShortcutSpec::DOWN));
+      assert_eq!(shortcut_key("Left", true), Some(ShortcutSpec::LEFT));
+      assert_eq!(shortcut_key("Right", true), Some(ShortcutSpec::RIGHT));
+      assert_eq!(shortcut_key("Escape", true), Some(ShortcutSpec::ESCAPE));
+      assert_eq!(shortcut_key("Space", true), Some(b' '));
+      assert_eq!(shortcut_key("j", true), Some(b'J'));
+      assert_eq!(shortcut_key("/", true), Some(b'/'));
+      for name in ["Enter", "Tab", "Up", "Down", "Left", "Right", "Escape", "/"] {
+         assert_eq!(shortcut_key(name, false), None, "{name:?} off Linux");
+      }
+      assert_eq!(shortcut_key("j", false), Some(b'J'));
+      for name in ["", "Return", "enter", "up", "F1", "Home", "JJ", "\t"] {
+         assert_eq!(shortcut_key(name, true), None, "{name:?}");
+      }
+   }
 
    #[test]
    fn a_response_writer_never_edits_the_tree_an_observer_reads() {

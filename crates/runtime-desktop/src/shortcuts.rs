@@ -132,6 +132,7 @@ pub mod linux {
    use phoenix_hook::Inline;
    use phoenix_runtime::{
       SentKey,
+      ShortcutSpec,
       UiRefusal,
    };
    use phoenix_ui_desktop::Shortcut;
@@ -584,17 +585,23 @@ pub mod linux {
    }
 
    /// The [`Shortcut::key`] for evdev `code`: `A`-`Z`, `0`-`9`, the US
-   /// punctuation keys as their unshifted character, Escape as `0x1B` and
-   /// Space as `b' '`. Codes name physical keys, so keys follow their place
-   /// on a US QWERTY keyboard whatever the layout.
+   /// punctuation keys as their unshifted character, Space as `b' '`, and
+   /// Escape, Tab, Enter and the arrows as their [`ShortcutSpec`] codes.
+   /// Codes name physical keys, so keys follow their place on a US QWERTY
+   /// keyboard whatever the layout.
    fn key(code: u32) -> Option<u8> {
-      const ROWS: [(u32, &[u8]); 6] = [
-         (1, b"\x1B"),
+      const ROWS: [(u32, &[u8]); 11] = [
+         (1, &[ShortcutSpec::ESCAPE]),
          (2, b"1234567890-="),
+         (15, &[ShortcutSpec::TAB]),
          (16, b"QWERTYUIOP[]"),
+         (28, &[ShortcutSpec::ENTER]),
          (30, b"ASDFGHJKL;'`"),
          (43, b"\\ZXCVBNM,./"),
          (57, b" "),
+         (103, &[ShortcutSpec::UP]),
+         (105, &[ShortcutSpec::LEFT, ShortcutSpec::RIGHT]),
+         (108, &[ShortcutSpec::DOWN]),
       ];
 
       ROWS.iter().find_map(|&(first, keys)| {
@@ -931,7 +938,17 @@ pub mod linux {
          assert_eq!(key(43), Some(b'\\'));
          assert_eq!(key(44), Some(b'Z'));
          assert_eq!(key(53), Some(b'/'));
-         assert_eq!(key(28), None);
+         assert_eq!(key(15), Some(ShortcutSpec::TAB));
+         assert_eq!(key(28), Some(ShortcutSpec::ENTER));
+         assert_eq!(key(103), Some(ShortcutSpec::UP));
+         assert_eq!(key(105), Some(ShortcutSpec::LEFT));
+         assert_eq!(key(106), Some(ShortcutSpec::RIGHT));
+         assert_eq!(key(108), Some(ShortcutSpec::DOWN));
+         assert_eq!(key(102), None);
+         assert_eq!(key(104), None);
+         assert_eq!(key(107), None);
+         assert_eq!(key(109), None);
+         assert_eq!(key(29), None);
          assert_eq!(key(42), None);
          assert_eq!(key(54), None);
          assert_eq!(key(0), None);
