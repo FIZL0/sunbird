@@ -252,9 +252,21 @@ pub fn message_body(ix: &Index<'_>, render_row: usize) -> Found<MessageBody> {
    let func = if loaders.iter().any(called) {
       loaders.filter(called).one("message body builder")?
    } else {
-      loaders
-         .filter(|func| func.callers().is_empty())
-         .one("message body builder")?
+      let starts = loaders.iter().map(|func| func.start).collect::<Vec<_>>();
+      let dispatched = |func: &Func<'_>| func.callers().is_empty();
+      // 2.0.100825 calls the builder from a wrapper of its own, and the
+      // builder calls a helper that also loads the template.
+      let outermost = |func: &Func<'_>| {
+         !func
+            .callers()
+            .iter()
+            .any(|caller| starts.contains(&caller.start))
+      };
+      if loaders.iter().filter(|func| dispatched(func)).count() == 1 {
+         loaders.filter(dispatched).one("message body builder")?
+      } else {
+         loaders.filter(outermost).one("message body builder")?
+      }
    };
    let flat = func.flat_steps();
    let head = &flat[..flat.len().min(HEAD)];
@@ -494,6 +506,7 @@ fn value_drop(ix: &Index<'_>, to_value: &Func<'_>) -> Found<usize> {
    const NICHE: u64 = 1 << 63;
    const OBJECT: u64 = 5;
    const LONGEST: usize = 0x200;
+   const THIN: usize = 0x40;
    let (Some(value), Some(slot), Some(align)) = (ix.isa.arg(0), ix.isa.arg(2), ix.isa.arg(3))
    else {
       return Err("no argument registers".to_owned());
@@ -501,6 +514,15 @@ fn value_drop(ix: &Index<'_>, to_value: &Func<'_>) -> Found<usize> {
    let calls_of = |func: usize| ix.function(func).map_or_default(|func| func.calls());
    let serializers = to_value.calls();
    let mut near = serializers.iter().copied().flat_map(calls_of).collect::<Vec<usize>>();
+   // 2.0.100825 reaches each serializer through a thin wrapper of its own.
+   let thin = serializers
+      .iter()
+      .filter_map(|&func| ix.function(func))
+      .filter(|func| func.size() <= THIN)
+      .flat_map(|func| func.calls())
+      .flat_map(calls_of)
+      .collect::<Vec<usize>>();
+   near.extend(thin);
    near.extend(serializers);
    near.extend(to_value.callers().iter().flat_map(Func::calls));
    near.sort_unstable();

@@ -505,6 +505,9 @@ pub fn message_context_menu(ix: &Index<'_>) -> Found<MessageMenu> {
    const CHECK: usize = 32;
    const SMALL: usize = 0x400;
    const DEPTH: usize = 3;
+   const BUILDER: usize = 0x1000;
+   const FAR: usize = 256;
+   const HELPER: usize = 48;
    let input = ix.isa.slot_arg(0).ok_or("ISA has no input register")?;
    let (Some(first), Some(second)) = (ix.isa.arg(0), ix.isa.arg(1)) else {
       return Err("ISA has no argument registers".to_owned());
@@ -521,6 +524,8 @@ pub fn message_context_menu(ix: &Index<'_>) -> Found<MessageMenu> {
    let mut builders = sites
       .iter()
       .filter_map(|&site| ix.function(site))
+      // 2.0.100825 also names the menu in a small table of surface names.
+      .filter(|func| func.size() > BUILDER)
       .map(|func| func.start)
       .collect::<Vec<_>>();
    builders.sort_unstable();
@@ -573,27 +578,56 @@ pub fn message_context_menu(ix: &Index<'_>) -> Found<MessageMenu> {
       .iter()
       .position(|step| sites.contains(&step.at))
       .ok_or("MessageContextMenu name load not decoded")?;
-   let message_channel_offset = steps[anchor..steps.len().min(anchor + ANCHOR)]
-      .iter()
-      .filter_map(|step| {
-         match step.op {
-            Op::Call(callee) => ix.func(callee).ok(),
-            _ => None,
-         }
-      })
-      .find_map(|check| {
-         let mut head = check.flat_steps();
-         head.truncate(CHECK);
-         head.iter().find_map(|step| {
+   let callees = |steps: &[Step]| {
+      steps
+         .iter()
+         .filter_map(|step| {
             match step.op {
-               Op::Offset { reg, base, offset }
-                  if reg == second && base != ix.isa.sp() && (0x100..=0x300).contains(&offset) =>
-               {
-                  Some(offset)
-               },
+               Op::Call(callee) => ix.func(callee).ok(),
                _ => None,
             }
          })
+         .collect::<Vec<_>>()
+   };
+   let channel_read = |check: &Func<'_>| {
+      let mut head = check.flat_steps();
+      head.truncate(CHECK);
+      head.iter().find_map(|step| {
+         match step.op {
+            Op::Offset { reg, base, offset }
+               if reg == second && base != ix.isa.sp() && (0x100..=0x300).contains(&offset) =>
+            {
+               Some(offset)
+            },
+            _ => None,
+         }
+      })
+   };
+   let message_channel_offset = callees(&steps[anchor..steps.len().min(anchor + ANCHOR)])
+      .iter()
+      .find_map(channel_read)
+      .or_else(|| {
+         // 2.0.100825 runs the check in a helper further down, which takes
+         // the message in its third argument and hands it on there.
+         let third = ix.isa.arg(2)?;
+         callees(&steps[anchor..steps.len().min(anchor + FAR)])
+            .iter()
+            .find_map(|helper| {
+               let mut head = helper.flat_steps();
+               head.truncate(HELPER);
+               let mut passed = Vec::new();
+               flow::follow(ix.isa, &head, third, |step, holds| {
+                  if let Op::Call(callee) = step.op
+                     && holds(third)
+                  {
+                     passed.push(callee);
+                  }
+               });
+               passed
+                  .iter()
+                  .filter_map(|&callee| ix.func(callee).ok())
+                  .find_map(|check| channel_read(&check))
+            })
       })
       .ok_or("MessageContextMenu channel_id offset not found")?;
 
