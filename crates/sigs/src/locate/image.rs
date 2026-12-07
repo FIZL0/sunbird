@@ -14,25 +14,13 @@
 
 use std::collections::HashMap;
 
-use phoenix_hook::{
-   arm64::Insn,
-   image::Image,
-};
+use phoenix_hook::{arm64::Insn, image::Image};
 
 use crate::{
    Found,
    index::{
-      Index,
-      Isa,
-      Native,
-      Op,
-      Reg,
-      Step,
-      Value,
-      flow::{
-         self,
-         Val,
-      },
+      Index, Isa, Native, Op, Reg, Step, Value,
+      flow::{self, Val},
    },
 };
 
@@ -52,17 +40,17 @@ const MAX_PATH: usize = 200;
 #[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub struct ImgBuilders {
    /// `img(&str)`: `(out, ptr, len) -> Img`.
-   pub new:       usize,
+   pub new: usize,
    /// `Img::into_any_element`: `(out, &Img) -> AnyElement`.
-   pub into_any:  usize,
+   pub into_any: usize,
    /// `Img`'s size, which `into_any` copies.
-   pub size:      usize,
+   pub size: usize,
    /// Where `Img` keeps its boxed `StyleRefinement`.
    pub style_box: usize,
    /// Whether `img` takes `&mut App` after the string, `(out, ptr, len,
    /// cx)`, which it reads before it writes the register.
    #[serde(default)]
-   pub takes_cx:  bool,
+   pub takes_cx: bool,
 }
 
 /// Finds `img(&str)` and `Img::into_any_element`. `interactivity` is the size
@@ -79,16 +67,14 @@ pub fn img_builders(ix: &Index<'_>, interactivity: usize) -> Found<ImgBuilders> 
       let head = ix.func(callee).ok()?.head(16);
       let mut size = None;
       let mut handed_on = false;
-      flow::walk(isa, &head, |_, step, regs| {
-         match step.op {
-            Op::Imm { reg, value } if Some(reg) == isa.arg(2) && size.is_none() => {
-               size = usize::try_from(value).ok();
-            },
-            Op::Call(_) if size.is_some() => {
-               handed_on |= matches!(regs[usize::from(ptr)], Val::Stack(_));
-            },
-            _ => {},
-         }
+      flow::walk(isa, &head, |_, step, regs| match step.op {
+         Op::Imm { reg, value } if Some(reg) == isa.arg(2) && size.is_none() => {
+            size = usize::try_from(value).ok();
+         },
+         Op::Call(_) if size.is_some() => {
+            handed_on |= matches!(regs[usize::from(ptr)], Val::Stack(_));
+         },
+         _ => {},
       });
       size.filter(|size| handed_on && (interactivity..interactivity + 0x400).contains(size))
    };
@@ -254,11 +240,7 @@ fn x86_reads_reg(image: &Image<'_>, step: &Step, reg: Reg) -> Option<bool> {
 
 fn x86_bytes_read_reg(code: &[u8], ip: u64, reg: Reg) -> bool {
    use iced_x86::{
-      Decoder,
-      DecoderOptions,
-      InstructionInfoFactory,
-      InstructionInfoOptions,
-      OpAccess,
+      Decoder, DecoderOptions, InstructionInfoFactory, InstructionInfoOptions, OpAccess,
    };
 
    let insn = Decoder::with_ip(64, code, ip, DecoderOptions::NONE).decode();
@@ -337,17 +319,8 @@ fn img_new(ix: &Index<'_>, interactivity: usize) -> Found<(usize, Vec<usize>)> {
 mod tests {
    use phoenix_hook::arm64::Insn;
 
-   use super::{
-      reads_before_writing,
-      x86_bytes_read_reg,
-   };
-   use crate::index::{
-      Isa,
-      Native,
-      Op,
-      Step,
-      Value,
-   };
+   use super::{reads_before_writing, x86_bytes_read_reg};
+   use crate::index::{Isa, Native, Op, Step, Value};
 
    const X2: u8 = 2;
    const R9: u8 = 9;
@@ -370,9 +343,9 @@ mod tests {
       let pair = step(
          Op::StorePair {
             values: [X2, 30],
-            base:   31,
+            base: 31,
             offset: -16,
-            size:   8,
+            size: 8,
          },
          0,
       );
@@ -393,10 +366,10 @@ mod tests {
       // `str x2, [sp, #8]`.
       let stored = step(
          Op::Store {
-            value:  Value::Reg(X2),
-            base:   31,
+            value: Value::Reg(X2),
+            base: 31,
             offset: 8,
-            size:   8,
+            size: 8,
          },
          0,
       );
@@ -409,46 +382,49 @@ mod tests {
       let uses = [
          // `ldp x0, x1, [x2]`.
          Op::LoadPair {
-            regs:   [0, 1],
-            base:   X2,
+            regs: [0, 1],
+            base: X2,
             offset: 0,
-            size:   8,
+            size: 8,
          },
          // `ldr x0, [x2, x1, lsl #3]` and `ldr x0, [x1, x2, lsl #3]`.
          Op::LoadIndexed {
-            reg:    0,
-            base:   X2,
-            index:  1,
-            scale:  8,
+            reg: 0,
+            base: X2,
+            index: 1,
+            scale: 8,
             offset: 0,
-            size:   8,
+            size: 8,
          },
          Op::LoadIndexed {
-            reg:    0,
-            base:   1,
-            index:  X2,
-            scale:  8,
+            reg: 0,
+            base: 1,
+            index: X2,
+            scale: 8,
             offset: 0,
-            size:   8,
+            size: 8,
          },
          // `cmp x2, #0`.
          Op::Cmp { reg: X2, value: 0 },
          // `cmp [x2 + 8], 0`.
          Op::CmpMem {
-            base:   X2,
+            base: X2,
             offset: 8,
-            size:   8,
-            value:  0,
+            size: 8,
+            value: 0,
          },
          // `test [x2], 1`.
          Op::TestMem {
-            base:   X2,
+            base: X2,
             offset: 0,
-            size:   1,
-            value:  1,
+            size: 1,
+            value: 1,
          },
          // `ldar x0, [x2]`.
-         Op::Atomic { base: X2, offset: 0 },
+         Op::Atomic {
+            base: X2,
+            offset: 0,
+         },
       ];
       for op in uses {
          assert!(
@@ -459,17 +435,17 @@ mod tests {
       // `cbz x2, target` and `tbz x2, #0, target`.
       let mut cbz = step(Op::Branch(0x2000), 0);
       cbz.native = Native::Arm64(Insn::Cbz {
-         rt:      X2,
+         rt: X2,
          nonzero: false,
-         target:  0x2000,
+         target: 0x2000,
       });
       assert!(reads_before_writing(Isa::Aarch64, None, &[cbz, call()], X2));
       let mut tbz = step(Op::Branch(0x2000), 0);
       tbz.native = Native::Arm64(Insn::Tbz {
-         rt:      X2,
-         bit:     0,
+         rt: X2,
+         bit: 0,
          nonzero: false,
-         target:  0x2000,
+         target: 0x2000,
       });
       assert!(reads_before_writing(Isa::Aarch64, None, &[tbz, call()], X2));
       // `add x2, x2, #8` decodes to no op of its own, and may read what it writes.
@@ -487,7 +463,7 @@ mod tests {
       let win_steps = [
          step(
             Op::Imm {
-               reg:   0,
+               reg: 0,
                value: 0x1698,
             },
             1 << 0,
@@ -500,7 +476,7 @@ mod tests {
       let arm_steps = [
          step(
             Op::Imm {
-               reg:   15,
+               reg: 15,
                value: 0x100,
             },
             1 << 15,
@@ -540,10 +516,10 @@ mod tests {
       // `ldr x2, [x0]` and `adrp x2, ...` replace it without reading it.
       let loaded = step(
          Op::Load {
-            reg:    X2,
-            base:   0,
+            reg: X2,
+            base: 0,
             offset: 0,
-            size:   8,
+            size: 8,
          },
          1 << X2,
       );
@@ -553,7 +529,13 @@ mod tests {
          &[loaded, step(Op::Call(0x1000), 0)],
          X2
       ));
-      let addressed = step(Op::Addr { reg: X2, target: 0x2000 }, 1 << X2);
+      let addressed = step(
+         Op::Addr {
+            reg: X2,
+            target: 0x2000,
+         },
+         1 << X2,
+      );
       assert!(!reads_before_writing(Isa::Aarch64, None, &[addressed], X2));
    }
 }

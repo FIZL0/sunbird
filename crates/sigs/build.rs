@@ -4,13 +4,11 @@
 
 use std::{
    fs,
-   path::{
-      Path,
-      PathBuf,
-   },
+   path::{Path, PathBuf},
 };
 
-#[path = "../platform.rs"] mod platform;
+#[path = "../platform.rs"]
+mod platform;
 
 fn main() {
    platform::aliases();

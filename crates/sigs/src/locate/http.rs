@@ -7,40 +7,18 @@
 use std::collections::HashMap;
 
 use phoenix_hook::{
-   arm64::{
-      Insn,
-      thunk_target,
-   },
-   image::{
-      Format,
-      Image,
-   },
+   arm64::{Insn, thunk_target},
+   image::{Format, Image},
 };
 
 use crate::{
    Found,
    index::{
-      Func,
-      Index,
-      Isa,
-      Native,
-      Op,
-      Reg,
-      Step,
-      Value,
-      flow::{
-         self,
-         Val,
-      },
+      Func, Index, Isa, Native, Op, Reg, Step, Value,
+      flow::{self, Val},
       op,
    },
-   locate::{
-      arg_offset,
-      copies,
-      one_decoded,
-      regs_of,
-      seeded_steps,
-   },
+   locate::{arg_offset, copies, one_decoded, regs_of, seeded_steps},
    one,
 };
 
@@ -68,7 +46,7 @@ pub const STREAMED_BODY: usize = 0x178;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct RequestLayout {
    /// The body enum's tag, followed by its `Bytes`.
-   pub body:      usize,
+   pub body: usize,
    /// The tag of an empty body, the first case `send` dispatches the tag to:
    /// 0 on 2.0.1, 2 once 2.0.100825 gave the enum a niche below it.
    pub empty_tag: u64,
@@ -77,12 +55,12 @@ pub struct RequestLayout {
    /// second copies the `Bytes` at `body + 8`.
    pub bytes_tag: u64,
    /// The URL `String`.
-   pub url:       usize,
+   pub url: usize,
    /// The `http::Method`.
-   pub method:    usize,
+   pub method: usize,
    /// The request's size: the end of the furthest field `send` reads,
    /// rounded up to its 8-byte alignment.
-   pub size:      usize,
+   pub size: usize,
 }
 
 /// How `poll` hands back a response.
@@ -101,15 +79,15 @@ pub enum ResponseLayout {
 pub struct HttpTransport {
    /// Every `dyn Transport` vtable slot holding `send`, one per codegen unit
    /// that built one.
-   pub send_slots:   Vec<usize>,
-   pub send_fn:      usize,
-   pub request:      RequestLayout,
+   pub send_slots: Vec<usize>,
+   pub send_fn: usize,
+   pub request: RequestLayout,
    /// Every `SendFuture` vtable slot holding `poll`.
-   pub poll_slots:   Vec<usize>,
-   pub poll_fn:      usize,
-   pub response:     Found<ResponseLayout>,
+   pub poll_slots: Vec<usize>,
+   pub poll_fn: usize,
+   pub response: Found<ResponseLayout>,
    /// The host's `__rust_alloc(size, align)`, located on x86 only.
-   pub host_alloc:   Option<usize>,
+   pub host_alloc: Option<usize>,
    /// The host's `__rust_dealloc(ptr, size, align)`, located on x86 only.
    pub host_dealloc: Option<usize>,
 }
@@ -177,11 +155,11 @@ fn send_candidate<'ix>(ix: &'ix Index<'ix>, send: Func<'ix>) -> Found<SendCandid
 
 /// What [`send_candidate`] read from one function that loads the anchor.
 struct SendCandidate<'ix> {
-   send:       Func<'ix>,
-   request:    RequestLayout,
+   send: Func<'ix>,
+   request: RequestLayout,
    send_slots: Vec<usize>,
    /// The `SendFuture` vtable, its `poll`, and the callee that boxes it.
-   poll:       (usize, usize, Option<usize>),
+   poll: (usize, usize, Option<usize>),
 }
 
 /// Every vtable slot holding `method` as its first method, at `vtable + 24`
@@ -268,7 +246,10 @@ enum Held {
    Imm(u64),
    /// The value of the request field at `at` less `bias`, as a niche-encoded
    /// tag is turned into its jump table's index.
-   Tag { at: usize, bias: u64 },
+   Tag {
+      at: usize,
+      bias: u64,
+   },
 }
 
 /// An x86 step that keeps a tag's value in a register: `sub reg, imm`, or a
@@ -280,10 +261,7 @@ enum TagMove {
 }
 
 fn tag_move(image: &Image<'_>, step: &Step) -> Option<TagMove> {
-   use iced_x86::{
-      Mnemonic as M,
-      OpKind,
-   };
+   use iced_x86::{Mnemonic as M, OpKind};
    let Native::X86(mnemonic) = step.native else {
       return None;
    };
@@ -324,12 +302,10 @@ fn tag_move(image: &Image<'_>, step: &Step) -> Option<TagMove> {
          | M::Cmovle
          | M::Cmovne,
          OpKind::Register,
-      ) => {
-         Some(TagMove::Select {
-            dst,
-            src: gpr(insn.op1_register())?,
-         })
-      },
+      ) => Some(TagMove::Select {
+         dst,
+         src: gpr(insn.op1_register())?,
+      }),
       _ => None,
    }
 }
@@ -358,12 +334,12 @@ impl Held {
 
 /// Registers, vector registers and frame slots as `send` reads its request.
 struct RequestWalk {
-   regs:  [Option<Held>; 32],
+   regs: [Option<Held>; 32],
    vregs: [Option<usize>; 32],
    /// Frame slots a request field's value or pointer was stored to.
    frame: HashMap<isize, Held>,
    /// The end of the furthest request byte read or written.
-   end:   usize,
+   end: usize,
 }
 
 impl RequestWalk {
@@ -376,11 +352,9 @@ impl RequestWalk {
    fn stands_for(&self, reg: Reg) -> Option<usize> {
       match self.reg(reg)? {
          Held::Field(at) => Some(at),
-         Held::Frame(slot) => {
-            match self.frame.get(&slot)? {
-               &Held::Value(at) => Some(at),
-               _ => None,
-            }
+         Held::Frame(slot) => match self.frame.get(&slot)? {
+            &Held::Value(at) => Some(at),
+            _ => None,
          },
          _ => None,
       }
@@ -389,18 +363,20 @@ impl RequestWalk {
    /// The register a [`TagMove`] leaves holding a tag, and what it holds then.
    fn tagged(&self, moved: TagMove) -> Option<(Reg, Held)> {
       match moved {
-         TagMove::Sub { reg, by } => {
-            match self.reg(reg)? {
-               Held::Value(at) => Some((reg, Held::Tag { at, bias: by })),
-               Held::Tag { at, bias } => Some((reg, Held::Tag { at, bias: bias + by })),
-               _ => None,
-            }
+         TagMove::Sub { reg, by } => match self.reg(reg)? {
+            Held::Value(at) => Some((reg, Held::Tag { at, bias: by })),
+            Held::Tag { at, bias } => Some((
+               reg,
+               Held::Tag {
+                  at,
+                  bias: bias + by,
+               },
+            )),
+            _ => None,
          },
-         TagMove::Select { dst, src } => {
-            match self.reg(src)? {
-               held @ (Held::Value(_) | Held::Tag { .. }) => Some((dst, held)),
-               _ => None,
-            }
+         TagMove::Select { dst, src } => match self.reg(src)? {
+            held @ (Held::Value(_) | Held::Tag { .. }) => Some((dst, held)),
+            _ => None,
          },
       }
    }
@@ -537,11 +513,11 @@ impl RequestWalk {
 /// its `stp` of two.
 #[derive(Clone, Copy)]
 struct VectorMove {
-   load:   bool,
-   vreg:   usize,
-   base:   Reg,
+   load: bool,
+   vreg: usize,
+   base: Reg,
    offset: isize,
-   len:    usize,
+   len: usize,
 }
 
 /// The vector register `step` moves through memory, or one it overwrites
@@ -554,11 +530,7 @@ struct VectorMove {
 fn vector_move(image: &Image<'_>, step: &Step) -> Option<VectorMove> {
    match step.native {
       Native::X86(mnemonic) if matches!(step.op, Op::Other) => {
-         use iced_x86::{
-            Mnemonic,
-            OpKind,
-            Register,
-         };
+         use iced_x86::{Mnemonic, OpKind, Register};
          let insn = x86_insn(image, step)?;
          let xmm = |op: u32| {
             let reg = insn.op_register(op);
@@ -572,33 +544,27 @@ fn vector_move(image: &Image<'_>, step: &Step) -> Option<VectorMove> {
          let plain = insn.memory_index() == Register::None && insn.memory_base().is_gpr64();
          let offset = insn.memory_displacement64().cast_signed() as isize;
          match (insn.op0_kind(), insn.op1_kind()) {
-            (OpKind::Register, OpKind::Memory) if moves && plain => {
-               Some(VectorMove {
-                  load: true,
-                  vreg: xmm(0)?,
-                  base: base?,
-                  offset,
-                  len: 16,
-               })
-            },
-            (OpKind::Memory, OpKind::Register) if moves && plain => {
-               Some(VectorMove {
-                  load: false,
-                  vreg: xmm(1)?,
-                  base: base?,
-                  offset,
-                  len: 16,
-               })
-            },
-            (OpKind::Register, _) => {
-               Some(VectorMove {
-                  load:   true,
-                  vreg:   xmm(0)?,
-                  base:   0,
-                  offset: 0,
-                  len:    0,
-               })
-            },
+            (OpKind::Register, OpKind::Memory) if moves && plain => Some(VectorMove {
+               load: true,
+               vreg: xmm(0)?,
+               base: base?,
+               offset,
+               len: 16,
+            }),
+            (OpKind::Memory, OpKind::Register) if moves && plain => Some(VectorMove {
+               load: false,
+               vreg: xmm(1)?,
+               base: base?,
+               offset,
+               len: 16,
+            }),
+            (OpKind::Register, _) => Some(VectorMove {
+               load: true,
+               vreg: xmm(0)?,
+               base: 0,
+               offset: 0,
+               len: 0,
+            }),
             _ => None,
          }
       },
@@ -670,10 +636,10 @@ fn request_layout(ix: &Index<'_>, steps: &[Step]) -> Found<RequestLayout> {
       return Err("no argument registers".to_owned());
    };
    let mut walk = RequestWalk {
-      regs:  [None; 32],
+      regs: [None; 32],
       vregs: [None; 32],
       frame: HashMap::new(),
-      end:   0,
+      end: 0,
    };
    walk.set(req, Some(Held::Field(0)));
    walk.set(isa.sp(), Some(Held::Frame(0)));
@@ -698,12 +664,10 @@ fn request_layout(ix: &Index<'_>, steps: &[Step]) -> Found<RequestLayout> {
          continue;
       }
       if let Some(index) = table_index(ix.image, step) {
-         dispatches.extend(index.into_iter().find_map(|reg| {
-            match walk.reg(reg)? {
-               Held::Value(at) => Some((at, 0)),
-               Held::Tag { at, bias } => Some((at, bias)),
-               _ => None,
-            }
+         dispatches.extend(index.into_iter().find_map(|reg| match walk.reg(reg)? {
+            Held::Value(at) => Some((at, 0)),
+            Held::Tag { at, bias } => Some((at, bias)),
+            _ => None,
          }));
       }
       if let Some(moved) = vector_move(ix.image, step) {
@@ -845,12 +809,10 @@ fn response_layout(ix: &Index<'_>, steps: Vec<Step>) -> Found<ResponseLayout> {
       [status] if body && size <= STREAMED_RESULT_SIZE && status.is_multiple_of(2) => {
          Ok(ResponseLayout::Streamed { status })
       },
-      _ => {
-         Err(format!(
-            "poll writes {size:#x} bytes of its result (stream body {body}, statuses \
+      _ => Err(format!(
+         "poll writes {size:#x} bytes of its result (stream body {body}, statuses \
              {statuses:#x?})"
-         ))
-      },
+      )),
    }
 }
 
@@ -882,11 +844,9 @@ fn stream_vtable(image: &Image<'_>, vtable: usize) -> bool {
 pub fn host_allocator(ix: &Index<'_>, alloc_or_oom: usize) -> Found<(usize, usize)> {
    let image = ix.image;
    let first_call = |func: &Func<'_>| {
-      func.flat_steps().iter().find_map(|step| {
-         match step.op {
-            Op::Call(target) if image.is_function(target) => Some(target),
-            _ => None,
-         }
+      func.flat_steps().iter().find_map(|step| match step.op {
+         Op::Call(target) if image.is_function(target) => Some(target),
+         _ => None,
       })
    };
    let alloc = first_call(&ix.func(alloc_or_oom)?).ok_or("alloc_or_oom calls no allocator")?;
@@ -919,11 +879,9 @@ pub fn host_allocator(ix: &Index<'_>, alloc_or_oom: usize) -> Found<(usize, usiz
    }
    // Windows arm64 leaves the gate, a leaf, out of `.pdata`.
    let first_leaf_call = |func: &Func<'_>| {
-      func.flat_steps().iter().find_map(|step| {
-         match step.op {
-            Op::Call(target) if ix.func(target).is_ok() => Some(target),
-            _ => None,
-         }
+      func.flat_steps().iter().find_map(|step| match step.op {
+         Op::Call(target) if ix.func(target).is_ok() => Some(target),
+         _ => None,
       })
    };
    let state = ix
@@ -932,15 +890,17 @@ pub fn host_allocator(ix: &Index<'_>, alloc_or_oom: usize) -> Found<(usize, usiz
       .as_ref()
       .and_then(first_leaf_call)
       .and_then(|gate| {
-         ix.func(gate).ok()?.steps().iter().find_map(|step| {
-            match step.op {
+         ix.func(gate)
+            .ok()?
+            .steps()
+            .iter()
+            .find_map(|step| match step.op {
                Op::Global {
                   target,
                   store: false,
                } => Some(target),
                _ => None,
-            }
-         })
+            })
       })
       .ok_or_else(|| format!("__rust_alloc {alloc:#x} reads no allocator state"))?;
    let found = ix
@@ -951,11 +911,9 @@ pub fn host_allocator(ix: &Index<'_>, alloc_or_oom: usize) -> Found<(usize, usiz
       .collect::<Vec<_>>();
    match found[..] {
       [dealloc] => Ok((alloc, dealloc)),
-      _ => {
-         Err(format!(
-            "__rust_alloc {alloc:#x} state {state:#x} has deallocs {found:#x?}"
-         ))
-      },
+      _ => Err(format!(
+         "__rust_alloc {alloc:#x} state {state:#x} has deallocs {found:#x?}"
+      )),
    }
 }
 
@@ -1120,11 +1078,9 @@ fn x86_dealloc(ix: &Index<'_>, send: &Func<'_>) -> Option<usize> {
       .into_iter()
       .filter_map(|callee| small(ix, callee, 0x400))
       .flat_map(|helper| helper.steps())
-      .filter_map(|step| {
-         match step.op {
-            Op::Call(leaf) if ix.image.is_code(leaf) => Some(leaf),
-            _ => None,
-         }
+      .filter_map(|step| match step.op {
+         Op::Call(leaf) if ix.image.is_code(leaf) => Some(leaf),
+         _ => None,
       })
       .find_map(|leaf| {
          let steps = op::decode(ix.image, ix.isa, leaf, leaf + 0x30);
@@ -1137,16 +1093,14 @@ fn x86_dealloc(ix: &Index<'_>, send: &Func<'_>) -> Option<usize> {
             steps[at + 1..]
                .iter()
                .take_while(|step| step.at < after + 8)
-               .find_map(|step| {
-                  match step.op {
-                     Op::Jump(dealloc)
-                        if ix.image.is_function(dealloc)
-                           && counts_down(ix, dealloc, dealloc + 0x40) =>
-                     {
-                        Some(dealloc)
-                     },
-                     _ => None,
-                  }
+               .find_map(|step| match step.op {
+                  Op::Jump(dealloc)
+                     if ix.image.is_function(dealloc)
+                        && counts_down(ix, dealloc, dealloc + 0x40) =>
+                  {
+                     Some(dealloc)
+                  },
+                  _ => None,
                })
          })
       })
@@ -1189,11 +1143,9 @@ fn allocator_static(ix: &Index<'_>, shim: usize) -> Option<usize> {
    let arg0 = ix.isa.arg(0)?;
    op::decode(ix.image, ix.isa, shim, shim + 0x40)
       .iter()
-      .find_map(|step| {
-         match step.op {
-            Op::Addr { reg, target } if reg == arg0 => Some(target),
-            _ => None,
-         }
+      .find_map(|step| match step.op {
+         Op::Addr { reg, target } if reg == arg0 => Some(target),
+         _ => None,
       })
 }
 
@@ -1201,22 +1153,10 @@ fn allocator_static(ix: &Index<'_>, shim: usize) -> Option<usize> {
 mod tests {
    use std::borrow::Cow;
 
-   use phoenix_hook::image::{
-      DataHits,
-      Format,
-      Image,
-      Segment,
-   };
+   use phoenix_hook::image::{DataHits, Format, Image, Segment};
 
-   use super::{
-      RequestLayout,
-      request_layout,
-   };
-   use crate::index::{
-      Index,
-      Isa,
-      op,
-   };
+   use super::{RequestLayout, request_layout};
+   use crate::index::{Index, Isa, op};
 
    const BASE: usize = 0x1000;
 
@@ -1264,21 +1204,21 @@ mod tests {
       let code = [PROLOGUE, dispatch].concat();
       let end = BASE + code.len();
       let image = Image {
-         path:            String::new(),
-         format:          Format::Elf,
-         build_id:        None,
-         segments:        vec![Segment {
-            addr:       BASE,
-            bytes:      Cow::Owned(code),
+         path: String::new(),
+         format: Format::Elf,
+         build_id: None,
+         segments: vec![Segment {
+            addr: BASE,
+            bytes: Cow::Owned(code),
             executable: true,
-            writable:   false,
+            writable: false,
          }],
-         eh_frame_hdr:    None,
-         arm_exidx:       None,
-         pdata:           None,
-         pointer_width:   8,
+         eh_frame_hdr: None,
+         arm_exidx: None,
+         pdata: None,
+         pointer_width: 8,
          function_starts: None,
-         data_hits:       DataHits::default(),
+         data_hits: DataHits::default(),
       };
       let isa = Isa::X86_64 { win64: false };
       let ix = Index::new(&image, isa);

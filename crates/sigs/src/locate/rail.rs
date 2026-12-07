@@ -4,16 +4,7 @@ use phoenix_hook::arm64::Insn;
 
 use crate::{
    Found,
-   index::{
-      Index,
-      Isa,
-      Native,
-      Op,
-      Reg,
-      Step,
-      Value,
-      flow,
-   },
+   index::{Index, Isa, Native, Op, Reg, Step, Value, flow},
    locate::x86_frame,
    one,
 };
@@ -41,12 +32,12 @@ const fn ctrl_tail(isa: Isa) -> isize {
 #[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub struct List {
    /// `fn(out: &mut Div, &Rail, window, cx) -> out`, the server list's render.
-   pub render:    usize,
+   pub render: usize,
    /// Where `Rail` keeps its `ListState`, a pointer to the box of an
    /// `Rc<RefCell<_>>`.
-   pub field:     isize,
+   pub field: isize,
    /// Where that box keeps the `RefCell`'s borrow count.
-   pub borrow:    isize,
+   pub borrow: isize,
    /// `ListState::remeasure(&self)`, which lays every entry out anew.
    pub remeasure: usize,
 }
@@ -101,22 +92,20 @@ pub fn list(ix: &Index<'_>) -> Found<List> {
       ix.isa,
       &ix.func(render)?.flat_steps(),
       this,
-      |step, holds| {
-         match step.op {
-            Op::Offset { reg, base, offset } if reg == first && holds(base) => {
-               field_arg = Some(offset);
-            },
-            Op::Call(called) => {
-               let target = through_thunk(ix, called);
-               if let Some(field) = field_arg.take()
-                  && let Some((borrow, ..)) = borrows(ix, target)
-               {
-                  methods.push((field, borrow, target));
-               }
-            },
-            _ if flow::calls(step) || step.writes & 1 << first != 0 => field_arg = None,
-            _ => {},
-         }
+      |step, holds| match step.op {
+         Op::Offset { reg, base, offset } if reg == first && holds(base) => {
+            field_arg = Some(offset);
+         },
+         Op::Call(called) => {
+            let target = through_thunk(ix, called);
+            if let Some(field) = field_arg.take()
+               && let Some((borrow, ..)) = borrows(ix, target)
+            {
+               methods.push((field, borrow, target));
+            }
+         },
+         _ if flow::calls(step) || step.writes & 1 << first != 0 => field_arg = None,
+         _ => {},
       },
    );
    let mut fields = methods.iter().map(|m| (m.0, m.1)).collect::<Vec<_>>();
@@ -225,12 +214,7 @@ fn compared_to_max(ix: &Index<'_>, steps: &[Step], count_at: usize, count: Reg) 
 
 /// Whether `step` is a `cmp` of registers `a` and `b`, either way round.
 fn compares(ix: &Index<'_>, step: &Step, a: Reg, b: Reg) -> bool {
-   use iced_x86::{
-      Decoder,
-      DecoderOptions,
-      Mnemonic,
-      Register,
-   };
+   use iced_x86::{Decoder, DecoderOptions, Mnemonic, Register};
    let operands = match step.native {
       Native::Arm64(Insn::CmpReg { rn, rm, wide: true }) => (Some(rn), Some(rm)),
       Native::X86(Mnemonic::Cmp) => {
@@ -331,11 +315,9 @@ fn through_thunk(ix: &Index<'_>, target: usize) -> usize {
    let head = func.head(4);
    let jump = match x86_frame(ix, &head) {
       0 => head.first(),
-      frame => {
-         head
-            .get(frame + 1)
-            .filter(|_| ix.image.read(head[frame].at, 1) == Some(&[0x5D][..]))
-      },
+      frame => head
+         .get(frame + 1)
+         .filter(|_| ix.image.read(head[frame].at, 1) == Some(&[0x5D][..])),
    };
    match jump.map(|step| step.op) {
       Some(Op::Jump(tail)) if !(func.start..func.end).contains(&tail) => tail,

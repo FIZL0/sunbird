@@ -7,14 +7,7 @@
 
 use phoenix_hook::image::Image;
 
-use crate::index::op::{
-   Native,
-   Op,
-   PAIR_REACH,
-   Reg,
-   Step,
-   Value,
-};
+use crate::index::op::{Native, Op, PAIR_REACH, Reg, Step, Value};
 
 /// `sp`, `r13`.
 const SP: Reg = 13;
@@ -42,7 +35,7 @@ const fn expand(imm12: u32) -> u32 {
 /// The constant each register last got, and the step that set it.
 struct Constants {
    values: [(usize, u32); 16],
-   step:   usize,
+   step: usize,
 }
 
 impl Constants {
@@ -72,7 +65,7 @@ pub fn decode(image: &Image<'_>, code: &[u8], start: usize, steps: &mut Vec<Step
       .collect::<Vec<u16>>();
    let mut constants = Constants {
       values: [(usize::MAX, 0); 16],
-      step:   0,
+      step: 0,
    };
    steps.reserve(halves.len());
    let mut index = 0;
@@ -171,21 +164,17 @@ fn narrow_op(
 ) -> Op {
    let low3 = |shift: u32| ((hw >> shift) & 7) as Reg;
    let imm5 = (hw >> 6) & 0x1F;
-   let load = |scale: u32, size: u8| {
-      Op::Load {
-         reg: low3(0),
-         base: low3(3),
-         offset: (imm5 * scale) as isize,
-         size,
-      }
+   let load = |scale: u32, size: u8| Op::Load {
+      reg: low3(0),
+      base: low3(3),
+      offset: (imm5 * scale) as isize,
+      size,
    };
-   let store = |scale: u32, size: u8| {
-      Op::Store {
-         value: Value::Reg(low3(0)),
-         base: low3(3),
-         offset: (imm5 * scale) as isize,
-         size,
-      }
+   let store = |scale: u32, size: u8| Op::Store {
+      value: Value::Reg(low3(0)),
+      base: low3(3),
+      offset: (imm5 * scale) as isize,
+      size,
    };
    let pushed = (hw & 0xFF).count_ones() + ((hw >> 8) & 1);
    match hw {
@@ -202,8 +191,8 @@ fn narrow_op(
       _ if hw & 0xFF00 == 0xB000 => {
          let imm = ((hw & 0x7F) * 4) as isize;
          Op::Offset {
-            reg:    SP,
-            base:   SP,
+            reg: SP,
+            base: SP,
             offset: if hw & 0x80 == 0 { imm } else { -imm },
          }
       },
@@ -221,40 +210,34 @@ fn narrow_op(
          let (reg, value) = ((hw >> 8) & 7, hw & 0xFF);
          constants.set(reg, value);
          Op::Imm {
-            reg:   reg as Reg,
+            reg: reg as Reg,
             value: u64::from(value),
          }
       },
-      _ if hw & 0xF800 == 0x2800 => {
-         Op::Cmp {
-            reg:   low3(8),
-            value: u64::from(hw & 0xFF),
-         }
+      _ if hw & 0xF800 == 0x2800 => Op::Cmp {
+         reg: low3(8),
+         value: u64::from(hw & 0xFF),
       },
       _ if hw & 0xFF78 == 0x4478 => {
          let reg = ((hw >> 4) & 8) | (hw & 7);
-         constants.get(reg).map_or(Op::Other, |offset| {
-            Op::Addr {
-               reg:    reg as Reg,
-               target: offset.wrapping_add(pc) as usize,
-            }
+         constants.get(reg).map_or(Op::Other, |offset| Op::Addr {
+            reg: reg as Reg,
+            target: offset.wrapping_add(pc) as usize,
          })
       },
       _ if hw & 0xFF00 == 0x4400 => {
          let reg = ((hw >> 4) & 8) | (hw & 7);
-         constants.get((hw >> 3) & 0xF).map_or(Op::Other, |offset| {
-            Op::Offset {
-               reg:    reg as Reg,
-               base:   reg as Reg,
+         constants
+            .get((hw >> 3) & 0xF)
+            .map_or(Op::Other, |offset| Op::Offset {
+               reg: reg as Reg,
+               base: reg as Reg,
                offset: offset as isize,
-            }
-         })
+            })
       },
-      _ if hw & 0xFF00 == 0x4600 => {
-         Op::Move {
-            dst: (((hw >> 4) & 8) | (hw & 7)) as Reg,
-            src: ((hw >> 3) & 0xF) as Reg,
-         }
+      _ if hw & 0xFF00 == 0x4600 => Op::Move {
+         dst: (((hw >> 4) & 8) | (hw & 7)) as Reg,
+         src: ((hw >> 3) & 0xF) as Reg,
       },
       _ if hw & 0xF800 == 0x4800 => {
          let target = (pc & !3) + (hw & 0xFF) * 4;
@@ -263,23 +246,21 @@ fn narrow_op(
          }
          Op::Global {
             target: target as usize,
-            store:  false,
+            store: false,
          }
       },
       // `ldr`, `ldrh`, `ldrb`, `ldrsb` and `ldrsh` of `[rn, rm]`.
-      _ if hw & 0xF000 == 0x5000 && hw & 0xE00 >= 0x600 => {
-         Op::LoadIndexed {
-            reg:    low3(0),
-            base:   low3(3),
-            index:  low3(6),
-            scale:  1,
-            offset: 0,
-            size:   match hw & 0xE00 {
-               0x800 => 4,
-               0xA00 | 0xE00 => 2,
-               _ => 1,
-            },
-         }
+      _ if hw & 0xF000 == 0x5000 && hw & 0xE00 >= 0x600 => Op::LoadIndexed {
+         reg: low3(0),
+         base: low3(3),
+         index: low3(6),
+         scale: 1,
+         offset: 0,
+         size: match hw & 0xE00 {
+            0x800 => 4,
+            0xA00 | 0xE00 => 2,
+            _ => 1,
+         },
       },
       _ if hw & 0xF800 == 0x6800 => load(4, 4),
       _ if hw & 0xF800 == 0x7800 => load(1, 1),
@@ -287,21 +268,17 @@ fn narrow_op(
       _ if hw & 0xF800 == 0x6000 => store(4, 4),
       _ if hw & 0xF800 == 0x7000 => store(1, 1),
       _ if hw & 0xF800 == 0x8000 => store(2, 2),
-      _ if hw & 0xF800 == 0x9000 => {
-         Op::Store {
-            value:  Value::Reg(((hw >> 8) & 7) as Reg),
-            base:   SP,
-            offset: ((hw & 0xFF) * 4) as isize,
-            size:   4,
-         }
+      _ if hw & 0xF800 == 0x9000 => Op::Store {
+         value: Value::Reg(((hw >> 8) & 7) as Reg),
+         base: SP,
+         offset: ((hw & 0xFF) * 4) as isize,
+         size: 4,
       },
-      _ if hw & 0xF800 == 0x9800 => {
-         Op::Load {
-            reg:    ((hw >> 8) & 7) as Reg,
-            base:   13,
-            offset: ((hw & 0xFF) * 4) as isize,
-            size:   4,
-         }
+      _ if hw & 0xF800 == 0x9800 => Op::Load {
+         reg: ((hw >> 8) & 7) as Reg,
+         base: 13,
+         offset: ((hw & 0xFF) * 4) as isize,
+         size: 4,
       },
       _ => Op::Other,
    }
@@ -368,8 +345,8 @@ fn wide_op(
    let sp_imm = |value: u32, add: bool| {
       let value = value as isize;
       Op::Offset {
-         reg:    SP,
-         base:   SP,
+         reg: SP,
+         base: SP,
          offset: if add { value } else { -value },
       }
    };
@@ -389,7 +366,7 @@ fn wide_op(
       _ if hw1 & 0xFBF0 == 0xF240 && hw2 & 0x8000 == 0 => {
          constants.set(rd, imm16);
          Op::Imm {
-            reg:   rd as Reg,
+            reg: rd as Reg,
             value: u64::from(imm16),
          }
       },
@@ -397,7 +374,7 @@ fn wide_op(
          let value = constants.get(rd).unwrap_or(0) & 0xFFFF | imm16 << 16;
          constants.set(rd, value);
          Op::Imm {
-            reg:   rd as Reg,
+            reg: rd as Reg,
             value: u64::from(value),
          }
       },
@@ -405,7 +382,7 @@ fn wide_op(
          let value = expand(imm12);
          constants.set(rd, value);
          Op::Imm {
-            reg:   rd as Reg,
+            reg: rd as Reg,
             value: u64::from(value),
          }
       },
@@ -413,15 +390,13 @@ fn wide_op(
          let value = !expand(imm12);
          constants.set(rd, value);
          Op::Imm {
-            reg:   rd as Reg,
+            reg: rd as Reg,
             value: u64::from(value),
          }
       },
-      _ if hw1 & 0xFBF0 == 0xF1B0 && hw2 & 0x8F00 == 0x0F00 => {
-         Op::Cmp {
-            reg:   rn as Reg,
-            value: u64::from(expand(imm12)),
-         }
+      _ if hw1 & 0xFBF0 == 0xF1B0 && hw2 & 0x8F00 == 0x0F00 => Op::Cmp {
+         reg: rn as Reg,
+         value: u64::from(expand(imm12)),
       },
       (0xF85D, 0xFB04) => Op::Ret,
       (0xE8BD, _) if hw2 & 0x8000 != 0 => Op::Ret,
@@ -481,14 +456,12 @@ fn wide_op(
          }
          Op::Global {
             target: target as usize,
-            store:  false,
+            store: false,
          }
       },
-      _ if hw1 & 0xFFE0 == 0xE840 => {
-         Op::Atomic {
-            base:   rn as Reg,
-            offset: 0,
-         }
+      _ if hw1 & 0xFFE0 == 0xE840 => Op::Atomic {
+         base: rn as Reg,
+         offset: 0,
       },
       // `ldr`/`str` with an 8-bit offset, indexed or negative, past the
       // unprivileged `P U` = `1 1` forms.

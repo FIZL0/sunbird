@@ -1,42 +1,18 @@
 //! Discord's native modal overlay and GPUI's next-frame scheduler.
 
-use std::collections::{
-   BTreeSet,
-   HashMap,
-   HashSet,
-   VecDeque,
-};
+use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 
-use iced_x86::{
-   Decoder,
-   FlowControl,
-   Mnemonic,
-};
+use iced_x86::{Decoder, FlowControl, Mnemonic};
 use phoenix_hook::arm64::Insn;
 
 use crate::{
    Found,
    index::{
-      Func,
-      Index,
-      Isa,
-      Native,
-      Op,
-      Reg,
-      Step,
-      Value,
-      flow::{
-         self,
-         Val,
-         walk,
-      },
+      Func, Index, Isa, Native, Op, Reg, Step, Value,
+      flow::{self, Val, walk},
    },
    layout,
-   locate::{
-      clear_winner,
-      gpui_layout::DivLayout,
-      stack_arity,
-   },
+   locate::{clear_winner, gpui_layout::DivLayout, stack_arity},
    one,
 };
 
@@ -48,33 +24,33 @@ const BUTTON_TYPE: &[u8] = b"mana_gpui::components::button::Button";
 /// What the native modal overlay builds and hooks.
 #[derive(serde::Serialize, serde::Deserialize)]
 pub struct Modal {
-   pub overlay_render:      usize,
+   pub overlay_render: usize,
    /// How many arguments the overlay render takes, the window and its
    /// context last: five, four from build 2383.
-   pub overlay_args:        usize,
-   pub vec_push_any:        usize,
-   pub modal_new:           usize,
-   pub modal_into_any:      usize,
-   pub modal_child_div:     usize,
+   pub overlay_args: usize,
+   pub vec_push_any: usize,
+   pub modal_new: usize,
+   pub modal_into_any: usize,
+   pub modal_child_div: usize,
    pub modal_footer_button: usize,
-   pub div_id:              usize,
-   pub dismiss:             Dismiss,
-   pub layout:              ModalLayout,
+   pub div_id: usize,
+   pub dismiss: Dismiss,
+   pub layout: ModalLayout,
 }
 
 /// `mana_html::hosted::modal::Modal`.
 #[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize)]
 pub struct ModalLayout {
-   pub size:     usize,
+   pub size: usize,
    /// `Vec<AnyElement>` of body children and of footer buttons.
    pub children: usize,
-   pub footer:   usize,
+   pub footer: usize,
    /// `Option<SharedString>`.
    pub subtitle: usize,
    /// `Option<Rc<dyn Fn(&mut Window, &mut App)>>`.
    pub on_close: usize,
    /// The `ModalSize` byte.
-   pub scale:    usize,
+   pub scale: usize,
 }
 
 /// What the overlay `backdrop` uses to close on a press outside the dialog.
@@ -83,18 +59,18 @@ pub struct Dismiss {
    /// `Interactivity` offset of the mouse-down listener `Vec`.
    pub mouse_down_listeners: usize,
    /// `Vec<Box<dyn ..>>::push(vec, data, vtable)`.
-   pub listener_push:        usize,
+   pub listener_push: usize,
    /// `Hitbox::is_hovered(&Hitbox, &Window) -> bool`.
-   pub hitbox_is_hovered:    usize,
+   pub hitbox_is_hovered: usize,
    /// `App` offset of `propagate_event`.
-   pub propagate_event:      usize,
+   pub propagate_event: usize,
 }
 
 /// Locates [`Modal`].
 pub fn modal(ix: &Index<'_>, div_into_any: usize, div: &DivLayout) -> Found<Modal> {
    let modal_new = modal_new(ix)?;
-   let (modal_into_any, size) =
-      into_any(ix, MODAL_TYPE).or_else(|err| into_any(ix, LEYLINE_MODAL_TYPE).map_err(|other| format!("{err}; {other}")))?;
+   let (modal_into_any, size) = into_any(ix, MODAL_TYPE)
+      .or_else(|err| into_any(ix, LEYLINE_MODAL_TYPE).map_err(|other| format!("{err}; {other}")))?;
    let (button_into_any, _) = into_any(ix, BUTTON_TYPE)?;
    // Crates that build their own copy of a modal's setters call it once or
    // twice, where dialogs call the shared one hundreds of times.
@@ -180,11 +156,14 @@ fn interactivity_dismiss(ix: &Index<'_>, div: &DivLayout) -> Found<Option<Dismis
          && steps[1..]
             .iter()
             .find(|step| {
-               !matches!(step.op, Op::LoadPair {
-                  regs: [29, 30],
-                  base: 31,
-                  ..
-               })
+               !matches!(
+                  step.op,
+                  Op::LoadPair {
+                     regs: [29, 30],
+                     base: 31,
+                     ..
+                  }
+               )
             })
             .is_some_and(|step| step.op == Op::Ret)
    };
@@ -212,11 +191,9 @@ fn interactivity_dismiss(ix: &Index<'_>, div: &DivLayout) -> Found<Option<Dismis
          .skip_while(|step| step.at != site)
          .skip(1)
          .take(AFTER)
-         .find_map(|step| {
-            match step.op {
-               Op::Call(callee) => Some(callee),
-               _ => None,
-            }
+         .find_map(|step| match step.op {
+            Op::Call(callee) => Some(callee),
+            _ => None,
          })
          .and_then(|callee| ix.func(callee).ok())
          .filter(|func| func.steps().len() <= 24)
@@ -297,14 +274,12 @@ fn shifted_args(ix: &Index<'_>, thunk: &Func<'_>) -> Option<usize> {
       .steps()
       .iter()
       .take_while(|step| !matches!(step.op, Op::Call(_) | Op::Jump(_)))
-      .filter_map(|step| {
-         match step.op {
-            Op::Move { dst, src } => {
-               let (to, from) = (index(dst)?, index(src)?);
-               (to == from + 1).then_some(to)
-            },
-            _ => None,
-         }
+      .filter_map(|step| match step.op {
+         Op::Move { dst, src } => {
+            let (to, from) = (index(dst)?, index(src)?);
+            (to == from + 1).then_some(to)
+         },
+         _ => None,
       })
       .collect::<Vec<_>>();
    shifted.sort_unstable();
@@ -372,11 +347,9 @@ fn into_any(ix: &Index<'_>, type_name: &[u8]) -> Found<(usize, usize)> {
       let sizes = func
          .flat_steps()
          .iter()
-         .filter_map(|step| {
-            match step.op {
-               Op::Imm { reg, value } if reg == length => usize::try_from(value).ok(),
-               _ => None,
-            }
+         .filter_map(|step| match step.op {
+            Op::Imm { reg, value } if reg == length => usize::try_from(value).ok(),
+            _ => None,
          })
          .filter(|size| (0x40..0x2000).contains(size))
          .collect::<Vec<_>>();
@@ -431,19 +404,17 @@ fn pushers(ix: &Index<'_>, element_into_any: usize, size: usize) -> Vec<(usize, 
                .rev()
                .take(6)
                .find(|before| before.writes & 1 << vec_arg != 0)
-               .and_then(|before| {
-                  match before.op {
-                     Op::Offset { reg, base, offset }
-                        if reg == vec_arg
-                           && base != ix.isa.sp()
-                           && !matches!(regs[usize::from(base)], Val::Stack(_)) =>
-                     {
-                        usize::try_from(offset)
-                           .ok()
-                           .filter(|vec| (1..0x100).contains(vec))
-                     },
-                     _ => None,
-                  }
+               .and_then(|before| match before.op {
+                  Op::Offset { reg, base, offset }
+                     if reg == vec_arg
+                        && base != ix.isa.sp()
+                        && !matches!(regs[usize::from(base)], Val::Stack(_)) =>
+                  {
+                     usize::try_from(offset)
+                        .ok()
+                        .filter(|vec| (1..0x100).contains(vec))
+                  },
+                  _ => None,
                });
             push = vec.map(|vec| (func.start, target, vec));
          });
@@ -663,11 +634,9 @@ fn backdrop_dismiss(
    let mut frontier = steps
       .iter()
       .filter(|step| (backdrop..backdrop + REACH).contains(&step.at))
-      .filter_map(|step| {
-         match step.op {
-            Op::Call(callee) => Some(callee),
-            _ => None,
-         }
+      .filter_map(|step| match step.op {
+         Op::Call(callee) => Some(callee),
+         _ => None,
       })
       .collect::<Vec<_>>();
    let mut seen = HashSet::new();
@@ -721,35 +690,35 @@ fn on_mouse_down(
             .filter(|&vec| vec > 0 && vec + 0x18 <= interactivity_size);
       }
    });
-   let listener_push = steps[lea + 1..].iter().find_map(|step| {
-      match step.op {
-         Op::Call(target) => Some(target),
-         Op::Jump(target) if !(func.start..func.end).contains(&target) => Some(target),
-         _ => None,
-      }
+   let listener_push = steps[lea + 1..].iter().find_map(|step| match step.op {
+      Op::Call(target) => Some(target),
+      Op::Jump(target) if !(func.start..func.end).contains(&target) => Some(target),
+      _ => None,
    })?;
    if !ix.image.is_code(listener_push) {
       return None;
    }
 
    let wrapper = ix.func(ix.image.read_usize(vtable + 0x28)?).ok()?;
-   let wrapper = if outlined { wrapper.flat_steps() } else { wrapper.steps() };
-   let tests_phase = |step: &Step| {
-      match step.native {
-         Native::X86(Mnemonic::Test) => {
-            ix.image
-               .read(step.at, usize::from(step.len))
-               .is_some_and(|code| {
-                  let insn = Decoder::with_ip(64, code, step.at as u64, 0).decode();
-                  let tested = insn.op0_register().full_register();
-                  insn.op1_register().full_register() == tested
-                     && tested.is_gpr64()
-                     && usize::from(phase) == tested.number()
-               })
-         },
-         Native::Arm64(Insn::Cbz { rt, .. }) => rt == phase,
-         _ => false,
-      }
+   let wrapper = if outlined {
+      wrapper.flat_steps()
+   } else {
+      wrapper.steps()
+   };
+   let tests_phase = |step: &Step| match step.native {
+      Native::X86(Mnemonic::Test) => {
+         ix.image
+            .read(step.at, usize::from(step.len))
+            .is_some_and(|code| {
+               let insn = Decoder::with_ip(64, code, step.at as u64, 0).decode();
+               let tested = insn.op0_register().full_register();
+               insn.op1_register().full_register() == tested
+                  && tested.is_gpr64()
+                  && usize::from(phase) == tested.number()
+            })
+      },
+      Native::Arm64(Insn::Cbz { rt, .. }) => rt == phase,
+      _ => false,
    };
    if !wrapper.iter().take(6).any(tests_phase) {
       return None;
@@ -763,11 +732,9 @@ fn on_mouse_down(
          .enumerate()
          .skip(hovered)
          .take(3)
-         .find_map(|(at, step)| {
-            match step.op {
-               Op::Call(target) => Some((at, target)),
-               _ => None,
-            }
+         .find_map(|(at, step)| match step.op {
+            Op::Call(target) => Some((at, target)),
+            _ => None,
          })?;
    let reads_button = wrapper[..at]
       .iter()
@@ -779,20 +746,18 @@ fn on_mouse_down(
    let branch = after
       .iter()
       .position(|step| matches!(step.op, Op::Branch(_)))?;
-   let propagate_event = after[branch + 1..].iter().find_map(|step| {
-      match step.op {
-         Op::Store {
-            value,
-            offset,
-            size: 1,
-            ..
-         } if value == Value::Imm(0) || Some(value) == isa.zero().map(Value::Reg) => {
-            usize::try_from(offset)
-               .ok()
-               .filter(|&offset| offset < 0x10000)
-         },
-         _ => None,
-      }
+   let propagate_event = after[branch + 1..].iter().find_map(|step| match step.op {
+      Op::Store {
+         value,
+         offset,
+         size: 1,
+         ..
+      } if value == Value::Imm(0) || Some(value) == isa.zero().map(Value::Reg) => {
+         usize::try_from(offset)
+            .ok()
+            .filter(|&offset| offset < 0x10000)
+      },
+      _ => None,
    })?;
    Some(Dismiss {
       mouse_down_listeners: listeners?,
@@ -819,11 +784,9 @@ pub fn animation_frame(ix: &Index<'_>) -> Found<usize> {
             .into_iter()
             .skip_while(move |step| step.at != site)
             .skip(1);
-         after.take(ROOT_STEPS).filter_map(|step| {
-            match step.op {
-               Op::Call(callee) => Some(callee),
-               _ => None,
-            }
+         after.take(ROOT_STEPS).filter_map(|step| match step.op {
+            Op::Call(callee) => Some(callee),
+            _ => None,
          })
       })
       .filter(|&callee| ix.func(callee).is_ok())
@@ -920,19 +883,17 @@ fn notifies(ix: &Index<'_>, start: usize) -> bool {
          && regs[usize::from(size_arg)] == Val::Imm(12)
          && regs[usize::from(align_arg)] == Val::Imm(4);
    });
-   let indirect = |step: &Step| {
-      match step.native {
-         Native::X86(Mnemonic::Call) => {
-            ix.image
-               .read(step.at, usize::from(step.len))
-               .is_some_and(|code| {
-                  let insn = Decoder::with_ip(64, code, step.at as u64, 0).decode();
-                  insn.flow_control() == FlowControl::IndirectCall
-               })
-         },
-         Native::Arm64(Insn::Blr { .. }) => true,
-         _ => false,
-      }
+   let indirect = |step: &Step| match step.native {
+      Native::X86(Mnemonic::Call) => {
+         ix.image
+            .read(step.at, usize::from(step.len))
+            .is_some_and(|code| {
+               let insn = Decoder::with_ip(64, code, step.at as u64, 0).decode();
+               insn.flow_control() == FlowControl::IndirectCall
+            })
+      },
+      Native::Arm64(Insn::Blr { .. }) => true,
+      _ => false,
    };
    boxes && steps.iter().any(indirect)
 }

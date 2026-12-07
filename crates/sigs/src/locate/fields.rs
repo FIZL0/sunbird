@@ -1,41 +1,19 @@
 //! Mana's `FieldState` and the hosted `TextInput` and `TextArea` built on it,
 //! which plugin modals use for URL entry and code editing.
 
-use std::collections::{
-   HashMap,
-   HashSet,
-};
+use std::collections::{HashMap, HashSet};
 
 use iced_x86::Mnemonic;
-use phoenix_hook::{
-   arm64::Insn,
-   image::Format,
-};
+use phoenix_hook::{arm64::Insn, image::Format};
 
 use crate::{
    Found,
    index::{
-      Func,
-      Index,
-      Isa,
-      Native,
-      Op,
-      Reg,
-      Step,
-      Value,
-      flow::{
-         Val,
-         calls,
-         imm_of,
-         walk,
-      },
+      Func, Index, Isa, Native, Op, Reg, Step, Value,
+      flow::{Val, calls, imm_of, walk},
    },
    layout,
-   locate::{
-      clear_winner,
-      selectable::holders,
-      x86_memory,
-   },
+   locate::{clear_winner, selectable::holders, x86_memory},
    only,
 };
 
@@ -43,36 +21,36 @@ const RICH_TEXT_STATE: &[u8] = b"mana_gpui::components::rich_text::state::RichTe
 
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub struct TextFields {
-   pub cx_new_single:       usize,
-   pub cx_new_multiline:    usize,
-   pub entity_map_get:      usize,
-   pub entity_downgrade:    usize,
-   pub weak_drop:           usize,
-   pub text_get:            usize,
-   pub set_value:           usize,
-   pub update_entity_dyn:   usize,
-   pub arc_drop_slow:       usize,
-   pub text_input_new:      usize,
+   pub cx_new_single: usize,
+   pub cx_new_multiline: usize,
+   pub entity_map_get: usize,
+   pub entity_downgrade: usize,
+   pub weak_drop: usize,
+   pub text_get: usize,
+   pub set_value: usize,
+   pub update_entity_dyn: usize,
+   pub arc_drop_slow: usize,
+   pub text_input_new: usize,
    pub text_input_into_any: usize,
-   pub text_area_new:       usize,
-   pub text_area_into_any:  usize,
-   pub layout:              FieldLayout,
+   pub text_area_new: usize,
+   pub text_area_into_any: usize,
+   pub layout: FieldLayout,
 }
 
 #[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize)]
 pub struct FieldLayout {
-   pub text_input_size:   usize,
+   pub text_input_size: usize,
    pub text_input_entity: usize,
-   pub text_area_size:    usize,
-   pub text_area_entity:  usize,
+   pub text_area_size: usize,
+   pub text_area_entity: usize,
    /// `TextArea`'s `min_rows: Option<u8>`, `max_rows` 2 bytes on.
-   pub text_area_rows:    Option<usize>,
-   pub placeholders:      Placeholders,
-   pub pending_value:     usize,
+   pub text_area_rows: Option<usize>,
+   pub placeholders: Placeholders,
+   pub pending_value: usize,
    /// `App`'s `EntityMap`.
-   pub app_entities:      usize,
+   pub app_entities: usize,
    /// The `Weak` inside a `WeakEntity`, what `weak_drop` takes a pointer to.
-   pub weak_ptr:          usize,
+   pub weak_ptr: usize,
 }
 
 /// Where a field's placeholder `Option<SharedString>` lives.
@@ -81,26 +59,23 @@ pub enum Placeholders {
    /// The two slots in `FieldState`.
    Field([usize; 2]),
    /// The slots in the hosted `TextInput` and `TextArea`, from build 2383.
-   Elements {
-      text_input: usize,
-      text_area:  usize,
-   },
+   Elements { text_input: usize, text_area: usize },
 }
 
 #[derive(Clone, Copy)]
 struct CxNew {
-   func:             usize,
-   entity_clone:     usize,
+   func: usize,
+   entity_clone: usize,
    entity_downgrade: usize,
-   weak_drop:        usize,
-   weak_ptr:         usize,
+   weak_drop: usize,
+   weak_ptr: usize,
 }
 
 #[derive(Clone, Copy)]
 struct SetValue {
-   func:              usize,
-   pending_value:     usize,
-   arc_drop_slow:     usize,
+   func: usize,
+   pending_value: usize,
+   arc_drop_slow: usize,
    update_entity_dyn: usize,
 }
 
@@ -159,16 +134,14 @@ pub fn text_fields(ix: &Index<'_>) -> Found<TextFields> {
       .func(text_area_new)?
       .steps()
       .iter()
-      .filter_map(|step| {
-         match step.op {
-            Op::Store {
-               value,
-               base,
-               offset,
-               size: 1,
-            } if base != ix.isa.sp() && ix.isa.is_zero(value) => usize::try_from(offset).ok(),
-            _ => None,
-         }
+      .filter_map(|step| match step.op {
+         Op::Store {
+            value,
+            base,
+            offset,
+            size: 1,
+         } if base != ix.isa.sp() && ix.isa.is_zero(value) => usize::try_from(offset).ok(),
+         _ => None,
       })
       .collect::<HashSet<usize>>();
    let rows = zeroed
@@ -230,11 +203,9 @@ fn field_state_new(ix: &Index<'_>) -> Found<(usize, usize, usize, [usize; 3])> {
       };
       let setup = &head[..end];
       let moves = |dst: Reg, src: Reg| setup.iter().any(|step| step.op == Op::Move { dst, src });
-      let multiline = setup.iter().rev().find_map(|step| {
-         match step.op {
-            Op::Imm { reg, value } if reg == flag => Some(value),
-            _ => None,
-         }
+      let multiline = setup.iter().rev().find_map(|step| match step.op {
+         Op::Imm { reg, value } if reg == flag => Some(value),
+         _ => None,
       });
       match multiline {
          Some(0) if moves(b, from_b) && moves(a, from_a) => Some((false, target)),
@@ -362,16 +333,14 @@ fn cx_new(ix: &Index<'_>, ctor: usize, inner: usize, name: &str) -> Found<CxNew>
             step.writes & 1 << third == 0
                && !(matches!(step.op, Op::Call(_)) && ix.isa.caller_saved() & 1 << third != 0)
          })
-         .any(|step| {
-            match step.op {
-               Op::Move { src, .. } => src == third,
-               Op::Offset { base, .. } | Op::Load { base, .. } | Op::LoadPair { base, .. } => {
-                  base == third
-               },
-               Op::Store { value, base, .. } => base == third || value == Value::Reg(third),
-               Op::StorePair { values, base, .. } => base == third || values.contains(&third),
-               _ => false,
-            }
+         .any(|step| match step.op {
+            Op::Move { src, .. } => src == third,
+            Op::Offset { base, .. } | Op::Load { base, .. } | Op::LoadPair { base, .. } => {
+               base == third
+            },
+            Op::Store { value, base, .. } => base == third || value == Value::Reg(third),
+            Op::StorePair { values, base, .. } => base == third || values.contains(&third),
+            _ => false,
          })
    };
    let mut found = ix
@@ -402,25 +371,26 @@ fn cx_new(ix: &Index<'_>, ctor: usize, inner: usize, name: &str) -> Found<CxNew>
          }
          let calls = steps
             .iter()
-            .filter_map(|step| {
-               match step.op {
-                  Op::Call(target) => Some(target),
-                  Op::Jump(target) if !(func.start..func.end).contains(&target) => Some(target),
-                  _ => None,
-               }
+            .filter_map(|step| match step.op {
+               Op::Call(target) => Some(target),
+               Op::Jump(target) if !(func.start..func.end).contains(&target) => Some(target),
+               _ => None,
             })
             .collect::<Vec<_>>();
          let at = calls
             .iter()
             .position(|&callee| callee == ctor || callee == inner)?;
          let entity_downgrade = calls[at.checked_sub(1)?];
-         Some((calls.len(), CxNew {
-            func: func.start,
-            entity_clone: calls[at.checked_sub(3)?],
-            entity_downgrade,
-            weak_drop: *calls.get(at + 1)?,
-            weak_ptr: weak_offset(ix, entity_downgrade)?,
-         }))
+         Some((
+            calls.len(),
+            CxNew {
+               func: func.start,
+               entity_clone: calls[at.checked_sub(3)?],
+               entity_downgrade,
+               weak_drop: *calls.get(at + 1)?,
+               weak_ptr: weak_offset(ix, entity_downgrade)?,
+            },
+         ))
       })
       .collect::<Vec<_>>();
    found.sort_unstable_by_key(|&(calls, found)| (calls, found.func));
@@ -595,22 +565,22 @@ fn pick_set_value(
 ) -> Found<SetValue> {
    let name_len = ix.isa.arg(3).ok_or("no fourth argument register")?;
    let text_get_calls = ix.func(text_get)?.calls();
-   let releases = |step: &Step| {
-      match step.native {
-         Native::X86(_) => matches!(step.op, Op::Atomic { .. }),
-         Native::Arm64(insn) => insn == Insn::Other(0xD503_39BF),
-         Native::Thumb(_) => false,
-      }
+   let releases = |step: &Step| match step.native {
+      Native::X86(_) => matches!(step.op, Op::Atomic { .. }),
+      Native::Arm64(insn) => insn == Insn::Other(0xD503_39BF),
+      Native::Thumb(_) => false,
    };
    let tail = |func: usize, flat: bool| -> Option<(Vec<Step>, usize)> {
       let most = if flat { 0x40 } else { 0x20 };
       let func = ix.func(func).ok().filter(|func| func.size() <= most)?;
-      let steps = if flat { func.flat_steps() } else { func.steps() };
-      let target = steps.iter().find_map(|step| {
-         match step.op {
-            Op::Jump(target) if !(func.start..func.end).contains(&target) => Some(target),
-            _ => None,
-         }
+      let steps = if flat {
+         func.flat_steps()
+      } else {
+         func.steps()
+      };
+      let target = steps.iter().find_map(|step| match step.op {
+         Op::Jump(target) if !(func.start..func.end).contains(&target) => Some(target),
+         _ => None,
       })?;
       Some((steps, target))
    };
@@ -651,12 +621,15 @@ fn pick_set_value(
       });
       let arc_drop_slow = inline.or_else(|| calls.iter().find_map(|&callee| outlined_drop(callee)));
       if let (Some(update_entity_dyn), Some(arc_drop_slow)) = (update, arc_drop_slow) {
-         found.push((inline.is_none(), SetValue {
-            func: func.start,
-            pending_value,
-            arc_drop_slow,
-            update_entity_dyn,
-         }));
+         found.push((
+            inline.is_none(),
+            SetValue {
+               func: func.start,
+               pending_value,
+               arc_drop_slow,
+               update_entity_dyn,
+            },
+         ));
       }
    }
    // ELF can keep two copies from different codegen units, one with its drops
@@ -795,15 +768,11 @@ fn placeholder_slot(ix: &Index<'_>, size: usize) -> Option<usize> {
             .any(|step| matches!(step.op, Op::Imm { value, .. } if value == size as u64));
          let slots = steps
             .iter()
-            .filter_map(|step| {
-               match step.op {
-                  Op::Offset { base, offset, .. } if base != sp => {
-                     usize::try_from(offset)
-                        .ok()
-                        .filter(|&slot| slot > 0 && slot + SHARED_STRING <= size)
-                  },
-                  _ => None,
-               }
+            .filter_map(|step| match step.op {
+               Op::Offset { base, offset, .. } if base != sp => usize::try_from(offset)
+                  .ok()
+                  .filter(|&slot| slot > 0 && slot + SHARED_STRING <= size),
+               _ => None,
             })
             .collect::<Vec<_>>();
          only(slots, "placeholder builder slot")
@@ -891,16 +860,15 @@ fn hosted_news(ix: &Index<'_>, entity_clone: usize) -> Vec<(usize, usize, usize)
          truncate_at_ret(&mut steps);
          let at = steps.iter().position(|step| step.at == site)?;
          let held = holders(ix.isa, &steps, slot);
-         let into = steps[at.saturating_sub(SETUP)..at]
-            .iter()
-            .rev()
-            .find_map(|step| {
-               match step.op {
+         let into =
+            steps[at.saturating_sub(SETUP)..at]
+               .iter()
+               .rev()
+               .find_map(|step| match step.op {
                   Op::Offset { reg, base, offset } if reg == slot => Some((base, offset)),
                   Op::Move { dst, src } if dst == slot => Some((src, 0)),
                   _ => None,
-               }
-            })?;
+               })?;
          let entity = match into {
             (base, offset) if base == slot => usize::try_from(offset).ok()?,
             (base, _) if base == sp => {

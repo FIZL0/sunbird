@@ -3,13 +3,7 @@
 
 use crate::{
    Found,
-   index::{
-      Func,
-      Index,
-      Isa,
-      Op,
-      Reg,
-   },
+   index::{Func, Index, Isa, Op, Reg},
    locate::CodePatch,
 };
 
@@ -41,11 +35,9 @@ pub fn stay_after_forward(ix: &Index<'_>) -> Found<CodePatch> {
       .flat_map(Func::calls)
       .map(|target| {
          ix.outlined(target, STUB)
-            .and_then(|stub| {
-               match stub.last()?.op {
-                  Op::Jump(to) => Some(to),
-                  _ => None,
-               }
+            .and_then(|stub| match stub.last()?.op {
+               Op::Jump(to) => Some(to),
+               _ => None,
             })
             .unwrap_or(target)
       })
@@ -72,8 +64,9 @@ fn opens_channel(ix: &Index<'_>, start: usize, dialog: Reg) -> bool {
       return false;
    }
    let steps = func.steps();
-   let len = steps.windows(2).find_map(|pair| {
-      match (pair[0].op, pair[1].op) {
+   let len = steps
+      .windows(2)
+      .find_map(|pair| match (pair[0].op, pair[1].op) {
          (
             Op::CmpMem {
                base,
@@ -96,8 +89,7 @@ fn opens_channel(ix: &Index<'_>, start: usize, dialog: Reg) -> bool {
             },
          ) if base == dialog && reg == tested => Some(offset),
          _ => None,
-      }
-   });
+      });
    let Some(len) = len else {
       return false;
    };

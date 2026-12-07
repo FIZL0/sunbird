@@ -5,13 +5,7 @@ use std::collections::HashMap;
 
 use crate::{
    Found,
-   index::{
-      Func,
-      Index,
-      Isa,
-      Op,
-      Reg,
-   },
+   index::{Func, Index, Isa, Op, Reg},
 };
 
 /// The command runner and what it takes.
@@ -19,7 +13,7 @@ use crate::{
 pub struct Commands {
    /// `runner(client: &Client, json: *const u8, len) -> Pin<Box<dyn Future<
    /// Output = Vec<u8>>>>`, Rust ABI, the box and its vtable in two words.
-   pub runner:      usize,
+   pub runner: usize,
    /// `get_pending_reply`'s store function, `(out, client: &Client,
    /// channel_id)` with the return slot first, which the composer calls
    /// whenever it reads the bar's reply, handing over the client. `None`
@@ -119,11 +113,9 @@ fn store_call(ix: &Index<'_>, entry: usize) -> Option<usize> {
    let steps = entry.flat_steps();
    // The args are copied in first and the client stored right after them.
    let length = copy_length(ix)?;
-   let args = steps.iter().find_map(|step| {
-      match step.op {
-         Op::Imm { reg, value } if reg == length => isize::try_from(value).ok(),
-         _ => None,
-      }
+   let args = steps.iter().find_map(|step| match step.op {
+      Op::Imm { reg, value } if reg == length => isize::try_from(value).ok(),
+      _ => None,
    })?;
    let stores_client = steps.iter().any(|step| {
       let Op::Store {
@@ -144,11 +136,9 @@ fn store_call(ix: &Index<'_>, entry: usize) -> Option<usize> {
    if !stores_client {
       return None;
    }
-   let vtable = steps.iter().rev().find_map(|step| {
-      match step.op {
-         Op::Addr { target, .. } => Some(target),
-         _ => None,
-      }
+   let vtable = steps.iter().rev().find_map(|step| match step.op {
+      Op::Addr { target, .. } => Some(target),
+      _ => None,
    })?;
    let poll = ix.function(ix.image.read_usize(vtable + POLL)?)?;
    client_call(ix, &poll, args)

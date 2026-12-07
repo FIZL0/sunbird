@@ -1,30 +1,17 @@
 //! Mana's `ScaleFade` motion wrapper on arm64: `into_any_element` and the
 //! struct layout `mana_modal_layer` builds the modal's scale with.
 
-use std::{
-   collections::HashSet,
-   ops::Range,
-};
+use std::{collections::HashSet, ops::Range};
 
 use phoenix_hook::arm64::Insn;
 
 use crate::{
    Found,
    index::{
-      Func,
-      Index,
-      Native,
-      Op,
-      Reg,
-      Step,
-      Value,
-      flow::{
-         self,
-         Val,
-      },
+      Func, Index, Native, Op, Reg, Step, Value,
+      flow::{self, Val},
    },
-   layout,
-   one,
+   layout, one,
 };
 
 const MODAL_SCALE: &[u8] = b"modal-scale";
@@ -33,29 +20,29 @@ const MODAL_SCALE: &[u8] = b"modal-scale";
 /// its `ElementId` field.
 #[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize)]
 pub struct ScaleFadeLayout {
-   pub size:               usize,
-   pub child:              usize,
-   pub opacity_range:      usize,
-   pub label_none:         usize,
-   pub element_id:         usize,
+   pub size: usize,
+   pub child: usize,
+   pub opacity_range: usize,
+   pub label_none: usize,
+   pub element_id: usize,
    pub element_id_tag_off: usize,
-   pub element_id_tag:     u8,
-   pub element_id_key:     usize,
-   pub element_id_str:     usize,
-   pub progress:           usize,
-   pub scale_from:         usize,
-   pub origin:             usize,
-   pub fade:               usize,
+   pub element_id_tag: u8,
+   pub element_id_key: usize,
+   pub element_id_str: usize,
+   pub progress: usize,
+   pub scale_from: usize,
+   pub origin: usize,
+   pub fade: usize,
 }
 
 /// Discord's `ScaleFade::into_any_element`, its `Location` static, and its
 /// decoded struct layout.
 #[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize)]
 pub struct ScaleFade {
-   pub into_any:   usize,
+   pub into_any: usize,
    /// `None` where `into_any` takes no `Location` (Linux arm64).
    pub caller_loc: Option<usize>,
-   pub layout:     ScaleFadeLayout,
+   pub layout: ScaleFadeLayout,
 }
 
 /// What `mana_modal_layer` stores into its stack frame between loading
@@ -63,19 +50,19 @@ pub struct ScaleFade {
 #[derive(Default)]
 struct Frame {
    /// The `sret` slot of the last call, the child element.
-   child_tmp:     Option<usize>,
+   child_tmp: Option<usize>,
    /// Where the `"modal-scale"` pointer is stored.
-   ptr_slot:      Option<usize>,
-   byte_imm:      Vec<(usize, u8)>,
-   qwords:        Vec<(usize, Option<u64>)>,
+   ptr_slot: Option<usize>,
+   byte_imm: Vec<(usize, u8)>,
+   qwords: Vec<(usize, Option<u64>)>,
    /// `(from, to)` for each 16-byte vector copy.
    vector_copies: Vec<(usize, usize)>,
    /// The `(0.0, 1.0)` range stored as one `d` register.
    opacity_range: Option<usize>,
    /// `(register, offset)` of each float stored into the `ScaleFade`.
-   floats:        Vec<(usize, usize)>,
+   floats: Vec<(usize, usize)>,
    /// The 4-byte zero stored into the `ScaleFade`.
-   origin:        Option<usize>,
+   origin: Option<usize>,
 }
 
 /// `ScaleFade::into_any_element` and the struct layout it takes.
@@ -96,11 +83,9 @@ pub fn scale_fade(ix: &Index<'_>) -> Found<ScaleFade> {
       .collect::<HashSet<_>>();
    let mut candidates = steps
       .iter()
-      .filter_map(|step| {
-         match step.op {
-            Op::Call(target) if type_users.contains(&target) => Some(target),
-            _ => None,
-         }
+      .filter_map(|step| match step.op {
+         Op::Call(target) if type_users.contains(&target) => Some(target),
+         _ => None,
       })
       .collect::<Vec<_>>();
    candidates.sort_unstable();
@@ -125,16 +110,14 @@ pub fn scale_fade(ix: &Index<'_>) -> Found<ScaleFade> {
    let base = before
       .iter()
       .rev()
-      .find_map(|step| {
-         match step.op {
-            Op::Offset {
-               reg: 0,
-               base,
-               offset,
-            } if base == sp => usize::try_from(offset).ok(),
-            Op::Move { dst: 0, src } if src == sp => Some(0),
-            _ => None,
-         }
+      .find_map(|step| match step.op {
+         Op::Offset {
+            reg: 0,
+            base,
+            offset,
+         } if base == sp => usize::try_from(offset).ok(),
+         Op::Move { dst: 0, src } if src == sp => Some(0),
+         _ => None,
       })
       .ok_or("ScaleFade stack base (x0) not found")?;
    let caller_loc = before
@@ -299,18 +282,16 @@ fn size(into_any: &Func<'_>) -> Found<usize> {
    if end == 0 {
       end = steps
          .windows(2)
-         .find_map(|pair| {
-            match (pair[0].native, pair[1].op) {
-               (
-                  Native::Arm64(Insn::MovZ {
-                     rd: 2,
-                     imm,
-                     wide: false,
-                  }),
-                  Op::Call(_),
-               ) => usize::try_from(imm).ok(),
-               _ => None,
-            }
+         .find_map(|pair| match (pair[0].native, pair[1].op) {
+            (
+               Native::Arm64(Insn::MovZ {
+                  rd: 2,
+                  imm,
+                  wide: false,
+               }),
+               Op::Call(_),
+            ) => usize::try_from(imm).ok(),
+            _ => None,
          })
          .unwrap_or(0);
    }
@@ -327,24 +308,22 @@ fn reads_x1(steps: &[Step]) -> bool {
    steps
       .iter()
       .take_while(|step| step.writes & 1 << X1 == 0 && !flow::calls(step))
-      .any(|step| {
-         match step.op {
-            Op::Move { src: reg, .. }
-            | Op::Offset { base: reg, .. }
-            | Op::Load { base: reg, .. }
-            | Op::LoadPair { base: reg, .. } => reg == X1,
-            Op::Store {
-               value: Value::Reg(value),
-               base,
-               ..
-            } => value == X1 || base == X1,
-            Op::StorePair {
-               values: [first, second],
-               base,
-               ..
-            } => first == X1 || second == X1 || base == X1,
-            _ => false,
-         }
+      .any(|step| match step.op {
+         Op::Move { src: reg, .. }
+         | Op::Offset { base: reg, .. }
+         | Op::Load { base: reg, .. }
+         | Op::LoadPair { base: reg, .. } => reg == X1,
+         Op::Store {
+            value: Value::Reg(value),
+            base,
+            ..
+         } => value == X1 || base == X1,
+         Op::StorePair {
+            values: [first, second],
+            base,
+            ..
+         } => first == X1 || second == X1 || base == X1,
+         _ => false,
       })
 }
 
@@ -480,20 +459,28 @@ fn validate(layout: ScaleFadeLayout) -> Found<ScaleFadeLayout> {
       }
       Ok(())
    };
-   check_spans("ElementId", ELEMENT_ID_SIZE, &[
-      (layout.element_id_tag_off, 1),
-      (layout.element_id_key, 8),
-      (layout.element_id_str, 24),
-   ])?;
-   check_spans("ScaleFade", layout.size, &[
-      (layout.child, layout::ANY_ELEMENT),
-      (layout.opacity_range, 8),
-      (layout.label_none, 1),
-      (layout.element_id, ELEMENT_ID_SIZE),
-      (layout.progress, 4),
-      (layout.scale_from, 4),
-      (layout.origin, 4),
-      (layout.fade, 1),
-   ])?;
+   check_spans(
+      "ElementId",
+      ELEMENT_ID_SIZE,
+      &[
+         (layout.element_id_tag_off, 1),
+         (layout.element_id_key, 8),
+         (layout.element_id_str, 24),
+      ],
+   )?;
+   check_spans(
+      "ScaleFade",
+      layout.size,
+      &[
+         (layout.child, layout::ANY_ELEMENT),
+         (layout.opacity_range, 8),
+         (layout.label_none, 1),
+         (layout.element_id, ELEMENT_ID_SIZE),
+         (layout.progress, 4),
+         (layout.scale_from, 4),
+         (layout.origin, 4),
+         (layout.fade, 1),
+      ],
+   )?;
    Ok(layout)
 }

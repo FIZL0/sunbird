@@ -3,14 +3,8 @@
 //! whether it runs on x86-64, arm64 or Thumb-2.
 
 use phoenix_hook::{
-   arm64::{
-      self,
-      Insn,
-   },
-   image::{
-      Format,
-      Image,
-   },
+   arm64::{self, Insn},
+   image::{Format, Image},
 };
 
 /// The instruction set of an image's code.
@@ -68,21 +62,33 @@ impl Isa {
    /// on arm64, the first argument elsewhere.
    #[must_use]
    pub const fn slot(self) -> Option<Reg> {
-      if matches!(self, Self::Aarch64) { Some(8) } else { self.arg(0) }
+      if matches!(self, Self::Aarch64) {
+         Some(8)
+      } else {
+         self.arg(0)
+      }
    }
 
    /// The register argument `index` of a function returning through a slot
    /// arrives in, past the slot where it takes an argument register.
    #[must_use]
    pub const fn slot_arg(self, index: usize) -> Option<Reg> {
-      if matches!(self, Self::Aarch64) { self.arg(index) } else { self.arg(index + 1) }
+      if matches!(self, Self::Aarch64) {
+         self.arg(index)
+      } else {
+         self.arg(index + 1)
+      }
    }
 
    /// The register that reads as zero where an instruction takes a value:
    /// `xzr` on arm64, whose number is `sp`'s as a base.
    #[must_use]
    pub const fn zero(self) -> Option<Reg> {
-      if matches!(self, Self::Aarch64) { Some(31) } else { None }
+      if matches!(self, Self::Aarch64) {
+         Some(31)
+      } else {
+         None
+      }
    }
 
    /// Whether a store of `value` stores zero.
@@ -152,62 +158,62 @@ pub enum Op {
    Branch(usize),
    /// `reg = target`, from `lea`, `adrp`+`add`, `adr` or `movw`+`movt`.
    Addr {
-      reg:    Reg,
+      reg: Reg,
       target: usize,
    },
    /// `reg = base + offset`, from `lea` or `add`, taking a field's address.
    Offset {
-      reg:    Reg,
-      base:   Reg,
+      reg: Reg,
+      base: Reg,
       offset: isize,
    },
    /// `reg = [base + offset]`, `size` bytes.
    Load {
-      reg:    Reg,
-      base:   Reg,
+      reg: Reg,
+      base: Reg,
       offset: isize,
-      size:   u8,
+      size: u8,
    },
    /// `reg = [base + index * scale + offset]`, `size` bytes, where the field
    /// offset or array index sits in a register.
    LoadIndexed {
-      reg:    Reg,
-      base:   Reg,
-      index:  Reg,
-      scale:  u8,
+      reg: Reg,
+      base: Reg,
+      index: Reg,
+      scale: u8,
       offset: isize,
-      size:   u8,
+      size: u8,
    },
    /// `[base + offset] = value`, `size` bytes.
    Store {
-      value:  Value,
-      base:   Reg,
+      value: Value,
+      base: Reg,
       offset: isize,
-      size:   u8,
+      size: u8,
    },
    /// `regs = [base + offset]`, two `size`-byte registers from consecutive
    /// slots, `ldp` or `ldrd`.
    LoadPair {
-      regs:   [Reg; 2],
-      base:   Reg,
+      regs: [Reg; 2],
+      base: Reg,
       offset: isize,
-      size:   u8,
+      size: u8,
    },
    /// `[base + offset] = values`, `stp` or `strd`.
    StorePair {
       values: [Reg; 2],
-      base:   Reg,
+      base: Reg,
       offset: isize,
-      size:   u8,
+      size: u8,
    },
    /// A load from or store to a fixed address, `[rip + d]` or `adrp`+`ldr`.
    Global {
       target: usize,
-      store:  bool,
+      store: bool,
    },
    /// `reg = imm`.
    Imm {
-      reg:   Reg,
+      reg: Reg,
       value: u64,
    },
    /// `dst = src`.
@@ -217,27 +223,27 @@ pub enum Op {
    },
    /// `cmp reg, imm`.
    Cmp {
-      reg:   Reg,
+      reg: Reg,
       value: u64,
    },
    /// `cmp [base + offset], imm`, `size` bytes, a field tested in place.
    CmpMem {
-      base:   Reg,
+      base: Reg,
       offset: isize,
-      size:   u8,
-      value:  u64,
+      size: u8,
+      value: u64,
    },
    /// `test [base + offset], imm`, `size` bytes, a bit or bool tested in place.
    TestMem {
-      base:   Reg,
+      base: Reg,
       offset: isize,
-      size:   u8,
-      value:  u64,
+      size: u8,
+      value: u64,
    },
    /// An atomic access of `[base + offset]`: a `lock` prefix, an exclusive or
    /// acquire load or store, or a CAS.
    Atomic {
-      base:   Reg,
+      base: Reg,
       offset: isize,
    },
    Ret,
@@ -297,17 +303,17 @@ pub enum Value {
 /// shared [`Op`] cannot express.
 #[derive(Clone, Copy, Debug)]
 pub struct Step {
-   pub at:        usize,
-   pub len:       u8,
-   pub op:        Op,
+   pub at: usize,
+   pub len: u8,
+   pub op: Op,
    /// The base register a pre- or post-indexed access, `push` or `pop` moves
    /// after it, and by how much.
    pub writeback: Option<(Reg, isize)>,
    /// Every general-purpose register the instruction writes, a bit per
    /// [`Reg`], whatever `op` it lowered to. The stack pointer's moves are in
    /// `writeback` or `op` instead.
-   pub writes:    u32,
-   pub native:    Native,
+   pub writes: u32,
+   pub native: Native,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -324,7 +330,13 @@ pub fn decode(image: &Image<'_>, isa: Isa, start: usize, end: usize) -> Vec<Step
 }
 
 /// Decodes at most `limit` instructions of `[start, end)`.
-pub fn decode_head(image: &Image<'_>, isa: Isa, start: usize, end: usize, limit: usize) -> Vec<Step> {
+pub fn decode_head(
+   image: &Image<'_>,
+   isa: Isa,
+   start: usize,
+   end: usize,
+   limit: usize,
+) -> Vec<Step> {
    let mut steps = Vec::new();
    decode_into(image, isa, start, end, limit, true, &mut steps);
    steps
@@ -337,7 +349,10 @@ pub fn decode_head(image: &Image<'_>, isa: Isa, start: usize, end: usize, limit:
 /// with one malloc magazine and an allocation per function serializes cores.
 #[cfg_attr(
    not(desktop_locators),
-   expect(unused_variables, reason = "only the x86 decoder can skip register writes")
+   expect(
+      unused_variables,
+      reason = "only the x86 decoder can skip register writes"
+   )
 )]
 pub(crate) fn decode_into(
    image: &Image<'_>,
@@ -395,16 +410,8 @@ fn x86(
    steps: &mut Vec<Step>,
 ) {
    use iced_x86::{
-      Decoder,
-      DecoderOptions,
-      FlowControl,
-      Instruction,
-      InstructionInfoFactory,
-      InstructionInfoOptions,
-      Mnemonic,
-      OpAccess,
-      OpKind,
-      Register,
+      Decoder, DecoderOptions, FlowControl, Instruction, InstructionInfoFactory,
+      InstructionInfoOptions, Mnemonic, OpAccess, OpKind, Register,
    };
 
    const SP: Reg = 4;
@@ -445,19 +452,15 @@ fn x86(
          .flatten();
       let branch = addr(instruction.near_branch_target()).filter(|&target| target != 0);
       let op = match (instruction.flow_control(), instruction.mnemonic()) {
-         (FlowControl::Call | FlowControl::IndirectCall, _) => {
-            branch
-               .or_else(|| rip_target.and_then(|slot| image.read_usize(slot)))
-               .filter(|&callee| image.is_code(callee))
-               .map_or(Op::Other, Op::Call)
-         },
+         (FlowControl::Call | FlowControl::IndirectCall, _) => branch
+            .or_else(|| rip_target.and_then(|slot| image.read_usize(slot)))
+            .filter(|&callee| image.is_code(callee))
+            .map_or(Op::Other, Op::Call),
          (FlowControl::UnconditionalBranch, _) => branch.map_or(Op::Other, Op::Jump),
-         (FlowControl::IndirectBranch, _) => {
-            rip_target
-               .and_then(|slot| image.read_usize(slot))
-               .filter(|&callee| image.is_code(callee))
-               .map_or(Op::Other, Op::Jump)
-         },
+         (FlowControl::IndirectBranch, _) => rip_target
+            .and_then(|slot| image.read_usize(slot))
+            .filter(|&callee| image.is_code(callee))
+            .map_or(Op::Other, Op::Jump),
          (FlowControl::ConditionalBranch, _) => branch.map_or(Op::Other, Op::Branch),
          (FlowControl::Return, _) => Op::Ret,
          (_, Mnemonic::Lea) => {
@@ -465,12 +468,10 @@ fn x86(
                .filter(|_| instruction.memory_index() == Register::None);
             match (gpr(instruction.op0_register()), rip_target, base) {
                (Some(reg), Some(target), _) => Op::Addr { reg, target },
-               (Some(reg), None, Some(base)) => {
-                  Op::Offset {
-                     reg,
-                     base,
-                     offset: instruction.memory_displacement64().cast_signed() as isize,
-                  }
+               (Some(reg), None, Some(base)) => Op::Offset {
+                  reg,
+                  base,
+                  offset: instruction.memory_displacement64().cast_signed() as isize,
                },
                _ => Op::Other,
             }
@@ -489,12 +490,10 @@ fn x86(
          {
             gpr(instruction.op0_register())
                .filter(|&reg| reg != 4)
-               .map_or(Op::Other, |reg| {
-                  Op::Offset {
-                     reg,
-                     base: reg,
-                     offset: instruction.immediate(1).cast_signed() as isize,
-                  }
+               .map_or(Op::Other, |reg| Op::Offset {
+                  reg,
+                  base: reg,
+                  offset: instruction.immediate(1).cast_signed() as isize,
                })
          },
          (_, Mnemonic::Mov | Mnemonic::Movzx | Mnemonic::Movsx | Mnemonic::Movsxd) => {
@@ -503,34 +502,26 @@ fn x86(
             match (instruction.op0_kind(), instruction.op1_kind()) {
                (OpKind::Register, OpKind::Memory) => {
                   match (gpr(instruction.op0_register()), rip_target, base) {
-                     (_, Some(target), _) => {
-                        Op::Global {
-                           target,
-                           store: false,
-                        }
+                     (_, Some(target), _) => Op::Global {
+                        target,
+                        store: false,
                      },
-                     (Some(reg), None, Some(base)) => {
-                        gpr(instruction.memory_index()).map_or_else(
-                           || {
-                              Op::Load {
-                                 reg,
-                                 base,
-                                 offset,
-                                 size: size(mem_size),
-                              }
-                           },
-                           |index| {
-                              Op::LoadIndexed {
-                                 reg,
-                                 base,
-                                 index,
-                                 scale: instruction.memory_index_scale() as u8,
-                                 offset,
-                                 size: size(mem_size),
-                              }
-                           },
-                        )
-                     },
+                     (Some(reg), None, Some(base)) => gpr(instruction.memory_index()).map_or_else(
+                        || Op::Load {
+                           reg,
+                           base,
+                           offset,
+                           size: size(mem_size),
+                        },
+                        |index| Op::LoadIndexed {
+                           reg,
+                           base,
+                           index,
+                           scale: instruction.memory_index_scale() as u8,
+                           offset,
+                           size: size(mem_size),
+                        },
+                     ),
                      _ => Op::Other,
                   }
                },
@@ -540,19 +531,15 @@ fn x86(
                      _ => Some(Value::Imm(instruction.immediate(1))),
                   };
                   match (rip_target, base, value) {
-                     (Some(target), ..) => {
-                        Op::Global {
-                           target,
-                           store: true,
-                        }
+                     (Some(target), ..) => Op::Global {
+                        target,
+                        store: true,
                      },
-                     (None, Some(base), Some(value)) => {
-                        Op::Store {
-                           value,
-                           base,
-                           offset,
-                           size: size(mem_size),
-                        }
+                     (None, Some(base), Some(value)) => Op::Store {
+                        value,
+                        base,
+                        offset,
+                        size: size(mem_size),
                      },
                      _ => Op::Other,
                   }
@@ -567,22 +554,18 @@ fn x86(
                   }
                },
                (OpKind::Register, _) => {
-                  gpr(instruction.op0_register()).map_or(Op::Other, |reg| {
-                     Op::Imm {
-                        reg,
-                        value: instruction.immediate(1),
-                     }
+                  gpr(instruction.op0_register()).map_or(Op::Other, |reg| Op::Imm {
+                     reg,
+                     value: instruction.immediate(1),
                   })
                },
                _ => Op::Other,
             }
          },
          _ if instruction.has_lock_prefix() && instruction.memory_index() == Register::None => {
-            gpr(instruction.memory_base()).map_or(Op::Other, |base| {
-               Op::Atomic {
-                  base,
-                  offset: instruction.memory_displacement64().cast_signed() as isize,
-               }
+            gpr(instruction.memory_base()).map_or(Op::Other, |base| Op::Atomic {
+               base,
+               offset: instruction.memory_displacement64().cast_signed() as isize,
             })
          },
          (_, Mnemonic::Cmp | Mnemonic::Test)
@@ -601,9 +584,19 @@ fn x86(
                   | OpKind::Immediate16,
                ) => {
                   let op = if instruction.mnemonic() == Mnemonic::Cmp {
-                     |base, offset, size, value| Op::CmpMem { base, offset, size, value }
+                     |base, offset, size, value| Op::CmpMem {
+                        base,
+                        offset,
+                        size,
+                        value,
+                     }
                   } else {
-                     |base, offset, size, value| Op::TestMem { base, offset, size, value }
+                     |base, offset, size, value| Op::TestMem {
+                        base,
+                        offset,
+                        size,
+                        value,
+                     }
                   };
                   op(
                      base,
@@ -625,11 +618,9 @@ fn x86(
                   | OpKind::Immediate8to32
                   | OpKind::Immediate32to64
                   | OpKind::Immediate16,
-               ) => {
-                  Op::Cmp {
-                     reg,
-                     value: instruction.immediate(1),
-                  }
+               ) => Op::Cmp {
+                  reg,
+                  value: instruction.immediate(1),
                },
                _ => Op::Other,
             }
@@ -647,14 +638,10 @@ fn x86(
                _ => Op::Other,
             }
          },
-         _ => {
-            rip_target.map_or(Op::Other, |target| {
-               Op::Global {
-                  target,
-                  store: false,
-               }
-            })
-         },
+         _ => rip_target.map_or(Op::Other, |target| Op::Global {
+            target,
+            store: false,
+         }),
       };
       let writes = if registers {
          info
@@ -785,107 +772,76 @@ fn aarch64(code: &[u8], pc: usize, steps: &mut Vec<Step>) {
          Insn::Adrp { rd, page } => {
             pages[usize::from(rd)] = (index, page);
             Op::Addr {
-               reg:    rd,
+               reg: rd,
                target: page,
             }
          },
          Insn::Adr { rd, target } => Op::Addr { reg: rd, target },
-         Insn::AddImm { rd, rn, imm } => {
-            match page(rn) {
-               Some(page) => {
-                  Op::Addr {
-                     reg:    rd,
-                     target: page.wrapping_add(imm),
-                  }
-               },
-               None if imm == 0 => Op::Move { dst: rd, src: rn },
-               None => {
-                  Op::Offset {
-                     reg:    rd,
-                     base:   rn,
-                     offset: imm.cast_signed(),
-                  }
-               },
-            }
+         Insn::AddImm { rd, rn, imm } => match page(rn) {
+            Some(page) => Op::Addr {
+               reg: rd,
+               target: page.wrapping_add(imm),
+            },
+            None if imm == 0 => Op::Move { dst: rd, src: rn },
+            None => Op::Offset {
+               reg: rd,
+               base: rn,
+               offset: imm.cast_signed(),
+            },
          },
          Insn::Load {
             rt,
             rn,
             offset,
             size,
-         } => {
-            page(rn).map_or_else(
-               || {
-                  Op::Load {
-                     reg:    rt,
-                     base:   rn,
-                     offset: offset.cast_signed(),
-                     size:   size as u8,
-                  }
-               },
-               |page| {
-                  Op::Global {
-                     target: page.wrapping_add(offset),
-                     store:  false,
-                  }
-               },
-            )
-         },
+         } => page(rn).map_or_else(
+            || Op::Load {
+               reg: rt,
+               base: rn,
+               offset: offset.cast_signed(),
+               size: size as u8,
+            },
+            |page| Op::Global {
+               target: page.wrapping_add(offset),
+               store: false,
+            },
+         ),
          Insn::Store {
             rt,
             rn,
             offset,
             size,
-         } => {
-            page(rn).map_or_else(
-               || {
-                  Op::Store {
-                     value:  Value::Reg(rt),
-                     base:   rn,
-                     offset: offset.cast_signed(),
-                     size:   size as u8,
-                  }
-               },
-               |page| {
-                  Op::Global {
-                     target: page.wrapping_add(offset),
-                     store:  true,
-                  }
-               },
-            )
-         },
-         Insn::MovZ { rd, imm, .. } => {
-            Op::Imm {
-               reg:   rd,
-               value: imm,
-            }
+         } => page(rn).map_or_else(
+            || Op::Store {
+               value: Value::Reg(rt),
+               base: rn,
+               offset: offset.cast_signed(),
+               size: size as u8,
+            },
+            |page| Op::Global {
+               target: page.wrapping_add(offset),
+               store: true,
+            },
+         ),
+         Insn::MovZ { rd, imm, .. } => Op::Imm {
+            reg: rd,
+            value: imm,
          },
          Insn::MovK { rd, imm, shift, .. } => {
-            held[usize::from(rd)].map_or(Op::Other, |value| {
-               Op::Imm {
-                  reg:   rd,
-                  value: value & !(0xFFFF << shift) | u64::from(imm) << shift,
-               }
+            held[usize::from(rd)].map_or(Op::Other, |value| Op::Imm {
+               reg: rd,
+               value: value & !(0xFFFF << shift) | u64::from(imm) << shift,
             })
          },
-         Insn::MovN { rd, imm, wide } => {
-            Op::Imm {
-               reg:   rd,
-               value: if wide { !imm } else { u64::from(!(imm as u32)) },
-            }
+         Insn::MovN { rd, imm, wide } => Op::Imm {
+            reg: rd,
+            value: if wide { !imm } else { u64::from(!(imm as u32)) },
          },
-         Insn::MovReg { rd, rm: 31, .. } => {
-            Op::Imm {
-               reg:   rd,
-               value: 0,
-            }
-         },
+         Insn::MovReg { rd, rm: 31, .. } => Op::Imm { reg: rd, value: 0 },
          Insn::MovReg { rd, rm, .. } => Op::Move { dst: rd, src: rm },
-         Insn::CmpImm { rn, imm, .. } => {
-            Op::Cmp {
-               reg:   rn,
-               value: imm as u64,
-            }
+         Insn::CmpImm { rn, imm, .. } => Op::Cmp {
+            reg: rn,
+            value: imm as u64,
          },
          Insn::Bl { target } => Op::Call(target),
          Insn::B { target } => Op::Jump(target),
@@ -893,18 +849,16 @@ fn aarch64(code: &[u8], pc: usize, steps: &mut Vec<Step>) {
             Op::Branch(target)
          },
          Insn::Ret => Op::Ret,
-         Insn::LdAdd { rn, .. } => {
-            Op::Atomic {
-               base:   rn,
-               offset: 0,
-            }
+         Insn::LdAdd { rn, .. } => Op::Atomic {
+            base: rn,
+            offset: 0,
          },
          // Load/store exclusive, CAS and the LSE read-modify-writes.
          Insn::Other(word)
             if word & 0x3F00_0000 == 0x0800_0000 || word & 0x3F20_0C00 == 0x3820_0000 =>
          {
             Op::Atomic {
-               base:   ((word >> 5) & 0x1F) as Reg,
+               base: ((word >> 5) & 0x1F) as Reg,
                offset: 0,
             }
          },
@@ -922,11 +876,9 @@ fn aarch64(code: &[u8], pc: usize, steps: &mut Vec<Step>) {
             writeback = moved;
             op
          },
-         Insn::LoadReg { .. } => {
-            words
-               .get(index)
-               .map_or(Op::Other, |&word| arm64_other(u32::from_le_bytes(word)).0)
-         },
+         Insn::LoadReg { .. } => words
+            .get(index)
+            .map_or(Op::Other, |&word| arm64_other(u32::from_le_bytes(word)).0),
          _ => Op::Other,
       };
       let writes = words
@@ -1093,8 +1045,8 @@ fn arm64_other(word: u32) -> (Op, Option<(Reg, isize)>) {
       let imm = (((word >> 10) & 0xFFF) as isize) << if word & (1 << 22) != 0 { 12 } else { 0 };
       return (
          Op::Offset {
-            reg:    rt,
-            base:   rn,
+            reg: rt,
+            base: rn,
             offset: -imm,
          },
          None,

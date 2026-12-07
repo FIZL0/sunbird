@@ -8,15 +8,7 @@ use phoenix_hook::arm64::Insn;
 
 use crate::{
    Found,
-   index::{
-      Func,
-      Index,
-      Isa,
-      Native,
-      Op,
-      Reg,
-      Step,
-   },
+   index::{Func, Index, Isa, Native, Op, Reg, Step},
    locate::CodePatch,
 };
 
@@ -69,12 +61,10 @@ pub fn locked_gates(ix: &Index<'_>) -> Found<[CodePatch; 2]> {
    let [needs_nitro, no_select] = crate::one("sticker picker gates", &found)?;
    match ix.isa {
       #[cfg(desktop_locators)]
-      Isa::X86_64 { .. } => {
-         Ok([
-            x86_cond(ix, needs_nitro, 0x1)?,
-            x86_cond(ix, no_select, 0x0)?,
-         ])
-      },
+      Isa::X86_64 { .. } => Ok([
+         x86_cond(ix, needs_nitro, 0x1)?,
+         x86_cond(ix, no_select, 0x0)?,
+      ]),
       Isa::Aarch64 => {
          let Op::Branch(second) = needs_nitro.op else {
             return Err(format!("{:#x} is no branch", needs_nitro.at));

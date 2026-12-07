@@ -4,16 +4,7 @@ use phoenix_hook::arm64::Insn;
 
 use crate::{
    Found,
-   index::{
-      Func,
-      Index,
-      Isa,
-      Native,
-      Op,
-      Reg,
-      Step,
-      flow,
-   },
+   index::{Func, Index, Isa, Native, Op, Reg, Step, flow},
    locate::CodePatch,
    one,
 };
@@ -26,7 +17,10 @@ pub fn access_gate(ix: &Index<'_>) -> Found<[usize; 2]> {
    let this = ix.isa.arg(0).ok_or("no first argument register")?;
    let ret = ix.isa.ret();
    let shaped = |head: &[Step]| {
-      if !head.iter().any(|step| matches!(step.op, Op::Cmp { value: 2, .. })) {
+      if !head
+         .iter()
+         .any(|step| matches!(step.op, Op::Cmp { value: 2, .. }))
+      {
          return false;
       }
       let mut flags = vec![false; head.len()];
@@ -57,12 +51,10 @@ pub fn access_gate(ix: &Index<'_>) -> Found<[usize; 2]> {
    evaluators.sort_unstable();
    match evaluators[..] {
       [first, second] => Ok([first, second]),
-      _ => {
-         Err(format!(
-            "access gate matched {} evaluators",
-            evaluators.len()
-         ))
-      },
+      _ => Err(format!(
+         "access gate matched {} evaluators",
+         evaluators.len()
+      )),
    }
 }
 
@@ -161,13 +153,11 @@ pub fn viewer_star(ix: &Index<'_>) -> Found<[CodePatch; 4]> {
    let steps = viewer.steps();
    let star = steps
       .iter()
-      .find_map(|s| {
-         match s.op {
-            Op::Addr { target, .. } if ix.image.read(target, 15) == Some(b"viewer-favorite") => {
-               Some(s.at)
-            },
-            _ => None,
-         }
+      .find_map(|s| match s.op {
+         Op::Addr { target, .. } if ix.image.read(target, 15) == Some(b"viewer-favorite") => {
+            Some(s.at)
+         },
+         _ => None,
       })
       .ok_or("media viewer star is not an address load")?;
    let (kind, merge, video, still) = star_gate(&steps, ix.isa.sp(), star)?;
@@ -248,27 +238,23 @@ fn star_gate(steps: &[Step], sp: Reg, star: usize) -> Found<(Reg, usize, VideoSk
       };
       // The image arm tests the animated byte just below the kind.
       let image = index_of(image)?;
-      let (animated, base, below) = steps[image..].iter().take(2).find_map(|s| {
-         match s.op {
-            Op::Load {
-               reg,
-               base,
-               offset,
-               size: 1,
-            } => Some((reg, base, offset)),
-            _ => None,
-         }
+      let (animated, base, below) = steps[image..].iter().take(2).find_map(|s| match s.op {
+         Op::Load {
+            reg,
+            base,
+            offset,
+            size: 1,
+         } => Some((reg, base, offset)),
+         _ => None,
       })?;
-      let still = steps[image..].iter().take(10).find(|s| {
-         match s.native {
-            Native::Arm64(Insn::BCond { cond: 1, target }) => target == none,
-            Native::Arm64(Insn::Cbz {
-               rt,
-               nonzero: false,
-               target,
-            }) => rt == animated && target == none,
-            _ => false,
-         }
+      let still = steps[image..].iter().take(10).find(|s| match s.native {
+         Native::Arm64(Insn::BCond { cond: 1, target }) => target == none,
+         Native::Arm64(Insn::Cbz {
+            rt,
+            nonzero: false,
+            target,
+         }) => rt == animated && target == none,
+         _ => false,
       })?;
       let tests = matches!(still.native, Native::Arm64(Insn::Cbz { .. }))
          || steps[image..index_of(still.at)?]

@@ -3,11 +3,7 @@
 
 use crate::{
    Found,
-   index::{
-      Index,
-      Op,
-      flow,
-   },
+   index::{Index, Op, flow},
    one,
 };
 
@@ -17,13 +13,13 @@ const BUNDLED_SVG: &[u8] = b"features_ui/platform-spotify.svg";
 #[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub struct SvgBuilders {
    /// `svg()`: `(sret, &caller_location) -> Svg`.
-   pub new:       usize,
+   pub new: usize,
    /// `Svg::path`: `(sret, svg, &'static str ptr, len) -> Svg`.
-   pub path:      usize,
+   pub path: usize,
    /// `Svg::into_any_element`: `(sret, svg) -> AnyElement`.
-   pub into_any:  usize,
+   pub into_any: usize,
    /// `Svg`'s size, which `into_any` moves.
-   pub size:      usize,
+   pub size: usize,
    /// Where `Svg` keeps its boxed `StyleRefinement`.
    pub style_box: usize,
 }
@@ -54,11 +50,9 @@ pub fn svg_builders(ix: &Index<'_>) -> Found<SvgBuilders> {
       .iter()
       .position(|step| step.at == load)
       .ok_or("SVG path load not decoded")?;
-   let callee = |index: usize| {
-      match steps[index].op {
-         Op::Call(callee) => Some(callee),
-         _ => None,
-      }
+   let callee = |index: usize| match steps[index].op {
+      Op::Call(callee) => Some(callee),
+      _ => None,
    };
    let new = (0..at)
       .rev()
@@ -71,8 +65,11 @@ pub fn svg_builders(ix: &Index<'_>) -> Found<SvgBuilders> {
       .skip(1)
       .take(SETTERS)
       .find_map(|&setter| {
-         ix.func(setter).ok()?.head(HEAD).iter().find_map(|step| {
-            match step.op {
+         ix.func(setter)
+            .ok()?
+            .head(HEAD)
+            .iter()
+            .find_map(|step| match step.op {
                Op::Load {
                   base,
                   offset,
@@ -82,8 +79,7 @@ pub fn svg_builders(ix: &Index<'_>) -> Found<SvgBuilders> {
                   usize::try_from(offset).ok()
                },
                _ => None,
-            }
-         })
+            })
       })
       .ok_or("Svg style box not found")?;
    // ELF arm64 builds call it from an outlined stub, and ELF builds place
@@ -106,11 +102,9 @@ pub fn svg_builders(ix: &Index<'_>) -> Found<SvgBuilders> {
       .func(into_any)?
       .head(HEAD)
       .iter()
-      .find_map(|step| {
-         match step.op {
-            Op::Imm { reg, value } if reg == size_arg => usize::try_from(value).ok(),
-            _ => None,
-         }
+      .find_map(|step| match step.op {
+         Op::Imm { reg, value } if reg == size_arg => usize::try_from(value).ok(),
+         _ => None,
       })
       .filter(|&size| style_box + 8 <= size && size < 0x1000)
       .ok_or("Svg size not found")?;

@@ -5,15 +5,7 @@
 
 use crate::{
    Found,
-   index::{
-      Func,
-      Index,
-      Isa,
-      Op,
-      Reg,
-      Step,
-      Value,
-   },
+   index::{Func, Index, Isa, Op, Reg, Step, Value},
    locate,
 };
 
@@ -21,11 +13,11 @@ use crate::{
 /// each call takes the serializer, a key as pointer and length, and a value.
 #[derive(Clone, Copy)]
 struct Abi {
-   isa:     Isa,
-   root:    Reg,
-   key:     Reg,
+   isa: Isa,
+   root: Reg,
+   key: Reg,
    key_len: Reg,
-   value:   Reg,
+   value: Reg,
 }
 
 impl Abi {
@@ -71,13 +63,11 @@ pub fn serializers<'a>(ix: &'a Index<'a>, name: &[u8], fields: &[&[u8]]) -> Foun
 pub fn serializer<'a>(ix: &'a Index<'a>, name: &[u8], fields: &[&[u8]]) -> Found<Func<'a>> {
    match serializers(ix, name, fields)?[..] {
       [one] => Ok(one),
-      ref many => {
-         Err(format!(
-            "{} {} serializers",
-            many.len(),
-            String::from_utf8_lossy(name)
-         ))
-      },
+      ref many => Err(format!(
+         "{} {} serializers",
+         many.len(),
+         String::from_utf8_lossy(name)
+      )),
    }
 }
 
@@ -120,14 +110,7 @@ pub fn variant(ix: &Index<'_>, func: Func<'_>, name: &[u8]) -> Found<u64> {
 /// arms share, loading the length and discriminant with `push imm; pop reg`
 /// on either side of the jump, so each arm is followed to its call.
 fn sysv_variant(ix: &Index<'_>, func: Func<'_>, name: &[u8]) -> Found<u64> {
-   use iced_x86::{
-      Decoder,
-      DecoderOptions,
-      FlowControl,
-      Mnemonic,
-      OpKind,
-      Register,
-   };
+   use iced_x86::{Decoder, DecoderOptions, FlowControl, Mnemonic, OpKind, Register};
 
    let bytes = ix
       .image
@@ -249,17 +232,13 @@ fn keyed_calls<'s>(
 /// Whether `window`, the steps since the last call, loads a key whose length
 /// it also passes and whose text `is_name` accepts.
 fn named(window: &[Step], abi: Abi, is_name: impl Fn(usize, usize) -> bool) -> bool {
-   let target = window.iter().rev().find_map(|s| {
-      match s.op {
-         Op::Addr { reg, target } if reg == abi.key => Some(target),
-         _ => None,
-      }
+   let target = window.iter().rev().find_map(|s| match s.op {
+      Op::Addr { reg, target } if reg == abi.key => Some(target),
+      _ => None,
    });
-   let len = window.iter().rev().find_map(|s| {
-      match s.op {
-         Op::Imm { reg, value } if reg == abi.key_len => usize::try_from(value).ok(),
-         _ => None,
-      }
+   let len = window.iter().rev().find_map(|s| match s.op {
+      Op::Imm { reg, value } if reg == abi.key_len => usize::try_from(value).ok(),
+      _ => None,
    });
    matches!((target, len), (Some(target), Some(len)) if is_name(target, len))
 }
@@ -296,24 +275,20 @@ fn variant_in(steps: &[Step], abi: Abi, is_name: impl Fn(usize, usize) -> bool) 
       }
       let window = &steps[from..at];
       from = at + 1;
-      let targets = window.iter().filter_map(|s| {
-         match s.op {
-            Op::Addr { reg, target } if Some(reg) == ptr || ptr.is_none() => Some(target),
-            _ => None,
-         }
+      let targets = window.iter().filter_map(|s| match s.op {
+         Op::Addr { reg, target } if Some(reg) == ptr || ptr.is_none() => Some(target),
+         _ => None,
       });
       let lens = window
          .iter()
-         .filter_map(|s| {
-            match s.op {
-               Op::Imm { reg, value } if Some(reg) == len => Some(value),
-               Op::Store {
-                  value: Value::Imm(value),
-                  base,
-                  ..
-               } if base == sp && len.is_none() => Some(value),
-               _ => None,
-            }
+         .filter_map(|s| match s.op {
+            Op::Imm { reg, value } if Some(reg) == len => Some(value),
+            Op::Store {
+               value: Value::Imm(value),
+               base,
+               ..
+            } if base == sp && len.is_none() => Some(value),
+            _ => None,
          })
          .collect::<Vec<_>>();
       let exact = targets.into_iter().any(|target| {
@@ -322,11 +297,9 @@ fn variant_in(steps: &[Step], abi: Abi, is_name: impl Fn(usize, usize) -> bool) 
             .any(|&n| usize::try_from(n).is_ok_and(|n| is_name(target, n)))
       });
       if exact {
-         return window.iter().rev().find_map(|s| {
-            match s.op {
-               Op::Imm { reg, value } if reg == abi.value => Some(value),
-               _ => None,
-            }
+         return window.iter().rev().find_map(|s| match s.op {
+            Op::Imm { reg, value } if reg == abi.value => Some(value),
+            _ => None,
          });
       }
    }

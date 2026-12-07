@@ -15,30 +15,12 @@ pub mod flow;
 pub mod op;
 mod thumb;
 
-use std::{
-   ops::Range,
-   sync::OnceLock,
-};
+use std::{ops::Range, sync::OnceLock};
 
-use phoenix_hook::{
-   arm64::Insn,
-   image::Image,
-   sorted,
-};
+use phoenix_hook::{arm64::Insn, image::Image, sorted};
 
-pub use crate::index::op::{
-   Isa,
-   Native,
-   Op,
-   Reg,
-   Step,
-   Value,
-};
-use crate::{
-   Found,
-   one,
-   registry::GatewayRegistry,
-};
+pub use crate::index::op::{Isa, Native, Op, Reg, Step, Value};
+use crate::{Found, one, registry::GatewayRegistry};
 
 /// How far before a match a string literal can start. Rust merges literals
 /// into one blob, so code loads the start of the literal, not the match.
@@ -60,18 +42,18 @@ struct Tables {
 #[derive(Clone, Copy, Debug)]
 pub struct StrSlot {
    pub slot: usize,
-   pub ptr:  usize,
-   pub len:  usize,
+   pub ptr: usize,
+   pub len: usize,
 }
 
 pub struct Index<'img> {
    pub image: &'img Image<'img>,
-   pub isa:   Isa,
+   pub isa: Isa,
    functions: Vec<(usize, usize)>,
-   base:      usize,
-   tables:    OnceLock<Tables>,
-   strs:      OnceLock<Vec<StrSlot>>,
-   registry:  OnceLock<Found<GatewayRegistry>>,
+   base: usize,
+   tables: OnceLock<Tables>,
+   strs: OnceLock<Vec<StrSlot>>,
+   registry: OnceLock<Found<GatewayRegistry>>,
 }
 
 impl<'img> Index<'img> {
@@ -315,7 +297,15 @@ impl<'img> Index<'img> {
          let (mut calls, mut addrs) = (Vec::new(), Vec::new());
          let mut steps = Vec::new();
          for &(start, end) in part {
-            op::decode_into(self.image, self.isa, start, end, usize::MAX, false, &mut steps);
+            op::decode_into(
+               self.image,
+               self.isa,
+               start,
+               end,
+               usize::MAX,
+               false,
+               &mut steps,
+            );
             for &step in &steps {
                match step.op {
                   Op::Call(target) => calls.extend(pack(step.at, target)),
@@ -562,8 +552,8 @@ impl<'img> Index<'img> {
       let width = self.image.pointer_width;
       let file = StrSlot {
          slot: addr,
-         ptr:  self.image.read_usize(addr)?,
-         len:  self.image.read_usize(addr + width)?,
+         ptr: self.image.read_usize(addr)?,
+         len: self.image.read_usize(addr + width)?,
       };
       if file.len > MAX_STR || !self.image.read(file.ptr, file.len)?.ends_with(b".rs") {
          return None;
@@ -671,8 +661,8 @@ fn across<T: Send>(
 /// A `core::panic::Location`, `{ file: &str, line: u32, col: u32 }`.
 #[derive(Clone, Copy, Debug)]
 pub struct Location {
-   pub file:   StrSlot,
-   pub line:   u32,
+   pub file: StrSlot,
+   pub line: u32,
    pub column: u32,
 }
 
@@ -690,9 +680,9 @@ impl Location {
 /// A function the unwind table bounds.
 #[derive(Clone, Copy)]
 pub struct Func<'ix> {
-   ix:        &'ix Index<'ix>,
+   ix: &'ix Index<'ix>,
    pub start: usize,
-   pub end:   usize,
+   pub end: usize,
 }
 
 impl std::fmt::Debug for Func<'_> {
@@ -798,11 +788,9 @@ impl<'ix> Func<'ix> {
       self
          .steps()
          .iter()
-         .filter_map(|step| {
-            match step.op {
-               Op::Addr { target, .. } | Op::Global { target, .. } => Some(target),
-               _ => None,
-            }
+         .filter_map(|step| match step.op {
+            Op::Addr { target, .. } | Op::Global { target, .. } => Some(target),
+            _ => None,
          })
          .collect()
    }

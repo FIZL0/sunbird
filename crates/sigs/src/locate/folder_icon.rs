@@ -4,22 +4,10 @@
 use crate::{
    Found,
    index::{
-      Index,
-      Isa,
-      Op,
-      Reg,
-      Step,
-      Value,
-      flow::{
-         self,
-         Regs,
-         Val,
-      },
+      Index, Isa, Op, Reg, Step, Value,
+      flow::{self, Regs, Val},
    },
-   locate::{
-      rail,
-      scale_fade::ScaleFadeLayout,
-   },
+   locate::{rail, scale_fade::ScaleFadeLayout},
    one,
 };
 
@@ -35,29 +23,29 @@ pub struct FolderGrid {
    /// `fn(out: &mut BlobMask, id: &ElementId, color: &(u32, Hsla), guilds:
    /// *const Arc<Guild>, count: usize, badge: &Badge, slide: f32, usize,
    /// usize, cx) -> out`.
-   pub grid:      usize,
+   pub grid: usize,
    /// `BlobMask::layer(out: &mut BlobMask, self: &mut BlobMask, layer:
    /// &Layer) -> out`, moving `self` into `out`.
-   pub layer:     usize,
+   pub layer: usize,
    /// Integer arguments [`Self::grid`] takes, from the highest stack slot it
    /// reads. A float counts only where Win64 gives it a slot.
-   pub args:      Option<usize>,
+   pub args: Option<usize>,
    pub mask_size: usize,
-   pub layout:    LayerLayout,
+   pub layout: LayerLayout,
    /// `<ImageSource as From<&str>>::from(out, ptr, len) -> out`, which reads
    /// a string that parses as no URL as an asset path.
-   pub source:    usize,
+   pub source: usize,
    /// `fn(out: &mut ElementId, name: *const u8, len: usize, id: u64) -> out`.
    pub folder_id: usize,
    /// x86-64 only. arm64 sets the tag in an outlined stub the walk cannot see
    /// into, and `scale_fade` reads the same layout there.
-   pub id:        Option<IdLayout>,
+   pub id: Option<IdLayout>,
 }
 
 #[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub struct IdLayout {
    pub tag_at: usize,
-   pub tag:    u8,
+   pub tag: u8,
    pub key_at: usize,
 }
 
@@ -66,9 +54,9 @@ pub struct IdLayout {
 #[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub struct LayerLayout {
    /// The bytes [`FolderGrid::layer`] reads.
-   pub size:   usize,
+   pub size: usize,
    pub source: usize,
-   pub image:  u16,
+   pub image: u16,
 }
 
 pub const FIELDS: usize = 9;
@@ -118,7 +106,7 @@ impl FolderGrid {
          let fade = fade()?;
          IdLayout {
             tag_at: fade.element_id_tag_off,
-            tag:    fade.element_id_tag,
+            tag: fade.element_id_tag,
             key_at: fade.element_id_key,
          }
       };
@@ -136,8 +124,8 @@ impl FolderGrid {
 /// A store at an offset from the entry stack pointer.
 #[derive(Clone, Copy)]
 struct Put {
-   at:    isize,
-   size:  u8,
+   at: isize,
+   size: u8,
    value: Option<u64>,
 }
 
@@ -253,18 +241,14 @@ fn layer_push(ix: &Index<'_>, grid: usize) -> Found<(usize, LayerLayout)> {
       }
    });
    match &found[..] {
-      [(push, layouts)] => {
-         Ok((
-            *push,
-            one(&format!("the layer layout {grid:#x} pushes"), layouts)?,
-         ))
-      },
-      _ => {
-         Err(format!(
-            "{grid:#x} pushes {} layers built in its frame",
-            found.len()
-         ))
-      },
+      [(push, layouts)] => Ok((
+         *push,
+         one(&format!("the layer layout {grid:#x} pushes"), layouts)?,
+      )),
+      _ => Err(format!(
+         "{grid:#x} pushes {} layers built in its frame",
+         found.len()
+      )),
    }
 }
 
@@ -496,7 +480,7 @@ fn id_layout(ix: &Index<'_>, ctor: usize) -> Found<IdLayout> {
    Ok(IdLayout {
       tag_at: usize::try_from(tag_at)
          .map_err(|_| format!("{ctor:#x} writes a tag before its slot"))?,
-      tag:    u8::try_from(tag).map_err(|_| format!("{ctor:#x} writes tag {tag:#x}"))?,
+      tag: u8::try_from(tag).map_err(|_| format!("{ctor:#x} writes tag {tag:#x}"))?,
       key_at: usize::try_from(key_at)
          .map_err(|_| format!("{ctor:#x} writes a hash before its slot"))?,
    })
@@ -505,31 +489,24 @@ fn id_layout(ix: &Index<'_>, ctor: usize) -> Found<IdLayout> {
 fn known(value: Value, regs: &Regs) -> Option<u64> {
    match value {
       Value::Imm(value) => Some(value),
-      Value::Reg(reg) => {
-         match regs[usize::from(reg)] {
-            Val::Imm(value) => Some(value),
-            _ => None,
-         }
+      Value::Reg(reg) => match regs[usize::from(reg)] {
+         Val::Imm(value) => Some(value),
+         _ => None,
       },
    }
 }
 
 #[cfg(test)]
 mod tests {
-   use super::{
-      Put,
-      layer_layouts,
-   };
+   use super::{Put, layer_layouts};
 
    const SLOT: isize = -0x100;
 
    fn layer() -> Vec<Put> {
-      let put = |at: isize, size: u8, value: u64| {
-         Put {
-            at: SLOT + at,
-            size,
-            value: Some(value),
-         }
+      let put = |at: isize, size: u8, value: u64| Put {
+         at: SLOT + at,
+         size,
+         value: Some(value),
       };
       let mut puts = vec![put(0x20, 2, 1)];
       puts.extend((0x22..0x2E).step_by(2).map(|at| put(at, 2, 0)));
@@ -541,13 +518,13 @@ mod tests {
    fn a_field_holds_the_last_store_covering_exactly_it() {
       let mut puts = layer();
       puts.push(Put {
-         at:    SLOT + 0x38,
-         size:  8,
+         at: SLOT + 0x38,
+         size: 8,
          value: None,
       });
       puts.push(Put {
-         at:    SLOT + 0x2E,
-         size:  4,
+         at: SLOT + 0x2E,
+         size: 4,
          value: Some(0x0030_0030),
       });
       let layouts = layer_layouts(&puts, SLOT);
@@ -559,8 +536,8 @@ mod tests {
    fn a_later_store_overlapping_a_field_rejects_the_layer() {
       let mut puts = layer();
       puts.push(Put {
-         at:    SLOT + 0x30,
-         size:  2,
+         at: SLOT + 0x30,
+         size: 2,
          value: Some(0),
       });
       assert!(layer_layouts(&puts, SLOT).is_empty());

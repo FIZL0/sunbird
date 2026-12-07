@@ -6,17 +6,8 @@ use phoenix_hook::arm64::Insn;
 
 use crate::{
    Found,
-   index::{
-      Index,
-      Isa,
-      Native,
-      Op,
-      Step,
-   },
-   locate::{
-      CodePatch,
-      arm64_b,
-   },
+   index::{Index, Isa, Native, Op, Step},
+   locate::{CodePatch, arm64_b},
    one,
 };
 
@@ -68,9 +59,16 @@ pub fn expand_roles(ix: &Index<'_>) -> Found<[CodePatch; 2]> {
 /// offset the step before moved into the index register.
 fn byte_read(ix: &Index<'_>, steps: &[Step], at: usize, step: &Step) -> Option<isize> {
    match (ix.isa, step.op, step.native) {
-      (_, Op::Load { base, offset, size: 1, .. }, _) if base != ix.isa.sp() && offset > 0 => {
-         Some(offset)
-      },
+      (
+         _,
+         Op::Load {
+            base,
+            offset,
+            size: 1,
+            ..
+         },
+         _,
+      ) if base != ix.isa.sp() && offset > 0 => Some(offset),
       (_, _, Native::Arm64(Insn::LoadReg { rm, size: 1, .. })) => {
          match last_write(steps, at, rm)?.op {
             Op::Imm { value, .. } => isize::try_from(value).ok(),
@@ -86,9 +84,7 @@ fn byte_read(ix: &Index<'_>, steps: &[Step], at: usize, step: &Step) -> Option<i
 fn collapsed_off(ix: &Index<'_>, steps: &[Step], read: usize) -> Found<CodePatch> {
    let mut after = read + 1..steps.len().min(read + 1 + NEAR);
    let at = if ix.isa == Isa::Aarch64 {
-      after.find(|&at| {
-         matches!(steps[at].native, Native::Arm64(Insn::Bic { .. }))
-      })
+      after.find(|&at| matches!(steps[at].native, Native::Arm64(Insn::Bic { .. })))
    } else {
       after.next()
    }
@@ -98,17 +94,20 @@ fn collapsed_off(ix: &Index<'_>, steps: &[Step], read: usize) -> Found<CodePatch
       Native::X86(Mnemonic::Xor) => {
          let last = flip.at + usize::from(flip.len) - 1;
          if ix.image.read(last, 1) != Some(&[1][..]) {
-            return Err(format!("the collapsed flip at {:#x} is no xor with 1", flip.at));
+            return Err(format!(
+               "the collapsed flip at {:#x} is no xor with 1",
+               flip.at
+            ));
          }
          CodePatch::at(ix, last, &[0])
       },
       Native::Arm64(Insn::Bic { rn: one, .. }) => {
          let mov = last_write(steps, at, one)
             .filter(|step| {
-               matches!((step.native, step.op), (Native::Arm64(Insn::MovZ { .. }), Op::Imm {
-                  value: 1,
-                  ..
-               }))
+               matches!(
+                  (step.native, step.op),
+                  (Native::Arm64(Insn::MovZ { .. }), Op::Imm { value: 1, .. })
+               )
             })
             .ok_or_else(|| format!("the bic at {:#x} takes no 1", flip.at))?;
          let word = ix
@@ -119,7 +118,10 @@ fn collapsed_off(ix: &Index<'_>, steps: &[Step], read: usize) -> Found<CodePatch
             .ok_or_else(|| format!("{:#x} is unmapped", mov.at))?;
          CodePatch::at(ix, mov.at, &(word & !(0xFFFF << 5)).to_le_bytes())
       },
-      _ => Err(format!("the collapsed flip at {:#x} is no xor or bic", flip.at)),
+      _ => Err(format!(
+         "the collapsed flip at {:#x} is no xor or bic",
+         flip.at
+      )),
    }
 }
 
@@ -147,6 +149,8 @@ fn always_skip(ix: &Index<'_>, guard: &Step) -> Found<CodePatch> {
    match ix.image.read(site, 2) {
       Some([0x74, _]) => CodePatch::at(ix, site, &[0xEB]),
       Some([0x0F, 0x84]) if site % 8 != 7 => CodePatch::at(ix, site, &[0x90, 0xE9]),
-      _ => Err(format!("the roles button branch at {site:#x} is no patchable je")),
+      _ => Err(format!(
+         "the roles button branch at {site:#x} is no patchable je"
+      )),
    }
 }

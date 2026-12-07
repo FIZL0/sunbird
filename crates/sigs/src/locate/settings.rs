@@ -8,35 +8,24 @@ use phoenix_hook::image::Format;
 use crate::{
    Found,
    index::{
-      Func,
-      Funcs,
-      Index,
-      Native,
-      Op,
-      Reg,
-      Step,
-      Value,
-      flow::{
-         self,
-         Val,
-      },
+      Func, Funcs, Index, Native, Op, Reg, Step, Value,
+      flow::{self, Val},
    },
    locate::x86_frame,
-   one,
-   only,
+   one, only,
 };
 
 /// Page 24's sidebar name `Phoenix` and its id, both relabeled in place.
 #[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub struct SettingsLabel {
-   pub name:   usize,
+   pub name: usize,
    /// The id literal the code loads, `DESKTOP_PHOENIX` or `PHOENIX`.
-   pub id:     usize,
+   pub id: usize,
    /// The `PHOENIX` that ends the id.
    pub suffix: usize,
    /// `fn(page) -> Text` through the return slot, every page's translated
    /// name.
-   pub func:   usize,
+   pub func: usize,
 }
 
 /// The function that loads both an id ending in `PHOENIX` and a `Phoenix`
@@ -176,7 +165,7 @@ fn subtracts(ix: &Index<'_>, step: &Step) -> Option<(Reg, u64)> {
 /// active page byte in the state it renders.
 #[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Section {
-   pub func:        usize,
+   pub func: usize,
    pub page_offset: usize,
 }
 
@@ -231,38 +220,38 @@ pub fn settings_section(ix: &Index<'_>) -> Found<Section> {
 #[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub struct SidebarRows {
    /// The render, with [`settings_section`]'s arguments.
-   pub sidebar:       usize,
+   pub sidebar: usize,
    /// `fn(page: u8) -> u8`, the page whose row is selected for the active one
    /// (a subpage's parent). The render only compares its result with its rows'
    /// pages.
-   pub selected:      usize,
+   pub selected: usize,
    /// The pointer the render calls `selected` through, on Linux, where
    /// `selected` is too short for an entry hook.
-   pub selected_via:  Option<usize>,
+   pub selected_via: Option<usize>,
    /// The render's call of `selected`, which macOS rewrites, calling it
    /// directly with no room for an entry hook.
    pub selected_call: usize,
    /// `fn(&mut Vec<Entry>, &mut Entry)`, moving the entry in.
-   pub push:          usize,
-   pub entry_size:    usize,
+   pub push: usize,
+   pub entry_size: usize,
    /// `fn(out, id_ptr, id_len, &SharedString, icon: u16, selected: bool,
    /// danger: bool, &closure)`, boxing the closure with Log Out's click.
-   pub row:           usize,
+   pub row: usize,
    /// Log Out's click vtable, stored at `click_offset` after the box.
-   pub click_vtable:  usize,
-   pub click_offset:  usize,
+   pub click_vtable: usize,
+   pub click_offset: usize,
    /// Mana's gear icon, Sunbird's.
-   pub gear:          u16,
+   pub gear: u16,
 }
 
 /// Native category constructor, Experience descriptor, and separator tag.
 #[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub struct SidebarGroup {
-   pub heading:   usize,
-   pub after:     usize,
-   pub kind:      usize,
+   pub heading: usize,
+   pub after: usize,
+   pub kind: usize,
    pub separator: u32,
-   pub icons:     [u16; 4],
+   pub icons: [u16; 4],
 }
 
 pub fn settings_sidebar_group(ix: &Index<'_>, rows: &SidebarRows) -> Found<SidebarGroup> {
@@ -284,37 +273,33 @@ pub fn settings_sidebar_group(ix: &Index<'_>, rows: &SidebarRows) -> Found<Sideb
    let heading = steps[at + 1..]
       .iter()
       .take(8)
-      .find_map(|step| {
-         match step.op {
-            Op::Call(target) => sidebar.through_outlined(target),
-            _ => None,
-         }
+      .find_map(|step| match step.op {
+         Op::Call(target) => sidebar.through_outlined(target),
+         _ => None,
       })
       .ok_or("sidebar category constructor not found")?;
 
    let entry_arg = ix.isa.arg(1).ok_or("sidebar push has no entry argument")?;
    let mut stores = HashMap::new();
    let mut separator = None;
-   flow::walk(ix.isa, &steps[..at], |_, step, regs| {
-      match step.op {
-         Op::Store {
-            value,
-            base,
-            offset,
-            size: 4,
-         } => {
-            if let Val::Stack(base) = regs[usize::from(base)] {
-               stores.insert(base + offset, flow::imm_of(value, regs));
-            }
-         },
-         Op::Call(target) if sidebar.through_outlined(target) == Some(rows.push) => {
-            separator = match regs[usize::from(entry_arg)] {
-               Val::Stack(slot) => stores.get(&slot).copied().flatten(),
-               _ => None,
-            };
-         },
-         _ => {},
-      }
+   flow::walk(ix.isa, &steps[..at], |_, step, regs| match step.op {
+      Op::Store {
+         value,
+         base,
+         offset,
+         size: 4,
+      } => {
+         if let Val::Stack(base) = regs[usize::from(base)] {
+            stores.insert(base + offset, flow::imm_of(value, regs));
+         }
+      },
+      Op::Call(target) if sidebar.through_outlined(target) == Some(rows.push) => {
+         separator = match regs[usize::from(entry_arg)] {
+            Val::Stack(slot) => stores.get(&slot).copied().flatten(),
+            _ => None,
+         };
+      },
+      _ => {},
    });
    let separator = separator
       .filter(|value| *value < 32)
@@ -372,11 +357,9 @@ pub fn settings_sidebar_rows(ix: &Index<'_>, page_offset: usize) -> Found<Sideba
          matches!(step.op, Op::Addr { target, .. } if ix.image.read(target, ID.len()) == Some(ID))
       })
       .ok_or("the sidebar never takes us-logout's address")?;
-   let mut calls = steps[load..].iter().filter_map(|step| {
-      match step.op {
-         Op::Call(target) => sidebar.through_outlined(target),
-         _ => None,
-      }
+   let mut calls = steps[load..].iter().filter_map(|step| match step.op {
+      Op::Call(target) => sidebar.through_outlined(target),
+      _ => None,
    });
    let (Some(row), Some(push)) = (calls.next(), calls.next()) else {
       return Err("Log Out's row is never built and pushed".into());
@@ -457,12 +440,13 @@ pub fn settings_sidebar_rows(ix: &Index<'_>, page_offset: usize) -> Found<Sideba
          )
       })
       .filter_map(|(at, _)| {
-         steps.get(at + 1..at + gap)?.iter().find_map(|step| {
-            match step.op {
+         steps
+            .get(at + 1..at + gap)?
+            .iter()
+            .find_map(|step| match step.op {
                Op::Call(target) => Some((target, call_slot(ix, step), step.at)),
                _ => None,
-            }
-         })
+            })
       })
       .collect::<Vec<_>>();
    let (selected, selected_via, selected_call) = one("sidebar selected-page map", &selected)?;
@@ -485,16 +469,16 @@ pub fn settings_sidebar_rows(ix: &Index<'_>, page_offset: usize) -> Found<Sideba
 pub struct SettingsTitle {
    /// The page-name function, `fn(page) -> Text` through the return slot,
    /// [`SettingsLabel::func`].
-   pub name:      usize,
+   pub name: usize,
    /// `fn(key, key_len, hash, &Default) -> Text` through the return slot,
    /// which the page-name function ends in. `Default` is the English text,
    /// `{ptr, len, 1, 0}`.
    pub translate: usize,
    /// The pane header's render, `fn(state, ..) -> Header` through the return
    /// slot on Windows and macOS, a closure Linux inlines it into.
-   pub header:    usize,
+   pub header: usize,
    /// The header's call of the page-name function for the title.
-   pub call:      usize,
+   pub call: usize,
    /// Which argument holds the settings state the header reads the active
    /// page from: the first on macOS before 2498, else the second, after a
    /// closure slot the header takes.
@@ -575,10 +559,15 @@ pub fn settings_title(ix: &Index<'_>, page_offset: usize) -> Found<SettingsTitle
       };
       let mut reads = false;
       let steps = header.flat_steps();
-      flow::follow(ix.isa, &steps[..steps.len().min(STATE_HEAD)], entry, |step, holds| {
-         reads |= matches!(step.op, Op::Load { base, offset, size: 1, .. }
+      flow::follow(
+         ix.isa,
+         &steps[..steps.len().min(STATE_HEAD)],
+         entry,
+         |step, holds| {
+            reads |= matches!(step.op, Op::Load { base, offset, size: 1, .. }
             if offset == page && holds(base));
-      });
+         },
+      );
       reads
    };
    let state_arg = (0..4)
@@ -761,11 +750,11 @@ pub fn settings_page_changed(ix: &Index<'_>, page_offset: usize) -> Found<usize>
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct OptimisticDelete {
    /// The one other caller of callees only the handler and it call.
-   pub sibling:     usize,
+   pub sibling: usize,
    pub sibling_ids: DeleteIds,
    /// `Store::delete_message`, which the message menu runs, and its copies
    /// for other message maps, sorted.
-   pub deletes:     Vec<usize>,
+   pub deletes: Vec<usize>,
    pub deletes_ids: DeleteIds,
 }
 
@@ -873,7 +862,10 @@ pub fn optimistic_delete<'ix>(ix: &'ix Index<'ix>, handler: Func<'ix>) -> Found<
    };
    let found_in = |siblings: &[usize]| {
       let beside = |start| Some((start, delete_beside(ix.func(start).ok()?)?));
-      siblings.iter().filter_map(|&start| beside(start)).collect::<Vec<_>>()
+      siblings
+         .iter()
+         .filter_map(|&start| beside(start))
+         .collect::<Vec<_>>()
    };
    let mut found = found_in(&siblings);
    if found.is_empty() {

@@ -1,28 +1,12 @@
 //! Mana's `Clickable`, the hoverable wrapper Discord's toolbar buttons are,
 //! with the tooltip it draws from its label.
 
-use std::collections::{
-   BTreeMap,
-   HashMap,
-};
+use std::collections::{BTreeMap, HashMap};
 
 use crate::{
    Found,
-   index::{
-      Func,
-      Index,
-      Isa,
-      Op,
-      Reg,
-      Step,
-      Value,
-      flow,
-   },
-   locate::{
-      channel,
-      gpui,
-      gpui_layout,
-   },
+   index::{Func, Index, Isa, Op, Reg, Step, Value, flow},
+   locate::{channel, gpui, gpui_layout},
 };
 
 /// `(destination, length)` registers of a block copy: `rep movsb` on x86-64,
@@ -40,16 +24,16 @@ fn copy_regs(isa: Isa) -> Option<(Reg, Reg)> {
 pub struct Clickable {
    /// `new(out, id, id_len, label: &mut SharedString) -> out`, whose label
    /// the tooltip shows.
-   pub new:        usize,
+   pub new: usize,
    /// `into_any(out: &mut AnyElement, clickable) -> out`.
-   pub into_any:   usize,
-   pub size:       usize,
+   pub into_any: usize,
+   pub size: usize,
    /// Where the `Div` the content goes in sits, and the bytes `new` copies
    /// there.
-   pub inner:      usize,
+   pub inner: usize,
    pub inner_size: usize,
    /// The tooltip placement byte: none while `0xFF`, 0 above, 1 below.
-   pub tooltip:    usize,
+   pub tooltip: usize,
 }
 
 const TYPE_NAME: &[u8] = b"mana_gpui::components::clickable::Clickable";
@@ -225,16 +209,14 @@ fn placement(isa: Isa, func: &Func<'_>) -> Option<(usize, usize, Value)> {
       // arm64 copies to a value in the frame (`add x0, sp, #n`), so the byte
       // goes to `sp + n + field`.
       let (base, start) = match isa {
-         Isa::Aarch64 => {
-            steps[..at].iter().rev().take(4).find_map(|step| {
-               match step.op {
-                  Op::Offset { reg, base, offset } if reg == destination => {
-                     Some((Some(base), offset))
-                  },
-                  _ => None,
-               }
-            })?
-         },
+         Isa::Aarch64 => steps[..at]
+            .iter()
+            .rev()
+            .take(4)
+            .find_map(|step| match step.op {
+               Op::Offset { reg, base, offset } if reg == destination => Some((Some(base), offset)),
+               _ => None,
+            })?,
          _ => (None, 0),
       };
       let byte = start.checked_add(field)?;
@@ -244,41 +226,37 @@ fn placement(isa: Isa, func: &Func<'_>) -> Option<(usize, usize, Value)> {
             .enumerate()
             .skip(at + 1)
             .take(8)
-            .find_map(|(index, step)| {
-               match step.op {
-                  Op::Store {
-                     value,
-                     base: b,
-                     offset,
-                     size: 1,
-                  } if offset == byte && base.is_none_or(|base| base == b) => Some((index, value)),
-                  _ => None,
-               }
+            .find_map(|(index, step)| match step.op {
+               Op::Store {
+                  value,
+                  base: b,
+                  offset,
+                  size: 1,
+               } if offset == byte && base.is_none_or(|base| base == b) => Some((index, value)),
+               _ => None,
             })?;
       // arm64 stores a constant through a register it set just before, or
       // the zero register.
       let stored = match stored {
          _ if isa.is_zero(stored) => Value::Imm(0),
-         Value::Reg(held) => {
-            steps[at + 1..store]
-               .iter()
-               .rev()
-               .find_map(|step| {
-                  match step.op {
-                     Op::Imm { reg, value } if reg == held => Some(Value::Imm(value)),
-                     _ => None,
-                  }
-               })
-               .unwrap_or(stored)
-         },
+         Value::Reg(held) => steps[at + 1..store]
+            .iter()
+            .rev()
+            .find_map(|step| match step.op {
+               Op::Imm { reg, value } if reg == held => Some(Value::Imm(value)),
+               _ => None,
+            })
+            .unwrap_or(stored),
          Value::Imm(_) => stored,
       };
-      let new = steps[..at].iter().rev().take(12).find_map(|step| {
-         match step.op {
+      let new = steps[..at]
+         .iter()
+         .rev()
+         .take(12)
+         .find_map(|step| match step.op {
             Op::Call(callee) => Some(callee),
             _ => None,
-         }
-      })?;
+         })?;
       Some((new, usize::try_from(field).ok()?, stored))
    })
 }
@@ -338,12 +316,13 @@ fn inner_copy(ix: &Index<'_>, new: &Func<'_>) -> Option<(usize, usize)> {
       if reg != destination {
          return None;
       }
-      let size = steps[at + 1..].iter().take(4).find_map(|step| {
-         match step.op {
+      let size = steps[at + 1..]
+         .iter()
+         .take(4)
+         .find_map(|step| match step.op {
             Op::Imm { reg, value } if reg == length => usize::try_from(value).ok(),
             _ => None,
-         }
-      })?;
+         })?;
       Some((usize::try_from(offset).ok()?, size))
    });
    copies.max_by_key(|&(_, size)| size)

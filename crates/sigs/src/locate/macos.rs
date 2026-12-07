@@ -5,11 +5,7 @@ use phoenix_hook::arm64::Insn;
 
 use crate::{
    Found,
-   index::{
-      Index,
-      Native,
-      Op,
-   },
+   index::{Index, Native, Op},
    one,
 };
 

@@ -4,26 +4,13 @@
 
 use std::collections::HashMap;
 
-use phoenix_hook::{
-   arm64::Insn,
-   image::Format,
-};
+use phoenix_hook::{arm64::Insn, image::Format};
 
 use crate::{
    Found,
    index::{
-      Func,
-      Index,
-      Isa,
-      Native,
-      Op,
-      Reg,
-      Step,
-      Value,
-      flow::{
-         self,
-         Val,
-      },
+      Func, Index, Isa, Native, Op, Reg, Step, Value,
+      flow::{self, Val},
    },
 };
 
@@ -38,34 +25,34 @@ const BLOB: usize = 0x400;
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Gpui {
    /// The `Location` `div_new` takes, a static in `.rdata`.
-   pub caller_loc:       usize,
-   pub div_new:          usize,
-   pub div_flex:         usize,
-   pub div_flex_col:     usize,
-   pub div_style_mut:    usize,
-   pub div_child_div:    usize,
+   pub caller_loc: usize,
+   pub div_new: usize,
+   pub div_flex: usize,
+   pub div_flex_col: usize,
+   pub div_style_mut: usize,
+   pub div_child_div: usize,
    pub div_child_button: usize,
-   pub div_into_any:     usize,
-   pub div_push_any:     Option<usize>,
-   pub str_into_any:     Option<usize>,
-   pub text_block:       usize,
-   pub switch_new:       usize,
-   pub switch_into_div:  usize,
-   pub button_new:       usize,
-   pub action_row:       usize,
-   pub alloc_or_oom:     usize,
+   pub div_into_any: usize,
+   pub div_push_any: Option<usize>,
+   pub str_into_any: Option<usize>,
+   pub text_block: usize,
+   pub switch_new: usize,
+   pub switch_into_div: usize,
+   pub button_new: usize,
+   pub action_row: usize,
+   pub alloc_or_oom: usize,
    /// Discord's `Switch` label, description and `on_change` setters, and a
    /// `Button::on_click`, which the layouts are read from.
-   pub switch_label:     usize,
-   pub switch_desc:      usize,
+   pub switch_label: usize,
+   pub switch_desc: usize,
    pub switch_on_change: usize,
-   pub button_on_click:  usize,
+   pub button_on_click: usize,
 }
 
 /// The hover refinement box in `Interactivity` and its style initializer.
 #[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize)]
 pub struct HoverStyle {
-   pub slot:    usize,
+   pub slot: usize,
    /// `StyleRefinement::default(out)`, which Linux builds and Windows builds
    /// since 2.0 inline into `Interactivity::default` instead.
    pub default: Option<usize>,
@@ -93,8 +80,18 @@ pub fn hover_style(
       .windows(2)
       .find_map(|pair| match (pair[0].op, pair[1].op) {
          (
-            Op::Load { reg, base, offset, size: 8 },
-            Op::Load { reg: 0, base: inter, offset: field, size: 8 },
+            Op::Load {
+               reg,
+               base,
+               offset,
+               size: 8,
+            },
+            Op::Load {
+               reg: 0,
+               base: inter,
+               offset: field,
+               size: 8,
+            },
          ) if base == arg0 && offset == div && reg == inter => Some(field),
          _ => None,
       })
@@ -128,7 +125,7 @@ pub fn hover_style(
    };
    let init = boxed_init(ix, gpui.div_new, layout.div.interactivity_size)?;
    Ok(HoverStyle {
-      slot:    *slot,
+      slot: *slot,
       default: boxed_init(ix, init, layout.style.bytes).ok(),
    })
 }
@@ -139,17 +136,37 @@ fn hover_cursor_test(ix: &Index<'_>, steps: &[Step], style: isize, cursor: isize
    let [hover, test, present, base, absent_cursor, absent] = steps else {
       return None;
    };
-   let Op::Load { reg: hover_reg, base: inter, offset: slot, size: 8 } = hover.op else {
+   let Op::Load {
+      reg: hover_reg,
+      base: inter,
+      offset: slot,
+      size: 8,
+   } = hover.op
+   else {
       return None;
    };
-   let Op::Load { reg, base: owner, offset, size: 8 } = base.op else {
+   let Op::Load {
+      reg,
+      base: owner,
+      offset,
+      size: 8,
+   } = base.op
+   else {
       return None;
    };
-   if offset != style || owner != inter || slot == style
+   if offset != style
+      || owner != inter
+      || slot == style
       || !matches!(test.native, Native::X86(Mnemonic::Test))
       || !matches!(present.native, Native::X86(Mnemonic::Jne))
       || present.op != Op::Branch(absent.at + usize::from(absent.len))
-      || absent_cursor.op != (Op::CmpMem { base: reg, offset: cursor, size: 1, value: 0xff })
+      || absent_cursor.op
+         != (Op::CmpMem {
+            base: reg,
+            offset: cursor,
+            size: 1,
+            value: 0xFF,
+         })
       || !matches!(absent.native, Native::X86(Mnemonic::Je))
    {
       return None;
@@ -165,7 +182,10 @@ fn hover_cursor_test(ix: &Index<'_>, steps: &[Step], style: isize, cursor: isize
 /// slot and copied out with `memcpy` of the same size from that slot.
 fn boxed_init(ix: &Index<'_>, ctor: usize, bytes: usize) -> Found<usize> {
    let [size, align, copy_len] = [0, 1, 2].map(|arg| ix.isa.arg(arg));
-   let args = |reg: Option<Reg>, value| Op::Imm { reg: reg.unwrap_or(u8::MAX), value };
+   let args = |reg: Option<Reg>, value| Op::Imm {
+      reg: reg.unwrap_or(u8::MAX),
+      value,
+   };
    let steps = ix.func(ctor)?.steps();
    let found: Vec<_> = steps
       .windows(3)
@@ -178,7 +198,9 @@ fn boxed_init(ix: &Index<'_>, ctor: usize, bytes: usize) -> Found<usize> {
             return None;
          }
          let next = &steps[at + 3..steps.len().min(at + 17)];
-         let init = next.iter().position(|step| matches!(step.op, Op::Call(_)))?;
+         let init = next
+            .iter()
+            .position(|step| matches!(step.op, Op::Call(_)))?;
          let Op::Call(default) = next[init].op else {
             return None;
          };
@@ -188,15 +210,22 @@ fn boxed_init(ix: &Index<'_>, ctor: usize, bytes: usize) -> Found<usize> {
          if Some(reg) != size {
             return None;
          }
-         let source = Op::Offset { reg: align?, base, offset };
+         let source = Op::Offset {
+            reg: align?,
+            base,
+            offset,
+         };
          // ELF builds call `memcpy` through an import slot the image leaves
          // unresolved.
          let copy = next[init + 1..].iter().position(|step| {
-            matches!(step.op, Op::Call(_)) || matches!(step.native, Native::X86(iced_x86::Mnemonic::Call))
+            matches!(step.op, Op::Call(_))
+               || matches!(step.native, Native::X86(iced_x86::Mnemonic::Call))
          })?;
          let setup = &next[init + 1..init + 1 + copy];
          (setup.iter().any(|step| step.op == source)
-            && setup.iter().any(|step| step.op == args(copy_len, bytes as u64)))
+            && setup
+               .iter()
+               .any(|step| step.op == args(copy_len, bytes as u64)))
          .then_some(default)
       })
       .collect();
@@ -296,8 +325,8 @@ pub fn gpui(ix: &Index<'_>) -> Found<Gpui> {
    let (tester, anchor, sign_in) = match anchored(ix, b"tester-updates-sign-in") {
       Ok((func, site, _)) => (func, site, false),
       Err(err) => {
-         let (func, site, _) = anchored(ix, b"phoenix-updates-sign-in")
-            .map_err(|other| format!("{err}; {other}"))?;
+         let (func, site, _) =
+            anchored(ix, b"phoenix-updates-sign-in").map_err(|other| format!("{err}; {other}"))?;
          (func, site, true)
       },
    };
@@ -465,14 +494,7 @@ const fn pick_addr(op: Op) -> Option<usize> {
 /// them, share one check: `msg - 0x401`, bounded, picked out of a bit mask by
 /// `bt`, then `cmp wparam, [rc + disp32]`.
 pub fn window_validation(ix: &Index<'_>) -> Found<usize> {
-   use iced_x86::{
-      Decoder,
-      DecoderOptions,
-      Instruction,
-      Mnemonic,
-      OpKind,
-      Register,
-   };
+   use iced_x86::{Decoder, DecoderOptions, Instruction, Mnemonic, OpKind, Register};
 
    const BIAS: isize = -0x401;
    const FORCE_UPDATE: u64 = 0x405 - 0x401;
@@ -514,20 +536,16 @@ pub fn window_validation(ix: &Index<'_>) -> Found<usize> {
       let Some(bt_insn) = decode(near[bt].at) else {
          continue;
       };
-      let bound = near[..bt].iter().find_map(|step| {
-         match step.op {
-            Op::Cmp { reg, value } if reg == index => Some(value),
-            _ => None,
-         }
+      let bound = near[..bt].iter().find_map(|step| match step.op {
+         Op::Cmp { reg, value } if reg == index => Some(value),
+         _ => None,
       });
       // `bt mask, index`, the mask's register loaded last before it.
-      let mask = near[..bt].iter().rev().find_map(|step| {
-         match step.op {
-            Op::Imm { reg, value } if gpr(bt_insn.op0_register()) == Some(usize::from(reg)) => {
-               Some(value)
-            },
-            _ => None,
-         }
+      let mask = near[..bt].iter().rev().find_map(|step| match step.op {
+         Op::Imm { reg, value } if gpr(bt_insn.op0_register()) == Some(usize::from(reg)) => {
+            Some(value)
+         },
+         _ => None,
       });
       let (Some(bound), Some(mask)) = (bound, mask) else {
          continue;
@@ -670,13 +688,11 @@ fn window_proc<'ix>(ix: &'ix Index<'ix>) -> Found<Func<'ix>> {
             }
          });
          for &(slot, _) in stores.iter().filter(|&&(_, value)| value == Val::Addr(hit)) {
-            procs.extend(stores.iter().filter_map(|&(at, value)| {
-               match value {
-                  Val::Addr(proc) if at == slot - PROC_BELOW_NAME => {
-                     ix.function(proc).filter(|func| func.start == proc)
-                  },
-                  _ => None,
-               }
+            procs.extend(stores.iter().filter_map(|&(at, value)| match value {
+               Val::Addr(proc) if at == slot - PROC_BELOW_NAME => {
+                  ix.function(proc).filter(|func| func.start == proc)
+               },
+               _ => None,
             }));
          }
       }
