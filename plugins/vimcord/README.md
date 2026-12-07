@@ -10,9 +10,10 @@ The plugin ships disabled and unlisted. Enable it in the plugin settings.
 - **NORMAL** (the start): vimcord holds the keys below, so Discord never sees them,
   and turns them into Discord's own shortcuts. It also holds every other printable key and
   drops it, so nothing typed in NORMAL reaches the message box. Escape is not held, so it
-  still closes popups. Enter, Tab, the arrows and Ctrl or Alt chords still pass through,
+  still closes popups. Enter, the arrows and Ctrl or Alt chords still pass through,
   except Ctrl+o, Ctrl+i, Ctrl+e, Ctrl+y, Ctrl+d, Ctrl+u, Ctrl+f, Ctrl+b and Ctrl+k,
-  which NORMAL holds. The message cursor (below) shows only in NORMAL.
+  which NORMAL holds. Tab and Shift+Tab are always held in NORMAL, to move between panes
+  (see Panes). The message cursor (below) shows only in NORMAL.
 - **INSERT**: only Escape is held, so you can type. After `i`, Escape only returns to
   NORMAL and is not sent to Discord, so the draft, a reply and your place in the messages
   stay. Discord's own Escape marks the channel read and jumps the messages to the newest one.
@@ -34,6 +35,9 @@ the left end: `-- NORMAL --` on a blue fill, or `-- INSERT --` on a green fill. 
 `g`, `y`, `Space`, `]`, `[`, `Space v` or `Space s` shows as separate text right after the block,
 as in `-- NORMAL --` then `g`.
 It is redrawn on every mode or prefix change.
+
+The pane shows as its own text after the mode block, as `1 servers`, `2 channels`,
+`3 messages` or `4 members` (see Panes).
 
 The right end shows the open channel and its server as `#channel  server`, or a DM's people
 when the chat has no name. It follows a channel opened with the mouse within a second.
@@ -90,6 +94,33 @@ instead: one page with every binding in one code block, closed by Escape or its 
 vimcord logs `no which-key box for ?, opening the keys page` then.
 
 ## Keymap
+
+### Panes
+
+NORMAL has four panes, as in lazygit: the servers list, the channels list, the messages and
+the members list. `1` to `4` pick one, and Tab and Shift+Tab go to the next or previous one,
+wrapping: from messages, Tab goes to members, then servers. A list pane is one of the three
+lists (servers, channels, members).
+
+| Keys | Sends to Discord | Does |
+| --- | --- | --- |
+| `1` | nothing | picks the servers pane |
+| `2` | nothing | picks the channels pane |
+| `3` | nothing | picks the messages pane |
+| `4` | nothing | picks the members pane |
+| `Tab` | nothing | next pane, wrapping |
+| `Shift+Tab` | nothing | previous pane, wrapping |
+| `j` in the servers pane | Ctrl+Alt+Down | next server, opened at once (as `g` `t`) |
+| `k` in the servers pane | Ctrl+Alt+Up | previous server, opened at once (as `g` `T`) |
+| `j` in the channels pane | Alt+Down | next channel, opened at once (as `J`), so channels passed on the way are opened and read |
+| `k` in the channels pane | Alt+Up | previous channel, opened at once (as `K`) |
+| `j` and `k` in the members pane | nothing | nothing |
+| `Escape`, `Return` or `3` in a list pane | nothing | back to the messages pane; Escape and Return are not sent to Discord |
+
+In a list pane, every other key works as in the messages pane, and the pane stays. INSERT
+always goes back to the messages pane. A waiting prefix (`g`, `Space` and so on) eats `1` to
+`4` and Tab like any other key, so `g` then `1` only cancels the `g`. Since NORMAL holds Tab,
+Phoenix's own Tab navigation works only in INSERT.
 
 ### NORMAL
 
@@ -254,6 +285,16 @@ Every other key reaches Discord as typed.
   project's rule, account-changing requests are not sent to test, so none of these has run
   against a real message. Whether Phoenix shows the unread line at once after `U` is not known:
   the read mark goes through the API, and the gateway may not tell the same client.
+- Phoenix's lists cannot be highlighted without opening a row. Its lists do take keyboard
+  focus: Tab reaches the channel list and draws a ring, and Up and Down move the ring without
+  opening. But no key or client command puts that focus in a given list. Tab walks through
+  every button first, and its first press opens a one-time keyboard intro. The select_channel
+  client command answered ok in this test but only moved the store's selection; the window
+  did not follow. So vimcord cannot highlight a server or channel without opening it. A later
+  change (F25) would add a small runtime call to put Phoenix's own focus in a list.
+- In a list pane, Enter only goes back to the messages pane, since the row that `j` and `k`
+  reach is already open.
+- The members pane cannot move or open members.
 
 ## Install for everyday use
 

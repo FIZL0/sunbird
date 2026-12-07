@@ -13,10 +13,12 @@ use crate::{
    },
    keymap::{
       Mode,
+      Pane,
       Prefix,
       STATUS_TAG,
       mode_color,
       mode_label,
+      pane_label,
       pending_label,
    },
    sunbird::plugin::{
@@ -44,13 +46,14 @@ use crate::{
    },
 };
 
-/// The status bar's nodes: its row, the mode block, the pending keys, which
-/// are in the row only while a prefix waits, a segment for each key hint
-/// shown now (the rest are out of the row), and on the right, past the
-/// divider, the open channel and server.
+/// The status bar's nodes: its row, the mode block, the pane NORMAL's keys go
+/// to, the pending keys, which are in the row only while a prefix waits, a
+/// segment for each key hint shown now (the rest are out of the row), and on
+/// the right, past the divider, the open channel and server.
 struct StatusBar {
    row:     Node,
    mode:    Node,
+   pane:    Node,
    pending: Node,
    hints:   Vec<Node>,
    divider: Node,
@@ -67,6 +70,9 @@ const PLACE_TAG: u32 = STATUS_TAG + 4;
 
 /// The first key hint's tag; the others follow it, [`MAX_HINTS`] in all.
 const HINTS_TAG: u32 = STATUS_TAG + 5;
+
+/// The pane segment's tag, past the hints'.
+const PANE_TAG: u32 = HINTS_TAG + MAX_HINTS as u32;
 
 thread_local! {
    static STATUS: RefCell<Option<StatusBar>> = const { RefCell::new(None) };
@@ -129,6 +135,7 @@ pub fn show_status(mode: Mode) {
    let shown = (|| {
       let row = Node::create(STATUS_TAG, &row)?;
       let mode = Node::create(STATUS_TAG + 1, &mode_block(mode_now))?;
+      let pane = Node::create(PANE_TAG, &pending_text(pane_label(Pane::Messages)))?;
       let pending = Node::create(STATUS_TAG + 2, &pending_text(""))?;
       let hints = (HINTS_TAG..)
          .take(MAX_HINTS)
@@ -137,6 +144,7 @@ pub fn show_status(mode: Mode) {
       let divider = Node::create(STATUS_TAG + 3, &Component::Divider)?;
       let place = Node::create(PLACE_TAG, &pending_text(""))?;
       row.insert(&mode, None);
+      row.insert(&pane, None);
       row.insert(&divider, None);
       row.insert(&place, None);
       for (node, hint) in hints.iter().zip(self::hints(mode_now, None)) {
@@ -147,6 +155,7 @@ pub fn show_status(mode: Mode) {
       Ok::<_, UiError>(StatusBar {
          row,
          mode,
+         pane,
          pending,
          hints,
          divider,
@@ -163,13 +172,14 @@ pub fn show_status(mode: Mode) {
    }
 }
 
-/// Draws the status bar anew after a mode or prefix change.
-pub fn redraw(mode: Mode, pending: Option<Prefix>) {
+/// Draws the status bar anew after a mode, pane or prefix change.
+pub fn redraw(mode: Mode, pane: Pane, pending: Option<Prefix>) {
    STATUS.with_borrow(|shown| {
       let Some(bar) = shown else {
          return;
       };
       let _ = bar.mode.update(&mode_block(mode));
+      let _ = bar.pane.update(&pending_text(pane_label(pane)));
       match pending_label(pending) {
          Some(label) => {
             let _ = bar.pending.update(&pending_text(label));
