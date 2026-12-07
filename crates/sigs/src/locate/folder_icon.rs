@@ -90,7 +90,9 @@ impl FolderGrid {
    /// The `ElementId` layout a hook with the buffer sizes above reads, from
    /// `fade` where [`Self::id`] is `None`. Win64 gives each of the ten
    /// arguments a slot, System V puts the slide in `xmm0` and three on the
-   /// stack, and arm64 uses registers, so a build adding one fails here.
+   /// stack, and arm64 uses registers. A build adding [`MORE_ARGS`], as
+   /// 2.0.100825 does, passes since a hook forwards them; one adding another
+   /// count fails here.
    pub fn check(&self, isa: Isa, fade: impl FnOnce() -> Found<ScaleFadeLayout>) -> Found<IdLayout> {
       let args = match isa {
          Isa::X86_64 { win64: true } => Some(10),
