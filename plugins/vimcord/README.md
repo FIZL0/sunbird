@@ -69,22 +69,36 @@ This works on Linux desktop only, like the status bar. Where Sunbird cannot draw
 
 ## Which-key box
 
-While a prefix waits (`g`, `y`, `z`, `Space`, `]`, `[`, `Space` `v` or `Space` `s`), a box near the
-window's bottom right, just above the status bar, lists the keys that can come next. It has a
-dark background and a thin border. Its first line shows the keys typed so far and their group
-name, such as `Space  +leader`, `g  +go` or `y  +copy`. Each line after it is one next key: the
-key in a blue block, then what it does, in the order of the keymap's BINDINGS table and without
-that table's parenthetical asides. A key that starts a longer sequence shows its group name in
-purple instead: after Space, `s` shows `+search` and `v` shows `+voice`.
+While a prefix waits (`g`, `y`, `z`, `Space`, `]`, `[`, `Space` `v` or `Space` `s`), a box spans the
+window's width near the bottom, just above the status bar, as LazyVim's which-key does. It is a
+rounded box with a thin border and a dark background. Its title sits centred in the top border:
+the keys typed so far and their group name, with one space between, such as `Space +leader`,
+`g +go` or `y +copy`.
 
-A list longer than 12 lines goes on in a second column beside the first. The `?` list is longer
-than that, so it is set out in columns (see below).
+The keys sit in an even grid. Every cell is as wide as the widest entry, and the cells run left
+to right, then wrap onto the next line where the window ends. Each cell reads `key → what it does`:
+the key in bold cyan, a dim arrow, then what the key does. What it does is cut with an ellipsis
+after 36 characters, so three columns of the `?` list fit a 1280 px window. A key that starts a
+longer sequence shows `+name` in purple instead: after Space, `s` shows `+search` and `v` shows
+`+voice`.
+
+The keys come in the order of the keymap's BINDINGS table, without that table's parenthetical
+asides.
+
+The box takes at most 80% of the window's height. Past that its last lines are cut off, and the
+title stays in view. Its bottom border holds the hints `<esc> close` and `<bs> back`, centred.
 
 The box lets clicks through. It goes away when the sequence finishes, when a key the prefix does
 not take is pressed, or on Escape. While a prefix waits, vimcord holds Escape, so Escape only
 cancels the prefix and hides the box; it does not reach Discord. The same goes for Enter, Tab and
 the four arrow keys, plain and with Shift: while a prefix waits, each of them only cancels the
 prefix and hides the box, and none reaches Discord. Ctrl or Alt chords of them still pass.
+
+Backspace takes back the last key typed while a prefix waits, as LazyVim's which-key does. After
+`Space` `v` or `Space` `s` it goes back to `Space`, and the box for `Space` shows again. After a
+one-key prefix (`g`, `Space`, `y`, `z`, `]`, `[`) nothing waits any more, so the box hides. vimcord
+holds Backspace only while a prefix waits, so it never reaches Discord then. With nothing waiting,
+Backspace passes to Discord as usual.
 
 The rows come from the keymap's own table, so they cannot drift from the keys. The status bar
 keeps its short hints, and it still lists the prefix's next keys too.
@@ -94,20 +108,17 @@ This works on Linux desktop only. Where Sunbird cannot draw the box, vimcord log
 
 ### The `?` box
 
-`?` in NORMAL opens the same box with every NORMAL binding. The first group is titled `NORMAL`
-and lists every key typed first. A key that starts a sequence shows its group name in purple:
-`g` +go, `y` +copy, `z` +align, `]` +next, `[` +previous and `Space` +leader. After it come one group per
-prefix, in this order: `Space  +leader`, `g  +go`, `]  +next`, `[  +previous`, `y  +copy`, `z  +align`,
-`Space s  +search` and `Space v  +voice`. Each group title is a line, then one line per key.
+`?` in NORMAL opens the same box with every NORMAL binding, titled `NORMAL`. It has no group
+headings. First come the keys typed first, where a prefix shows its `+name` in purple: `g +go`,
+`y +copy`, `z +align`, `] +next`, `[ +previous` and `Space +leader`. After them come every key of
+each prefix, with its whole sequence as the key, in this order of prefixes: Space, g, ], [, y, z,
+Space s and Space v. A sequence after a one-character prefix runs together (`gd`, `]u`, `yl`,
+`zt`). After a word it is spaced (`Space m`, `Space s g`, `Space v m`).
 
-Small groups share a column while they fit in 12 lines. The NORMAL group is longer, so the box
-goes on in columns beside it: three columns of 11 keys. Today that is NORMAL in the three
-columns, then Space, then g, ] and [, then y, z, Space s and Space v.
-
-In the box, `?` reads "show / hide these keys". Escape or `?` again closes it. While the box is
-open, vimcord holds Escape, so Escape only closes the box. Other keys still work, and no prefix
-box shows then, since this box already lists everything. Going to INSERT (`i`, `r`, `R`, `e`,
-search and so on) closes it.
+In the box, `?` reads "show / hide these keys". Its bottom border shows `<esc> close` and
+`? close`. Escape or `?` again closes it. While the box is open, vimcord holds Escape, so
+Escape only closes the box. Other keys still work, and no prefix box shows then, since this box
+already lists everything. Going to INSERT (`i`, `r`, `R`, `e`, search and so on) closes it.
 
 Where Sunbird cannot draw the box (anything but Linux desktop), `?` opens the old keys page
 instead: one page with every binding in one code block, closed by Escape or its Close button.
@@ -203,10 +214,10 @@ Phoenix's own Tab navigation works only in INSERT.
 | `Space` `v` `d` | Ctrl+Shift+D | deafen |
 | `Space` `,` | Ctrl+, | Discord's user settings |
 | `Space` then `` ` `` | Ctrl+Alt+Right | switches between the last server and your DMs (Phoenix's TOGGLE_PREVIOUS_GUILD) |
-| `?` (Shift+/) | nothing | opens the which-key box listing every NORMAL binding, grouped by prefix; Escape or `?` again closes it. Where no box can be drawn, it opens the keys page instead |
+| `?` (Shift+/) | nothing | opens the which-key box listing every NORMAL binding, titled `NORMAL`; Escape or `?` again closes it. Where no box can be drawn, it opens the keys page instead |
 | `Escape` | nothing, or Discord's own Escape | backs out one thing per press (the Escape ladder): first any keys typed so far (a waiting `g`, `Space`, `z`…), then a list pane (back to messages), then, in the messages pane where vimcord lets Escape through to Discord, Discord's own Escape, which drops a pending reply; on the next press it marks the channel read |
 
-`z` waits for its next key like `g`: the status bar shows it, and the which-key box lists `z`, `t` and `b` under "+align". `zt`, `zz` and `zb` scroll the cursor's message exactly to the top, middle or bottom of the list, measured from where Discord drew its row (Phoenix's `align-message` call). On Discord Linux 2.0.100825, which draws chat rows without the message row render, so the cursor's row is not wrapped and Phoenix cannot measure it, vimcord falls back to an estimate: it takes the message's place among the rows on screen, with all rows taken to be one height, so with a tall row on screen (a picture, a long message) the message lands near the spot, not on it. `H` and `L` take the first and last row on screen, which may be partly cut off at the list's edge.
+`z` waits for its next key like `g`: the status bar shows it, and the which-key box, titled `z +align`, lists `z`, `t` and `b`. `zt`, `zz` and `zb` scroll the cursor's message exactly to the top, middle or bottom of the list, measured from where Discord drew its row (Phoenix's `align-message` call). On Discord Linux 2.0.100825, which draws chat rows without the message row render, so the cursor's row is not wrapped and Phoenix cannot measure it, vimcord falls back to an estimate: it takes the message's place among the rows on screen, with all rows taken to be one height, so with a tall row on screen (a picture, a long message) the message lands near the spot, not on it. `H` and `L` take the first and last row on screen, which may be partly cut off at the list's edge.
 
 `Space` `s` `g` sends Ctrl+Shift+F, the second default key of Phoenix's FOCUS_SEARCH in its keyboard shortcuts list, as the original vimcord sends it for "search everywhere". Whether Phoenix's search then covers every server rather than this channel was not checked.
 

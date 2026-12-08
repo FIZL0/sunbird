@@ -83,12 +83,16 @@ pub struct StatusBarSpec {
    pub right: Vec<StatusSegment>,
 }
 
-/// What one plugin shows in the which-key box near the window's bottom right:
-/// columns of lines, each line texts drawn left to right like the status
-/// bar's.
+/// What one plugin shows in the which-key box above the status bar.
+///
+/// Columns of lines, each line texts drawn left to right like the status
+/// bar's, a title set into the box's top border and hints set into its bottom
+/// one.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct WhichKeySpec {
+   pub title:   Option<String>,
    pub columns: Vec<Vec<Vec<StatusSegment>>>,
+   pub footer:  Vec<StatusSegment>,
 }
 
 impl WhichKeySpec {
@@ -299,6 +303,7 @@ pub struct ShortcutSpec {
 
 /// The [`ShortcutSpec::key`] codes of keys that type no character (Linux).
 impl ShortcutSpec {
+   pub const BACKSPACE: u8 = 0x08;
    pub const DOWN: u8 = 0x12;
    pub const ENTER: u8 = b'\r';
    pub const ESCAPE: u8 = 0x1B;
@@ -728,8 +733,8 @@ pub trait Platform: Sync {
 
    fn unmount_status_bar(&self, _id: u64) {}
 
-   /// Shows `keys` as plugin `plugin`'s part `id` of the which-key box near
-   /// the window's bottom right, or redraws it. [`Self::unmount_which_key`]
+   /// Shows `keys` as plugin `plugin`'s part `id` of the which-key box above
+   /// the status bar, or redraws it. [`Self::unmount_which_key`]
    /// takes it down.
    fn show_which_key(
       &self,

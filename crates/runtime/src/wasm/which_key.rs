@@ -1,5 +1,5 @@
-//! `ui.mount` in the `which-key` slot: a plugin's box of next keys near the
-//! window's bottom right, redrawn whenever a node in it changes.
+//! `ui.mount` in the `which-key` slot: a plugin's box of next keys above the
+//! status bar, redrawn whenever a node in it changes.
 
 use std::{
    collections::BTreeMap,
@@ -38,11 +38,32 @@ pub(crate) enum Line {
 }
 
 /// The box a column's children make: a row is a line of its texts, left to
-/// right (a `label` text a block filled with its color), a text is a line of
-/// its own, and a divider starts the next column. Other kinds are left out.
+/// right (a `label` text marks a key), a text is a line of its own, and a
+/// divider starts the next column. A `heading` text is the box's title and a
+/// `muted` text a hint in its footer instead. Other kinds are left out.
 pub(crate) fn columns(lines: &[Line]) -> WhichKeySpec {
-   let mut keys = WhichKeySpec { columns: vec![Vec::new()] };
+   let mut keys = WhichKeySpec {
+      columns: vec![Vec::new()],
+      ..WhichKeySpec::default()
+   };
    for line in lines {
+      if let Line::Other(ui::Component::Text(text)) = line {
+         match text.style {
+            ui::TextStyle::Heading => {
+               keys.title.get_or_insert_with(|| text.value.clone());
+               continue;
+            },
+            ui::TextStyle::Muted => {
+               keys.footer.push(StatusSegment {
+                  text:  text.value.clone(),
+                  color: text.color,
+                  block: false,
+               });
+               continue;
+            },
+            _ => {},
+         }
+      }
       let texts: Vec<StatusSegment> = match line {
          Line::Row(children) => {
             let bar = status_bar::segments(children);
@@ -155,7 +176,7 @@ mod tests {
    #[test]
    fn rows_are_lines_and_dividers_start_columns() {
       let keys = columns(&[
-         Line::Other(text("Space", ui::TextStyle::Heading)),
+         Line::Other(text("g  +go", ui::TextStyle::Body)),
          Line::Row(vec![
             text("f", ui::TextStyle::Label),
             text("find", ui::TextStyle::Body),
@@ -168,12 +189,31 @@ mod tests {
          ]),
       ]);
       assert_eq!(keys.columns, vec![
-         vec![vec![segment("Space", false)], vec![
+         vec![vec![segment("g  +go", false)], vec![
             segment("f", true),
             segment("find", false)
          ],],
          vec![vec![segment("v", true), segment("+voice", false)]],
       ]);
+      assert_eq!(keys.title, None);
+      assert_eq!(keys.footer, []);
+   }
+
+   #[test]
+   fn a_heading_is_the_title_and_muted_texts_the_footer() {
+      let keys = columns(&[
+         Line::Other(text("Space", ui::TextStyle::Heading)),
+         Line::Other(text("later", ui::TextStyle::Heading)),
+         Line::Row(vec![
+            text("f", ui::TextStyle::Label),
+            text("find", ui::TextStyle::Body),
+         ]),
+         Line::Other(text("<esc>", ui::TextStyle::Muted)),
+         Line::Other(text("close", ui::TextStyle::Muted)),
+      ]);
+      assert_eq!(keys.title.as_deref(), Some("Space"));
+      assert_eq!(keys.columns, vec![vec![vec![segment("f", true), segment("find", false)]]]);
+      assert_eq!(keys.footer, vec![segment("<esc>", false), segment("close", false)]);
    }
 
    fn stack() -> ui::Stack {
@@ -201,13 +241,12 @@ mod tests {
       let row = NodeData::new(7, ui::Component::Row(stack()));
       adopt(&row, NodeData::new(8, text("v", ui::TextStyle::Label)));
       adopt(&root, row);
-      assert_eq!(spec(&root).map(|keys| keys.columns), Some(vec![
-         vec![vec![segment("Space", false)], vec![
-            segment("f", true),
-            segment("find", false)
-         ]],
+      let keys = spec(&root).expect("a column makes a box");
+      assert_eq!(keys.title.as_deref(), Some("Space"));
+      assert_eq!(keys.columns, vec![
+         vec![vec![segment("f", true), segment("find", false)]],
          vec![vec![segment("v", true)]],
-      ]));
+      ]);
       // Only a column is a box's root.
       assert_eq!(spec(&NodeData::new(9, ui::Component::Row(stack()))), None);
    }

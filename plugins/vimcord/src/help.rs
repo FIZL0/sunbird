@@ -1,5 +1,6 @@
-//! What `?` opens: the which-key box listing every NORMAL binding, grouped by
-//! prefix in columns, or the bindings page where the host has no box.
+//! What `?` opens: the which-key box listing every NORMAL binding, each
+//! prefixed one with its whole sequence (`gd`, `Space s g`), or the bindings
+//! page where the host has no box.
 
 use std::cell::RefCell;
 
@@ -8,9 +9,18 @@ use sunbird_sdk::Slot;
 use crate::{
    hints::{
       KeyGroup,
-      all_keys_columns,
+      NORMAL_TITLE,
+      all_keys,
+      sequence,
    },
    keymap,
+   which_key::{
+      CLOSE_HINT,
+      add_entry,
+      add_hints,
+      add_title,
+      column,
+   },
    sunbird::plugin::{
       log::{
          Level,
@@ -54,72 +64,31 @@ pub const HELP_TAG: u32 = 300;
 /// the prefix box's.
 const ALL_KEYS_TAG: u32 = 500;
 
-/// The lines the box draws in a column before it goes on beside it.
-const COLUMN_LINES: usize = 12;
-
-/// The key blocks' color, NORMAL's blue, as in the prefix box.
-const KEY_COLOR: u32 = 0x61_AF_EF;
-
-/// A group's `+name`, in purple, as in the prefix box.
-const GROUP_COLOR: u32 = 0xC6_78_DD;
+/// The hints in the box's bottom border: Escape and `?` both close it.
+const HELP_HINTS: [(&str, &str); 2] = [CLOSE_HINT, ("?", "close")];
 
 fn text(value: String, style: TextStyle, color: Option<u32>) -> Component {
    Component::Text(Text { value, style, color })
 }
 
-/// The box's column for `columns`, a divider between two, with every node in it.
-fn build_box(columns: &[Vec<KeyGroup>]) -> Result<(Node, Vec<Node>), UiError> {
-   let root = Node::create(
-      ALL_KEYS_TAG,
-      &Component::Column(Stack {
-         gap:   Space::None,
-         align: Align::Start,
-         wrap:  false,
-      }),
-   )?;
+/// The box's column for `groups`: titled NORMAL, every binding an entry of
+/// its grid, with every node in it.
+fn build_box(groups: &[KeyGroup]) -> Result<(Node, Vec<Node>), UiError> {
+   let root = column(ALL_KEYS_TAG)?;
    let mut nodes = Vec::new();
-   for (index, column) in columns.iter().enumerate() {
-      if index > 0 {
-         let divider = Node::create(ALL_KEYS_TAG + 1, &Component::Divider)?;
-         root.insert(&divider, None);
-         nodes.push(divider);
-      }
-      for group in column {
-         let title = Node::create(
-            ALL_KEYS_TAG + 2,
-            &text(group.title.clone(), TextStyle::Body, None),
-         )?;
-         root.insert(&title, None);
-         nodes.push(title);
-         for one in &group.rows {
-            let line = Node::create(
-               ALL_KEYS_TAG + 3,
-               &Component::Row(Stack {
-                  gap:   Space::None,
-                  align: Align::Center,
-                  wrap:  false,
-               }),
-            )?;
-            let key = Node::create(
-               ALL_KEYS_TAG + 4,
-               &text(one.key.clone(), TextStyle::Label, Some(KEY_COLOR)),
-            )?;
-            let color = one.group.then_some(GROUP_COLOR);
-            let does =
-               Node::create(ALL_KEYS_TAG + 5, &text(one.does.clone(), TextStyle::Body, color))?;
-            line.insert(&key, None);
-            line.insert(&does, None);
-            root.insert(&line, None);
-            nodes.extend([line, key, does]);
-         }
+   add_title(&root, ALL_KEYS_TAG, NORMAL_TITLE.to_owned(), &mut nodes)?;
+   for group in groups {
+      for row in &group.rows {
+         add_entry(&root, ALL_KEYS_TAG, sequence(&group.title, &row.key), row, &mut nodes)?;
       }
    }
+   add_hints(&root, ALL_KEYS_TAG, &HELP_HINTS, &mut nodes)?;
    Ok((root, nodes))
 }
 
 /// The which-key box with every binding, or why the host refused it.
 fn open_box() -> Result<Open, UiError> {
-   let (root, mut nodes) = build_box(&all_keys_columns(COLUMN_LINES))?;
+   let (root, mut nodes) = build_box(&all_keys())?;
    let mounted = mount(Slot::WhichKey.name(), &root)?;
    nodes.push(root);
    Ok(Open::Box {

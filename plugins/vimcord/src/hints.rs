@@ -275,9 +275,29 @@ pub fn all_keys() -> Vec<KeyGroup> {
    std::iter::once(first).chain(prefixed).collect()
 }
 
+/// The which-key box's title for a [`which_key`] title: `g +go`, one space
+/// between the keys and the group's name as LazyVim writes it.
+pub fn box_title(title: &str) -> String {
+   title.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// The whole sequence for `key` in the [`all_keys`] group titled `title`: the
+/// key alone in the first group, else after the group's keys, run together
+/// after one key (`gd`, `]u`) and a space apart after a word (`Space m`,
+/// `Space s g`).
+pub fn sequence(title: &str, key: &str) -> String {
+   if title == NORMAL_TITLE {
+      return key.to_owned();
+   }
+   let keys = title.split_once("  +").map_or(title, |(keys, _)| keys);
+   if keys.chars().count() == 1 { format!("{keys}{key}") } else { format!("{keys} {key}") }
+}
+
 /// [`all_keys`] in columns: groups share a column while their titles and rows
 /// fit in `max_lines` lines; a longer group stands alone (the box goes on
-/// beside a column that is too long).
+/// beside a column that is too long). The box lays its own grid now, so only
+/// the tests read every binding through it.
+#[cfg(test)]
 pub fn all_keys_columns(max_lines: usize) -> Vec<Vec<KeyGroup>> {
    let mut columns: Vec<Vec<KeyGroup>> = Vec::new();
    let mut used = 0;
@@ -615,6 +635,30 @@ mod tests {
    #[test]
    fn which_key_is_hidden_with_nothing_pending() {
       assert_eq!(which_key(None), None);
+   }
+
+   #[test]
+   fn box_titles_take_one_space_as_lazyvim_writes_them() {
+      assert_eq!(box_title("g  +go"), "g +go");
+      assert_eq!(box_title("Space v  +voice"), "Space v +voice");
+      assert_eq!(box_title("z"), "z");
+   }
+
+   #[test]
+   fn every_grouped_key_in_all_keys_shows_its_whole_sequence() {
+      assert_eq!(sequence(NORMAL_TITLE, "j"), "j");
+      assert_eq!(sequence("g  +go", "d"), "gd");
+      assert_eq!(sequence("]  +next", "u"), "]u");
+      assert_eq!(sequence("Space  +leader", "m"), "Space m");
+      assert_eq!(sequence("Space s  +search", "g"), "Space s g");
+      assert_eq!(sequence("z  +align", "t"), "zt");
+      let keys = all_keys()
+         .iter()
+         .flat_map(|group| group.rows.iter().map(|row| sequence(&group.title, &row.key)))
+         .collect::<Vec<_>>();
+      for whole in ["gg", "gd", "]u", "[m", "yl", "zb", "Space s g", "Space v m", "?"] {
+         assert!(keys.iter().any(|key| key == whole), "{whole} in {keys:?}");
+      }
    }
 
    #[test]

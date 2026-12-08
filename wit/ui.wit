@@ -82,8 +82,8 @@ interface ui {
    }
 
    /// A letter or digit `key` held with modifiers, matched exactly (`J` with `shift` is not `J`).
-   /// On Linux `key` may also be `Escape`, `Space`, `Enter` (or `Return`), `Tab`, `Up`, `Down`,
-   /// `Left`, `Right` or one of the US punctuation keys
+   /// On Linux `key` may also be `Escape`, `Backspace`, `Space`, `Enter` (or `Return`), `Tab`,
+   /// `Up`, `Down`, `Left`, `Right` or one of the US punctuation keys
    /// `` -=[];'`\,./ `` (by its unshifted character), and needs no modifier: a plain key is taken
    /// from typing too, so a plugin drops it while the user types and adds it again after. Elsewhere
    /// it needs `ctrl` or `alt`. Keys follow their place on a US QWERTY keyboard, whatever the
@@ -230,11 +230,13 @@ interface ui {
    /// host doesn't know is `not-found-in-this-build`. In `status-bar`, a strip along the window's
    /// bottom on Linux Desktop, the root is a row whose texts are drawn left to right, a divider
    /// sends the texts after it to the right end, and a `label` text is a block filled with its
-   /// color; a root that is not a row is `wrong-kind`. In `which-key`, a box near the window's
-   /// bottom right above the status bar on Linux Desktop that clicks pass through, the root is a
-   /// column: each row in it is a line of its texts, drawn like the status bar's, a text is a line
-   /// of its own, and a divider starts the next column; a column past 12 lines goes on beside
-   /// itself. A root with no texts hides the box, and a root that is not a column is `wrong-kind`.
+   /// color; a root that is not a row is `wrong-kind`. In `which-key`, a box the window's width
+   /// above the status bar on Linux Desktop that clicks pass through, the root is a column: each
+   /// row in it is an entry of the box's even grid, its first `label` text the key (drawn in its
+   /// color) and the texts after it what the key does; a text is an entry of its own, a `heading`
+   /// text is the title set into the box's top border, and `muted` texts are hints set into its
+   /// bottom border; the grid lays dividers aside. A root with no entries hides the box, and a root that is not a column is
+   /// `wrong-kind`.
    mount: func(slot: string, root: borrow<node>) -> result<mounted, ui-error>;
    /// `root` and everything under it as a page of its own, redrawn as nodes change. The root's
    /// tag gets `dismissed` when the user closes it.
