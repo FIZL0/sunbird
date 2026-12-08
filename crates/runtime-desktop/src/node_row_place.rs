@@ -100,7 +100,7 @@ unsafe extern "C" fn call_place(
       gpui::div_any(div)
    });
    // Discord needs an element back.
-   if let Some(element) = element {
+   if let Some(element) = element.or_else(|| gpui::div_any(gpui::raw_div()?)) {
       // SAFETY: `out` is Discord's AnyElement return slot.
       unsafe { out.write(element) };
    }
