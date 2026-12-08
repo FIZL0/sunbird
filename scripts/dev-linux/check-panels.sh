@@ -245,9 +245,10 @@ check_server_opens() {
 # title, or the server the check started in (a check that starts in a server
 # just below a folder: 1 rings the open server, whose Return changes nothing),
 # whose Return opens it again and brings back the title the walk started
-# from. Then Ctrl-o goes back to the server the walk opened, so the
-# next step's Space backtick ends in the starting channel either way. Fails
-# when the title becomes any other.
+# from. Then Ctrl-o goes back to the server the walk opened, so the next
+# step's Space backtick changes the title either way, and check_folder_back
+# goes on back to the starting channel. Fails when the title becomes any
+# other.
 # Usage: check_row_back <the title before the walk>
 check_row_back() {
    start_title="$1"
