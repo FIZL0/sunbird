@@ -301,6 +301,12 @@ pub fn press(key: Key) -> Option<Act> {
       if let Err(err) = send_key(&shortcut) {
          write(Level::Warn, &format!("cannot send {}: {}", press.key, err.name()));
       }
+      // Discord's own shortcuts (j in the channels pane opens the next
+      // channel) give the message box its focus, so the ring keys after
+      // them would edit or send there.
+      if !keymap::list_key(&press) {
+         LIST_FOCUSED.set(false);
+      }
    }
    next.act
 }

@@ -38,8 +38,8 @@ check_panels_steps() {
 }
 
 # The panes: 2 picks the channel list (the status bar names it) and puts
-# Discord's focus there, ringing the open channel; j moves the ring to the
-# next row without opening it (the title stays) and k moves it back. Return
+# Discord's focus there, ringing the open channel; j opens the next channel
+# and k the previous one, back where it was (check_channel_keys). Return
 # opens the ringed row, but a ringed voice channel would be joined, so Return
 # is checked in the servers pane instead: 1 rings the row Discord remembers
 # in the server list (the DMs, or a server rung or opened before), j moves
@@ -56,8 +56,7 @@ check_pane_steps() {
    check_bar_changes "2: the status bar shows the channels pane" -k 2 || exit 1
    # For Ctrl-h (check_side_pane_steps): no tooltip covers the bar yet.
    pane_channels_bar=$(check_bar_hints)
-   check_ring_moves "j in the channels pane: the ring moves, the title stays" -k j || exit 1
-   check_ring_moves "k in the channels pane: the ring moves back" -k k || exit 1
+   check_channel_keys || exit 1
    check_folder_setup || exit 1
    check_bar_changes "1: the servers pane" -k 1 || exit 1
    check_ring_moves "j in the servers pane: the ring moves, the title stays" -k j || exit 1
@@ -187,6 +186,27 @@ check_bar_is() {
    done
    check_fail "'$2' left the status bar unlike the messages pane's"
    return 1
+}
+
+# j and k in the channels pane (task B62): j opens the next channel (the
+# window title changes) and the pane stays (the status bar still names it),
+# then k opens the previous one, the channel the steps started in. They send
+# what J and K send (Alt+Down/Up), which the places steps send already.
+check_channel_keys() {
+   channel_start=$(check_title)
+   channel_bar=$(check_bar_hints)
+   check_title_changes "j in the channels pane: the next channel opens" -k j || return 1
+   if [ "$(check_bar_hints)" = "$channel_bar" ]; then
+      echo "   status bar still names the channels pane"
+   else
+      echo "   status bar changed after j (a tooltip or toast over it?)"
+   fi
+   check_title_changes "k in the channels pane: the previous channel opens" -k k || return 1
+   if [ "$(check_title)" = "$channel_start" ]; then
+      echo "   title back to the channel before j"
+   else
+      check_fail "'k' after 'j' in the channels pane did not go back to the channel before j"
+   fi
 }
 
 # For a key that moves Discord's ring in a list: fails when the window title

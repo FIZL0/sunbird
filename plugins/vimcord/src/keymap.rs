@@ -711,8 +711,9 @@ pub fn step_with(
 /// as do Ctrl-h and Ctrl-l (the pane to the left or right, stopping at the
 /// ends), and picking a list pane (servers, channels, members) asks for Discord's
 /// keyboard focus in its list ([`Step::focus`]), which rings a row there. In
-/// a list pane `j`/`k` send Down and Up, which move the ring without opening
-/// anything, and Return, `l` and `o` send Enter, which opens the ringed row
+/// the channels pane `j`/`k` send Alt+Down and Alt+Up, which open the next or
+/// previous channel at once. In the servers and members panes they send Down
+/// and Up, which move the ring without opening anything, and Return, `l` and `o` send Enter, which opens the ringed row
 /// and goes back to the messages pane. Escape goes back too, sending nothing;
 /// every other
 /// key does what it does in the messages pane, and stays in the pane until
@@ -743,6 +744,16 @@ pub fn step_in(
             focus: to.is_list(),
             ..Step::in_pane(to, Vec::new())
          };
+      }
+      if pane == Pane::Channels {
+         match key {
+            // Phoenix's next and previous channel (`CHANNEL_NEXT`/`_PREV`,
+            // Alt+Down/Up) open the channel at once, as ? says; Down and Up
+            // would only move the ring.
+            Key::J => return Step::in_pane(pane, vec![alt("Down")]),
+            Key::K => return Step::in_pane(pane, vec![alt("Up")]),
+            _ => {},
+         }
       }
       if pane.is_list() {
          match key {
@@ -1063,18 +1074,19 @@ mod tests {
 
    #[test]
    fn j_k_and_return_in_a_list_pane_move_discords_ring_and_open_its_row() {
-      for (pane_key, pane) in
-         [(Key::One, Pane::Servers), (Key::Two, Pane::Channels), (Key::Four, Pane::Members)]
-      {
+      for (pane_key, pane) in [(Key::One, Pane::Servers), (Key::Four, Pane::Members)] {
          assert_eq!(run(&[pane_key, Key::J]), Step::in_pane(pane, vec![plain("Down")]));
          assert_eq!(run(&[pane_key, Key::K]), Step::in_pane(pane, vec![plain("Up")]));
+         for key in [Key::J, Key::K] {
+            assert!(run(&[pane_key, key]).sends.iter().all(list_key), "{key:?}");
+         }
+      }
+      for pane_key in [Key::One, Key::Two, Key::Four] {
          // Return opens the ringed row and goes back to the messages pane,
          // where j moves the message cursor.
          assert_eq!(run(&[pane_key, Key::Enter]), Step::normal(vec![plain("Enter")]));
          assert_eq!(run(&[pane_key, Key::Enter, Key::J]), Step::moving(Move::Down));
-         for key in [Key::J, Key::K, Key::Enter] {
-            assert!(run(&[pane_key, key]).sends.iter().all(list_key), "{key:?}");
-         }
+         assert!(run(&[pane_key, Key::Enter]).sends.iter().all(list_key));
       }
       // J's Alt+Down and a finder's Enter are not ring keys.
       assert!(!list_key(&alt("Down")));
@@ -1082,6 +1094,27 @@ mod tests {
       // In the messages pane j and k move the message cursor.
       assert_eq!(run(&[Key::Two, Key::Three, Key::J]), Step::moving(Move::Down));
       assert_eq!(run(&[Key::Tab, Key::Tab, Key::Tab, Key::Tab, Key::K]), Step::moving(Move::Up));
+   }
+
+   #[test]
+   fn j_and_k_in_the_channels_pane_open_the_next_and_previous_channel() {
+      // Phoenix's CHANNEL_NEXT / _PREV (Alt+Down/Up) open the channel, as ?
+      // says; the ring keys Down and Up only moved Discord's ring (B62).
+      assert_eq!(run(&[Key::Two, Key::J]), Step::in_pane(Pane::Channels, vec![alt("Down")]));
+      assert_eq!(run(&[Key::Two, Key::K]), Step::in_pane(Pane::Channels, vec![alt("Up")]));
+      // Again and again, staying in the pane, and not ring keys, so they go
+      // whether or not the channel list holds Discord's focus.
+      assert_eq!(
+         run(&[Key::Two, Key::J, Key::J, Key::K]),
+         Step::in_pane(Pane::Channels, vec![alt("Up")])
+      );
+      for key in [Key::J, Key::K] {
+         assert!(run(&[Key::Two, key]).sends.iter().all(|press| !list_key(press)), "{key:?}");
+      }
+      // Ctrl-h onto the channels pane does the same.
+      assert_eq!(run(&[Key::CtrlH, Key::J]), Step::in_pane(Pane::Channels, vec![alt("Down")]));
+      // The keys page promises it.
+      assert!(BINDINGS.iter().any(|(keys, does)| *keys == "2" && does.contains("j / k open")));
    }
 
    #[test]
