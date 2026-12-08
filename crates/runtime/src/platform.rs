@@ -83,12 +83,16 @@ pub struct StatusBarSpec {
    pub right: Vec<StatusSegment>,
 }
 
-/// What one plugin shows in the which-key box near the window's bottom right:
-/// columns of lines, each line texts drawn left to right like the status
-/// bar's.
+/// What one plugin shows in the which-key box above the status bar.
+///
+/// Columns of lines, each line texts drawn left to right like the status
+/// bar's, a title set into the box's top border and hints set into its bottom
+/// one.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct WhichKeySpec {
+   pub title:   Option<String>,
    pub columns: Vec<Vec<Vec<StatusSegment>>>,
+   pub footer:  Vec<StatusSegment>,
 }
 
 impl WhichKeySpec {
@@ -728,8 +732,8 @@ pub trait Platform: Sync {
 
    fn unmount_status_bar(&self, _id: u64) {}
 
-   /// Shows `keys` as plugin `plugin`'s part `id` of the which-key box near
-   /// the window's bottom right, or redraws it. [`Self::unmount_which_key`]
+   /// Shows `keys` as plugin `plugin`'s part `id` of the which-key box above
+   /// the status bar, or redraws it. [`Self::unmount_which_key`]
    /// takes it down.
    fn show_which_key(
       &self,
