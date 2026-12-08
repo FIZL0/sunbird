@@ -27,8 +27,9 @@ pub const SEPARATOR: &str = "\u{e0b1}";
 /// (`--bg-3`), normal text in `--text-3` with headings a step brighter,
 /// channels in `--text-4`, the dimmest `--text-5` for what is barely there, a
 /// faint grey border (`--active`, 54% grey at 20% over the background), a
-/// soft purple accent (`--purple-2`) and square corners (`--unrounding`, square
-/// avatars). Its oklch values are given here in sRGB.
+/// soft purple accent (`--purple-2`) and square corners (`--unrounding`;
+/// `--radius-scale` leaves avatars' round masks). Its oklch values are given
+/// here in sRGB.
 pub const SYSTEM24: &str = "/* @name vimcord system24 */
 :root {
    --bg-primary: #141414;

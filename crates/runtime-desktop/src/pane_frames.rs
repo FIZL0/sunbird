@@ -358,7 +358,7 @@ fn inset(frame: &Frame) -> Frame {
    Frame {
       left: frame.left.map(|left| left + GAP),
       right: frame.right.map(|right| right + GAP),
-      width: frame.width.map(|width| (width - 2.0 * GAP).max(0.0)),
+      width: frame.width.map(|width| 2.0f32.mul_add(-GAP, width).max(0.0)),
       ..*frame
    }
 }
