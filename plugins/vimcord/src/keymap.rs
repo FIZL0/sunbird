@@ -950,10 +950,10 @@ pub const BINDINGS: &[(&str, &str)] = &[
    ("g t / g T", "next / previous server"),
    ("] u / [ u", "next / previous unread channel"),
    ("] m / [ m", "next / previous channel with a mention"),
-   ("1", "servers pane (j / k open the next / previous)"),
+   ("1", "servers pane (j / k move, Return opens)"),
    ("2", "channels pane (j / k open the next / previous)"),
    ("3", "messages pane (Escape or Return also)"),
-   ("4", "members pane (j / k do nothing yet)"),
+   ("4", "members pane (j / k move; Space m shows it)"),
    ("Tab / Shift-Tab", "next / previous pane"),
    ("Ctrl-h / Ctrl-l", "pane to the left / right"),
    ("l", "open the ringed row (in a list pane)"),
@@ -966,7 +966,7 @@ pub const BINDINGS: &[(&str, &str)] = &[
    ("Space i", "inbox"),
    ("Space n", "inbox"),
    ("Space p", "pins"),
-   ("Space m", "show / hide members"),
+   ("Space m", "show / hide members (in a DM: the profile)"),
    ("Space a", "attach a file"),
    ("Space r", "mark the server read"),
    ("Space v m / Space v d", "mute / deafen"),
@@ -1144,6 +1144,19 @@ mod tests {
       assert_eq!(run(&[Key::CtrlH, Key::J]), Step::in_pane(Pane::Channels, vec![alt("Down")]));
       // The keys page promises it.
       assert!(BINDINGS.iter().any(|(keys, does)| *keys == "2" && does.contains("j / k open")));
+   }
+
+   #[test]
+   fn j_and_k_in_the_servers_pane_move_the_ring_as_the_keys_page_says() {
+      // Down and Up move Discord's ring, so a folder can be ringed and opened
+      // with Return; g t / g T open the next or previous server (B63).
+      assert_eq!(run(&[Key::One, Key::J]), Step::in_pane(Pane::Servers, vec![plain("Down")]));
+      assert_eq!(run(&[Key::One, Key::K]), Step::in_pane(Pane::Servers, vec![plain("Up")]));
+      assert_eq!(run(&[Key::One, Key::Enter]), Step::normal(vec![plain("Enter")]));
+      let (_, does) = BINDINGS.iter().find(|(keys, _)| *keys == "1").expect("the 1 row");
+      assert!(does.contains("j / k move"), "{does}");
+      assert!(does.contains("Return opens"), "{does}");
+      assert!(!does.contains("open the next"), "{does}");
    }
 
    #[test]
@@ -1649,6 +1662,35 @@ mod tests {
       // m alone still does nothing.
       assert_eq!(run(&[Key::M]), Step::normal(Vec::new()));
       assert!(BINDINGS.iter().any(|(bound, _)| *bound == "Space m"));
+   }
+
+   #[test]
+   fn space_m_and_the_keys_page_name_the_member_list_and_a_dms_profile() {
+      // TOGGLE_USERS shows or hides whichever panel is at the window's right:
+      // the member list in a server channel, the profile panel in a DM
+      // (measured on 2.0.100825 by toggling each with Ctrl+U; vimcord-check's
+      // check_look_side walks both). One key does both, from any pane (F31).
+      for pane_key in [Key::One, Key::Two, Key::Three, Key::Four] {
+         assert_eq!(run(&[pane_key, Key::Space, Key::M]).sends, vec![ctrl("U")], "{pane_key:?}");
+      }
+      // In the members pane it stays there, so 4 then Space m shows the list
+      // and j / k move the ring in it.
+      assert_eq!(run(&[Key::Four, Key::Space, Key::M]).pane, Pane::Members);
+      let does = |keys: &str| {
+         BINDINGS
+            .iter()
+            .find(|(bound, _)| *bound == keys)
+            .map(|(_, does)| *does)
+            .expect(keys)
+      };
+      assert!(does("Space m").contains("members"), "{}", does("Space m"));
+      assert!(does("Space m").contains("in a DM: the profile"), "{}", does("Space m"));
+      // The members pane's j / k send Down and Up, as its row says.
+      assert_eq!(run(&[Key::Four, Key::J]).sends, vec![plain("Down")]);
+      assert_eq!(run(&[Key::Four, Key::K]).sends, vec![plain("Up")]);
+      assert!(does("4").contains("j / k move"), "{}", does("4"));
+      assert!(does("4").contains("Space m"), "{}", does("4"));
+      assert!(!does("4").contains("nothing"), "{}", does("4"));
    }
 
    #[test]

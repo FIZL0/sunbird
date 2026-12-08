@@ -138,7 +138,7 @@ lists (servers, channels, members).
 | `1` | F6 into the servers list | picks the servers pane |
 | `2` | F6 into the channels list | picks the channels pane |
 | `3` | nothing | picks the messages pane |
-| `4` | F6 into the members list | picks the members pane |
+| `4` | F6 into the members list | picks the members pane; `Space` `m` shows the list first if it is hidden |
 | `Tab` | F6 into the list, if it lands on one | next pane, wrapping |
 | `Shift+Tab` | F6 into the list, if it lands on one | previous pane, wrapping |
 | `Ctrl+h` | F6 into the list, if it lands on one | the pane to the left (servers ← channels ← messages ← members); stops at servers, no wrapping |
@@ -207,7 +207,7 @@ Phoenix's own Tab navigation works only in INSERT.
 | `Space` `i` | Ctrl+I | opens the inbox |
 | `Space` `n` | Ctrl+I | opens the inbox, same as `Space` `i` (as in the original vimcord) |
 | `Space` `p` | Ctrl+P | opens the pins |
-| `Space` `m` | Ctrl+U | shows or hides the member list (Phoenix's TOGGLE_USERS) |
+| `Space` `m` | Ctrl+U | shows or hides the member list; in a DM, the user's profile panel (Phoenix's TOGGLE_USERS toggles whichever is at the window's right) |
 | `Space` `a` | Ctrl+Shift+U | attach a file (opens the file picker) |
 | `Space` `r` | Shift+Escape | marks the server read |
 | `Space` `v` `m` | Ctrl+Shift+M | mute |
@@ -344,7 +344,7 @@ Every other key reaches Discord as typed.
 - After Escape or `3`, Discord keeps its ring in the list until you type a letter (which goes to
   the message box) or click. Page Up, Page Down and the message cursor keys still act on the
   messages.
-- The members pane needs the member list shown (Space `m`); otherwise `4` moves no focus. vimcord
+- The members pane needs the member list shown: Space `m` shows it in a server, and in a DM it shows the profile panel instead. Otherwise `4` moves no focus. vimcord
   finds the member list by its place among Discord's F6 sections, so with another panel in its
   place (a DM's profile panel) `4` may put the focus in that panel instead (not tried).
 - On the Friends page Discord drew no ring in the DM list, after `2` nor after `j`, so there is
