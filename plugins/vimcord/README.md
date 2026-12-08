@@ -86,13 +86,19 @@ The keys come in the order of the keymap's BINDINGS table, without that table's 
 asides.
 
 The box takes at most 80% of the window's height. Past that its last lines are cut off, and the
-title stays in view. Its bottom border holds the hint `<esc> close`, centred.
+title stays in view. Its bottom border holds the hints `<esc> close` and `<bs> back`, centred.
 
 The box lets clicks through. It goes away when the sequence finishes, when a key the prefix does
 not take is pressed, or on Escape. While a prefix waits, vimcord holds Escape, so Escape only
 cancels the prefix and hides the box; it does not reach Discord. The same goes for Enter, Tab and
 the four arrow keys, plain and with Shift: while a prefix waits, each of them only cancels the
 prefix and hides the box, and none reaches Discord. Ctrl or Alt chords of them still pass.
+
+Backspace takes back the last key typed while a prefix waits, as LazyVim's which-key does. After
+`Space` `v` or `Space` `s` it goes back to `Space`, and the box for `Space` shows again. After a
+one-key prefix (`g`, `Space`, `y`, `z`, `]`, `[`) nothing waits any more, so the box hides. vimcord
+holds Backspace only while a prefix waits, so it never reaches Discord then. With nothing waiting,
+Backspace passes to Discord as usual.
 
 The rows come from the keymap's own table, so they cannot drift from the keys. The status bar
 keeps its short hints, and it still lists the prefix's next keys too.
