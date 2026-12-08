@@ -950,7 +950,7 @@ pub const BINDINGS: &[(&str, &str)] = &[
    ("g t / g T", "next / previous server"),
    ("] u / [ u", "next / previous unread channel"),
    ("] m / [ m", "next / previous channel with a mention"),
-   ("1", "servers pane (j / k open the next / previous)"),
+   ("1", "servers pane (j / k move, Return opens)"),
    ("2", "channels pane (j / k open the next / previous)"),
    ("3", "messages pane (Escape or Return also)"),
    ("4", "members pane (j / k do nothing yet)"),
@@ -1144,6 +1144,19 @@ mod tests {
       assert_eq!(run(&[Key::CtrlH, Key::J]), Step::in_pane(Pane::Channels, vec![alt("Down")]));
       // The keys page promises it.
       assert!(BINDINGS.iter().any(|(keys, does)| *keys == "2" && does.contains("j / k open")));
+   }
+
+   #[test]
+   fn j_and_k_in_the_servers_pane_move_the_ring_as_the_keys_page_says() {
+      // Down and Up move Discord's ring, so a folder can be ringed and opened
+      // with Return; g t / g T open the next or previous server (B63).
+      assert_eq!(run(&[Key::One, Key::J]), Step::in_pane(Pane::Servers, vec![plain("Down")]));
+      assert_eq!(run(&[Key::One, Key::K]), Step::in_pane(Pane::Servers, vec![plain("Up")]));
+      assert_eq!(run(&[Key::One, Key::Enter]), Step::normal(vec![plain("Enter")]));
+      let (_, does) = BINDINGS.iter().find(|(keys, _)| *keys == "1").expect("the 1 row");
+      assert!(does.contains("j / k move"), "{does}");
+      assert!(does.contains("Return opens"), "{does}");
+      assert!(!does.contains("open the next"), "{does}");
    }
 
    #[test]
