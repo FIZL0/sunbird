@@ -127,6 +127,11 @@ check_escape_ladder_steps() {
    fi
    check_bar_changes "Escape: back to the messages pane" -k Escape || exit 1
    check_bar_is "$normal_bar" "the second Escape" || exit 1
+   # r needs a message box for its 'Replying to' bar: the areas before may
+   # leave Discord in an announcement channel, whose Follow bar has none
+   # (task B61). check_box_place moves to a place with one, as the box
+   # area does.
+   check_box_place || exit 1
    check_step "G then k: the cursor on a message, for r" -M shift -k g -m shift -s 300 -k k || exit 1
    before_reply=$(check_reply_bar)
    check_bar_changes "r: a reply waits, INSERT" -k r || exit 1
