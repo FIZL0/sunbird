@@ -17,6 +17,7 @@ use std::{
       PoisonError,
       atomic::{
          AtomicBool,
+         AtomicU32,
          Ordering,
       },
    },
@@ -200,11 +201,35 @@ unsafe extern "C" fn width_detour(root: *const c_void, cx: *const c_void) -> f32
       && let Some(rail) = RAIL.get()
    {
       // SAFETY: the rail width reads only Discord's density setting.
-      return unsafe { rail() } + RAIL_BORDER;
+      let width = unsafe { rail() } + RAIL_BORDER;
+      LAID_OUT.store(width.to_bits(), Ordering::Relaxed);
+      return width;
    }
    let width = *WIDTH.wait();
    // SAFETY: forwards the getter's own arguments.
-   unsafe { width(root, cx) }
+   let width = unsafe { width(root, cx) };
+   if LAYOUT.get() {
+      LAID_OUT.store(width.to_bits(), Ordering::Relaxed);
+   }
+   width
+}
+
+/// The width the workspace last laid the sidebar out at (rail, its border
+/// and the channel column), 0 before the first layout.
+static LAID_OUT: AtomicU32 = AtomicU32::new(0);
+
+/// The left edges of the channel column and of the messages, as the
+/// workspace last laid them out, for the pane frames: `(rail, sidebar)`.
+/// `None` where this build's sidebar was not found or not laid out yet.
+pub fn laid_out() -> Option<(f32, f32)> {
+   let sidebar = f32::from_bits(LAID_OUT.load(Ordering::Relaxed));
+   if !ready() || sidebar <= 0.0 {
+      return None;
+   }
+   let rail = RAIL.get()?;
+   // SAFETY: the rail width reads only Discord's density setting.
+   let rail = unsafe { rail() } + RAIL_BORDER;
+   Some((rail, sidebar.max(rail)))
 }
 
 unsafe extern "C" fn column_detour(root: *const c_void, cx: *const c_void) -> f32 {

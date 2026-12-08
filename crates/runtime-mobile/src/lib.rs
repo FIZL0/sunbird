@@ -305,7 +305,8 @@ impl Platform for Mobile {
          | Tweak::SpotifyKeepActivityWhenIdle
          | Tweak::UnlockStreamQuality
          | Tweak::WheelLineHeight
-         | Tweak::NoPageGlide => Err(UiRefusal::NotOnThisPlatform),
+         | Tweak::NoPageGlide
+         | Tweak::PaneFrames(_) => Err(UiRefusal::NotOnThisPlatform),
       }
    }
 

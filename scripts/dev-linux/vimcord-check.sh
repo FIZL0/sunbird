@@ -19,6 +19,8 @@
 . "$REPO/scripts/dev-linux/check-keys-page.sh"
 # shellcheck source=check-message.sh
 . "$REPO/scripts/dev-linux/check-message.sh"
+# shellcheck source=check-look.sh
+. "$REPO/scripts/dev-linux/check-look.sh"
 
 vimcord_check_usage() {
    cat <<HELP
@@ -192,14 +194,10 @@ EOF
    # from the quick switcher, so J/K and j/k have a channel to act on.
    check_title_changes "open a channel (Ctrl+K Return)" -M ctrl -k k -m ctrl -s 800 -k Return || exit 1
    # The areas' steps, in this order: each starts where the one before left
-   # Discord.
-   check_box_steps
-   check_scroll_steps
-   check_places_steps
-   check_switcher_steps
-   check_panels_steps
-   check_keys_page_steps
-   check_message_steps
+   # Discord. VIMCORD_CHECK_AREAS runs only the areas it names (e.g. look).
+   for area in ${VIMCORD_CHECK_AREAS:-box scroll places switcher panels keys_page message look}; do
+      "check_${area}_steps"
+   done
 
    if [ "$CHECK_FAILED" -ne 0 ]; then
       echo "vimcord-check failed (log: $LOG)" >&2

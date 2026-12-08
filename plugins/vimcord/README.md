@@ -36,6 +36,8 @@ the left end: `-- NORMAL --` on a blue fill, or `-- INSERT --` on a green fill. 
 as in `-- NORMAL --` then `g`.
 It is redrawn on every mode or prefix change.
 
+With the TUI look and a Nerd Font, the block ends in a powerline arrow (see TUI look).
+
 The pane shows as its own text after the mode block, as `1 servers`, `2 channels`,
 `3 messages` or `4 members` (see Panes).
 
@@ -46,6 +48,24 @@ up. Sunbird's own dialogs draw over it.
 
 This works on Linux desktop only. On Windows and macOS, and if Sunbird cannot draw it on
 this Discord build, vimcord works without it and logs `no status bar`.
+
+## TUI look
+
+vimcord draws Discord like a terminal app, after the original vimcord's look (refact0r's system24 theme, MIT). It is on by default.
+
+A frame goes around each of the four panes: the server rail, the channel list, the messages and the member list. The pane's key and name sit in its top border, as lazygit sets them: `[1]` (the rail is too narrow for its name), `[2] channels`, `[3] messages` and `[4] members`. The pane picked with 1-4, Tab, Shift-Tab or Ctrl-h and Ctrl-l has its frame lit in Discord's accent color. The other frames are in Discord's border color.
+
+Frames take no clicks, so clicks reach Discord under them. They start under Discord's title bar and end at the status bar.
+
+Discord's text is drawn in the terminal's font. A plugin cannot read the terminal's settings, so vimcord uses the "Terminal font" setting or, when that is empty, the first installed of JetBrainsMono Nerd Font (Omarchy's), CaskaydiaMono Nerd Font, FiraCode Nerd Font, Hack Nerd Font, then any installed font with "Nerd Font" in its name. With no such font, Discord keeps its own fonts.
+
+When that font is a Nerd Font, the status bar's mode block ends in a powerline arrow (U+E0B0) in the mode's color, as lualine's does.
+
+Colors are Discord's (or the theme's). vimcord does not set colors yet.
+
+Settings (Settings -> Sunbird -> vimcord): "TUI look" (on by default) turns all of this off and brings back Discord's own layout and fonts at once. "Terminal font" names the font family, in any case; a family that is not installed keeps Discord's fonts.
+
+This works on Linux desktop only, like the status bar. Where Sunbird cannot draw the frames on a Discord build, vimcord logs `no pane frames on this build` and works without them.
 
 ## Which-key box
 
@@ -328,6 +348,11 @@ Every other key reaches Discord as typed.
 - `zt`, `zz`, `zb` are estimates (see the paragraph under NORMAL). A Phoenix call that tells where a message's row is drawn, or scrolls a message to a place on screen, would make them exact.
 - The Escape ladder's last two steps are Discord's own Escape. Whether one Escape with a pending reply in NORMAL only drops the reply, or also marks the channel read, was not checked on Phoenix. (After `r` the reply is usually dropped by INSERT's Escape already, which vimcord-check covers.)
 - On the Friends page, `H` and `L` move the cursor as anywhere else; the original vimcord's Friends tab switching is not ported, as Phoenix gives no way to tell the Friends page apart.
+- The member list frame has a fixed width of 322 px, the width a DM's profile measured at a 1280 px
+  window. Phoenix gives no way to read the member list's width or whether it is shown, so with the
+  member list hidden, or a wider one, frame 4 still sits at the window's right.
+- The title bar height (32 px) is fixed too, so at another zoom the frames' tops may sit off.
+- The profile and menu popouts are not restyled.
 
 ## Install for everyday use
 

@@ -120,6 +120,14 @@ pub fn quick_reactions(count: u8) -> String {
    format!("quick-reactions-{count}")
 }
 
+/// The `tweaks.take` name that frames Desktop's four panels (servers,
+/// channels, messages, members) with their numbers 1-4 in their borders and
+/// lights frame `lit` (1-4) as the focused pane. Linux only.
+#[must_use]
+pub fn pane_frames(lit: u8) -> String {
+   format!("pane-frames-{lit}")
+}
+
 names! {
    /// API endpoints the host matches by name, for `discord.endpoint.named`.
    Api {

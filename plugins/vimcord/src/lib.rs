@@ -2,6 +2,8 @@ mod cursor;
 mod help;
 mod hints;
 mod keymap;
+mod look;
+mod look_shown;
 mod message;
 mod message_keys;
 mod press;
@@ -66,7 +68,27 @@ pub fn show_caret_for(mode: Mode) {
 
 struct Vimcord;
 
+/// vimcord's settings: the TUI look ([`look`]).
+#[derive(sunbird_sdk::Settings)]
+struct Options {
+   #[setting(
+      key = "tui",
+      title = "TUI look",
+      description = "Frames Discord's panes like a terminal app, numbered 1-4 with the picked one lit, in the terminal's font, with powerline arrows on the status bar when that font is a Nerd Font. Off: Discord's own layout and fonts",
+      default = true
+   )]
+   tui:  bool,
+   #[setting(
+      key = "font",
+      title = "Terminal font",
+      description = "The font family the TUI look draws Discord in. Empty: an installed Nerd Font, JetBrainsMono Nerd Font first",
+      default = ""
+   )]
+   font: String,
+}
+
 #[sunbird_sdk::plugin(
+   settings: Options,
    grants: [discord_write],
    description: "Vim keys for Discord: j/k move a message cursor, gg/G, Ctrl-e/y/d/u/f/b or u/d scroll, r/e/x/yy/p/+ on the message under the cursor, J/K for channels, gt/gT for servers, ]u/[u unread, Space Space for the quick switcher, ? for every key (Linux desktop)",
    version: "0.1.0",
@@ -84,8 +106,16 @@ impl Plugin for Vimcord {
       }
       cursor::start();
       press::start();
+      // The TUI look first, so the status bar knows whether to draw arrows.
+      let options = Options::load();
+      look_shown::set(options.tui, &options.font);
       status::show_status(press::mode());
       Ok(())
+   }
+
+   async fn setting_changed(_key: OptionsKey, options: Options) {
+      look_shown::set(options.tui, &options.font);
+      status::redraw_again();
    }
 
    async fn deferred(tag: u32, id: u64) {

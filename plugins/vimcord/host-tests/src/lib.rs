@@ -8,3 +8,6 @@ pub mod hints;
 
 #[path = "../../src/message.rs"]
 pub mod message;
+
+#[path = "../../src/look.rs"]
+pub mod look;

@@ -1,11 +1,19 @@
 //! The status bar along the window's bottom: the mode, the pending keys and
 //! the open channel.
 
-use std::cell::RefCell;
+use std::cell::{
+   Cell,
+   RefCell,
+};
 
 use sunbird_sdk::Slot;
 
 use crate::{
+   look::ARROW,
+   look_shown::{
+      self,
+      arrows,
+   },
    hints::{
       Hint,
       MAX_HINTS,
@@ -53,6 +61,9 @@ use crate::{
 struct StatusBar {
    row:     Node,
    mode:    Node,
+   /// The TUI look's powerline arrow after the mode, in the row only while
+   /// the look's font is a Nerd Font.
+   arrow:   Node,
    pane:    Node,
    pending: Node,
    hints:   Vec<Node>,
@@ -74,8 +85,14 @@ const HINTS_TAG: u32 = STATUS_TAG + 5;
 /// The pane segment's tag, past the hints'.
 const PANE_TAG: u32 = HINTS_TAG + MAX_HINTS as u32;
 
+/// The powerline arrow's tag, past the pane's.
+const ARROW_TAG: u32 = PANE_TAG + 1;
+
 thread_local! {
    static STATUS: RefCell<Option<StatusBar>> = const { RefCell::new(None) };
+   /// What the bar was last drawn for, to draw it again when the look changes.
+   static DRAWN: Cell<(Mode, Pane, Option<Prefix>)> =
+      const { Cell::new((Mode::Normal, Pane::Messages, None)) };
    /// What the status bar's right end shows now.
    static PLACE: RefCell<String> = const { RefCell::new(String::new()) };
 }
@@ -87,6 +104,26 @@ fn mode_block(mode: Mode) -> Component {
       style: TextStyle::Label,
       color: Some(mode_color(mode)),
    })
+}
+
+/// The powerline arrow after the mode block, in the mode's color, so the block
+/// ends in a point as lualine's does.
+fn arrow_text(mode: Mode) -> Component {
+   Component::Text(Text {
+      value: ARROW.to_owned(),
+      style: TextStyle::Body,
+      color: Some(mode_color(mode)),
+   })
+}
+
+/// Puts the arrow after the mode block while the TUI look draws arrows.
+fn show_arrow(bar: &StatusBar, mode: Mode) {
+   if arrows() {
+      let _ = bar.arrow.update(&arrow_text(mode));
+      bar.row.insert(&bar.arrow, Some(&bar.pane));
+   } else {
+      bar.row.remove(&bar.arrow);
+   }
 }
 
 fn pending_text(label: &str) -> Component {
@@ -135,6 +172,7 @@ pub fn show_status(mode: Mode) {
    let shown = (|| {
       let row = Node::create(STATUS_TAG, &row)?;
       let mode = Node::create(STATUS_TAG + 1, &mode_block(mode_now))?;
+      let arrow = Node::create(ARROW_TAG, &arrow_text(mode_now))?;
       let pane = Node::create(PANE_TAG, &pending_text(pane_label(Pane::Messages)))?;
       let pending = Node::create(STATUS_TAG + 2, &pending_text(""))?;
       let hints = (HINTS_TAG..)
@@ -155,6 +193,7 @@ pub fn show_status(mode: Mode) {
       Ok::<_, UiError>(StatusBar {
          row,
          mode,
+         arrow,
          pane,
          pending,
          hints,
@@ -164,7 +203,10 @@ pub fn show_status(mode: Mode) {
       })
    })();
    match shown {
-      Ok(bar) => STATUS.set(Some(bar)),
+      Ok(bar) => {
+         show_arrow(&bar, mode_now);
+         STATUS.set(Some(bar));
+      },
       Err(err) => write(Level::Info, &format!("no status bar: {}", err.name())),
    }
    if STATUS.with_borrow(Option::is_some) {
@@ -173,12 +215,16 @@ pub fn show_status(mode: Mode) {
 }
 
 /// Draws the status bar anew after a mode, pane or prefix change.
+/// The TUI look's pane frames light the pane picked, here as the bar names it.
 pub fn redraw(mode: Mode, pane: Pane, pending: Option<Prefix>) {
+   DRAWN.set((mode, pane, pending));
+   look_shown::pick(pane);
    STATUS.with_borrow(|shown| {
       let Some(bar) = shown else {
          return;
       };
       let _ = bar.mode.update(&mode_block(mode));
+      show_arrow(bar, mode);
       let _ = bar.pane.update(&pending_text(pane_label(pane)));
       match pending_label(pending) {
          Some(label) => {
@@ -189,6 +235,12 @@ pub fn redraw(mode: Mode, pane: Pane, pending: Option<Prefix>) {
       }
       show_hints(bar, mode, pending);
    });
+}
+
+/// Draws the status bar again as it last was, after the TUI look changed.
+pub fn redraw_again() {
+   let (mode, pane, pending) = DRAWN.get();
+   redraw(mode, pane, pending);
 }
 
 /// The open channel as the status bar names it: `#channel  server`, or a
