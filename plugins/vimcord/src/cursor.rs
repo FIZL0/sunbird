@@ -4,8 +4,9 @@
 //! reaches the top or bottom row, which may be cut off, the list scrolls a
 //! nudge so the row shows whole. gg and G scroll to an end and take the first
 //! or last row, and the scroll keys keep it on a row on screen. H, M and L
-//! put it on the top, middle or bottom row; zt, zz and zb scroll its row
-//! toward the top, middle or bottom by an estimate. Where the
+//! put it on the top, middle or bottom row; zt, zz and zb scroll its row to
+//! the top, middle or bottom, by an estimate where Phoenix cannot tell
+//! where the row is drawn. Where the
 //! host draws no cursor or cannot scroll by a share of a page, the keys page
 //! as before.
 
@@ -33,8 +34,10 @@ use crate::{
          write,
       },
       ui::{
+         ListSpot,
          Mounted,
          Shortcut,
+         align_message,
          drawn_messages,
          scroll_list,
          send_key,
@@ -131,15 +134,24 @@ fn to_screen_row(spot: Spot) {
 }
 
 /// `zt`, `zz`, `zb`: scrolls the cursor's message to the top, middle or
-/// bottom of the screen, by an estimate from its place among the rows on
+/// bottom of the screen, from where Phoenix drew its row
+/// (`align-message`), else by an estimate from its place among the rows on
 /// screen ([`align_pages`]). The cursor stays on it. With no cursor on
 /// screen it does nothing, as there is no message to scroll.
 fn align(spot: Spot) {
    let drawn = drawn_messages();
-   let Some(here) = AT.get().and_then(|id| drawn.iter().position(|&row| row == id)) else {
+   let Some((id, here)) = AT
+      .get()
+      .and_then(|id| Some((id, drawn.iter().position(|&row| row == id)?)))
+   else {
       return;
    };
-   if scroll(align_pages(here, drawn.len(), spot)) {
+   let at = match spot {
+      Spot::Top => ListSpot::Top,
+      Spot::Middle => ListSpot::Middle,
+      Spot::Bottom => ListSpot::Bottom,
+   };
+   if align_message(id, at).is_ok() || scroll(align_pages(here, drawn.len(), spot)) {
       settle(Then::Stay, SETTLE_MS);
    }
 }

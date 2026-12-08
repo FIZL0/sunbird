@@ -50,6 +50,7 @@ use crate::{
    Decoration,
    FocusList,
    Holding,
+   ListSpot,
    IconSpec,
    MountSlot,
    PanelButtonSpec,
@@ -2363,6 +2364,18 @@ impl ui::Host for Guest {
       crate::platform()
          .ok_or(ui::UiError::NotOnThisPlatform)?
          .scroll_list(pages)
+         .map_err(refusal)
+   }
+
+   fn align_message(&mut self, id: u64, spot: ui::ListSpot) -> Result<(), ui::UiError> {
+      let spot = match spot {
+         ui::ListSpot::Top => ListSpot::Top,
+         ui::ListSpot::Middle => ListSpot::Middle,
+         ui::ListSpot::Bottom => ListSpot::Bottom,
+      };
+      crate::platform()
+         .ok_or(ui::UiError::NotOnThisPlatform)?
+         .align_message(id, spot)
          .map_err(refusal)
    }
 

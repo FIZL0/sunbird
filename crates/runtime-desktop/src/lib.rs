@@ -58,6 +58,7 @@ mod recovery;
 #[cfg(windows)]
 mod restart;
 mod roles;
+mod row_place;
 mod rows;
 mod selectable;
 mod server_list;
@@ -365,6 +366,7 @@ pub fn prepare(home: &Path) -> Result<(), Error> {
    if X86_CODE {
       selectable::install(&ix);
       edge_scroll::install(&ix);
+      row_place::install(&ix);
    }
    let modal = require(modal::hooked(), "Workspace::render_overlays is not hooked");
    health::record("notices", health::Kind::Feature, modal.clone());
@@ -887,6 +889,15 @@ impl Platform for Desktop {
    #[cfg(target_os = "linux")]
    fn scroll_list(&self, pages: f64) -> Result<(), UiRefusal> {
       list_scroll::scroll(pages)
+   }
+
+   #[cfg(target_os = "linux")]
+   fn align_message(&self, message: u64, spot: phoenix_runtime::ListSpot) -> Result<(), UiRefusal> {
+      // Rows drawn without the render are never wrapped, so never measured.
+      if !accessories::rows_wrap() || message_cursor::highlights() || !row_place::found() {
+         return Err(UiRefusal::NotFoundInThisBuild);
+      }
+      list_scroll::align(message, spot)
    }
 
    #[cfg(target_os = "linux")]

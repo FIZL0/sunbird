@@ -70,7 +70,16 @@ pub struct PageScroll {
    /// In each caller of the page scroll, the call to [`Self::reduced_motion`]
    /// whose answer becomes `animate`, in address order.
    pub asks:           Vec<usize>,
+   /// The list's bounds reader the page scroll calls first, `(&mut
+   /// Bounds<Pixels>, &handle)`: the list's visible area in the window,
+   /// `x`, `y`, `width`, `height` as `f32`s, the height being the viewport a
+   /// page is 0.9 of. `None` where the first call is not such a small read.
+   pub bounds:         Option<usize>,
 }
+
+/// A bounds reader is a borrow check and one 16-byte copy (47 bytes on
+/// 2.0.100825).
+const BOUNDS_BYTES: usize = 0x40;
 
 pub fn page_scroll(ix: &Index<'_>) -> Found<PageScroll> {
    if ix.image.format != Format::Elf {
@@ -122,7 +131,17 @@ pub fn page_scroll(ix: &Index<'_>) -> Found<PageScroll> {
       func,
       reduced_motion,
       asks,
+      bounds: bounds(ix, func),
    })
+}
+
+/// The page scroll's first call, when it is a small leaf: the read of the
+/// list's bounds, whose height the page target scales.
+fn bounds(ix: &Index<'_>, func: usize) -> Option<usize> {
+   let (_, callee) = ix.function(func)?.calls_at().into_iter().min_by_key(|&(at, _)| at)?;
+   ix.function(callee)
+      .filter(|reader| reader.size() <= BOUNDS_BYTES && reader.start == callee)
+      .map(|_| callee)
 }
 
 /// The calls to the page scroll, with each stub that only jumps on to it

@@ -327,6 +327,14 @@ pub enum FocusList {
    Members,
 }
 
+/// Where `ui.align-message` puts a row in the chat list's visible area.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ListSpot {
+   Top,
+   Middle,
+   Bottom,
+}
+
 /// A wasm plugin's profile tab, as platforms see it.
 #[derive(Clone, Debug)]
 pub struct WasmTab {
@@ -777,6 +785,12 @@ pub trait Platform: Sync {
    /// Scrolls the list Page Down scrolls by `pages` of its step, up when
    /// negative.
    fn scroll_list(&self, _pages: f64) -> Result<(), UiRefusal> {
+      Err(UiRefusal::NotOnThisPlatform)
+   }
+
+   /// Scrolls the list Page Down scrolls so message `message`'s row sits at
+   /// `spot` of its visible area, from where the row was last drawn.
+   fn align_message(&self, _message: u64, _spot: ListSpot) -> Result<(), UiRefusal> {
       Err(UiRefusal::NotOnThisPlatform)
    }
 
