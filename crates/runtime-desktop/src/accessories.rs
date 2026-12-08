@@ -674,10 +674,49 @@ unsafe extern "C" fn build_body_detour(
       return ptr::null_mut();
    };
    // SAFETY: these are the body builder's own arguments, forwarded verbatim.
-   unsafe {
+   let node = unsafe {
       highlighting_body(msg, config, || {
          tinting_body(msg, config, || orig(msg, config, a2, a3, s0, s1, s2))
       })
+   };
+   // SAFETY: `msg` is the builder's live argument and `node` the node it
+   // just returned.
+   unsafe { placing_body(msg, node) }
+}
+
+/// Adds the component that notes where the cursor's row is drawn to the
+/// node the body builder returned for `msg`, when `msg` is the cursor's
+/// message on a row drawn without the render ([`crate::node_row_place`]).
+///
+/// # Safety
+///
+/// `msg` is null or the body builder's live `&MessageViewData`, and `node`
+/// the node it returned for it.
+unsafe fn placing_body(msg: *const c_void, node: *mut c_void) -> *mut c_void {
+   #[cfg(x86_desktop)]
+   {
+      if msg.is_null()
+         || node.is_null()
+         || current_rendering_message_id() != 0
+         || !crate::message_cursor::highlights()
+      {
+         return node;
+      }
+      let offset = BODY_MSG_ID_OFFSET.load(Ordering::Relaxed);
+      // SAFETY: the caller's guarantee; `offset` was decoded from the
+      // builder's own `message_id` read.
+      let message_id = unsafe { ptr::read_unaligned(msg.cast::<u8>().add(offset).cast::<u64>()) };
+      if crate::message_cursor::look_on(message_id).is_none() {
+         return node;
+      }
+      // SAFETY: the caller's guarantee.
+      let placed = unsafe { crate::node_row_place::add(node as usize, message_id) };
+      std::ptr::with_exposed_provenance_mut(placed)
+   }
+   #[cfg(not(x86_desktop))]
+   {
+      let _ = msg;
+      node
    }
 }
 

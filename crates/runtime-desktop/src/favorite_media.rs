@@ -267,6 +267,12 @@ fn install_poster(image: &Image<'static>, found: &FavoriteMedia) {
    }
 }
 
+/// The symbols that put a keyed component into a node, when this build's
+/// poster star was located ([`crate::node_row_place`] adds its own with them).
+pub fn poster() -> Option<&'static PosterStar> {
+   FOUND.get()?.poster.as_ref()
+}
+
 pub fn ready() -> bool {
    ORIGINAL.get().is_some()
       && ANIMATED.get().is_some()
