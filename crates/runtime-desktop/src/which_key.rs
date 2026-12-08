@@ -50,7 +50,9 @@ const PAD_X: f32 = 12.0;
 /// Room above and below the grid, past the title and hints in the borders.
 const PAD_Y: f32 = 12.0;
 /// Room after each cell, so neighbouring cells stand apart.
-const CELL_GAP: f32 = 24.0;
+const CELL_GAP: f32 = 20.0;
+/// The share of the window's height the box may take at most.
+const MAX_HEIGHT: f32 = 0.8;
 /// Room either side of the arrow between a key and what it does.
 const ARROW_PAD: f32 = 6.0;
 const ARROW: &str = "→";
@@ -61,8 +63,9 @@ const HINT_GAP: f32 = 6.0;
 const RADIUS: f32 = 8.0;
 const BORDER: f32 = 1.0;
 /// What a key does is clipped past this many characters, so one long entry
-/// does not widen every cell.
-const MAX_DOES_CHARS: usize = 40;
+/// does not widen every cell: three columns of vimcord's every binding
+/// (keys up to `Space Space`) fit a 1280 px window.
+const MAX_DOES_CHARS: usize = 36;
 /// How far the arrow and the hints' words sink from the muted text toward the
 /// background.
 const DIM: f32 = 0.35;
@@ -333,19 +336,33 @@ pub fn build() -> Option<RawDiv> {
    let colors = colors();
    let background = color_to_hsla(pal.bg_code, None);
    let bottom = crate::status_bar::height() + MARGIN;
-   let mut layer = gpui::raw_div()?;
+   let mut layer = gpui::v_stack(0.0)?;
    gpui::style_div(&mut layer, |s| {
       s.set(s.at.position, POSITION_ABSOLUTE);
       s.lengths(&[s.at.inset[1], s.at.inset[3]], gpui_px(MARGIN));
       s.length(s.at.inset[2], gpui_px(bottom));
+      s.length(s.at.max_size[1], gpui::fraction(MAX_HEIGHT));
    });
    let mut frame = gpui::v_stack(0.0)?;
+   // The frame and the grid in it give way to the layer's highest, the grid
+   // clipping its last lines, so the title stays in view on a short window.
+   // The clip is the grid's own: on the frame it squared the frame's corners.
+   let give_way = |s: &gpui::Style| {
+      s.length(s.at.min_size[1], gpui_px(0.0));
+      s.float(s.at.flex_shrink, 1.0);
+   };
    gpui::style_div(&mut frame, |s| {
+      give_way(s);
       s.pad_xy(PAD_X, PAD_Y);
       s.lengths(&s.at.border_widths, gpui_px(BORDER));
       s.lengths(&s.at.corner_radii, gpui_px(RADIUS));
       s.hsla(s.at.border_color, color_to_hsla(pal.border, None));
       s.solid_background(background);
+   });
+   let mut clip = gpui::v_stack(0.0)?;
+   gpui::style_div(&mut clip, |s| {
+      give_way(s);
+      s.set(s.at.overflow_y, OVERFLOW_HIDDEN);
    });
    let mut cells = gpui::h_row(0.0, false)?;
    gpui::style_div(&mut cells, |s| s.set(s.at.flex_wrap, FLEX_WRAP));
@@ -354,7 +371,7 @@ pub fn build() -> Option<RawDiv> {
          cells = gpui::push_div(cells, div);
       }
    }
-   frame = gpui::push_div(frame, cells);
+   frame = gpui::push_div(frame, gpui::push_div(clip, cells));
    // No press listener: a click on the box reaches what lies under it. The
    // title and hints come after the frame, as GPUI paints a border over the
    // children of its own box.
@@ -425,6 +442,18 @@ mod tests {
       let grid = grid(&[part]).expect("a grid");
       assert_eq!((grid.key_chars, grid.does_chars), (9, MAX_DOES_CHARS));
       assert!((grid.cell_px() - (chars_px(9 + 3 + MAX_DOES_CHARS) + CELL_GAP)).abs() < 0.01);
+   }
+
+   #[test]
+   fn three_of_the_widest_cells_fit_a_1280_px_window() {
+      let long = "x".repeat(MAX_DOES_CHARS + 10);
+      let part = WhichKeySpec {
+         columns: vec![vec![key("Space Space", &long)]],
+         ..WhichKeySpec::default()
+      };
+      let grid = grid(&[part]).expect("a grid");
+      let room = 2.0f32.mul_add(-(MARGIN + PAD_X + BORDER), 1280.0);
+      assert!(3.0 * grid.cell_px() <= room, "{} > {room}", 3.0 * grid.cell_px());
    }
 
    #[test]

@@ -42,6 +42,10 @@ check_keys_page_steps() {
    fi
    # Down drops Space too and hides the box: vimcord holds Enter, Tab and
    # the arrows while a prefix waits, so Discord never scrolls the list.
+   # g has a box of its own, titled g +go (task F33: its screenshot goes
+   # beside Space's and ?'s).
+   check_corner_changes "g: the which-key box after g shows" -k g || exit 1
+   check_corner_changes "Escape hides the g box" -k Escape || exit 1
    check_corner_changes "Space again: the which-key box shows" -k space || exit 1
    list=$(check_list)
    check_corner_changes "Down hides the which-key box" -k Down || exit 1
