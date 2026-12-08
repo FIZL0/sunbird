@@ -53,7 +53,7 @@ this Discord build, vimcord works without it and logs `no status bar`.
 
 vimcord draws Discord like a terminal app, after the original vimcord's look (refact0r's system24 theme, MIT). It is on by default.
 
-A frame goes around each of the four panes: the server rail, the channel list, the messages and the member list. The pane's key and name sit in its top border, as lazygit sets them: `[1]` (the rail is too narrow for its name), `[2] channels`, `[3] messages` and `[4] members`. The pane picked with 1-4, Tab, Shift-Tab or Ctrl-h and Ctrl-l has its frame lit in Discord's accent color. The other frames are in Discord's border color.
+A frame goes around each of the four panes: the server rail, the channel list, the messages and the member list (or a DM's profile), while one is shown. The pane's key and name sit in its top border, as lazygit sets them: `[1]` (the rail is too narrow for its name), `[2] channels`, `[3] messages` and `[4] members`. The pane picked with 1-4, Tab, Shift-Tab or Ctrl-h and Ctrl-l has its frame lit in Discord's accent color. The other frames are in Discord's border color.
 
 Frames take no clicks, so clicks reach Discord under them. They start under Discord's title bar and end at the status bar.
 
@@ -348,10 +348,18 @@ Every other key reaches Discord as typed.
 - `zt`, `zz`, `zb` are estimates (see the paragraph under NORMAL). A Phoenix call that tells where a message's row is drawn, or scrolls a message to a place on screen, would make them exact.
 - The Escape ladder's last two steps are Discord's own Escape. Whether one Escape with a pending reply in NORMAL only drops the reply, or also marks the channel read, was not checked on Phoenix. (After `r` the reply is usually dropped by INSERT's Escape already, which vimcord-check covers.)
 - On the Friends page, `H` and `L` move the cursor as anywhere else; the original vimcord's Friends tab switching is not ported, as Phoenix gives no way to tell the Friends page apart.
-- The member list frame has a fixed width of 322 px, the width a DM's profile measured at a 1280 px
-  window. Phoenix gives no way to read the member list's width or whether it is shown, so with the
-  member list hidden, or a wider one, frame 4 still sits at the window's right.
-- The title bar height (32 px) is fixed too, so at another zoom the frames' tops may sit off.
+- Frame 4 goes around whichever panel is at the window's right: the member list in a server
+  channel, or a DM's profile panel in a DM. It disappears when that panel is hidden (Space `m`),
+  and the messages frame then reaches the window's right edge.
+- Sunbird tells whether each panel is shown, but not its width. The widths are Discord's own fixed
+  ones, measured at 100% zoom: the member list is 264 px plus its 1 px border, a DM's profile is
+  322 px. They are the same at any window width. If a Discord update changes those widths, frame 4
+  will sit off until the numbers are updated.
+- The frames follow Discord's zoom (Ctrl+= and Ctrl+-): their top stays under the title bar and
+  their edges on the sidebar and the right panel (checked at 110%).
+- Other panels Discord may show at the right (for example a group DM's member list or a thread's
+  panel) were not tried. If neither the member list nor a DM's profile is on screen, frame 4 is
+  left out.
 - The profile and menu popouts are not restyled.
 
 ## Install for everyday use
