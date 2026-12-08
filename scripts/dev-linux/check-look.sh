@@ -86,20 +86,32 @@ check_look_column() {
    grim -t ppm -g "$1,140 1x$rows" - 2>/dev/null | tail -c $((rows * 3)) | od -An -v -tu1 -w3
 }
 
-# Says "shown" when a frame's border runs down the column just left of a
-# side panel that many px wide, where the messages frame ends while the panel
-# is shown: one color all the way down, not the messages' background beside
-# it. Says "hidden" otherwise.
+# Says "line" when a border runs down screen column x: one color all the way
+# down, not the messages' background 3 px left of the side panel's edge.
+# Usage: check_look_line <x> <the panel's edge>
+check_look_line() {
+   colors=$(check_look_column "$1" | sort -u)
+   background=$(check_look_column $(($2 - 4)) | sort | uniq -c | sort -rn | head -n 1 | sed 's/^ *[0-9]* //')
+   if [ "$(printf '%s\n' "$colors" | wc -l)" -eq 1 ] && [ "$colors" != "$background" ]; then
+      echo line
+   else
+      echo none
+   fi
+}
+
+# Says "shown" when borders run down both columns at a side panel's left
+# edge (that many px wide): the messages frame's right border just left of
+# it, and the members frame's left border on it (on the member list's own
+# border). Says "hidden" when neither has one, as the messages area runs on
+# there, and "partly" otherwise.
 # Usage: check_look_side_state <the panel's width>
 check_look_side_state() {
    edge=$(check_look_side_edge "$1")
-   colors=$(check_look_column $((edge - 1)) | sort -u)
-   background=$(check_look_column $((edge - 4)) | sort | uniq -c | sort -rn | head -n 1 | sed 's/^ *[0-9]* //')
-   if [ "$(printf '%s\n' "$colors" | wc -l)" -eq 1 ] && [ "$colors" != "$background" ]; then
-      echo shown
-   else
-      echo hidden
-   fi
+   case "$(check_look_line $((edge - 1)) "$edge") $(check_look_line "$edge" "$edge")" in
+      "line line") echo shown ;;
+      "none none") echo hidden ;;
+      *) echo partly ;;
+   esac
 }
 
 # Space m shows or hides the side panel: the member list in a server
