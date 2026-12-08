@@ -45,6 +45,8 @@ mod message_cursor;
 #[cfg(target_os = "linux")] mod list_scroll;
 #[cfg(target_os = "linux")] mod focus;
 mod modal;
+#[cfg(x86_desktop)]
+mod node_row_place;
 mod notices;
 mod onboarding;
 mod pane_frames;
@@ -893,8 +895,19 @@ impl Platform for Desktop {
 
    #[cfg(target_os = "linux")]
    fn align_message(&self, message: u64, spot: phoenix_runtime::ListSpot) -> Result<(), UiRefusal> {
-      // Rows drawn without the render are never wrapped, so never measured.
-      if !accessories::rows_wrap() || message_cursor::highlights() || !row_place::found() {
+      // Rows the render draws are measured by the cursor's wrapper; rows drawn
+      // without it, by a component the body builder's detour adds to the
+      // cursor's row node.
+      #[cfg(x86_desktop)]
+      let placed = node_row_place::ready();
+      #[cfg(not(x86_desktop))]
+      let placed = false;
+      let measured = if message_cursor::highlights() {
+         placed
+      } else {
+         accessories::rows_wrap()
+      };
+      if !measured || !row_place::found() {
          return Err(UiRefusal::NotFoundInThisBuild);
       }
       list_scroll::align(message, spot)
