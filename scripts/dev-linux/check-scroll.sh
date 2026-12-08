@@ -383,14 +383,40 @@ check_scroll_steps() {
    fi
 }
 
-# The message list's visible area in the headless window, top and bottom:
-# under the channel header, above the message box (task F28). Measured on
-# 2.0.1: Phoenix logs the list at y 131 to 722 in the window, which sits
-# 26 px down the headless screen.
+# The message list's visible area in the headless screen, top and bottom:
+# under the channel header, above the message box (task F28). The window sits
+# 26 px down the headless screen. check_list_edges sets them for the build.
 CHECK_LIST_TOP=157
 CHECK_LIST_BOTTOM=748
 # How far from the list's middle z z may leave the cursor's row middle, px.
 CHECK_MIDDLE_SLACK=40
+
+# The Discord build the check runs, from the release_version Discord logs at
+# start: 2.0.100825, 2.0.1, or nothing for a build not listed here.
+check_discord_build() {
+   case "$(grep -o 'release_version=[^ ]*' "$LOG" 2>/dev/null | head -n 1)" in
+      *.g66c2368) echo 2.0.100825 ;;
+      *.gd033504) echo 2.0.1 ;;
+   esac
+}
+
+# Sets CHECK_LIST_TOP and CHECK_LIST_BOTTOM to the build's list edges, as
+# Phoenix logs them at align ("in list [x, y, width, height]"): y 82 to 722
+# in the window on 2.0.100825 (task R6), y 131 to 722 on 2.0.1 (task F28),
+# the default for other builds.
+check_list_edges() {
+   case "$(check_discord_build)" in
+      2.0.100825) CHECK_LIST_TOP=108 ;;
+      *) CHECK_LIST_TOP=157 ;;
+   esac
+   CHECK_LIST_BOTTOM=748
+}
+
+# How many "align Middle" lines the log holds: each is an exact z z, from
+# where Phoenix drew the cursor's row ([phoenix INFO] list scroll: align ...).
+check_align_middle_count() {
+   grep -c 'list scroll: align Middle' "$LOG" 2>/dev/null || true
+}
 
 # The cursor's bar along its row's left edge, in the vimcord blue (0x61afef):
 # prints the top and bottom pixel row of the tallest run of rows that hold
@@ -421,9 +447,23 @@ check_cursor_bar() {
 }
 
 # After z z, the cursor's row sits near the list's middle (task F28): its
-# bar's middle within CHECK_MIDDLE_SLACK px of the list's.
+# bar's middle within CHECK_MIDDLE_SLACK px of the list's edges for this
+# build. On 2.0.100825 the log must also gain an "align Middle" line past $1
+# (check_align_middle_count before z z), so vimcord's estimate from the rows'
+# order, which may land near the middle by chance, cannot pass (task T15).
 check_cursor_middle() {
    sleep 0.3
+   check_list_edges
+   build=$(check_discord_build)
+   echo "   Discord ${build:-of an unlisted build}: list edges ${CHECK_LIST_TOP}..${CHECK_LIST_BOTTOM}"
+   if [ "$build" = 2.0.100825 ]; then
+      aligns=$(check_align_middle_count)
+      if [ "${aligns:-0}" -le "${1:-0}" ]; then
+         check_fail "z z: no 'list scroll: align Middle' line in the log, so Phoenix did not measure the cursor's row"
+         return 1
+      fi
+      grep 'list scroll: align Middle' "$LOG" | tail -n 1 | sed 's/^.*list scroll: /   /'
+   fi
    bar=$(check_cursor_bar)
    if [ -z "$bar" ]; then
       check_fail "z z: no cursor bar on screen"
@@ -454,8 +494,9 @@ check_cursor_keys_steps() {
    check_ring_moves "L: the cursor to the bottom row" -M shift -k l -m shift || exit 1
    check_ring_moves "H again: the cursor to the top row" -M shift -k h -m shift || exit 1
    check_main_changes "z b: the cursor's message to the bottom" -k z -k b || exit 1
+   middles=$(check_align_middle_count)
    check_main_changes "z z: the cursor's message to the middle" -k z -k z || exit 1
-   check_cursor_middle || exit 1
+   check_cursor_middle "$middles" || exit 1
    check_main_changes "z t: the cursor's message to the top" -k z -k t || exit 1
    check_step "G: back to the newest message" -M shift -k g -m shift || exit 1
 }
