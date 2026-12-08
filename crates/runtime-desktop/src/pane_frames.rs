@@ -76,7 +76,7 @@ const BORDER: f32 = 2.0;
 const GAP: f32 = 4.0;
 /// How far an unlit label's color sinks from the muted text toward the
 /// background: system24's labels are its dimmest text, `--text-5`.
-const LABEL_DIM: f32 = 0.45;
+const LABEL_DIM: f32 = 0.52;
 const POSITION_ABSOLUTE: u8 = 1;
 /// How long after a frame that drew the members' frame its panel must have
 /// rendered again, or the frames are drawn once more without it: many
@@ -412,12 +412,25 @@ fn frame_div(frame: &Frame, lit: bool, bottom: f32) -> Option<RawDiv> {
          s.length(s.at.size[0], zoomed(width));
       }
       s.lengths(&s.at.border_widths, gpui_px(BORDER));
+      // GPUI paints a border over the children, so it would strike through
+      // the label: the top edge is a child of its own, under the label.
+      s.length(s.at.border_widths[0], gpui_px(0.0));
       s.hsla(s.at.border_color, color_to_hsla(color, None));
    });
+   let mut top = gpui::raw_div()?;
+   gpui::style_div(&mut top, |s| {
+      s.set(s.at.position, POSITION_ABSOLUTE);
+      s.length(s.at.inset[0], gpui_px(0.0));
+      s.length(s.at.inset[1], gpui_px(-BORDER));
+      s.length(s.at.inset[3], gpui_px(-BORDER));
+      s.length(s.at.size[1], gpui_px(BORDER));
+      s.solid_background(color_to_hsla(color, None));
+   });
+   let div = gpui::push_div(div, top);
    let mut tag = gpui::h_row(0.0, false)?;
    gpui::style_div(&mut tag, |s| {
       s.set(s.at.position, POSITION_ABSOLUTE);
-      s.length(s.at.inset[0], gpui_px(-LABEL_LINE / 2.0 - BORDER / 2.0));
+      s.length(s.at.inset[0], gpui_px((BORDER - LABEL_LINE) / 2.0));
       s.length(s.at.inset[3], gpui_px(LABEL_LEFT - BORDER));
       s.pad_xy(4.0, 0.0);
       s.length(s.at.font_size, gpui_px(LABEL_PX));

@@ -99,15 +99,22 @@ check_look_line() {
    fi
 }
 
+# How far each frame keeps in from its pane's edges (pane_frames.rs GAP),
+# and how thick its border is (BORDER).
+CHECK_LOOK_GAP=4
+CHECK_LOOK_BORDER=2
+
 # Says "shown" when borders run down both columns at a side panel's left
-# edge (that many px wide): the messages frame's right border just left of
-# it, and the members frame's left border on it (on the member list's own
-# border). Says "hidden" when neither has one, as the messages area runs on
-# there, and "partly" otherwise.
+# edge (that many px wide): the messages frame's right border a gap left of
+# it, and the members frame's left border a gap right of it. Says "hidden"
+# when neither has one, as the messages area runs on there, and "partly"
+# otherwise.
 # Usage: check_look_side_state <the panel's width>
 check_look_side_state() {
    edge=$(check_look_side_edge "$1")
-   case "$(check_look_line $((edge - 1)) "$edge") $(check_look_line "$edge" "$edge")" in
+   messages=$((edge - CHECK_LOOK_GAP - CHECK_LOOK_BORDER))
+   members=$((edge + CHECK_LOOK_GAP))
+   case "$(check_look_line "$messages" "$edge") $(check_look_line "$members" "$edge")" in
       "line line") echo shown ;;
       "none none") echo hidden ;;
       *) echo partly ;;
@@ -134,7 +141,7 @@ check_look_side() {
          echo "   the members frame follows the $1"
          ;;
       *)
-         check_fail "the members frame did not follow the $1 ($first, then $second); shown means a border at x $(($(check_look_side_edge "$2") - 1))"
+         check_fail "the members frame did not follow the $1 ($first, then $second); shown means a border at x $(($(check_look_side_edge "$2") - CHECK_LOOK_GAP - CHECK_LOOK_BORDER))"
          ;;
    esac
 }

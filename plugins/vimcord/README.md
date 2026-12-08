@@ -53,7 +53,7 @@ this Discord build, vimcord works without it and logs `no status bar`.
 
 vimcord draws Discord like a terminal app, after the original vimcord's look (refact0r's system24 theme, MIT). It is on by default.
 
-A frame goes around each of the four panes: the server rail, the channel list, the messages and the member list (or a DM's profile), while one is shown. The pane's key and name sit in its top border, as lazygit sets them: `[1]` (the rail is too narrow for its name), `[2] channels`, `[3] messages` and `[4] members`. The pane picked with 1-4, Tab, Shift-Tab or Ctrl-h and Ctrl-l has its frame lit in Discord's accent color. The other frames are in Discord's border color.
+A frame goes around each of the four panes: the server rail, the channel list, the messages and the member list (or a DM's profile), while one is shown. The pane's key and name sit in its top border, as lazygit sets them: `[1]` (the rail is too narrow for its name), `[2] channels`, `[3] messages` and `[4] members`. The frames look like system24's panels: square, 2 px thick, each 4 px in from its pane's edges, so neighbouring frames stand 8 px apart. Their labels are in 16 px medium-weight text in the dimmest text color, the muted text color sunk toward the background. The pane picked with 1-4, Tab, Shift-Tab or Ctrl-h and Ctrl-l has its frame lit: its border and label are both in the accent color. The other frames' borders are in the border color.
 
 Frames take no clicks, so clicks reach Discord under them. They start under Discord's title bar and end at the status bar.
 
@@ -61,9 +61,9 @@ Discord's text is drawn in the terminal's font. A plugin cannot read the termina
 
 When that font is a Nerd Font, the status bar's mode block ends in a powerline arrow (U+E0B0) in the mode's color, as lualine's does, and a thin separator (U+E0B1) follows the pane.
 
-Colors are Discord's (or the theme's). vimcord does not set colors yet.
+With "system24 colors" on (the default), the TUI look draws Discord in system24's default palette instead of Discord's colors: one dark flat background on every pane (#141414), raised things a step up (#1d1d1d), normal text #aeaeae with headings #cecece, channels and muted text #808080, faint grey borders (#262626), a soft purple accent (#b589d6), and square corners everywhere, square avatars included (system24's unrounding). These are system24 2.1.0's oklch values in sRGB. The palette takes the place of a theme you applied from the themes folder, and Sunbird then forgets that saved theme. To keep your theme, turn "system24 colors" off and apply your theme again.
 
-Settings (Settings -> Sunbird -> vimcord): "TUI look" (on by default) turns all of this off and brings back Discord's own layout and fonts at once. "Terminal font" names the font family, in any case; a family that is not installed keeps Discord's fonts.
+Settings (Settings -> Sunbird -> vimcord): "TUI look" (on by default) turns all of this off, and brings back Discord's own layout, fonts and colors at once. "system24 colors" (on by default) draws the palette above; off keeps Discord's colors or your theme while the rest of the TUI look stays. "Terminal font" names the font family, in any case; a family that is not installed keeps Discord's fonts.
 
 This works on Linux desktop only, like the status bar. Where Sunbird cannot draw the frames on a Discord build, vimcord logs `no pane frames on this build` and works without them.
 
