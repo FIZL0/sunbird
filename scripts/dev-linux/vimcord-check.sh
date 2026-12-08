@@ -61,7 +61,11 @@ z z and z t (the screen changes), Space n (the inbox), Space s g (search
 everywhere), Ctrl-h and Ctrl-l (the status bar names the pane beside),
 l in the servers pane (the ringed row opens), a (INSERT) and the Escape
 ladder: a waiting key, then a list pane, then a reply, each backed out by
-one Escape. o, which opens a link in a browser, is not sent. It never sends
+one Escape. o, which opens a link in a browser, is not sent. Before the
+servers-pane steps it opens servers with 1 j Return until one just below a
+server folder is open, so Return's walk starts on the open server, and goes
+back with Ctrl-o after; with no folder in the first twelve rows it says so
+and skips that setup. It never sends
 mute, deafen, disconnect or mark-read, which change the account, nor the
 message keys x, e, p, f, + and U, which delete, edit, pin, forward, react and
 mark unread.

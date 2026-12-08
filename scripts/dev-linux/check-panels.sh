@@ -46,7 +46,10 @@ check_panels_steps() {
 # the ring and k moves it back. Return opens the remembered row, or the first
 # server after it when that row is a folder or the server already open
 # (check_server_opens), and Space
-# backtick goes back, so the steps after start in the same channel.
+# backtick goes back. Before the servers pane, check_folder_setup puts
+# Discord in a server just below a server folder, so the walk starts on the
+# open server, and check_folder_back goes back to the channel before it, so
+# the steps after start in the same channel.
 # Return leaves the list for the messages pane, from which Tab steps to the
 # members pane and Escape goes back.
 check_pane_steps() {
@@ -55,11 +58,13 @@ check_pane_steps() {
    pane_channels_bar=$(check_bar_hints)
    check_ring_moves "j in the channels pane: the ring moves, the title stays" -k j || exit 1
    check_ring_moves "k in the channels pane: the ring moves back" -k k || exit 1
+   check_folder_setup || exit 1
    check_bar_changes "1: the servers pane" -k 1 || exit 1
    check_ring_moves "j in the servers pane: the ring moves, the title stays" -k j || exit 1
    check_ring_moves "k in the servers pane: the ring moves back" -k k || exit 1
    check_server_opens "Return in the servers pane: the ringed row opens" || exit 1
    check_title_changes "Space backtick: back to the channel before" -k space -k grave || exit 1
+   check_folder_back || exit 1
    check_bar_changes "Tab: the members pane" -k Tab || exit 1
    check_bar_changes "Escape: back to the messages pane" -k Escape || exit 1
    check_side_pane_steps
@@ -240,7 +245,7 @@ check_server_opens() {
 # title, or the server the check started in (a check that starts in a server
 # just below a folder: 1 rings the open server, whose Return changes nothing),
 # whose Return opens it again and brings back the title the walk started
-# from. Then Space backtick goes back to the server the walk opened, so the
+# from. Then Ctrl-o goes back to the server the walk opened, so the
 # next step's Space backtick ends in the starting channel either way. Fails
 # when the title becomes any other.
 # Usage: check_row_back <the title before the walk>
@@ -253,14 +258,65 @@ check_row_back() {
       echo "   title unchanged: a server folder closed again"
    elif [ "$now_title" = "$start_title" ]; then
       echo "   title back to the start: the row was the server the check started in"
-      check_step "Space backtick: back to the server the walk opened" -k space -k grave || return 1
+      # Space backtick (Discord's previous-server toggle) did not land on
+      # the server the walk opened in T13's live run; Ctrl-o (back) does.
+      check_step "Ctrl-o: back to the server the walk opened" -M ctrl -k o -m ctrl || return 1
       if [ "$(check_title)" = "$opened_title" ]; then
          echo "   title back to the server the walk opened"
       else
-         check_fail "'Space backtick' did not go back to the server the walk opened"
+         check_fail "'Ctrl-o' did not go back to the server the walk opened"
       fi
    else
       check_fail "'1 k Return' opened a row that is neither a folder nor the starting server"
+   fi
+}
+
+# Puts Discord in a server just below a server folder, so the servers-pane
+# steps start there and check_server_opens's walk reaches check_row_back's
+# 'back to the start' path (task T14). From the row Discord remembers, 1 j
+# rings the next row and Return opens it. A row whose Return leaves the title
+# is a folder (Return opened it), so 1 Return closes it again, and when the
+# next row's Return changes the title, that server is the one wanted. Up to
+# twelve rows. Each server opened is one step back for check_folder_back's
+# Ctrl-o. An account with no folder there is no failure: it says so, goes
+# back to the starting channel and the steps run from there as before.
+check_folder_setup() {
+   folder_start=$(check_title)
+   folder_after=0
+   folder_rows=0
+   while [ "$folder_rows" -lt 12 ]; do
+      folder_rows=$((folder_rows + 1))
+      folder_before=$(check_title)
+      check_step "setup, 1 j Return: the next row in the servers pane opens" -k 1 -k j -k Return || return 1
+      if [ "$folder_before" = "$(check_title)" ]; then
+         echo "   title unchanged: a server folder (now open), or the list's end"
+         check_step "setup, 1 Return: the folder closes again" -k 1 -k Return || return 1
+         folder_after=1
+      elif [ "$folder_after" -eq 1 ]; then
+         echo "   title changed: Discord is in a server just below a server folder"
+         return 0
+      else
+         echo "   title changed: a server, not below a folder"
+      fi
+   done
+   echo "   no server folder in the first $folder_rows rows of the server list: the folder setup is skipped"
+   check_folder_back
+}
+
+# Ctrl-o (back) until the window title is the one check_folder_setup started
+# from, up to twenty times: the setup's servers, and the walk's after it, are
+# each one step back. Fails when the title never comes back.
+check_folder_back() {
+   folder_backs=0
+   while [ "$folder_start" != "$(check_title)" ] && [ "$folder_backs" -lt 20 ]; do
+      folder_backs=$((folder_backs + 1))
+      check_step "Ctrl-o: back toward the channel before the folder setup" -M ctrl -k o -m ctrl || return 1
+   done
+   if [ "$folder_start" = "$(check_title)" ]; then
+      echo "   title back to the channel before the folder setup, after $folder_backs Ctrl-o"
+   else
+      check_fail "twenty Ctrl-o did not go back to the channel before the folder setup"
+      return 1
    fi
 }
 
