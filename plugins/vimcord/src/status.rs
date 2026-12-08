@@ -9,7 +9,10 @@ use std::cell::{
 use sunbird_sdk::Slot;
 
 use crate::{
-   look::ARROW,
+   look::{
+      ARROW,
+      SEPARATOR,
+   },
    look_shown::{
       self,
       arrows,
@@ -65,6 +68,8 @@ struct StatusBar {
    /// the look's font is a Nerd Font.
    arrow:   Node,
    pane:    Node,
+   /// The thin powerline separator after the pane, there with the arrow.
+   separator: Node,
    pending: Node,
    hints:   Vec<Node>,
    divider: Node,
@@ -87,6 +92,9 @@ const PANE_TAG: u32 = HINTS_TAG + MAX_HINTS as u32;
 
 /// The powerline arrow's tag, past the pane's.
 const ARROW_TAG: u32 = PANE_TAG + 1;
+
+/// The separator's tag, past the arrow's.
+const SEPARATOR_TAG: u32 = ARROW_TAG + 1;
 
 thread_local! {
    static STATUS: RefCell<Option<StatusBar>> = const { RefCell::new(None) };
@@ -123,6 +131,25 @@ fn show_arrow(bar: &StatusBar, mode: Mode) {
       bar.row.insert(&bar.arrow, Some(&bar.pane));
    } else {
       bar.row.remove(&bar.arrow);
+   }
+}
+
+/// lualine's thin separator after the pane, in muted text.
+fn separator_text() -> Component {
+   Component::Text(Text {
+      value: SEPARATOR.to_owned(),
+      style: TextStyle::Muted,
+      color: None,
+   })
+}
+
+/// Puts the separator at the left side's end, while the TUI look draws
+/// arrows: callers put the pending keys and the hints after it.
+fn show_separator(bar: &StatusBar) {
+   if arrows() {
+      bar.row.insert(&bar.separator, Some(&bar.divider));
+   } else {
+      bar.row.remove(&bar.separator);
    }
 }
 
@@ -174,6 +201,7 @@ pub fn show_status(mode: Mode) {
       let mode = Node::create(STATUS_TAG + 1, &mode_block(mode_now))?;
       let arrow = Node::create(ARROW_TAG, &arrow_text(mode_now))?;
       let pane = Node::create(PANE_TAG, &pending_text(pane_label(Pane::Messages)))?;
+      let separator = Node::create(SEPARATOR_TAG, &separator_text())?;
       let pending = Node::create(STATUS_TAG + 2, &pending_text(""))?;
       let hints = (HINTS_TAG..)
          .take(MAX_HINTS)
@@ -195,6 +223,7 @@ pub fn show_status(mode: Mode) {
          mode,
          arrow,
          pane,
+         separator,
          pending,
          hints,
          divider,
@@ -205,6 +234,9 @@ pub fn show_status(mode: Mode) {
    match shown {
       Ok(bar) => {
          show_arrow(&bar, mode_now);
+         // The separator goes before the hints, which then go after it again.
+         show_separator(&bar);
+         show_hints(&bar, mode_now, None);
          STATUS.set(Some(bar));
       },
       Err(err) => write(Level::Info, &format!("no status bar: {}", err.name())),
@@ -226,6 +258,9 @@ pub fn redraw(mode: Mode, pane: Pane, pending: Option<Prefix>) {
       let _ = bar.mode.update(&mode_block(mode));
       show_arrow(bar, mode);
       let _ = bar.pane.update(&pending_text(pane_label(pane)));
+      // Before the pending keys and the hints, which go before the divider
+      // after it.
+      show_separator(bar);
       match pending_label(pending) {
          Some(label) => {
             let _ = bar.pending.update(&pending_text(label));

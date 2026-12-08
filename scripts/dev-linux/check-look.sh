@@ -3,13 +3,16 @@
 # four panels with its number 1-4 in its border, the focused one lit. Sourced
 # by vimcord-check.sh.
 
-# A checksum of the headless output above the status bar, which names the
-# pane too: a change there is the frames (or Discord's own ring).
+# A checksum of the strip the frames' labels lie in: under sway's 26 px title
+# and Discord's 32 px one, 14 px tall, right of the server rail. Discord's
+# ring and the status bar are outside it, and each pane key lights or unlights
+# a label in it (the rail's own label is left of it, but going to or from
+# pane 1 always changes another frame's).
 check_look_shot() {
-   grim -g "0,0 ${CHECK_W}x$((CHECK_H - 20))" - 2>/dev/null | cksum | cut -d ' ' -f 1
+   grim -g "80,58 $((CHECK_W - 80))x14" - 2>/dev/null | cksum | cut -d ' ' -f 1
 }
 
-# Sends keys and fails when nothing above the status bar changed: a pane key
+# Sends keys and fails when the frames' labels did not change: a pane key
 # lights another frame.
 check_look_changes() {
    what="$1"
@@ -17,9 +20,9 @@ check_look_changes() {
    before=$(check_look_shot)
    check_step "$what" "$@" || return 1
    if [ "$before" = "$(check_look_shot)" ]; then
-      check_fail "'$what' changed nothing on screen"
+      check_fail "'$what' left the frames' labels as they were: no frame lit or unlit"
    else
-      echo "   screen changed"
+      echo "   labels changed"
    fi
 }
 
@@ -48,9 +51,9 @@ check_look_steps() {
    check_snap "look off: Discord's own layout"
    check_alive "the TUI look setting off" || exit 1
    if [ "$before" = "$(check_look_shot)" ]; then
-      check_fail "turning the TUI look off changed nothing on screen"
+      check_fail "turning the TUI look off left the frames' labels on screen"
    else
-      echo "   screen changed"
+      echo "   labels changed"
    fi
    echo "-- the TUI look setting on again"
    if ! check_look_set true; then
@@ -60,11 +63,9 @@ check_look_steps() {
    sleep 1.5
    check_snap "look on again"
    check_alive "the TUI look setting on again" || exit 1
-   # A clock or an animated emoji can change the screen meanwhile, so this
-   # only says what it saw.
    if [ "$before" != "$(check_look_shot)" ]; then
-      echo "   screen not as before (look at the screenshot)"
+      check_fail "the frames' labels are not back as before the TUI look went off"
    else
-      echo "   screen as before"
+      echo "   labels as before"
    fi
 }

@@ -17,6 +17,10 @@ use crate::keymap::Pane;
 /// The status bar's powerline arrow, a Nerd Font glyph (U+E0B0).
 pub const ARROW: &str = "\u{e0b0}";
 
+/// lualine's thin separator between components, a Nerd Font glyph (U+E0B1),
+/// after the pane as the original's arrow after its pane section.
+pub const SEPARATOR: &str = "\u{e0b1}";
+
 /// The Nerd Fonts terminals are most often set to, in the order tried: the
 /// first is Omarchy's.
 const LIKELY_FONTS: [&str; 4] = [

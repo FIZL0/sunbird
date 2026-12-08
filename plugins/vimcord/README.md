@@ -59,7 +59,7 @@ Frames take no clicks, so clicks reach Discord under them. They start under Disc
 
 Discord's text is drawn in the terminal's font. A plugin cannot read the terminal's settings, so vimcord uses the "Terminal font" setting or, when that is empty, the first installed of JetBrainsMono Nerd Font (Omarchy's), CaskaydiaMono Nerd Font, FiraCode Nerd Font, Hack Nerd Font, then any installed font with "Nerd Font" in its name. With no such font, Discord keeps its own fonts.
 
-When that font is a Nerd Font, the status bar's mode block ends in a powerline arrow (U+E0B0) in the mode's color, as lualine's does.
+When that font is a Nerd Font, the status bar's mode block ends in a powerline arrow (U+E0B0) in the mode's color, as lualine's does, and a thin separator (U+E0B1) follows the pane.
 
 Colors are Discord's (or the theme's). vimcord does not set colors yet.
 
