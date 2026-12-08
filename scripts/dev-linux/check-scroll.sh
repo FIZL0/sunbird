@@ -384,9 +384,11 @@ check_scroll_steps() {
 }
 
 # The message list's visible area in the headless window, top and bottom:
-# under the channel header, above the message box (task F28).
-CHECK_LIST_TOP=88
-CHECK_LIST_BOTTOM=720
+# under the channel header, above the message box (task F28). Measured on
+# 2.0.1: Phoenix logs the list at y 131 to 722 in the window, which sits
+# 26 px down the headless screen.
+CHECK_LIST_TOP=157
+CHECK_LIST_BOTTOM=748
 # How far from the list's middle z z may leave the cursor's row middle, px.
 CHECK_MIDDLE_SLACK=40
 

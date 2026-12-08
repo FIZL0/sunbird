@@ -176,7 +176,9 @@ fn align_share(handle: usize, message: u64, spot: ListSpot) -> f64 {
    // SAFETY: the page scroll's own first call, with its own handle, on the
    // UI thread inside the page scroll.
    unsafe { read(&raw mut list, handle) };
-   align_pages(row, list, spot).unwrap_or(0.0)
+   let pages = align_pages(row, list, spot).unwrap_or(0.0);
+   log::info!("list scroll: align {spot:?}, row {row:?} in list {list:?}: {pages:.3} pages");
+   pages
 }
 
 unsafe extern "C" fn page_scroll_detour(
