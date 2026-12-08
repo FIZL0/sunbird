@@ -74,17 +74,24 @@ struct Options {
    #[setting(
       key = "tui",
       title = "TUI look",
-      description = "Frames Discord's panes like a terminal app, numbered 1-4 with the picked one lit, in the terminal's font, with powerline arrows on the status bar when that font is a Nerd Font. Off: Discord's own layout and fonts",
+      description = "Frames Discord's panes like a terminal app, numbered 1-4 with the picked one lit, in the terminal's font, with powerline arrows on the status bar when that font is a Nerd Font. Off: Discord's own layout, fonts and colors",
       default = true
    )]
-   tui:  bool,
+   tui:    bool,
+   #[setting(
+      key = "colors",
+      title = "system24 colors",
+      description = "The TUI look in refact0r's system24 colors: one dark flat background, muted grey text, a purple accent and square corners. It takes the place of a theme you applied. Off: Discord's colors, or your theme",
+      default = true
+   )]
+   colors: bool,
    #[setting(
       key = "font",
       title = "Terminal font",
       description = "The font family the TUI look draws Discord in. Empty: an installed Nerd Font, JetBrainsMono Nerd Font first",
       default = ""
    )]
-   font: String,
+   font:   String,
 }
 
 #[sunbird_sdk::plugin(
@@ -108,13 +115,13 @@ impl Plugin for Vimcord {
       press::start();
       // The TUI look first, so the status bar knows whether to draw arrows.
       let options = Options::load();
-      look_shown::set(options.tui, &options.font);
+      look_shown::set(options.tui, options.colors, &options.font);
       status::show_status(press::mode());
       Ok(())
    }
 
    async fn setting_changed(_key: OptionsKey, options: Options) {
-      look_shown::set(options.tui, &options.font);
+      look_shown::set(options.tui, options.colors, &options.font);
       status::redraw_again();
    }
 
