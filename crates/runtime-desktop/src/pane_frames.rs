@@ -1,7 +1,9 @@
 //! Pane frames (`pane-frames-N`): a frame around each of Discord's four
 //! panes, servers, channels, messages and members, with its number and name
 //! set into its top border as lazygit does, and frame `N` lit as the picked
-//! pane. vimcord holds it for its TUI look, after system24's.
+//! pane. vimcord holds it for its TUI look, after refact0r's system24 (MIT):
+//! square 2 px frames a gap apart, faint with the label in the dimmest text,
+//! the lit one in the accent, all in Discord's live colors.
 //!
 //! The frames are pushed onto the overlays [`crate::modal`] hooks, under the
 //! status bar, and take no clicks: they reach the panes under them. They are
@@ -29,6 +31,7 @@ use std::{
 };
 
 use phoenix_hook::image::Image;
+use phoenix_themes::Color;
 
 use crate::{
    gpui::{
@@ -39,6 +42,7 @@ use crate::{
       gpui_rems,
    },
    mana_theme::{
+      SunbirdPalette,
       color_to_argb,
       color_to_hsla,
       sunbird_palette,
@@ -57,12 +61,23 @@ const MEMBERS_WIDTH: f32 = 265.0;
 const PROFILE_WIDTH: f32 = 322.0;
 /// GPUI's rem at 100% zoom, which Discord's zoom scales.
 const REM: f32 = 16.0;
-const LABEL_PX: f32 = 12.0;
-const LABEL_LINE: f32 = 14.0;
+/// system24's panel labels: 16 px, weight 500, 8 px from the corner with
+/// 4 px either side.
+const LABEL_PX: f32 = 16.0;
+const LABEL_LINE: f32 = 18.0;
 /// How far from a frame's left corner its label starts.
 const LABEL_LEFT: f32 = 8.0;
+const LABEL_WEIGHT: f32 = 500.0;
+/// system24's `--border-thickness`.
+const BORDER: f32 = 2.0;
+/// How far each frame keeps in from its pane's edges, so neighbouring frames
+/// stand twice this apart, as system24's panels stand `--gap` apart (8 px in
+/// vimcord's original).
+const GAP: f32 = 4.0;
+/// How far an unlit label's color sinks from the muted text toward the
+/// background: system24's labels are its dimmest text, `--text-5`.
+const LABEL_DIM: f32 = 0.45;
 const POSITION_ABSOLUTE: u8 = 1;
-const SEMIBOLD: f32 = 600.0;
 /// How long after a frame that drew the members' frame its panel must have
 /// rendered again, or the frames are drawn once more without it: many
 /// frames' time, as the panel renders in the same frame.
@@ -337,13 +352,25 @@ fn frames(rail: f32, sidebar: f32, side: Side) -> Vec<Frame> {
    out
 }
 
+/// The frame as drawn: [`GAP`] in from its pane's left, right and bottom
+/// edges. The top stays, as the label above it needs the room.
+fn inset(frame: &Frame) -> Frame {
+   Frame {
+      left: frame.left.map(|left| left + GAP),
+      right: frame.right.map(|right| right + GAP),
+      width: frame.width.map(|width| (width - 2.0 * GAP).max(0.0)),
+      ..*frame
+   }
+}
+
 /// A length of `px` at 100% zoom, which follows Discord's zoom.
 fn zoomed(px: f32) -> u64 {
    gpui_rems(px / REM)
 }
 
-/// About how wide one character of a label is drawn, in a terminal's font.
-const LABEL_CHAR: f32 = 7.5;
+/// About how wide one character of a label is drawn, in a terminal's font
+/// (0.6 em).
+const LABEL_CHAR: f32 = 9.6;
 
 /// A frame's label, as lazygit writes it: `[1] servers`, or only `[1]` in a
 /// frame too narrow for its name (the server rail).
@@ -355,14 +382,26 @@ fn label(frame: &Frame) -> String {
    if needed <= room { full } else { format!("[{}]", frame.number) }
 }
 
+/// The colors of a frame's border and label, as system24 draws its panels:
+/// a faint border with its dimmest text for the label, both in the accent
+/// when lit.
+fn frame_colors(pal: &SunbirdPalette, lit: bool) -> (Color, Color) {
+   if lit {
+      (pal.accent, pal.accent)
+   } else {
+      (pal.border, pal.text_muted.mix(pal.bg_code, LABEL_DIM))
+   }
+}
+
 fn frame_div(frame: &Frame, lit: bool, bottom: f32) -> Option<RawDiv> {
    let pal = sunbird_palette();
-   let color = if lit { pal.accent } else { pal.border };
+   let (color, text) = frame_colors(&pal, lit);
+   let frame = &inset(frame);
    let mut div = gpui::raw_div()?;
    gpui::style_div(&mut div, |s| {
       s.set(s.at.position, POSITION_ABSOLUTE);
       s.length(s.at.inset[0], zoomed(TITLE_BAR + LABEL_LINE / 2.0));
-      s.length(s.at.inset[2], gpui_px(bottom));
+      s.length(s.at.inset[2], gpui_px(bottom + GAP));
       if let Some(left) = frame.left {
          s.length(s.at.inset[3], zoomed(left));
       }
@@ -372,23 +411,22 @@ fn frame_div(frame: &Frame, lit: bool, bottom: f32) -> Option<RawDiv> {
       if let Some(width) = frame.width {
          s.length(s.at.size[0], zoomed(width));
       }
-      s.lengths(&s.at.border_widths, gpui_px(1.0));
+      s.lengths(&s.at.border_widths, gpui_px(BORDER));
       s.hsla(s.at.border_color, color_to_hsla(color, None));
    });
    let mut tag = gpui::h_row(0.0, false)?;
-   let text = if lit { color_to_argb(pal.accent) } else { color_to_argb(pal.text_muted) };
    gpui::style_div(&mut tag, |s| {
       s.set(s.at.position, POSITION_ABSOLUTE);
-      s.length(s.at.inset[0], gpui_px(-LABEL_LINE / 2.0 - 1.0));
-      s.length(s.at.inset[3], gpui_px(LABEL_LEFT));
+      s.length(s.at.inset[0], gpui_px(-LABEL_LINE / 2.0 - BORDER / 2.0));
+      s.length(s.at.inset[3], gpui_px(LABEL_LEFT - BORDER));
       s.pad_xy(4.0, 0.0);
       s.length(s.at.font_size, gpui_px(LABEL_PX));
       s.length(s.at.line_height, gpui_px(LABEL_LINE));
-      s.hsla(s.at.text_color, argb_to_hsla(text));
+      s.hsla(s.at.text_color, argb_to_hsla(color_to_argb(text)));
       s.solid_background(color_to_hsla(pal.bg_code, None));
-      if lit && let Some(field) = s.at.font_weight {
+      if let Some(field) = s.at.font_weight {
          // `Some(FontWeight(weight))`, laid out as `Some(f32)`.
-         s.float(field, SEMIBOLD);
+         s.float(field, LABEL_WEIGHT);
       }
    });
    let mut any = gpui::str_to_any(&label(frame))?;
@@ -485,10 +523,35 @@ mod tests {
    #[test]
    fn labels_carry_the_pane_key() {
       let shown = frames(75.0, 377.0, Side::Members);
-      let labels = shown.iter().map(label).collect::<Vec<_>>();
+      let labels = shown.iter().map(|frame| label(&inset(frame))).collect::<Vec<_>>();
       // The rail is too narrow for its name.
       assert_eq!(labels, ["[1]", "[2] channels", "[3] messages", "[4] members"]);
       let wide = frames(200.0, 500.0, Side::Members);
-      assert_eq!(label(&wide[0]), "[1] servers");
+      assert_eq!(label(&inset(&wide[0])), "[1] servers");
+   }
+
+   #[test]
+   fn neighbouring_frames_stand_a_gap_apart() {
+      let shown = frames(75.0, 377.0, Side::Members).iter().map(inset).collect::<Vec<_>>();
+      // The rail's frame keeps off the window's left, and its right edge is
+      // two gaps short of the channels' left.
+      assert_eq!(shown[0].left, Some(GAP));
+      let rail_right = shown[0].left.unwrap() + shown[0].width.unwrap();
+      assert_eq!(shown[1].left.unwrap() - rail_right, 2.0 * GAP);
+      // The messages' right edge and the members' left edge, from the right.
+      let members_left = shown[3].right.unwrap() + shown[3].width.unwrap();
+      assert_eq!(shown[2].right.unwrap() - members_left, 2.0 * GAP);
+      assert_eq!(shown[3].right, Some(GAP));
+   }
+
+   #[test]
+   fn an_unlit_frame_is_faint_and_a_lit_one_takes_the_accent() {
+      let pal = SunbirdPalette::default();
+      assert_eq!(frame_colors(&pal, true), (pal.accent, pal.accent));
+      let (border, text) = frame_colors(&pal, false);
+      assert_eq!(border, pal.border);
+      // The label is dimmer than the muted text, toward the background.
+      assert!(text.to_hsla().l < pal.text_muted.to_hsla().l);
+      assert!(text.to_hsla().l > pal.bg_code.to_hsla().l);
    }
 }
