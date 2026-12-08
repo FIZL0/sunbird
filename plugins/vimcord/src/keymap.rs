@@ -712,8 +712,9 @@ pub fn step_with(
 /// ends), and picking a list pane (servers, channels, members) asks for Discord's
 /// keyboard focus in its list ([`Step::focus`]), which rings a row there. In
 /// the channels pane `j`/`k` send Alt+Down and Alt+Up, which open the next or
-/// previous channel at once. In the servers and members panes they send Down
-/// and Up, which move the ring without opening anything, and Return, `l` and `o` send Enter, which opens the ringed row
+/// previous channel at once; in the servers and members panes they send
+/// Down and Up, which move the ring without opening anything. In any list
+/// pane Return, `l` and `o` send Enter, which opens the ringed row
 /// and goes back to the messages pane. Escape goes back too, sending nothing;
 /// every other
 /// key does what it does in the messages pane, and stays in the pane until
