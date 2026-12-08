@@ -91,6 +91,13 @@ fn segment(segment: &StatusSegment) -> Option<RawDiv> {
    segment_in(segment, HEIGHT - 1.0, color_to_argb(sunbird_palette().text_muted))
 }
 
+/// Whether `text` is one of the powerline separators (U+E0B0 to U+E0B3) a
+/// status bar draws between its sections, with a Nerd Font.
+fn is_powerline(text: &str) -> bool {
+   let mut chars = text.chars();
+   matches!((chars.next(), chars.next()), (Some('\u{e0b0}'..='\u{e0b3}'), None))
+}
+
 /// One segment as a text `line_height` tall: a block filled with its color, or
 /// its text in its color or `plain`. The which-key box draws its texts so too.
 pub(crate) fn segment_in(segment: &StatusSegment, line_height: f32, plain: u32) -> Option<RawDiv> {
@@ -101,13 +108,15 @@ pub(crate) fn segment_in(segment: &StatusSegment, line_height: f32, plain: u32) 
    } else {
       (color.unwrap_or(plain), None)
    };
+   // A powerline arrow touches the block before it and fills the line.
+   let arrow = is_powerline(&segment.text);
    let mut div = gpui::h_row(0.0, false)?;
    gpui::style_div(&mut div, |s| {
-      s.pad_xy(8.0, 0.0);
+      s.pad_xy(if arrow { 0.0 } else { 8.0 }, 0.0);
       // Keeps its width, so a side that gives way clips it instead of
       // wrapping its text.
       s.float(s.at.flex_shrink, 0.0);
-      s.length(s.at.font_size, gpui_px(FONT_PX));
+      s.length(s.at.font_size, gpui_px(if arrow { line_height } else { FONT_PX }));
       s.length(s.at.line_height, gpui_px(line_height));
       s.hsla(s.at.text_color, argb_to_hsla(text));
       if let Some(fill) = fill {
@@ -167,4 +176,19 @@ pub fn build() -> Option<RawDiv> {
    gpui::style_div(&mut right, |s| s.float(s.at.flex_shrink, 0.0));
    bar = gpui::push_div(bar, left);
    Some(gpui::push_div(bar, right))
+}
+
+#[cfg(test)]
+mod tests {
+   use super::is_powerline;
+
+   #[test]
+   fn only_a_lone_powerline_glyph_is_an_arrow() {
+      assert!(is_powerline("\u{e0b0}"));
+      assert!(is_powerline("\u{e0b3}"));
+      assert!(!is_powerline("\u{e0b4}"));
+      assert!(!is_powerline("\u{e0b0} NORMAL"));
+      assert!(!is_powerline("NORMAL"));
+      assert!(!is_powerline(""));
+   }
 }

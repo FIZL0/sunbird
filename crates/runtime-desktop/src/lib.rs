@@ -47,6 +47,7 @@ mod message_cursor;
 mod modal;
 mod notices;
 mod onboarding;
+mod pane_frames;
 mod os;
 #[cfg(target_os = "linux")] mod page_jump;
 mod place_names;
@@ -991,6 +992,13 @@ impl Platform for Desktop {
          },
          Tweak::QuickReactions(_) => return Err(UiRefusal::Failed),
          Tweak::NoPageGlide if cfg!(target_os = "linux") => Hold::NoPageGlide,
+         Tweak::PaneFrames(lit) if cfg!(target_os = "linux") && (1..=4).contains(&lit) => {
+            Hold::PaneFrames(lit)
+         },
+         Tweak::PaneFrames(lit) if (1..=4).contains(&lit) => {
+            return Err(UiRefusal::NotOnThisPlatform);
+         },
+         Tweak::PaneFrames(_) => return Err(UiRefusal::Failed),
          Tweak::NoHaptics | Tweak::WheelLineHeight | Tweak::NoPageGlide => {
             return Err(UiRefusal::NotOnThisPlatform);
          },

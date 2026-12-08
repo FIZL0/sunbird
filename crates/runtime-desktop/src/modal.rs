@@ -2475,6 +2475,9 @@ unsafe extern "C" fn overlay_render_detour(
    gpui::with_app(app, || {
       // The status bar goes first, under any modal.
       let _ = std::panic::catch_unwind(|| {
+         if let Some(frames) = crate::pane_frames::build() {
+            push_overlay(sret, frames);
+         }
          if let Some(bar) = crate::status_bar::build() {
             push_overlay(sret, bar);
          }

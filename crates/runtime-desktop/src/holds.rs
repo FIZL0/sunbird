@@ -55,6 +55,8 @@ pub enum Hold {
    Spotify(Tweak),
    WheelLineHeight,
    NoPageGlide,
+   /// Frames around Discord's four panels, the one numbered here lit.
+   PaneFrames(u8),
 }
 
 struct Held {
@@ -91,6 +93,7 @@ pub fn take(owner: &str, hold: Hold) -> Option<u64> {
       Hold::FavoriteMedia => false,
       Hold::StreamQuality => stream::ready(),
       Hold::HiddenCalls => call_buttons::ready(),
+      Hold::PaneFrames(_) => crate::pane_frames::ready(),
       Hold::HiddenCount(_) | Hold::CallIdleOff(_) => true,
    };
    if !taken {
@@ -157,6 +160,7 @@ fn drop_where(gone: impl Fn(&Held) -> bool) {
          | Hold::FavoriteMedia
          | Hold::StreamQuality
          | Hold::HiddenCalls
+         | Hold::PaneFrames(_)
          | Hold::HiddenCount(_)
          | Hold::CallIdleOff(_) => {},
       }
@@ -188,4 +192,8 @@ fn apply(held: &[Held]) {
    crate::favorite_media::enable(held.iter().any(|entry| entry.hold == Hold::FavoriteMedia));
    stream::unlock(held.iter().any(|entry| entry.hold == Hold::StreamQuality));
    call_buttons::hide(held.iter().any(|entry| entry.hold == Hold::HiddenCalls));
+   // The newest hold's pane is the lit one.
+   crate::pane_frames::show(held.iter().rev().find_map(|entry| {
+      if let Hold::PaneFrames(lit) = entry.hold { Some(lit) } else { None }
+   }));
 }

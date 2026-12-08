@@ -162,7 +162,15 @@ pub enum Tweak {
    NoPageGlide,
    /// The message hover bar shows this many quick reactions.
    QuickReactions(u8),
+   /// Pane frames: a frame around each of Discord's four panels (servers,
+   /// channels, messages, members) with its number in its border, and frame
+   /// `n` (1-4) lit as the focused pane. Linux only.
+   PaneFrames(u8),
 }
+
+/// The name of [`Tweak::PaneFrames`] before the lit pane, like
+/// `pane-frames-3`.
+const PANE_FRAMES: &str = "pane-frames-";
 
 /// The name of [`Tweak::QuickReactions`] before its count, like
 /// `quick-reactions-5`.
@@ -189,6 +197,10 @@ impl FromStr for Tweak {
          "unlock-stream-quality" => Self::UnlockStreamQuality,
          "wheel-line-height" => Self::WheelLineHeight,
          "no-page-glide" => Self::NoPageGlide,
+         _ if name.starts_with(PANE_FRAMES) => {
+            let lit = name[PANE_FRAMES.len()..].parse().map_err(drop)?;
+            return Ok(Self::PaneFrames(lit));
+         },
          _ => {
             let count = name.strip_prefix(QUICK_REACTIONS).ok_or(())?;
             return count.parse().map(Self::QuickReactions).map_err(drop);
