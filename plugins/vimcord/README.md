@@ -206,7 +206,7 @@ Phoenix's own Tab navigation works only in INSERT.
 | `?` (Shift+/) | nothing | opens the which-key box listing every NORMAL binding, grouped by prefix; Escape or `?` again closes it. Where no box can be drawn, it opens the keys page instead |
 | `Escape` | nothing, or Discord's own Escape | backs out one thing per press (the Escape ladder): first any keys typed so far (a waiting `g`, `Space`, `z`…), then a list pane (back to messages), then, in the messages pane where vimcord lets Escape through to Discord, Discord's own Escape, which drops a pending reply; on the next press it marks the channel read |
 
-`z` waits for its next key like `g`: the status bar shows it, and the which-key box lists `z`, `t` and `b` under "+align". Phoenix tells vimcord which messages are on screen but not where each row is drawn, so `zt`, `zz` and `zb` estimate how far to scroll from the message's place among the rows on screen, taking all rows to be one height: with a tall row on screen (a picture, a long message) the message lands near the spot, not on it. `H` and `L` take the first and last row on screen, which may be partly cut off at the list's edge.
+`z` waits for its next key like `g`: the status bar shows it, and the which-key box lists `z`, `t` and `b` under "+align". `zt`, `zz` and `zb` scroll the cursor's message exactly to the top, middle or bottom of the list, measured from where Discord drew its row (Phoenix's `align-message` call). On Discord Linux 2.0.100825, which draws chat rows without the message row render, so the cursor's row is not wrapped and Phoenix cannot measure it, vimcord falls back to an estimate: it takes the message's place among the rows on screen, with all rows taken to be one height, so with a tall row on screen (a picture, a long message) the message lands near the spot, not on it. `H` and `L` take the first and last row on screen, which may be partly cut off at the list's edge.
 
 `Space` `s` `g` sends Ctrl+Shift+F, the second default key of Phoenix's FOCUS_SEARCH in its keyboard shortcuts list, as the original vimcord sends it for "search everywhere". Whether Phoenix's search then covers every server rather than this channel was not checked.
 
@@ -345,7 +345,7 @@ Every other key reaches Discord as typed.
   (press `2` or `1` again to put the focus back in the list).
 
 - `gu` (profile) and profile/menu popout navigation are not ported yet (out of this task).
-- `zt`, `zz`, `zb` are estimates (see the paragraph under NORMAL). A Phoenix call that tells where a message's row is drawn, or scrolls a message to a place on screen, would make them exact.
+- `zt`, `zz`, `zb` are exact on Discord Linux 2.0.1 and still estimates on 2.0.100825, which draws chat rows without the message row render (see the paragraph under NORMAL). Measuring rows on table-drawn builds would make them exact there too.
 - The Escape ladder's last two steps are Discord's own Escape. Whether one Escape with a pending reply in NORMAL only drops the reply, or also marks the channel read, was not checked on Phoenix. (After `r` the reply is usually dropped by INSERT's Escape already, which vimcord-check covers.)
 - On the Friends page, `H` and `L` move the cursor as anywhere else; the original vimcord's Friends tab switching is not ported, as Phoenix gives no way to tell the Friends page apart.
 - Frame 4 goes around whichever panel is at the window's right: the member list in a server
