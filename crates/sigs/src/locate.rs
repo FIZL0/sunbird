@@ -55,6 +55,8 @@ pub mod menu;
 #[cfg(desktop_locators)]
 pub mod profile_roles;
 #[cfg(desktop_locators)]
+pub mod member_list;
+#[cfg(desktop_locators)]
 pub mod rail;
 #[cfg(desktop_locators)]
 pub mod reactions;
@@ -1253,6 +1255,18 @@ pub const LOCATORS: &[Locator] = &[
             found.rail
          ))
       },
+   },
+   #[cfg(desktop_locators)]
+   Locator {
+      name:     "member list render",
+      families: DESKTOP,
+      run:      |ix| hookable(ix, member_list::render(ix)?),
+   },
+   #[cfg(desktop_locators)]
+   Locator {
+      name:     "dm profile render",
+      families: DESKTOP,
+      run:      |ix| hookable(ix, member_list::dm_profile(ix)?),
    },
    #[cfg(desktop_locators)]
    Locator {

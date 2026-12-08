@@ -6,15 +6,29 @@
 //! The frames are pushed onto the overlays [`crate::modal`] hooks, under the
 //! status bar, and take no clicks: they reach the panes under them. They are
 //! drawn from the widths the workspace last laid the server rail and the
-//! channel sidebar out at ([`crate::sidebar::laid_out`]); the member list's
-//! width is not read from Discord, so its frame takes [`MEMBERS_WIDTH`], what
-//! Phoenix Linux drew on 2026-12-07 at a 1280 px window. Linux only, like the
-//! status bar.
+//! channel sidebar out at ([`crate::sidebar::laid_out`]). The members' frame
+//! goes around the panel at the window's right, the member list or a DM's
+//! profile, while that panel's render runs: GPUI calls it on every frame the
+//! panel is shown and never while it is hidden. Each panel has a fixed width
+//! in Discord ([`Side::width`]). Discord's zoom scales the window's rem size,
+//! the title bar, the rail, the sidebar and the panels alike, so every edge
+//! is set in rems of what it measures at 100%. Linux only, like the status
+//! bar.
 
-use std::sync::atomic::{
-   AtomicU8,
-   Ordering,
+use std::{
+   sync::{
+      OnceLock,
+      atomic::{
+         AtomicBool,
+         AtomicU8,
+         Ordering,
+      },
+      mpsc,
+   },
+   time::Duration,
 };
+
+use phoenix_hook::image::Image;
 
 use crate::{
    gpui::{
@@ -22,6 +36,7 @@ use crate::{
       RawDiv,
       argb_to_hsla,
       gpui_px,
+      gpui_rems,
    },
    mana_theme::{
       color_to_argb,
@@ -30,23 +45,234 @@ use crate::{
    },
 };
 
-/// Discord's title bar, which the frames start under.
+/// Discord's title bar, which the frames start under: 32 px at 100% zoom,
+/// 35 px at 110% (measured on 2.0.100825).
 const TITLE_BAR: f32 = 32.0;
-/// The member list (or a DM's profile) at the window's right.
-const MEMBERS_WIDTH: f32 = 322.0;
+/// The member list at the window's right: 264 px and its 1 px left border at
+/// 100% zoom, whatever the window's width (measured at 1280 and 1700 px
+/// windows on 2.0.100825; 291 px at 110%).
+const MEMBERS_WIDTH: f32 = 265.0;
+/// A DM's profile panel at the window's right, at 100% zoom (measured at a
+/// 1280 px window on 2.0.100825).
+const PROFILE_WIDTH: f32 = 322.0;
+/// GPUI's rem at 100% zoom, which Discord's zoom scales.
+const REM: f32 = 16.0;
 const LABEL_PX: f32 = 12.0;
 const LABEL_LINE: f32 = 14.0;
 /// How far from a frame's left corner its label starts.
 const LABEL_LEFT: f32 = 8.0;
 const POSITION_ABSOLUTE: u8 = 1;
 const SEMIBOLD: f32 = 600.0;
+/// How long after a frame that drew the members' frame its panel must have
+/// rendered again, or the frames are drawn once more without it: many
+/// frames' time, as the panel renders in the same frame.
+const HIDDEN_AFTER: Duration = Duration::from_millis(200);
 
 /// The lit pane, 1-4, or 0 while no plugin holds the frames.
 static LIT: AtomicU8 = AtomicU8::new(0);
 
+/// What shows at the window's right, where the members' frame goes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+enum Side {
+   Nothing = 0,
+   Members = 1,
+   Profile = 2,
+}
+
+impl Side {
+   /// How wide it is at 100% zoom.
+   const fn width(self) -> f32 {
+      match self {
+         Self::Nothing => 0.0,
+         Self::Members => MEMBERS_WIDTH,
+         Self::Profile => PROFILE_WIDTH,
+      }
+   }
+
+   const fn from_u8(side: u8) -> Self {
+      match side {
+         1 => Self::Members,
+         2 => Self::Profile,
+         _ => Self::Nothing,
+      }
+   }
+}
+
+/// A side panel's render, `(self, window, ..) -> ..`, forwarded whole: six
+/// argument registers in, two back.
+type RenderFn = unsafe extern "C" fn(usize, usize, usize, usize, usize, usize) -> Returned;
+
+#[repr(C)]
+struct Returned(usize, usize);
+
+/// A side panel whose render is hooked.
+struct Panel {
+   side:     Side,
+   render:   OnceLock<RenderFn>,
+   /// Whether it rendered since the frames were last built.
+   rendered: AtomicBool,
+}
+
+impl Panel {
+   const fn new(side: Side) -> Self {
+      Self {
+         side,
+         render: OnceLock::new(),
+         rendered: AtomicBool::new(false),
+      }
+   }
+
+   fn hooked(&self) -> bool {
+      self.render.get().is_some()
+   }
+
+   /// Runs its render and notes it, redrawing the frames when the panel just
+   /// showed.
+   ///
+   /// # Safety
+   ///
+   /// The arguments are the render's own registers.
+   unsafe fn run(&self, args: [usize; 6]) -> Returned {
+      let render = *self.render.wait();
+      // SAFETY: the render's own argument registers, per the caller.
+      let returned = unsafe { render(args[0], args[1], args[2], args[3], args[4], args[5]) };
+      if !self.rendered.swap(true, Ordering::AcqRel)
+         && LIT.load(Ordering::Acquire) != 0
+         && Side::from_u8(DRAWN.load(Ordering::Acquire)) != self.side
+      {
+         crate::modal::force_redraw();
+      }
+      returned
+   }
+}
+
+static MEMBERS: Panel = Panel::new(Side::Members);
+static PROFILE: Panel = Panel::new(Side::Profile);
+/// The [`Side`] the frames last built framed.
+static DRAWN: AtomicU8 = AtomicU8::new(Side::Nothing as u8);
+/// Wakes the thread that redraws the frames once the framed panel stops
+/// rendering.
+static WATCH: OnceLock<mpsc::SyncSender<()>> = OnceLock::new();
+
 /// Whether the frames can be drawn on this build.
 pub fn ready() -> bool {
    cfg!(target_os = "linux") && crate::modal::hooked() && crate::sidebar::ready()
+}
+
+/// Hooks the side panels' renders, from [`crate::prepare`], before Discord's
+/// threads run. Linux x86-64 only: the frames are Linux only, and the detours
+/// forward System V's argument and return registers. Without the member
+/// list's, the members' frame is always drawn at the member list's width.
+pub fn install(image: &Image<'static>, ix: &crate::located::LazyIndex<'_>) {
+   if !cfg!(all(target_os = "linux", target_arch = "x86_64")) {
+      return;
+   }
+   hook_panel(
+      image,
+      &MEMBERS,
+      crate::located::MEMBER_LIST.get(ix),
+      members_detour as *const () as usize,
+   );
+   hook_panel(
+      image,
+      &PROFILE,
+      crate::located::DM_PROFILE.get(ix),
+      profile_detour as *const () as usize,
+   );
+}
+
+fn hook_panel(
+   image: &Image<'static>,
+   panel: &Panel,
+   render: phoenix_sigs::Found<usize>,
+   detour: usize,
+) {
+   let render = match render {
+      Ok(render) => render,
+      Err(err) => {
+         log::warn!("pane frames: {err}, {:?} is not followed", panel.side);
+         return;
+      },
+   };
+   // SAFETY: runs from `prepare` before Discord's threads; the detour forwards
+   // every argument register and both return registers to the original.
+   let original = unsafe { crate::hook::<RenderFn>(image, render, detour, "pane frames") };
+   if let Some(original) = original {
+      let _ = panel.render.set(original);
+      log::info!("pane frames: hooked the {:?} render @ {render:#x}", panel.side);
+   }
+}
+
+unsafe extern "C" fn members_detour(
+   arg0: usize,
+   arg1: usize,
+   arg2: usize,
+   arg3: usize,
+   arg4: usize,
+   arg5: usize,
+) -> Returned {
+   // SAFETY: the render's own argument registers.
+   unsafe { MEMBERS.run([arg0, arg1, arg2, arg3, arg4, arg5]) }
+}
+
+unsafe extern "C" fn profile_detour(
+   arg0: usize,
+   arg1: usize,
+   arg2: usize,
+   arg3: usize,
+   arg4: usize,
+   arg5: usize,
+) -> Returned {
+   // SAFETY: the render's own argument registers.
+   unsafe { PROFILE.run([arg0, arg1, arg2, arg3, arg4, arg5]) }
+}
+
+/// The panel that rendered since the last call, the member list first, or
+/// the member list where its render is not hooked.
+fn side_shown() -> Side {
+   let members = MEMBERS.rendered.swap(false, Ordering::AcqRel);
+   let profile = PROFILE.rendered.swap(false, Ordering::AcqRel);
+   if members || !MEMBERS.hooked() {
+      Side::Members
+   } else if profile {
+      Side::Profile
+   } else {
+      Side::Nothing
+   }
+}
+
+/// Redraws the frames [`HIDDEN_AFTER`] after one that framed a side panel if
+/// that panel has not rendered since, as when it was hidden: nothing else
+/// redraws the window then.
+fn watch_hidden() {
+   let sender = WATCH.get_or_init(|| {
+      let (sender, woken) = mpsc::sync_channel::<()>(1);
+      let spawned = std::thread::Builder::new()
+         .name("sunbird-pane-frames".into())
+         .spawn(move || {
+            while woken.recv().is_ok() {
+               std::thread::sleep(HIDDEN_AFTER);
+               let panel = match Side::from_u8(DRAWN.load(Ordering::Acquire)) {
+                  Side::Members => &MEMBERS,
+                  Side::Profile => &PROFILE,
+                  Side::Nothing => continue,
+               };
+               if LIT.load(Ordering::Acquire) != 0
+                  && panel.hooked()
+                  && !panel.rendered.load(Ordering::Acquire)
+               {
+                  crate::modal::force_redraw();
+               }
+            }
+         });
+      if let Err(err) = spawned {
+         log::warn!("pane frames: no watch thread: {err}");
+      }
+      sender
+   });
+   // Full means a wake is already pending, which checks after this frame too.
+   let _ = sender.try_send(());
 }
 
 /// Shows the frames with pane `lit` lit, or hides them for `None`.
@@ -58,8 +284,8 @@ pub fn show(lit: Option<u8>) {
 }
 
 /// One frame: its number, its name, and where it lies as distances from the
-/// window's edges (`None` for an edge it does not hold, where its width
-/// does).
+/// window's edges at 100% zoom (`None` for an edge it does not hold, where
+/// its width does).
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Frame {
    number: u8,
@@ -69,11 +295,13 @@ struct Frame {
    width:  Option<f32>,
 }
 
-/// The four frames, for a rail and a sidebar (rail, border and channel
-/// column) that wide: the servers on the rail, the channels beside it, the
-/// members at the right and the messages between. A collapsed sidebar leaves
-/// the channels' frame out.
-fn frames(rail: f32, sidebar: f32) -> Vec<Frame> {
+/// The frames, for a rail and a sidebar (rail, border and channel column)
+/// that wide: the servers on the rail, the channels beside it, the members
+/// around the `side` panel at the right and the messages between. A
+/// collapsed sidebar leaves the channels' frame out, and no side panel the
+/// members' frame, the messages then reaching the window's right.
+fn frames(rail: f32, sidebar: f32, side: Side) -> Vec<Frame> {
+   let members_width = side.width();
    let mut out = vec![Frame {
       number: 1,
       name:   "servers",
@@ -94,17 +322,24 @@ fn frames(rail: f32, sidebar: f32) -> Vec<Frame> {
       number: 3,
       name:   "messages",
       left:   Some(sidebar),
-      right:  Some(MEMBERS_WIDTH),
+      right:  Some(members_width),
       width:  None,
    });
-   out.push(Frame {
-      number: 4,
-      name:   "members",
-      left:   None,
-      right:  Some(0.0),
-      width:  Some(MEMBERS_WIDTH),
-   });
+   if side != Side::Nothing {
+      out.push(Frame {
+         number: 4,
+         name:   "members",
+         left:   None,
+         right:  Some(0.0),
+         width:  Some(members_width),
+      });
+   }
    out
+}
+
+/// A length of `px` at 100% zoom, which follows Discord's zoom.
+fn zoomed(px: f32) -> u64 {
+   gpui_rems(px / REM)
 }
 
 /// About how wide one character of a label is drawn, in a terminal's font.
@@ -126,16 +361,16 @@ fn frame_div(frame: &Frame, lit: bool, bottom: f32) -> Option<RawDiv> {
    let mut div = gpui::raw_div()?;
    gpui::style_div(&mut div, |s| {
       s.set(s.at.position, POSITION_ABSOLUTE);
-      s.length(s.at.inset[0], gpui_px(TITLE_BAR + LABEL_LINE / 2.0));
+      s.length(s.at.inset[0], zoomed(TITLE_BAR + LABEL_LINE / 2.0));
       s.length(s.at.inset[2], gpui_px(bottom));
       if let Some(left) = frame.left {
-         s.length(s.at.inset[3], gpui_px(left));
+         s.length(s.at.inset[3], zoomed(left));
       }
       if let Some(right) = frame.right {
-         s.length(s.at.inset[1], gpui_px(right));
+         s.length(s.at.inset[1], zoomed(right));
       }
       if let Some(width) = frame.width {
-         s.length(s.at.size[0], gpui_px(width));
+         s.length(s.at.size[0], zoomed(width));
       }
       s.lengths(&s.at.border_widths, gpui_px(1.0));
       s.hsla(s.at.border_color, color_to_hsla(color, None));
@@ -171,13 +406,18 @@ pub fn build() -> Option<RawDiv> {
       return None;
    }
    let (rail, sidebar) = crate::sidebar::laid_out()?;
+   let side = side_shown();
+   DRAWN.store(side as u8, Ordering::Release);
+   if side != Side::Nothing {
+      watch_hidden();
+   }
    let bottom = crate::status_bar::height();
    let mut layer = gpui::raw_div()?;
    gpui::style_div(&mut layer, |s| {
       s.set(s.at.position, POSITION_ABSOLUTE);
       s.lengths(&s.at.inset, gpui_px(0.0));
    });
-   for frame in frames(rail, sidebar) {
+   for frame in frames(rail, sidebar, side) {
       if let Some(div) = frame_div(&frame, frame.number == lit, bottom) {
          layer = gpui::push_div(layer, div);
       }
@@ -191,7 +431,7 @@ mod tests {
 
    #[test]
    fn four_frames_side_by_side_numbered_left_to_right() {
-      let shown = frames(75.0, 377.0);
+      let shown = frames(75.0, 377.0, Side::Members);
       let numbers = shown.iter().map(|frame| frame.number).collect::<Vec<_>>();
       assert_eq!(numbers, vec![1, 2, 3, 4]);
       assert_eq!(shown[0].width, Some(75.0));
@@ -201,20 +441,54 @@ mod tests {
    }
 
    #[test]
+   fn the_members_frame_sits_on_the_member_list_left_border() {
+      // Measured at a 1280 px window (1276 px inside sway's borders): the
+      // member list's border is the window's x 1011, 265 px from its right.
+      let window = 1276.0;
+      let shown = frames(75.0, 377.0, Side::Members);
+      let members = shown[3];
+      assert_eq!(window - members.right.unwrap() - members.width.unwrap(), 1011.0);
+   }
+
+   #[test]
+   fn a_dm_profile_has_the_members_frame_at_its_width() {
+      let shown = frames(75.0, 377.0, Side::Profile);
+      assert_eq!(shown.len(), 4);
+      assert_eq!(shown[2].right, Some(PROFILE_WIDTH));
+      assert_eq!((shown[3].right, shown[3].width), (Some(0.0), Some(PROFILE_WIDTH)));
+   }
+
+   #[test]
+   fn a_hidden_member_list_has_no_members_frame() {
+      let shown = frames(75.0, 377.0, Side::Nothing);
+      let numbers = shown.iter().map(|frame| frame.number).collect::<Vec<_>>();
+      assert_eq!(numbers, vec![1, 2, 3]);
+      // The messages reach the window's right.
+      assert_eq!((shown[2].left, shown[2].right), (Some(377.0), Some(0.0)));
+   }
+
+   #[test]
    fn a_collapsed_sidebar_has_no_channels_frame() {
-      let shown = frames(75.0, 75.0);
+      let shown = frames(75.0, 75.0, Side::Members);
       let numbers = shown.iter().map(|frame| frame.number).collect::<Vec<_>>();
       assert_eq!(numbers, vec![1, 3, 4]);
       assert_eq!(shown[1].left, Some(75.0));
    }
 
    #[test]
+   fn edges_are_rems_of_their_size_at_full_zoom() {
+      // 32 px is 2rem, so the title bar's 35 px at 110% zoom moves the top.
+      assert_eq!(zoomed(TITLE_BAR), gpui_rems(2.0));
+      assert_eq!(zoomed(MEMBERS_WIDTH), gpui_rems(16.5625));
+   }
+
+   #[test]
    fn labels_carry_the_pane_key() {
-      let shown = frames(75.0, 377.0);
+      let shown = frames(75.0, 377.0, Side::Members);
       let labels = shown.iter().map(label).collect::<Vec<_>>();
       // The rail is too narrow for its name.
       assert_eq!(labels, ["[1]", "[2] channels", "[3] messages", "[4] members"]);
-      let wide = frames(200.0, 500.0);
+      let wide = frames(200.0, 500.0, Side::Members);
       assert_eq!(label(&wide[0]), "[1] servers");
    }
 }

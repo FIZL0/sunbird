@@ -296,6 +296,10 @@ pub static CHANNEL_SIDEBAR: Locator<ChannelSidebar> =
    Locator::new("channel::channel_sidebar", |ix| {
       channel::channel_sidebar(ix)
    });
+pub static MEMBER_LIST: Locator<usize> =
+   Locator::new("member_list::render", |ix| locate::member_list::render(ix));
+pub static DM_PROFILE: Locator<usize> =
+   Locator::new("member_list::dm_profile", |ix| locate::member_list::dm_profile(ix));
 pub static STREAM_QUALITY: Locator<StreamQuality> =
    Locator::new("stream::stream_quality", |ix| stream::stream_quality(ix));
 pub static SERVER_TOOLTIP: Locator<Tooltip> =

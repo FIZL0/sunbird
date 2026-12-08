@@ -402,6 +402,7 @@ pub fn prepare(home: &Path) -> Result<(), Error> {
    }
    feature("spotify", || spotify::install(&ix));
    feature("sidebar", || sidebar::install(&image, &ix));
+   feature("pane_frames", || pane_frames::install(&image, &ix));
    feature("forward", || forward::install(&ix));
    feature("reactions", || reactions::install(&ix));
    feature("toolbar", || toolbar::install(&image, &ix));

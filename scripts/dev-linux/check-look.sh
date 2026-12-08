@@ -68,4 +68,86 @@ check_look_steps() {
    else
       echo "   labels as before"
    fi
+   check_look_side_panels
+}
+
+# The left edge, in screen x, of a side panel that many px wide at the
+# window's right, inside sway's 2 px border (100% zoom): the member list is
+# 264 px and its 1 px border, a DM's profile 322 px, whatever the window's
+# width.
+check_look_side_edge() {
+   echo $((CHECK_W - 2 - $1))
+}
+
+# The colors down screen column x, below the channel header and above the
+# message box, one "r g b" line per pixel.
+check_look_column() {
+   rows=$((CHECK_H - 260))
+   grim -t ppm -g "$1,140 1x$rows" - 2>/dev/null | tail -c $((rows * 3)) | od -An -v -tu1 -w3
+}
+
+# Says "shown" when a frame's border runs down the column just left of a
+# side panel that many px wide, where the messages frame ends while the panel
+# is shown: one color all the way down, not the messages' background beside
+# it. Says "hidden" otherwise.
+# Usage: check_look_side_state <the panel's width>
+check_look_side_state() {
+   edge=$(check_look_side_edge "$1")
+   colors=$(check_look_column $((edge - 1)) | sort -u)
+   background=$(check_look_column $((edge - 4)) | sort | uniq -c | sort -rn | head -n 1 | sed 's/^ *[0-9]* //')
+   if [ "$(printf '%s\n' "$colors" | wc -l)" -eq 1 ] && [ "$colors" != "$background" ]; then
+      echo shown
+   else
+      echo hidden
+   fi
+}
+
+# Space m shows or hides the side panel: the member list in a server
+# channel, the profile in a DM. Of the two states, one must have the frames'
+# border on the panel's left edge, and the other none there: so the members
+# frame is gone with the panel and the messages frame reaches the window's
+# right. Space m is sent twice, so the panel is left as it was.
+# Usage: check_look_side <what the panel is> <its width>
+check_look_side() {
+   echo "-- the members frame before Space m ($1)"
+   first=$(check_look_side_state "$2")
+   check_snap "members frame on the $1: $first"
+   check_step "Space m: the $1 shows or hides" -k space -k m || return 1
+   second=$(check_look_side_state "$2")
+   check_snap "members frame on the $1 after Space m: $second"
+   check_step "Space m: the $1 back as it was" -k space -k m || return 1
+   echo "   members frame: $first, then $second after Space m"
+   case "$first $second" in
+      "shown hidden"|"hidden shown")
+         echo "   the members frame follows the $1"
+         ;;
+      *)
+         check_fail "the members frame did not follow the $1 ($first, then $second); shown means a border at x $(($(check_look_side_edge "$2") - 1))"
+         ;;
+   esac
+}
+
+# check_look_side for a DM's profile when the check is in a DM, then for the
+# member list in a server channel: g t goes to the next server until one is
+# open, and g T as many times goes back after.
+check_look_side_panels() {
+   case "$(check_title)" in
+      @*) check_look_side "DM profile" 322 || return 1 ;;
+   esac
+   went=0
+   while [ "$went" -lt 4 ]; do
+      case "$(check_title)" in
+         *" | "*) break ;;
+      esac
+      check_step "g t: the next server, for a member list" -k g -k t || return 1
+      went=$((went + 1))
+   done
+   case "$(check_title)" in
+      *" | "*) check_look_side "member list" 265 ;;
+      *) check_fail "no server channel to show the member list in after $went g t" ;;
+   esac
+   while [ "$went" -gt 0 ]; do
+      check_step "g T: back where the check was" -k g -M shift -k t -m shift || return 1
+      went=$((went - 1))
+   done
 }
