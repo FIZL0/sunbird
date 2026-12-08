@@ -4,6 +4,7 @@ Goal: Fork of Sunbird for vimcord: a slim, upstreamable key-binding API in the d
 
 ### Next
 
+- [ ] **F31** vimcord: the members pane (4, and Space m) should toggle the member list and, in a DM, the user info / profile panel too; today it only shows/hides members and j/k there do nothing. Check: in a server Space m shows/hides the member list; in a DM it shows/hides the user profile panel; ? and the README say so; a host test pins it. | files: plugins/vimcord/src/keymap.rs, plugins/vimcord/src/press.rs, plugins/vimcord/README.md
 - [ ] **B62** vimcord: j/k do nothing in the channels pane (press 2, then j or k: the next/previous channel does not open, though ? says 'j / k open the next / previous'). Find why on the live Discord build and fix it. Check: in the channels pane j and k open the next and previous channel; a host test pins the keys sent. | files: plugins/vimcord/src/keymap.rs, plugins/vimcord/src/press.rs
 - [ ] **R5** Watcher W1: New 'Check skipped' outcomes in sunbird: run agent-runner plan waiting --all; for each OUTCOME item whose text says 'Check skipped' and that no open task already names (grep agent-runner plan for its outcome id), queue one T task that adds a live step to scripts/dev-linux.sh vimcord-check (or the matching headless check) so that check runs unattended, ending its brief with 'then plan confirm <outcome id> with the run's result'. Queue nothing when there is none; never confirm an outcome yourself.. Look now, act on what needs it (queue tasks, notify), and say what you saw
 ### Follow-ups
