@@ -4,7 +4,6 @@ Goal: Fork of Sunbird for vimcord: a slim, upstreamable key-binding API in the d
 
 ### Next
 
-- [ ] **F33** vimcord which-key / ? help box: make it look like LazyVim's which-key (folke/which-key.nvim in LazyVim): a rounded-border floating box with its title in the border (e.g. ' Space ' / ' g +go '), full window width at the bottom above the status bar, keys laid out in an even grid of columns, each entry 'key → description' with the key in a colour (no filled blue blocks), groups shown as '+name' in a distinct colour, a dim separator arrow, and a footer hint line (<esc> close, <bs> back). Today it shows blue key blocks in ragged columns (screenshot: /home/ryha/repos/sidedrop/.runner/uploads/20261208-002352-image.png). Check: screenshots of Space, g and ? beside a LazyVim which-key screenshot in a journal. | files: plugins/vimcord/src/which_key.rs, plugins/vimcord/src/help.rs, crates/runtime-desktop/src/which_key.rs, plugins/vimcord/README.md | after: F32
 - [ ] **F31** vimcord: the members pane (4, and Space m) should toggle the member list and, in a DM, the user info / profile panel too; today it only shows/hides members and j/k there do nothing. Check: in a server Space m shows/hides the member list; in a DM it shows/hides the user profile panel; ? and the README say so; a host test pins it. | files: plugins/vimcord/src/keymap.rs, plugins/vimcord/src/press.rs, plugins/vimcord/README.md
 ### Follow-ups
 
