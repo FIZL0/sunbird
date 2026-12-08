@@ -146,13 +146,38 @@ check_look_side() {
    esac
 }
 
-# check_look_side for a DM's profile when the check is in a DM, then for the
-# member list in a server channel: g t goes to the next server until one is
-# open, and g T as many times goes back after.
-check_look_side_panels() {
+# check_look_side for a DM's profile: when the check is not in a DM, Space `
+# goes to your DMs and J on until a DM is open (J walks Friends, Message
+# Requests, Nitro, Shop and Quests first), and Space ` goes back to the
+# server after.
+check_look_dm_profile() {
    case "$(check_title)" in
-      @*) check_look_side "DM profile" 322 || return 1 ;;
+      @*)
+         check_look_side "DM profile" 322
+         return
+         ;;
    esac
+   check_step "Space \`: to your DMs, for a DM's profile" -k space -k grave -s 1500 || return 1
+   tries=0
+   while [ "$tries" -lt 8 ]; do
+      case "$(check_title)" in
+         @*) break ;;
+      esac
+      check_step "J: the next place, for a DM" -M shift -k j -m shift -s 1500 || return 1
+      tries=$((tries + 1))
+   done
+   case "$(check_title)" in
+      @*) check_look_side "DM profile" 322 ;;
+      *) check_fail "no DM open after Space \` and $tries J, for a DM's profile" ;;
+   esac
+   check_step "Space \`: back to the server" -k space -k grave -s 1500 || return 1
+}
+
+# check_look_dm_profile, then check_look_side for the member list in a
+# server channel: g t goes to the next server until one is open, and g T as
+# many times goes back after.
+check_look_side_panels() {
+   check_look_dm_profile || return 1
    went=0
    while [ "$went" -lt 4 ]; do
       case "$(check_title)" in
