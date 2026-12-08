@@ -281,6 +281,14 @@ interface ui {
    /// number reaches the top or the bottom. Linux desktop only: `not-found-in-this-build` where
    /// Discord's page scroll was not found.
    scroll-list: func(pages: f64) -> result<_, ui-error>;
+   /// Where a row goes in the chat list's visible area.
+   enum list-spot { top, middle, bottom }
+   /// Scrolls the chat list so message `id`'s row sits at `spot` of the list's visible area, from
+   /// where the row was last drawn, as Vim's `zt`, `zz` and `zb` do. The list stops at its ends.
+   /// Only the message cursor's row is measured: `failed` when `id` is not the cursor's message or
+   /// its row is not on screen yet. Linux desktop only: `not-found-in-this-build` where Discord's
+   /// page scroll, its list's bounds or the rows' places were not found.
+   align-message: func(id: snowflake, spot: list-spot) -> result<_, ui-error>;
    /// One of Discord's own lists down the window's sides.
    enum discord-list { servers, channels, members }
    /// Moves Discord's keyboard focus into list `which`, as F6 does, so Discord rings a row there

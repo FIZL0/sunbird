@@ -73,6 +73,7 @@ pub use platform::{
    HereNames,
    Holding,
    IconSpec,
+   ListSpot,
    Look,
    LookError,
    MountSlot,

@@ -281,18 +281,20 @@ pub fn mark(sret: *mut RawAnyElement, message: u64) {
    let Some(argb) = color_on(message) else {
       return;
    };
-   let _ = std::panic::catch_unwind(|| wrap(sret, argb));
+   let _ = std::panic::catch_unwind(|| wrap(sret, argb, message));
 }
 
 /// Wraps the element in `sret` in a div with a 3 px bar of `argb` along its
-/// left edge and a faint wash of it behind.
-fn wrap(sret: *mut RawAnyElement, argb: u32) -> bool {
+/// left edge and a faint wash of it behind. The div notes where message
+/// `message`'s row is drawn ([`crate::row_place`]).
+fn wrap(sret: *mut RawAnyElement, argb: u32, message: u64) -> bool {
    if !gpui::supports_push_any() {
       return false;
    }
    let Some(mut outer) = gpui::v_stack(0.0) else {
       return false;
    };
+   crate::row_place::track(&mut outer, message);
    let hsla = gpui::argb_to_hsla(argb);
    gpui::style_div(&mut outer, |s| {
       s.length(s.at.border_widths[3], gpui::gpui_px(3.0));

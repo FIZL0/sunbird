@@ -514,8 +514,8 @@ pub const fn screen_row(rows: usize, spot: Spot) -> usize {
 }
 
 /// How many of Page Down's steps `zt`, `zz` or `zb` scroll to bring row
-/// `row` of `rows` on screen to `spot`, down when positive. Phoenix tells
-/// the rows on screen but not where each is drawn, so it takes the rows to be
+/// `row` of `rows` on screen to `spot`, down when positive, where Phoenix
+/// cannot align the row itself (`align-message`). It takes the rows to be
 /// of one height: a tall row (a picture) throws it off. Page Down's step is
 /// 0.9 of the list's height ([`Amount::pages`]).
 pub fn align_pages(row: usize, rows: usize, spot: Spot) -> f64 {

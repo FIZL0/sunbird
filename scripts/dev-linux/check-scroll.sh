@@ -383,6 +383,64 @@ check_scroll_steps() {
    fi
 }
 
+# The message list's visible area in the headless window, top and bottom:
+# under the channel header, above the message box (task F28). Measured on
+# 2.0.1: Phoenix logs the list at y 131 to 722 in the window, which sits
+# 26 px down the headless screen.
+CHECK_LIST_TOP=157
+CHECK_LIST_BOTTOM=748
+# How far from the list's middle z z may leave the cursor's row middle, px.
+CHECK_MIDDLE_SLACK=40
+
+# The cursor's bar along its row's left edge, in the vimcord blue (0x61afef):
+# prints the top and bottom pixel row of the tallest run of rows that hold
+# two or more bar pixels side by side, in CHECK_MAIN; nothing without one.
+check_cursor_bar() {
+   b_w=1010
+   b_h=780
+   grim -t ppm -g "$CHECK_MAIN" - 2>/dev/null | tail -c $((b_w * b_h * 3)) \
+      | od -An -v -tu1 -w$((b_w * 3)) | awk '
+      function near(v, want) { return v >= want - 12 && v <= want + 12 }
+      {
+         run = 0; bar = 0
+         for (i = 1; i + 2 <= NF; i += 3) {
+            if (near($i, 97) && near($(i + 1), 175) && near($(i + 2), 239)) {
+               run++
+               if (run >= 2) bar = 1
+            } else run = 0
+         }
+         y = NR - 1
+         if (bar) {
+            if (start < 0 || y != last + 1) start = y
+            last = y
+            if (last - start > best_end - best_start) { best_start = start; best_end = last }
+         }
+      }
+      BEGIN { start = -1; last = -2; best_start = 0; best_end = -1 }
+      END { if (best_end >= best_start) print best_start, best_end }'
+}
+
+# After z z, the cursor's row sits near the list's middle (task F28): its
+# bar's middle within CHECK_MIDDLE_SLACK px of the list's.
+check_cursor_middle() {
+   sleep 0.3
+   bar=$(check_cursor_bar)
+   if [ -z "$bar" ]; then
+      check_fail "z z: no cursor bar on screen"
+      return 1
+   fi
+   top=${bar% *}
+   bottom=${bar#* }
+   middle=$(((top + bottom) / 2))
+   list_middle=$(((CHECK_LIST_TOP + CHECK_LIST_BOTTOM) / 2))
+   off=$((middle - list_middle))
+   if [ "${off#-}" -gt "$CHECK_MIDDLE_SLACK" ]; then
+      check_fail "z z: the cursor's row middle is ${off} px from the list's middle (rows ${top}-${bottom})"
+      return 1
+   fi
+   echo "   the cursor's row middle is ${off} px from the list's middle (rows ${top}-${bottom})"
+}
+
 # The message cursor's screen keys (task T13), from the newest message, where
 # check_scroll_steps leaves the cursor on the bottom row. H, M and L move the
 # cursor's ring to the top, middle and bottom row on screen: the screen
@@ -397,6 +455,7 @@ check_cursor_keys_steps() {
    check_ring_moves "H again: the cursor to the top row" -M shift -k h -m shift || exit 1
    check_main_changes "z b: the cursor's message to the bottom" -k z -k b || exit 1
    check_main_changes "z z: the cursor's message to the middle" -k z -k z || exit 1
+   check_cursor_middle || exit 1
    check_main_changes "z t: the cursor's message to the top" -k z -k t || exit 1
    check_step "G: back to the newest message" -M shift -k g -m shift || exit 1
 }
