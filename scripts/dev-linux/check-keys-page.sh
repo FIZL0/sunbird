@@ -95,3 +95,60 @@ check_all_keys_box_shown() {
    fi
    echo "   the which-key box, not the keys page"
 }
+
+# a, and the Escape ladder (task T13): each Escape in NORMAL backs out one
+# thing. a enters INSERT as i does (the mode block changes) and Escape comes
+# back. Then 2 picks the channels pane and z waits there: the first Escape
+# drops the waiting z only (the bar shows the channels pane again), the
+# second goes back to the messages pane. A reply cannot wait in NORMAL here:
+# r goes to INSERT with it, and the Escape that leaves INSERT goes on to
+# Discord, which drops the reply (its 'Replying to' bar goes). The next rung,
+# an Escape that marks the channel read, changes the account and is never
+# sent: nothing after this sends Escape.
+check_escape_ladder_steps() {
+   normal_block=$(check_mode_block)
+   check_bar_changes "a: INSERT" -k a || exit 1
+   if [ "$(check_mode_block)" = "$normal_block" ]; then
+      check_fail "'a' left the status bar's mode at NORMAL"
+   fi
+   check_bar_changes "Escape after a: NORMAL" -k Escape || exit 1
+   check_mode_normal "$normal_block" "Escape after a" || exit 1
+   # The bar's left part only: the toast g d may show reaches into its
+   # right end for a while.
+   normal_bar=$(check_bar_hints)
+   check_bar_changes "2: the channels pane" -k 2 || exit 1
+   channels_bar=$(check_bar_hints)
+   check_bar_changes "z in the channels pane: z waits" -k z || exit 1
+   check_bar_changes "Escape: the waiting z dropped, still the channels pane" -k Escape || exit 1
+   if [ "$(check_bar_hints)" = "$channels_bar" ]; then
+      echo "   status bar as in the channels pane"
+   else
+      check_fail "the first Escape did not leave the channels pane with nothing waiting"
+   fi
+   check_bar_changes "Escape: back to the messages pane" -k Escape || exit 1
+   check_bar_is "$normal_bar" "the second Escape" || exit 1
+   check_step "G then k: the cursor on a message, for r" -M shift -k g -m shift -s 300 -k k || exit 1
+   before_reply=$(check_reply_bar)
+   check_bar_changes "r: a reply waits, INSERT" -k r || exit 1
+   reply_bar=$(check_reply_bar)
+   if [ "$reply_bar" = "$before_reply" ]; then
+      check_fail "'r' left the place above the message box as it was: no 'Replying to' bar"
+   else
+      echo "   the 'Replying to' bar shows"
+   fi
+   check_bar_changes "Escape: the reply dropped, NORMAL" -k Escape || exit 1
+   check_mode_normal "$normal_block" "Escape after r" || exit 1
+   if [ "$(check_reply_bar)" = "$reply_bar" ]; then
+      check_fail "the 'Replying to' bar still shows after 'Escape': the reply still waits"
+   else
+      echo "   the 'Replying to' bar is gone"
+   fi
+}
+
+# A checksum of the words 'Replying to <name>' in the bar Discord shows
+# right above the message box while a reply waits. Without a reply the
+# messages show there, so only its change counts. The whole screen does not
+# do: an animated avatar in a DM's profile panel changes it every frame.
+check_reply_bar() {
+   grim -g "400,704 300x24" - 2>/dev/null | cksum | cut -d ' ' -f 1
+}

@@ -10,11 +10,23 @@ check_panels_steps() {
    check_title_note "[u: back to the previous unread channel" -k bracketleft -k u || exit 1
    check_main_changes "Space i: the inbox opens" -k space -k i || exit 1
    check_main_changes "Escape closes the inbox" -k Escape || exit 1
+   check_main_changes "Space n: the inbox opens" -k space -k n || exit 1
+   check_main_changes "Escape closes the inbox Space n opened" -k Escape || exit 1
    check_main_changes "Space p: the pins open" -k space -k p || exit 1
    check_main_changes "Escape closes the pins" -k Escape || exit 1
    # / opens search in INSERT; Escape goes to Discord too, as vimcord opened it.
+   idle_label=$(check_search_label)
    check_main_changes "/: search opens" -k slash || exit 1
+   channel_label=$(check_search_label)
+   if [ "$channel_label" = "$idle_label" ]; then
+      check_fail "'/' showed no 'in: <channel>' scope in the search box (or the box is not where check_search_label looks)"
+   else
+      echo "   the search box shows a scope (in: this channel)"
+   fi
    check_main_changes "Escape leaves search" -k Escape || exit 1
+   check_main_changes "Space s g: search everywhere opens" -k space -k s -k g || exit 1
+   check_search_everywhere "$idle_label" "$channel_label"
+   check_main_changes "Escape leaves search everywhere" -k Escape || exit 1
    # Discord's settings show the account's email and phone, so their
    # screenshots are deleted as soon as each step ends.
    check_private_step "Space comma: Discord settings open" -k space -k comma
@@ -39,6 +51,8 @@ check_panels_steps() {
 # members pane and Escape goes back.
 check_pane_steps() {
    check_bar_changes "2: the status bar shows the channels pane" -k 2 || exit 1
+   # For Ctrl-h (check_side_pane_steps): no tooltip covers the bar yet.
+   pane_channels_bar=$(check_bar_hints)
    check_ring_moves "j in the channels pane: the ring moves, the title stays" -k j || exit 1
    check_ring_moves "k in the channels pane: the ring moves back" -k k || exit 1
    check_bar_changes "1: the servers pane" -k 1 || exit 1
@@ -48,6 +62,126 @@ check_pane_steps() {
    check_title_changes "Space backtick: back to the channel before" -k space -k grave || exit 1
    check_bar_changes "Tab: the members pane" -k Tab || exit 1
    check_bar_changes "Escape: back to the messages pane" -k Escape || exit 1
+   check_side_pane_steps
+}
+
+# Ctrl-h and Ctrl-l pick the pane to the left and right of the messages
+# pane (the status bar names it, as for 1 to 4), and l in the servers pane
+# opens the ringed row as Return does (task T13). l is checked in the servers
+# pane for the reason Return is: a ringed voice channel would be joined.
+# o in a list pane does what l does and is not sent here; o in the messages
+# pane opens the message's first link in a browser, outside the headless
+# sway, so it is never sent either (not checked).
+check_side_pane_steps() {
+   # The bar before Ctrl-h is no fair mark: the server list's name tooltip
+   # from the walk above stays over the bar's left end until Discord's
+   # focus leaves that list, which Ctrl-h does. So the messages pane's bar
+   # is taken after Ctrl-l, and Ctrl-h from the members pane must match it.
+   before_bar=$(check_bar_hints)
+   check_bar_changes "Ctrl-h: the channels pane, left of messages" -M ctrl -k h -m ctrl || exit 1
+   channels_bar=$(check_bar_hints)
+   if [ "$channels_bar" = "$pane_channels_bar" ]; then
+      echo "   status bar names the channels pane, as after 2"
+   else
+      check_fail "'Ctrl-h' from the messages pane left the status bar unlike the channels pane's after 2"
+   fi
+   check_bar_changes "Ctrl-l: back to the messages pane" -M ctrl -k l -m ctrl || exit 1
+   messages_bar=$(check_bar_hints)
+   if [ "$messages_bar" = "$before_bar" ]; then
+      echo "   status bar as before Ctrl-h"
+   else
+      echo "   status bar not as before Ctrl-h (a tooltip over it then?)"
+   fi
+   check_bar_changes "Ctrl-l: the members pane, right of messages" -M ctrl -k l -m ctrl || exit 1
+   case "$(check_bar_hints)" in
+      "$channels_bar") check_fail "'Ctrl-l' from the messages pane showed the channels pane" ;;
+      "$messages_bar") check_fail "'Ctrl-l' from the messages pane stayed there" ;;
+   esac
+   check_bar_changes "Ctrl-h: back to the messages pane" -M ctrl -k h -m ctrl || exit 1
+   check_bar_is "$messages_bar" "Ctrl-h from the members pane" || exit 1
+   check_bar_changes "1: the servers pane, for l" -k 1 || exit 1
+   check_l_opens || exit 1
+}
+
+# l in the servers pane: opens the ringed row. As in check_server_opens, the
+# ring may be on a server folder or the open server, whose l leaves the
+# title, so 1 j moves it on, up to eight rows. Once a server opens, Ctrl-o
+# (back) goes to the channel the walk started in, which must bring its title
+# back: Space backtick cannot, since from the server the check started in
+# it toggled elsewhere (seen in a live run). A folder l opened stays open.
+check_l_opens() {
+   l_before=$(check_title)
+   check_step "l in the servers pane: the ringed row opens" -k l || return 1
+   l_rows=0
+   while [ "$l_before" = "$(check_title)" ] && [ "$l_rows" -lt 8 ]; do
+      echo "   title unchanged: the ringed row is a server folder or the open server"
+      l_rows=$((l_rows + 1))
+      check_step "1 j: the ring moves to the next row" -k 1 -k j || return 1
+      check_step "l: the ringed row opens" -k l || return 1
+   done
+   if [ "$l_before" = "$(check_title)" ]; then
+      check_fail "'l' in the servers pane left the window title as it was, on $((l_rows + 1)) rows"
+      return 0
+   fi
+   echo "   title changed"
+   check_step "Ctrl-o: back to the channel before l" -M ctrl -k o -m ctrl || return 1
+   if [ "$l_before" = "$(check_title)" ]; then
+      echo "   title back to the channel before l"
+   else
+      check_fail "'Ctrl-o' did not go back to the channel before l"
+   fi
+}
+
+# A checksum of the text in Discord's search box at the window's top right,
+# right of where its caret blinks (task T13). `/` searches this channel and
+# puts an 'in: <channel>' scope chip there; Space s g (Ctrl+Shift+F) opens
+# the search with no chip, so the box reads 'Search <server or DM name>' as
+# it does while closed: the whole server, which is as far as this Discord
+# build's search reaches.
+check_search_label() {
+   grim -g "$((CHECK_W - 240)),74 200x18" - 2>/dev/null | cksum | cut -d ' ' -f 1
+}
+
+# After Space s g: fails unless the search box's text is as while closed
+# ($1, no scope chip) and not as after / ($2, 'in: <channel>'). Looks four
+# times over 0.6 s, so a blinking caret cannot fail it.
+# Usage: check_search_everywhere <label closed> <label after />
+check_search_everywhere() {
+   for _ in 1 2 3 4; do
+      label=$(check_search_label)
+      if [ "$label" = "$1" ]; then
+         echo "   the search box has no 'in: <channel>' scope: the whole server"
+         return 0
+      fi
+      sleep 0.2
+   done
+   if [ "$label" = "$2" ]; then
+      check_fail "'Space s g' searches this channel only: the box shows its 'in:' scope"
+   else
+      check_fail "'Space s g' left the search box's text unlike the closed box's: not searching everywhere?"
+   fi
+}
+
+# A checksum of the status bar's left 700 px: the mode block and the pane's
+# key hints ('3 messages', '2 channels'), clear of its right end, where the
+# channel's name sits and a toast can reach into the bar for a while.
+check_bar_hints() {
+   grim -g "0,$((CHECK_H - 20)) 700x20" - 2>/dev/null | cksum | cut -d ' ' -f 1
+}
+
+# Fails, and returns 1, when check_bar_hints differs from $1, taken in the
+# pane the keys named in $2 should have come back to. Looks for up to 2 s,
+# so a tooltip or toast fading over the bar cannot fail it.
+check_bar_is() {
+   for _ in 1 2 3 4 5 6 7 8 9 10; do
+      if [ "$(check_bar_hints)" = "$1" ]; then
+         echo "   status bar as in the messages pane"
+         return 0
+      fi
+      sleep 0.2
+   done
+   check_fail "'$2' left the status bar unlike the messages pane's"
+   return 1
 }
 
 # For a key that moves Discord's ring in a list: fails when the window title

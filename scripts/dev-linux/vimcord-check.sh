@@ -55,7 +55,13 @@ title changes each time). Discord settings show the account's email and phone,
 so their screenshots are deleted as soon as their step ends. Last, on the
 message under the cursor: y i and y l (the clipboard must hold an ID and a
 message link; read with wl-paste, never printed), y y, r (the status bar shows
-INSERT) and Escape (the reply is dropped unsent), and g d. It never sends
+INSERT) and Escape (the reply is dropped unsent), and g d.
+It also checks H, M and L (the cursor's ring moves, the title stays), z b,
+z z and z t (the screen changes), Space n (the inbox), Space s g (search
+everywhere), Ctrl-h and Ctrl-l (the status bar names the pane beside),
+l in the servers pane (the ringed row opens), a (INSERT) and the Escape
+ladder: a waiting key, then a list pane, then a reply, each backed out by
+one Escape. o, which opens a link in a browser, is not sent. It never sends
 mute, deafen, disconnect or mark-read, which change the account, nor the
 message keys x, e, p, f, + and U, which delete, edit, pin, forward, react and
 mark unread.
@@ -195,7 +201,8 @@ EOF
    check_title_changes "open a channel (Ctrl+K Return)" -M ctrl -k k -m ctrl -s 800 -k Return || exit 1
    # The areas' steps, in this order: each starts where the one before left
    # Discord. VIMCORD_CHECK_AREAS runs only the areas it names (e.g. look).
-   for area in ${VIMCORD_CHECK_AREAS:-box scroll places switcher panels keys_page message look}; do
+   # escape_ladder goes last: its final Escape is the ladder's last rung that is sent.
+   for area in ${VIMCORD_CHECK_AREAS:-box scroll cursor_keys places switcher panels keys_page message look escape_ladder}; do
       "check_${area}_steps"
    done
 

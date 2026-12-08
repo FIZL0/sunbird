@@ -382,3 +382,21 @@ check_scroll_steps() {
       check_step "G: to the newest message" -M shift -k g -m shift || exit 1
    fi
 }
+
+# The message cursor's screen keys (task T13), from the newest message, where
+# check_scroll_steps leaves the cursor on the bottom row. H, M and L move the
+# cursor's ring to the top, middle and bottom row on screen: the screen
+# changes and the title stays (check_ring_moves). Then H again, and z b, z z
+# and z t scroll the cursor's message (the top row's) to the bottom, the
+# middle and the top: from the top row each has room to scroll, and
+# check_main changes. G ends at the newest message again.
+check_cursor_keys_steps() {
+   check_ring_moves "H: the cursor to the top row on screen" -M shift -k h -m shift || exit 1
+   check_ring_moves "M: the cursor to the middle row" -M shift -k m -m shift || exit 1
+   check_ring_moves "L: the cursor to the bottom row" -M shift -k l -m shift || exit 1
+   check_ring_moves "H again: the cursor to the top row" -M shift -k h -m shift || exit 1
+   check_main_changes "z b: the cursor's message to the bottom" -k z -k b || exit 1
+   check_main_changes "z z: the cursor's message to the middle" -k z -k z || exit 1
+   check_main_changes "z t: the cursor's message to the top" -k z -k t || exit 1
+   check_step "G: back to the newest message" -M shift -k g -m shift || exit 1
+}
