@@ -88,6 +88,9 @@ pub enum Key {
    CtrlH,
    CtrlL,
    Escape,
+   /// Backspace, held only while a prefix waits, where it takes back the
+   /// last key typed. Not in [`Key::ALL`]: its tag is [`BACKSPACE_TAG`].
+   Backspace,
    /// Return, held only in INSERT that came from the quick switcher or
    /// search, where it picks a result and comes back to NORMAL.
    Enter,
@@ -224,15 +227,19 @@ impl Key {
 
    /// The key's tag for `add-shortcut`.
    pub fn tag(self) -> u32 {
-      if self == Self::Unbound {
-         return UNBOUND_TAG;
+      match self {
+         Self::Unbound => return UNBOUND_TAG,
+         Self::Backspace => return BACKSPACE_TAG,
+         _ => {},
       }
       Self::ALL.iter().position(|key| *key == self).unwrap_or(0) as u32
    }
 
    pub fn from_tag(tag: u32) -> Option<Self> {
-      if tag == UNBOUND_TAG {
-         return Some(Self::Unbound);
+      match tag {
+         UNBOUND_TAG => return Some(Self::Unbound),
+         BACKSPACE_TAG => return Some(Self::Backspace),
+         _ => {},
       }
       Self::ALL.get(tag as usize).copied()
    }
@@ -298,6 +305,7 @@ impl Key {
          Self::CtrlL => ("L", false),
          Self::Escape => ("Escape", false),
          Self::Enter => ("Enter", false),
+         Self::Backspace => ("Backspace", false),
          // Many keys, held through [`unbound`]; no one shortcut.
          Self::Unbound => ("", false),
       }
@@ -310,6 +318,9 @@ pub const PRINTABLE: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-=[];'`\\,./";
 
 /// The tag of every key [`unbound`] lists, past the status bar's.
 pub const UNBOUND_TAG: u32 = 200;
+
+/// [`Key::Backspace`]'s tag, beside [`UNBOUND_TAG`].
+pub const BACKSPACE_TAG: u32 = UNBOUND_TAG + 1;
 
 /// The keys held in `mode` that do nothing, as `add-shortcut`'s key name and
 /// shift: in NORMAL every printable key, plain and with Shift, and Shift+Space,
@@ -416,6 +427,17 @@ pub enum Prefix {
    Y,
    /// `z`: scroll the cursor's message to a place on screen.
    Z,
+}
+
+impl Prefix {
+   /// The keys typed before this prefix's last one, which Backspace goes
+   /// back to: `Space` for `Space v` and `Space s`, nothing for one key.
+   pub const fn parent(self) -> Option<Self> {
+      match self {
+         Self::SpaceV | Self::SpaceS => Some(Self::Space),
+         Self::G | Self::Space | Self::Next | Self::Prev | Self::Y | Self::Z => None,
+      }
+   }
 }
 
 /// A key press vimcord sends to Discord.
@@ -819,6 +841,11 @@ fn step_keys(mode: Mode, pending: Option<Prefix>, opened: bool, finder: bool, ke
       (Some(Prefix::Prev), Key::U) => Step::normal(vec![press("Up", false, true, true)]),
       (Some(Prefix::Next), Key::M) => Step::normal(vec![press("Down", true, true, true)]),
       (Some(Prefix::Prev), Key::M) => Step::normal(vec![press("Up", true, true, true)]),
+      // Backspace takes back the last key typed, as LazyVim's which-key does.
+      (Some(prefix), Key::Backspace) => match prefix.parent() {
+         Some(parent) => Step::wait(parent),
+         None => Step::normal(Vec::new()),
+      },
       (Some(_), _) => Step::normal(Vec::new()),
       // `a` types as `i` does: Phoenix's message box has no place after the
       // cursor to append at.
@@ -884,6 +911,7 @@ fn step_keys(mode: Mode, pending: Option<Prefix>, opened: bool, finder: bool, ke
          | Key::Four
          | Key::Tab
          | Key::ShiftTab
+         | Key::Backspace
          | Key::Unbound,
       ) => Step::normal(Vec::new()),
    }
@@ -1719,6 +1747,23 @@ mod tests {
       assert_eq!(run(&[Key::Unbound]), Step::normal(Vec::new()));
       assert_eq!(run(&[Key::G, Key::Unbound]), Step::normal(Vec::new()));
       assert_eq!(run(&[Key::Unbound, Key::J]).cursor, Some(Move::Down));
+   }
+
+   #[test]
+   fn backspace_takes_back_the_last_key_of_a_prefix() {
+      assert_eq!(run(&[Key::Space, Key::V, Key::Backspace]), Step::wait(Prefix::Space));
+      assert_eq!(run(&[Key::Space, Key::S, Key::Backspace]), Step::wait(Prefix::Space));
+      // Back to Space, the next key goes on from there.
+      assert_eq!(run(&[Key::Space, Key::V, Key::Backspace, Key::V]), Step::wait(Prefix::SpaceV));
+      assert_eq!(run(&[Key::G, Key::Backspace]), Step::normal(Vec::new()));
+      assert_eq!(run(&[Key::Space, Key::Backspace]), Step::normal(Vec::new()));
+      assert_eq!(run(&[Key::G, Key::Backspace, Key::J]).cursor, Some(Move::Down));
+      // With nothing waiting it does nothing (it is held only while a prefix waits).
+      assert_eq!(run(&[Key::Backspace]), Step::normal(Vec::new()));
+      assert_eq!(Key::from_tag(BACKSPACE_TAG), Some(Key::Backspace));
+      assert_eq!(Key::Backspace.tag(), BACKSPACE_TAG);
+      assert_eq!(Key::Backspace.shortcut(), ("Backspace", false));
+      assert!(!Key::ALL.contains(&Key::Backspace));
    }
 
    #[test]

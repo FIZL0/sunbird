@@ -46,6 +46,16 @@ check_keys_page_steps() {
    # beside Space's and ?'s).
    check_corner_changes "g: the which-key box after g shows" -k g || exit 1
    check_corner_changes "Escape hides the g box" -k Escape || exit 1
+   # Backspace takes back the last key typed, as the box's <bs> back says:
+   # Space v, then back to Space's box, then nothing waits. v alone sends
+   # nothing (mute and deafen need m or d after it).
+   check_corner_changes "Space v: the which-key box after Space v shows" -k space -k v || exit 1
+   space_v=$(check_corner)
+   check_corner_changes "Backspace: back to the Space box" -k BackSpace || exit 1
+   check_corner_changes "Backspace again hides the box" -k BackSpace || exit 1
+   if [ "$space_v" = "$(check_corner)" ]; then
+      check_fail "the second Backspace left the Space v box on screen"
+   fi
    check_corner_changes "Space again: the which-key box shows" -k space || exit 1
    list=$(check_list)
    check_corner_changes "Down hides the which-key box" -k Down || exit 1

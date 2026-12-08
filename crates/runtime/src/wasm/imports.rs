@@ -1961,11 +1961,12 @@ impl ui::HostUserPanel for Guest {
 }
 
 /// The [`ShortcutSpec::key`] for a `ui.shortcut` key name. Linux desktop takes
-/// plain keys, Escape, Space, Enter, Tab, the arrows and US punctuation;
-/// macOS and Windows hooks still need a letter or digit.
+/// plain keys, Escape, Backspace, Space, Enter, Tab, the arrows and US
+/// punctuation; macOS and Windows hooks still need a letter or digit.
 fn shortcut_key(name: &str, linux: bool) -> Option<u8> {
    Some(match (name, name.as_bytes()) {
       ("Escape", _) if linux => ShortcutSpec::ESCAPE,
+      ("Backspace", _) if linux => ShortcutSpec::BACKSPACE,
       ("Space", _) if linux => b' ',
       ("Enter" | "Return", _) if linux => ShortcutSpec::ENTER,
       ("Tab", _) if linux => ShortcutSpec::TAB,
@@ -2520,6 +2521,8 @@ mod tests {
       assert_eq!(shortcut_key("Left", true), Some(ShortcutSpec::LEFT));
       assert_eq!(shortcut_key("Right", true), Some(ShortcutSpec::RIGHT));
       assert_eq!(shortcut_key("Escape", true), Some(ShortcutSpec::ESCAPE));
+      assert_eq!(shortcut_key("Backspace", true), Some(ShortcutSpec::BACKSPACE));
+      assert_eq!(shortcut_key("Backspace", false), None);
       assert_eq!(shortcut_key("Space", true), Some(b' '));
       assert_eq!(shortcut_key("j", true), Some(b'J'));
       assert_eq!(shortcut_key("/", true), Some(b'/'));

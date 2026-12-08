@@ -15,7 +15,7 @@ use crate::{
    },
    keymap,
    which_key::{
-      CLOSE_HINTS,
+      CLOSE_HINT,
       add_entry,
       add_hints,
       add_title,
@@ -65,7 +65,7 @@ pub const HELP_TAG: u32 = 300;
 const ALL_KEYS_TAG: u32 = 500;
 
 /// The hints in the box's bottom border: Escape and `?` both close it.
-const HELP_HINTS: [(&str, &str); 2] = [CLOSE_HINTS[0], ("?", "close")];
+const HELP_HINTS: [(&str, &str); 2] = [CLOSE_HINT, ("?", "close")];
 
 fn text(value: String, style: TextStyle, color: Option<u32>) -> Component {
    Component::Text(Text { value, style, color })

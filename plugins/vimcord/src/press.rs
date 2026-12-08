@@ -55,6 +55,9 @@ thread_local! {
    /// Escape, held while a prefix waits, so it reaches vimcord, which drops
    /// the prefix and hides the which-key box.
    static ESCAPE: RefCell<Option<Mounted>> = const { RefCell::new(None) };
+   /// Backspace, held while a prefix waits, so it takes back the last key
+   /// typed instead of reaching Discord.
+   static BACKSPACE: RefCell<Option<Mounted>> = const { RefCell::new(None) };
    /// Enter, Tab and the arrows, held under [`keymap::UNBOUND_TAG`] while a
    /// prefix waits, so they cancel it as every other key does instead of
    /// reaching Discord.
@@ -103,7 +106,7 @@ fn hold_cancel() {
 }
 
 /// Shows the which-key box for the prefix waiting now, or hides it, and holds
-/// Escape, Enter, Tab and the arrows while one waits. The keys page holds
+/// Escape, Backspace, Enter, Tab and the arrows while one waits. The keys page holds
 /// Escape itself while open.
 fn show_pending() {
    let pending = PENDING.get();
@@ -113,19 +116,21 @@ fn show_pending() {
    } else if CANCEL.with_borrow(Vec::is_empty) {
       hold_cancel();
    }
-   if !want {
-      ESCAPE.set(None);
-   } else if ESCAPE.with_borrow(Option::is_none) && !held_already("Escape", false) {
-      let (name, shift) = Key::Escape.shortcut();
-      let shortcut = Shortcut {
-         key: name.to_owned(),
-         ctrl: false,
-         shift,
-         alt: false,
-      };
-      match add_shortcut(Key::Escape.tag(), &shortcut) {
-         Ok(held) => ESCAPE.set(Some(held)),
-         Err(err) => write(Level::Warn, &format!("cannot hold Escape: {}", err.name())),
+   for (key, slot) in [(Key::Escape, &ESCAPE), (Key::Backspace, &BACKSPACE)] {
+      let (name, shift) = key.shortcut();
+      if !want {
+         slot.set(None);
+      } else if slot.with_borrow(Option::is_none) && !held_already(name, shift) {
+         let shortcut = Shortcut {
+            key: name.to_owned(),
+            ctrl: false,
+            shift,
+            alt: false,
+         };
+         match add_shortcut(key.tag(), &shortcut) {
+            Ok(held) => slot.set(Some(held)),
+            Err(err) => write(Level::Warn, &format!("cannot hold {name}: {}", err.name())),
+         }
       }
    }
    // The box ? opened lists every key already: no prefix box beside it.
@@ -173,8 +178,9 @@ fn hold(mode: Mode) {
    }
    HELD.with_borrow_mut(Vec::clear);
    // Let go of Escape first, so the mode can hold it itself; the next
-   // show_pending holds it again while a prefix waits.
+   // show_pending holds it, and Backspace, again while a prefix waits.
    ESCAPE.set(None);
+   BACKSPACE.set(None);
    CANCEL.with_borrow_mut(Vec::clear);
    if mode == Mode::Insert {
       PANE.set(Pane::Messages);

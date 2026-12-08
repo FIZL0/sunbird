@@ -303,6 +303,7 @@ pub struct ShortcutSpec {
 
 /// The [`ShortcutSpec::key`] codes of keys that type no character (Linux).
 impl ShortcutSpec {
+   pub const BACKSPACE: u8 = 0x08;
    pub const DOWN: u8 = 0x12;
    pub const ENTER: u8 = b'\r';
    pub const ESCAPE: u8 = 0x1B;

@@ -44,8 +44,12 @@ pub const KEY_COLOR: u32 = 0x56_B6_C2;
 /// A group's `+name`, in purple, apart from the keys and what they do.
 pub const GROUP_COLOR: u32 = 0xC6_78_DD;
 
-/// The hints in the box's bottom border: each key, then what it does.
-pub const CLOSE_HINTS: [(&str, &str); 1] = [("<esc>", "close")];
+/// The hint for Escape, which closes either box.
+pub const CLOSE_HINT: (&str, &str) = ("<esc>", "close");
+
+/// The hints in the box's bottom border, each key then what it does:
+/// Backspace takes back the last key typed (after one key, it closes too).
+const PREFIX_HINTS: [(&str, &str); 2] = [CLOSE_HINT, ("<bs>", "back")];
 
 /// The box while it shows, with the nodes in it, for the prefix it shows.
 struct Shown {
@@ -64,7 +68,7 @@ fn text(value: String, style: TextStyle, color: Option<u32>) -> Component {
    Component::Text(Text { value, style, color })
 }
 
-/// A box's empty column, `tag` for its nodes from `tag` to `tag + 4`.
+/// A box's empty column, `tag` for its nodes from `tag` to `tag + 5`.
 pub fn column(tag: u32) -> Result<Node, UiError> {
    Node::create(tag, &Component::Column(Stack {
       gap:   Space::None,
@@ -102,7 +106,7 @@ pub fn add_entry(
    }))?;
    let key = Node::create(tag + 3, &text(key, TextStyle::Label, Some(KEY_COLOR)))?;
    let color = row.group.then_some(GROUP_COLOR);
-   let does = Node::create(tag + 3, &text(row.does.clone(), TextStyle::Body, color))?;
+   let does = Node::create(tag + 4, &text(row.does.clone(), TextStyle::Body, color))?;
    line.insert(&key, None);
    line.insert(&does, None);
    column.insert(&line, None);
@@ -119,7 +123,7 @@ pub fn add_hints(
 ) -> Result<(), UiError> {
    for (key, does) in hints {
       for (value, color) in [(*key, Some(KEY_COLOR)), (*does, None)] {
-         let hint = Node::create(tag + 4, &text(value.to_owned(), TextStyle::Muted, color))?;
+         let hint = Node::create(tag + 5, &text(value.to_owned(), TextStyle::Muted, color))?;
          column.insert(&hint, None);
          nodes.push(hint);
       }
@@ -135,7 +139,7 @@ fn build(title: &str, rows: &[KeyRow]) -> Result<(Node, Vec<Node>), UiError> {
    for row in rows {
       add_entry(&column, WHICH_KEY_TAG, row.key.clone(), row, &mut nodes)?;
    }
-   add_hints(&column, WHICH_KEY_TAG, &CLOSE_HINTS, &mut nodes)?;
+   add_hints(&column, WHICH_KEY_TAG, &PREFIX_HINTS, &mut nodes)?;
    Ok((column, nodes))
 }
 
