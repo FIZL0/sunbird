@@ -457,7 +457,14 @@ check_cursor_middle() {
    build=$(check_discord_build)
    echo "   Discord ${build:-of an unlisted build}: list edges ${CHECK_LIST_TOP}..${CHECK_LIST_BOTTOM}"
    if [ "$build" = 2.0.100825 ]; then
+      # The line is written as the list scrolls; give a slow log 2 s more.
+      tries=0
       aligns=$(check_align_middle_count)
+      while [ "${aligns:-0}" -le "${1:-0}" ] && [ "$tries" -lt 10 ]; do
+         sleep 0.2
+         tries=$((tries + 1))
+         aligns=$(check_align_middle_count)
+      done
       if [ "${aligns:-0}" -le "${1:-0}" ]; then
          check_fail "z z: no 'list scroll: align Middle' line in the log, so Phoenix did not measure the cursor's row"
          return 1
