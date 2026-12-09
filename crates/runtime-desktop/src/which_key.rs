@@ -727,7 +727,7 @@ mod tests {
       #[expect(clippy::cast_precision_loss, reason = "a few dozen lines")]
       let lines_px = VIEW_LINES as f32 * LINE_PX;
       let box_px = 2.0f32.mul_add(PAD_Y + BORDER, lines_px);
-      // 800 px less the status bar (about 30 px) and the margin above it.
+      // 800 px less the status bar (20 px, 30 to spare) and the margin above it.
       assert!(box_px <= MAX_HEIGHT.mul_add(800.0, -30.0 - MARGIN), "{box_px} px");
    }
 
