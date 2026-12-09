@@ -85,6 +85,7 @@ vimcord_check_cleanup() {
    fi
    [ -n "${HOLD_PID:-}" ] && kill "$HOLD_PID" 2>/dev/null
    [ -n "${SWAY_PID:-}" ] && kill "$SWAY_PID" 2>/dev/null
+   [ -n "${CHECK_DIR:-}" ] && check_look_omarchy_home_cleanup
    [ -n "${CHECK_DIR:-}" ] && rm -f "$CHECK_DIR/config" "$CHECK_DIR/env" "$CHECK_DIR/sway.log"
    [ -n "${CHECK_DIR:-}" ] && rmdir "$CHECK_DIR" 2>/dev/null
    if [ "${SHOT_N:-0}" -gt 0 ]; then
@@ -152,6 +153,7 @@ vimcord_check() {
    SHOT_N=0
    trap vimcord_check_cleanup EXIT
    trap 'exit 1' INT TERM
+   check_look_omarchy_home
    cat >"$CHECK_DIR/config" <<EOF
 output HEADLESS-1 resolution ${CHECK_W}x${CHECK_H}
 exec sh -c 'printf "%s %s\\n" "\$WAYLAND_DISPLAY" "\$SWAYSOCK" >"$CHECK_DIR/env.part" && mv "$CHECK_DIR/env.part" "$CHECK_DIR/env"'

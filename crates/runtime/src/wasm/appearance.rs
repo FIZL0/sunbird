@@ -89,6 +89,10 @@ impl appearance::Host for Guest {
       Ok(platform()?.open_themes_folder()?)
    }
 
+   fn omarchy_colors(&mut self) -> Option<String> {
+      crate::platform()?.omarchy_colors()
+   }
+
    fn fonts(&mut self) -> Result<Vec<String>, appearance::LookError> {
       Ok(platform()?.font_families()?)
    }

@@ -89,7 +89,8 @@ launch() {
    fi
    export SUNBIRD_DEVTOOLS=1
    export LD_PRELOAD="$lib${LD_PRELOAD:+:$LD_PRELOAD}"
-   nohup "$app" >"$LOG" 2>&1 </dev/null &
+   # vimcord-check hands Discord a home folder with a sample Omarchy theme.
+   HOME="${SUNBIRD_DISCORD_HOME:-$HOME}" nohup "$app" >"$LOG" 2>&1 </dev/null &
    echo "Launched $app ($profile) with $lib (log: $LOG)"
 }
 

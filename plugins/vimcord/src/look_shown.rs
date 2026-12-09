@@ -18,6 +18,7 @@ use crate::{
          Look,
          LookError,
          fonts,
+         omarchy_colors,
          set_fonts,
          theme_css,
       },
@@ -108,10 +109,12 @@ fn apply(shown: &mut Shown) {
    }
    let pane = shown.pane.unwrap_or(Pane::Messages);
    let families = shown.families.as_deref().unwrap_or_default();
-   // A plugin cannot read files yet, so the Omarchy choice has no colors
-   // file to read and draws system24's.
-   let omarchy = None;
-   let planned = plan(shown.tui, shown.colors, omarchy, &shown.wanted, families, pane);
+   // Read on each apply, so a theme change shows on the next one.
+   let omarchy = (shown.tui && shown.colors == Colors::Omarchy)
+      .then(omarchy_colors)
+      .flatten();
+   let planned =
+      plan(shown.tui, shown.colors, omarchy.as_deref(), &shown.wanted, families, pane);
    hold_frames(shown, planned.frames);
    hold_font(shown, planned.font);
    hold_theme(shown, planned.colors);

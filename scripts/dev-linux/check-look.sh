@@ -48,8 +48,48 @@ check_look_background() {
       | sed 's/^ *[0-9]* *//; s/  */ /g'
 }
 
-# The Colors pick list: the settings page lists the palettes, Tokyo Night
-# and system24 each draw the messages on their own background, and an older
+# The messages' background of the sample Omarchy theme below, #123456.
+CHECK_LOOK_OMARCHY_BG="18 52 86"
+
+# A home folder for the check's Discord whose current Omarchy theme is a
+# sample, so the Omarchy pick has a known background: every entry of $HOME
+# is linked into it, and every entry of ~/.config but omarchy. Sets
+# SUNBIRD_DISCORD_HOME, which launch hands Discord as HOME.
+check_look_omarchy_home() {
+   home="$CHECK_DIR/home"
+   theme="$home/.config/omarchy/current/theme"
+   mkdir -p "$theme"
+   for entry in "$HOME"/.[!.]* "$HOME"/*; do
+      name=${entry##*/}
+      [ "$name" = .config ] && continue
+      [ -e "$entry" ] && ln -s "$entry" "$home/$name"
+   done
+   for entry in "$HOME"/.config/.[!.]* "$HOME"/.config/*; do
+      name=${entry##*/}
+      [ "$name" = omarchy ] && continue
+      [ -e "$entry" ] && ln -s "$entry" "$home/.config/$name"
+   done
+   printf '%s\n' 'background = "#123456"' 'foreground = "#d8dee9"' 'accent = "#88c0d0"' \
+      >"$theme/colors.toml"
+   SUNBIRD_DISCORD_HOME="$home"
+   export SUNBIRD_DISCORD_HOME
+}
+
+# Takes check_look_omarchy_home's folder away: its links (never what they
+# point at), the sample theme and the folders. Says so when Discord left a
+# file of its own there.
+check_look_omarchy_home_cleanup() {
+   home="$CHECK_DIR/home"
+   [ -d "$home" ] || return 0
+   find "$home" -maxdepth 2 -type l -delete
+   rm -f "$home/.config/omarchy/current/theme/colors.toml"
+   rmdir "$home/.config/omarchy/current/theme" "$home/.config/omarchy/current" \
+      "$home/.config/omarchy" "$home/.config" "$home" 2>/dev/null \
+      || echo "Discord left files in $home; delete it by hand"
+}
+
+# The Colors pick list: the settings page lists the palettes, Tokyo Night,
+# Omarchy (the sample theme of check_look_omarchy_home) and system24 each draw the messages on their own background, and an older
 # vimcord's "system24 colors" switch saved off moves over to Discord's colors.
 check_look_palettes() {
    echo "-- Colors: the palettes"
@@ -61,7 +101,8 @@ check_look_palettes() {
          *) check_fail "the Colors pick list has no $value" ;;
       esac
    done
-   for pick in '"tokyo-night" 26 27 38' 'false' '"system24" 20 20 20'; do
+   for pick in '"tokyo-night" 26 27 38' "\"omarchy\" $CHECK_LOOK_OMARCHY_BG" 'false' \
+      '"system24" 20 20 20'; do
       # shellcheck disable=SC2086 # split into the value and the color
       set -- $pick
       if ! check_look_put colors "$1"; then

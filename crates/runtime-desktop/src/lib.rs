@@ -52,6 +52,7 @@ mod onboarding;
 mod pane_frames;
 mod os;
 #[cfg(target_os = "linux")] mod page_jump;
+#[cfg(target_os = "linux")] mod omarchy_colors;
 mod place_names;
 mod wal_meta;
 mod reactions;
@@ -1136,6 +1137,11 @@ impl Platform for Desktop {
       let dir = looks::themes_dir();
       std::thread::spawn(move || gpui_theme::open_dir(&dir));
       Ok(())
+   }
+
+   #[cfg(target_os = "linux")]
+   fn omarchy_colors(&self) -> Option<String> {
+      omarchy_colors::read()
    }
 
    fn font_families(&self) -> Result<Vec<String>, LookError> {

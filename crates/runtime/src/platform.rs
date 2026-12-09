@@ -882,6 +882,11 @@ pub trait Platform: Sync {
       Err(LookError::NotOnThisPlatform)
    }
 
+   /// The current Omarchy theme's colors file as text, read again on each call.
+   fn omarchy_colors(&self) -> Option<String> {
+      None
+   }
+
    fn font_families(&self) -> Result<Vec<String>, LookError> {
       Err(LookError::NotOnThisPlatform)
    }

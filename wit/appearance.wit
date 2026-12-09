@@ -32,6 +32,9 @@ interface appearance {
    apply-theme: func(file: string) -> result<look, look-error>;
    theme-css: func(css: string) -> result<look, look-error>;
    open-themes-folder: func() -> result<_, look-error>;
+   /// The current Omarchy theme's colors file as text (its `colors.toml`, else its
+   /// `alacritty.toml`), read again on each call. None without one or off Linux.
+   omarchy-colors: func() -> option<string>;
    /// Installed font families.
    fonts: func() -> result<list<string>, look-error>;
    /// An empty name keeps Discord's font for that slot.
