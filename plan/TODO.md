@@ -17,3 +17,4 @@ Goal: Fork of Sunbird for vimcord: a slim, upstreamable key-binding API in the d
 ### Parked
 
 - [ ] **F5** (follow-up, later) vimcord colors: a .theme.css built from nvim's or Omarchy's current theme, applied through phoenix themes, porting the logic of ~/repos/vimcord look.ts and themes.ts. Check: a unit test turns a sample palette into the expected CSS variables. | files: plugins/vimcord/src/look.rs, plugins/vimcord/src/lib.rs | after: F3
+- [ ] **F38** (follow-up, later) vimcord + opens Phoenix's native reaction picker, typeable, Esc closes, hjkl moves (split into parts) | files: crates/runtime-desktop/src/reactions.rs, plugins/vimcord/src/message_keys.rs | ui: yes
