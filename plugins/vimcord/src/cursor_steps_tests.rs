@@ -10,6 +10,7 @@ use crate::cursor_steps::{
    STALLS,
    along,
    landing,
+   nearest,
 };
 
 /// Messages in the channel, rows on screen, and rows a nudge scrolls.
@@ -174,6 +175,25 @@ fn presses(list: &mut List, n: usize, down: bool, pace: Pace) {
       }
    }
    list.rest();
+}
+
+#[test]
+fn before_b66_a_one_row_frame_made_k_skip_a_message() {
+   // The cursor on the top row; k scrolls up a nudge, and the first frame
+   // after it draws only the row it brought in, two rows up.
+   let mut list = List::with(true, 30, 30);
+   list.scroll(false);
+   list.draw();
+   let drawn = list.look();
+   // The rule before B66: the cursor's row not among the rows drawn, the
+   // wait put it on the nearest row, past the one between.
+   let here = list.at.and_then(|at| drawn.iter().position(|&row| row == at));
+   assert_eq!(here, None);
+   assert_eq!(index(nearest(&drawn, list.at)), 28, "the old rule skips row 29");
+   // Today's: it looks again and takes the row after it.
+   let mut list = List::with(true, 30, 30);
+   presses(&mut list, 1, false, Pace::Slow);
+   assert_eq!(list.row(), 29);
 }
 
 #[test]
