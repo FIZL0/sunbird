@@ -115,6 +115,15 @@ check_look_palettes() {
       got=$(check_look_background)
       shift
       want="$*"
+      # The first pick after Discord starts can take longer than the sleep
+      # to draw, so a background not yet the wanted one is read again for a
+      # few seconds.
+      tries=0
+      while [ -n "$want" ] && [ "$got" != "$want" ] && [ "$tries" -lt 10 ]; do
+         sleep 0.5
+         got=$(check_look_background)
+         tries=$((tries + 1))
+      done
       if [ -n "$want" ]; then
          if [ "$got" = "$want" ]; then
             echo "   messages background $got"
