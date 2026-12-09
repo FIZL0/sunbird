@@ -466,6 +466,11 @@ impl settings::Host for Guest {
          return settings::Value::None;
       };
       let chosen = lock(&self.plugin.chosen).get(&key).cloned();
+      // A switch an older version of the plugin saved under a key that is now
+      // a select comes back as it was, so the plugin can move it over.
+      if let (settings::Kind::Select(_), Some(Chosen::Switch(on))) = (&spec.kind, &chosen) {
+         return settings::Value::Switch(*on);
+      }
       match setting_of(&spec, chosen.as_ref()).control {
          Control::Switch(on) => settings::Value::Switch(on),
          Control::Text(text) | Control::Secret(text) => settings::Value::Text(text),

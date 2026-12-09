@@ -54,7 +54,7 @@ check_look_background() {
 check_look_palettes() {
    echo "-- Colors: the palettes"
    tok=$(cat "$DATA/debug-shell-token" 2>/dev/null || true)
-   page=$(curl -fsS -H "X-Sunbird-Token: $tok" "http://127.0.0.1:4242/plugins/vimcord" || true)
+   page=$(curl -fsS -H "X-Sunbird-Token: $tok" "http://127.0.0.1:4242/plugins" || true)
    for value in discord system24 omarchy tokyo-night catppuccin-mocha catppuccin-latte; do
       case "$page" in
          *"\"$value\""*) ;;

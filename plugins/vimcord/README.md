@@ -61,9 +61,19 @@ Discord's text is drawn in the terminal's font. A plugin cannot read the termina
 
 When that font is a Nerd Font, the status bar's mode block ends in a powerline arrow (U+E0B0) in the mode's color, as lualine's does, and a thin separator (U+E0B1) follows the pane.
 
-With "system24 colors" on (the default), the TUI look draws Discord in system24's default palette instead of Discord's colors: one dark flat background on every pane (#141414), raised things a step up (#1d1d1d), normal text #aeaeae with headings #cecece, channels and muted text #808080, faint grey borders (#262626), a soft purple accent (#b589d6), and square corners on buttons, rows and boxes (system24's unrounding; avatars and server icons keep their round masks, unlike system24's square avatars). These are system24 2.1.0's oklch values in sRGB. The palette takes the place of a theme you applied from the themes folder, and Sunbird then forgets that saved theme. To keep your theme, turn "system24 colors" off and apply your theme again.
+The "Colors" setting picks the palette the TUI look draws Discord in. The choices, in order:
 
-Settings (Settings -> Sunbird -> vimcord): "TUI look" (on by default) turns all of this off, and brings back Discord's own layout, fonts and colors at once. "system24 colors" (on by default) draws the palette above; off keeps Discord's colors or your theme while the rest of the TUI look stays. "Terminal font" names the font family, in any case; a family that is not installed keeps Discord's fonts.
+- **Discord**: Discord's own colors, or a theme you applied from the themes folder.
+- **system24** (the default): one dark flat background on every pane (#141414), raised things a step up (#1d1d1d), normal text #aeaeae with headings #cecece, channels and muted text #808080, faint grey borders (#262626), a soft purple accent (#b589d6), and square corners on buttons, rows and boxes (system24's unrounding; avatars and server icons keep their round masks, unlike system24's square avatars). These are system24 2.1.0's oklch values in sRGB.
+- **Omarchy**: your current Omarchy theme's colors: its background on every pane, its text, its accent (or else its blue), and its brightest white for headings. Raised things, borders, muted and dimmest text are the text mixed into the background, so light themes work too. The colors are meant to come from the theme's colors.toml or its alacritty colors. Sunbird plugins cannot read files yet, so today Omarchy draws system24's palette until Sunbird can read the theme file.
+- **Tokyo Night**: the "night" style, with a #1a1b26 background and a blue #7aa2f7 accent.
+- **Catppuccin Mocha**, **Catppuccin Macchiato**, **Catppuccin Frappe** and **Catppuccin Latte**: the four flavors, with a mauve accent. Latte is the light flavor.
+
+Every palette other than Discord uses the same places as system24: one flat background on every pane, and square corners. The pane frames take the picked palette's colors: the border color, the accent for the lit frame, and the dimmest text for labels.
+
+A palette takes the place of a theme you applied from the themes folder, and Sunbird then forgets that saved theme. To keep your theme, pick Discord and apply your theme again.
+
+Settings (Settings -> Sunbird -> vimcord): "TUI look" (on by default) turns all of this off, and brings back Discord's own layout, fonts and colors at once. "Colors" (key `colors`) picks one of the palettes above, system24 by default; Discord keeps Discord's colors or your theme while the rest of the TUI look stays. Someone who had the old "system24 colors" switch off gets Discord's colors, and the settings page shows system24 picked for them until they pick a choice, since the plugin cannot change what the page shows. "Terminal font" names the font family, in any case; a family that is not installed keeps Discord's fonts.
 
 This works on Linux desktop only, like the status bar. Where Sunbird cannot draw the frames on a Discord build, vimcord logs `no pane frames on this build` and works without them.
 
