@@ -10,8 +10,8 @@ check_corner() {
 }
 
 # A checksum of a patch above the status bar about 1000 px left of the
-# window's right edge: the box with every binding reaches it, a prefix box
-# does not.
+# window's right edge: no which-key box reaches it, as each is one narrow
+# column docked right.
 check_far_left() {
    grim -g "$((CHECK_W - 1100)),$((CHECK_H - 200)) 100x150" - 2>/dev/null | cksum | cut -d ' ' -f 1
 }
@@ -46,6 +46,10 @@ check_keys_page_steps() {
    # beside Space's and ?'s).
    check_corner_changes "g: the which-key box after g shows" -k g || exit 1
    check_corner_changes "Escape hides the g box" -k Escape || exit 1
+   # z has its own box too, titled z +align (task F36a: one narrow column in
+   # the bottom right corner, like every panel).
+   check_corner_changes "z: the which-key box after z shows" -k z || exit 1
+   check_corner_changes "Escape hides the z box" -k Escape || exit 1
    # Backspace takes back the last key typed, as the box's <bs> back says:
    # Space v, then back to Space's box, then nothing waits. v alone sends
    # nothing (mute and deafen need m or d after it).
@@ -66,19 +70,20 @@ check_keys_page_steps() {
    else
       echo "   message list animates by itself: cannot tell whether Down moved it"
    fi
-   # ? opens the which-key box with every binding, grouped by prefix in
-   # columns, at the bottom right. vimcord holds Escape while it is open and
-   # closes it itself: after the steps before these, Discord took a
-   # passed-on Escape for something else (task B17).
+   # ? opens the which-key box with every binding, titled NORMAL, at the
+   # bottom right. vimcord holds Escape while it is open and closes it
+   # itself: after the steps before these, Discord took a passed-on Escape
+   # for something else (task B17).
    far_left=$(check_far_left)
    check_corner_changes "?: the which-key box with every binding shows" \
       -M shift -k slash -m shift || exit 1
    check_all_keys_box_shown "?" || exit 1
-   # Every binding takes about six columns, far wider than any prefix box.
+   # Every binding is one narrow column docked right (task F36a), so the box
+   # stays clear of the window ~1000 px from its right edge.
    if [ "$far_left" = "$(check_far_left)" ]; then
-      check_fail "'?' left the window ~1000 px from its right edge as it was: not every binding shows"
+      echo "   the box stays clear of ~1000 px from the right edge (one column)"
    else
-      echo "   the box reaches ~1000 px from the right edge (every column)"
+      check_fail "'?' changed the window ~1000 px from its right edge: the box is wider than one column"
    fi
    # A prefix typed while the box is open adds no prefix box beside it: a
    # second part would be drawn in the same right-anchored box and move its

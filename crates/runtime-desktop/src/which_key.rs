@@ -1,15 +1,15 @@
-//! The which-key box along the window's bottom, above the status bar, that
-//! wasm plugins fill through the `which-key` slot. It is drawn like `LazyVim`'s
-//! which-key (folke/which-key.nvim, Apache-2.0): a rounded frame the window's
-//! width with its title set into the top border, the keys in an even grid of
-//! cells, each `key → what it does`, and hints set into the bottom border.
-//! It is pushed onto the overlays [`crate::modal`] hooks, and takes no
-//! clicks: they reach what lies under it. Linux only for now, like the status
-//! bar.
+//! The which-key box in the window's bottom right corner, above the status
+//! bar, that wasm plugins fill through the `which-key` slot. It is drawn like
+//! the helix preset of `LazyVim`'s which-key (folke/which-key.nvim,
+//! Apache-2.0): a narrow rounded frame with its title set into the top
+//! border, the keys in one column, each `key → what it does`, and hints set
+//! into the bottom border. It is pushed onto the overlays [`crate::modal`]
+//! hooks, and takes no clicks: they reach what lies under it. Linux only for
+//! now, like the status bar.
 //!
-//! The window's width is not known here, so the cells all take the widest
-//! entry's width and wrap onto the next line where the window ends: the grid
-//! reads left to right, then top to bottom.
+//! Every line takes the widest entry's width (at least [`MIN_CHARS`]), so the
+//! column is as narrow as its entries allow; past the height cap its last
+//! lines are clipped.
 
 use std::{
    collections::BTreeMap,
@@ -47,10 +47,11 @@ const CHAR_PX: f32 = FONT_PX * 0.6;
 /// Room between the box and the window's sides or the status bar.
 const MARGIN: f32 = 8.0;
 const PAD_X: f32 = 12.0;
-/// Room above and below the grid, past the title and hints in the borders.
+/// Room above and below the column, past the title and hints in the borders.
 const PAD_Y: f32 = 12.0;
-/// Room after each cell, so neighbouring cells stand apart.
-const CELL_GAP: f32 = 20.0;
+/// The fewest characters a line keeps room for, so a panel of short entries
+/// is not a sliver: the helix preset's 30-column minimum.
+const MIN_CHARS: usize = 30;
 /// The share of the window's height the box may take at most.
 const MAX_HEIGHT: f32 = 0.8;
 /// Room either side of the arrow between a key and what it does.
@@ -63,16 +64,17 @@ const HINT_GAP: f32 = 6.0;
 const RADIUS: f32 = 8.0;
 const BORDER: f32 = 1.0;
 /// What a key does is clipped past this many characters, so one long entry
-/// does not widen every cell: three columns of vimcord's every binding
-/// (keys up to `Space Space`) fit a 1280 px window.
+/// does not widen the column: with keys up to `Space Space` a line stays
+/// within the helix preset's 50-column maximum.
 const MAX_DOES_CHARS: usize = 36;
+/// The most characters a line takes, the helix preset's maximum width.
+const MAX_CHARS: usize = 50;
 /// How far the arrow and the hints' words sink from the muted text toward the
 /// background.
 const DIM: f32 = 0.35;
 const SEMIBOLD: f32 = 600.0;
 const POSITION_ABSOLUTE: u8 = 1;
 const JUSTIFY_CENTER: u8 = 4;
-const FLEX_WRAP: u8 = 1;
 const OVERFLOW_HIDDEN: u8 = 2;
 const WHITE_SPACE_NOWRAP: u8 = 1;
 
@@ -215,9 +217,20 @@ fn chars_px(count: usize) -> f32 {
 }
 
 impl Grid {
-   /// How wide every cell is drawn, its gap after it included.
+   /// The characters every line keeps room for: the widest entry, within
+   /// [`MIN_CHARS`] and [`MAX_CHARS`].
+   fn line_chars(&self) -> usize {
+      (self.key_chars + ARROW_CHARS + self.does_chars).clamp(MIN_CHARS, MAX_CHARS)
+   }
+
+   /// How wide every cell, one line of the column, is drawn.
    fn cell_px(&self) -> f32 {
-      chars_px(self.key_chars + ARROW_CHARS + self.does_chars) + CELL_GAP
+      chars_px(self.line_chars())
+   }
+
+   /// How wide the box is drawn, its padding and border included.
+   fn box_px(&self) -> f32 {
+      2.0f32.mul_add(PAD_X + BORDER, self.cell_px())
    }
 }
 
@@ -291,8 +304,7 @@ fn cell_div(grid: &Grid, cell: &Cell, colors: &Colors) -> Option<RawDiv> {
          Some(push_texts(row, &clip(does, grid.does_chars), colors.plain))
       },
       Cell::Text(line) => {
-         let room = grid.key_chars + ARROW_CHARS + grid.does_chars;
-         Some(push_texts(row, &clip(line, room), colors.plain))
+         Some(push_texts(row, &clip(line, grid.line_chars()), colors.plain))
       },
    }
 }
@@ -336,11 +348,13 @@ pub fn build() -> Option<RawDiv> {
    let colors = colors();
    let background = color_to_hsla(pal.bg_code, None);
    let bottom = crate::status_bar::height() + MARGIN;
+   // Docked to the bottom right corner, as narrow as its lines.
    let mut layer = gpui::v_stack(0.0)?;
    gpui::style_div(&mut layer, |s| {
       s.set(s.at.position, POSITION_ABSOLUTE);
-      s.lengths(&[s.at.inset[1], s.at.inset[3]], gpui_px(MARGIN));
+      s.length(s.at.inset[1], gpui_px(MARGIN));
       s.length(s.at.inset[2], gpui_px(bottom));
+      s.length(s.at.size[0], gpui_px(grid.box_px()));
       s.length(s.at.max_size[1], gpui::fraction(MAX_HEIGHT));
    });
    let mut frame = gpui::v_stack(0.0)?;
@@ -364,8 +378,7 @@ pub fn build() -> Option<RawDiv> {
       give_way(s);
       s.set(s.at.overflow_y, OVERFLOW_HIDDEN);
    });
-   let mut cells = gpui::h_row(0.0, false)?;
-   gpui::style_div(&mut cells, |s| s.set(s.at.flex_wrap, FLEX_WRAP));
+   let mut cells = gpui::v_stack(0.0)?;
    for cell in &grid.cells {
       if let Some(div) = cell_div(&grid, cell, &colors) {
          cells = gpui::push_div(cells, div);
@@ -441,19 +454,70 @@ mod tests {
       };
       let grid = grid(&[part]).expect("a grid");
       assert_eq!((grid.key_chars, grid.does_chars), (9, MAX_DOES_CHARS));
-      assert!((grid.cell_px() - (chars_px(9 + 3 + MAX_DOES_CHARS) + CELL_GAP)).abs() < 0.01);
+      assert!((grid.cell_px() - chars_px(9 + 3 + MAX_DOES_CHARS)).abs() < 0.01);
+   }
+
+   /// A sample of vimcord's NORMAL panel and its z panel, with dividers
+   /// between groups as the plugin draws them.
+   fn normal_and_z() -> [WhichKeySpec; 2] {
+      let normal = WhichKeySpec {
+         title:   Some("NORMAL".to_owned()),
+         columns: vec![
+            vec![key("j", "next message"), key("k", "previous message"), key("gg", "top")],
+            vec![key("Space s g", "search in this server"), key("zz", "centre the cursor")],
+            vec![key("Space Space", "find a channel, a server or a person anywhere")],
+         ],
+         footer:  vec![segment("<esc>", false), segment("close", false)],
+      };
+      let z = WhichKeySpec {
+         title:   Some("z +align".to_owned()),
+         columns: vec![vec![key("z", "centre"), key("t", "top")], vec![key("b", "bottom")]],
+         footer:  vec![segment("<esc>", false), segment("close", false)],
+      };
+      [normal, z]
    }
 
    #[test]
-   fn three_of_the_widest_cells_fit_a_1280_px_window() {
-      let long = "x".repeat(MAX_DOES_CHARS + 10);
+   fn every_panel_is_one_column_of_its_lines_in_order() {
+      let [normal, z] = normal_and_z();
+      let grid = grid(&[z]).expect("a grid");
+      // The groups' dividers start no column: the lines follow one another.
+      assert_eq!(grid.cells, vec![
+         key_cell("z", "centre"),
+         key_cell("t", "top"),
+         key_cell("b", "bottom")
+      ]);
+      let normal = super::grid(&[normal]).expect("a grid");
+      assert_eq!(normal.cells.len(), 6);
+      assert_eq!(normal.cells[3], key_cell("Space s g", "search in this server"));
+   }
+
+   #[test]
+   fn the_column_is_narrow_and_keeps_a_minimum_width() {
+      let [normal, z] = normal_and_z();
+      let z = grid(&[z]).expect("a grid");
+      // Short entries still take the helix preset's 30 columns.
+      assert_eq!(z.line_chars(), MIN_CHARS);
+      let normal = grid(&[normal]).expect("a grid");
+      // The widest key and a clipped long entry stay within 50 columns.
+      assert_eq!(normal.line_chars(), 11 + ARROW_CHARS + MAX_DOES_CHARS);
+      assert!(normal.line_chars() <= MAX_CHARS);
+      // Narrow beside a 1280 px window: under a third of it, frame included.
+      for grid in [&z, &normal] {
+         assert!(grid.box_px() < 1280.0 / 3.0, "{} px", grid.box_px());
+         assert!(grid.box_px() > grid.cell_px());
+      }
+   }
+
+   #[test]
+   fn an_entry_past_the_maximum_is_clipped_to_the_column() {
       let part = WhichKeySpec {
-         columns: vec![vec![key("Space Space", &long)]],
+         columns: vec![vec![vec![segment(&"y".repeat(80), false)]]],
          ..WhichKeySpec::default()
       };
       let grid = grid(&[part]).expect("a grid");
-      let room = 2.0f32.mul_add(-(MARGIN + PAD_X + BORDER), 1280.0);
-      assert!(3.0 * grid.cell_px() <= room, "{} > {room}", 3.0 * grid.cell_px());
+      assert_eq!(grid.line_chars(), MIN_CHARS.max(grid.does_chars + ARROW_CHARS));
+      assert!(grid.line_chars() <= MAX_CHARS);
    }
 
    #[test]
