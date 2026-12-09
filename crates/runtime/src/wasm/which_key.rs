@@ -39,8 +39,10 @@ pub(crate) enum Line {
 
 /// The box a column's children make: a row is a line of its texts, left to
 /// right (a `label` text marks a key), a text is a line of its own, and a
-/// divider starts the next column. A `heading` text is the box's title and a
-/// `muted` text a hint in its footer instead. Other kinds are left out.
+/// divider starts the next group of lines. A `heading` text is the box's
+/// title and a `muted` text a hint in its footer instead. Other kinds are
+/// left out. The desktop draws the groups one under another, in one narrow
+/// column.
 pub(crate) fn columns(lines: &[Line]) -> WhichKeySpec {
    let mut keys = WhichKeySpec {
       columns: vec![Vec::new()],

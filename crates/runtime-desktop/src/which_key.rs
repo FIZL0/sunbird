@@ -63,11 +63,8 @@ const TAG_PAD: f32 = 6.0;
 const HINT_GAP: f32 = 6.0;
 const RADIUS: f32 = 8.0;
 const BORDER: f32 = 1.0;
-/// What a key does is clipped past this many characters, so one long entry
-/// does not widen the column: with keys up to `Space Space` a line stays
-/// within the helix preset's 50-column maximum.
-const MAX_DOES_CHARS: usize = 36;
-/// The most characters a line takes, the helix preset's maximum width.
+/// The most characters a line takes, the helix preset's maximum width: what
+/// a key does is clipped to the room left after the widest key and arrow.
 const MAX_CHARS: usize = 50;
 /// How far the arrow and the hints' words sink from the muted text toward the
 /// background.
@@ -174,7 +171,7 @@ fn grid(parts: &[WhichKeySpec]) -> Option<Grid> {
       })
       .max()
       .unwrap_or(0)
-      .min(MAX_DOES_CHARS);
+      .min(MAX_CHARS.saturating_sub(key_chars + ARROW_CHARS));
    Some(Grid {
       title: parts.iter().find_map(|part| part.title.clone()),
       cells,
@@ -340,6 +337,14 @@ fn footer_div(footer: &[StatusSegment], colors: &Colors) -> Option<RawDiv> {
    Some(row)
 }
 
+/// Where the box sits, as its top, right, bottom and left insets: docked to
+/// the bottom right corner above a status bar `bar_px` tall, its other edges
+/// free, so it is only as wide as [`Grid::box_px`] and as tall as its lines
+/// (up to [`MAX_HEIGHT`]).
+const fn dock(bar_px: f32) -> [Option<f32>; 4] {
+   [None, Some(MARGIN), Some(bar_px + MARGIN), None]
+}
+
 /// The box, or `None` while no plugin has a line in it.
 pub fn build() -> Option<RawDiv> {
    let parts = boxes().values().cloned().collect::<Vec<_>>();
@@ -347,13 +352,15 @@ pub fn build() -> Option<RawDiv> {
    let pal = sunbird_palette();
    let colors = colors();
    let background = color_to_hsla(pal.bg_code, None);
-   let bottom = crate::status_bar::height() + MARGIN;
-   // Docked to the bottom right corner, as narrow as its lines.
+   let insets = dock(crate::status_bar::height());
    let mut layer = gpui::v_stack(0.0)?;
    gpui::style_div(&mut layer, |s| {
       s.set(s.at.position, POSITION_ABSOLUTE);
-      s.length(s.at.inset[1], gpui_px(MARGIN));
-      s.length(s.at.inset[2], gpui_px(bottom));
+      for (edge, inset) in insets.iter().enumerate() {
+         if let Some(px) = inset {
+            s.length(s.at.inset[edge], gpui_px(*px));
+         }
+      }
       s.length(s.at.size[0], gpui_px(grid.box_px()));
       s.length(s.at.max_size[1], gpui::fraction(MAX_HEIGHT));
    });
@@ -447,18 +454,33 @@ mod tests {
 
    #[test]
    fn every_cell_is_as_wide_as_the_widest_entry_up_to_a_cap() {
-      let long = "x".repeat(MAX_DOES_CHARS + 10);
+      let long = "x".repeat(MAX_CHARS + 10);
       let part = WhichKeySpec {
          columns: vec![vec![key("Space s g", "short"), key("a", &long)]],
          ..WhichKeySpec::default()
       };
       let grid = grid(&[part]).expect("a grid");
-      assert_eq!((grid.key_chars, grid.does_chars), (9, MAX_DOES_CHARS));
-      assert!((grid.cell_px() - chars_px(9 + 3 + MAX_DOES_CHARS)).abs() < 0.01);
+      assert_eq!((grid.key_chars, grid.does_chars), (9, MAX_CHARS - 9 - 3));
+      assert!((grid.cell_px() - chars_px(MAX_CHARS)).abs() < 0.01);
    }
 
-   /// A sample of vimcord's NORMAL panel and its z panel, with dividers
-   /// between groups as the plugin draws them.
+   #[test]
+   fn short_keys_leave_room_for_a_whole_description() {
+      // z's real entries: one-letter keys, so 41 characters fit in the 50.
+      let does = "scroll the cursor's message to the middle";
+      let part = WhichKeySpec {
+         columns: vec![vec![key("z", does)]],
+         ..WhichKeySpec::default()
+      };
+      let grid = grid(&[part]).expect("a grid");
+      let Cell::Key { does: line, .. } = &grid.cells[0] else {
+         panic!("a key cell");
+      };
+      assert_eq!(clip(line, grid.does_chars), vec![segment(does, false)]);
+   }
+
+   /// A sample of vimcord's NORMAL panel and its z panel, in groups as a
+   /// plugin's dividers make them.
    fn normal_and_z() -> [WhichKeySpec; 2] {
       let normal = WhichKeySpec {
          title:   Some("NORMAL".to_owned()),
@@ -500,8 +522,8 @@ mod tests {
       assert_eq!(z.line_chars(), MIN_CHARS);
       let normal = grid(&[normal]).expect("a grid");
       // The widest key and a clipped long entry stay within 50 columns.
-      assert_eq!(normal.line_chars(), 11 + ARROW_CHARS + MAX_DOES_CHARS);
-      assert!(normal.line_chars() <= MAX_CHARS);
+      assert_eq!(normal.line_chars(), MAX_CHARS);
+      assert_eq!(normal.does_chars, MAX_CHARS - 11 - ARROW_CHARS);
       // Narrow beside a 1280 px window: under a third of it, frame included.
       for grid in [&z, &normal] {
          assert!(grid.box_px() < 1280.0 / 3.0, "{} px", grid.box_px());
@@ -516,8 +538,23 @@ mod tests {
          ..WhichKeySpec::default()
       };
       let grid = grid(&[part]).expect("a grid");
-      assert_eq!(grid.line_chars(), MIN_CHARS.max(grid.does_chars + ARROW_CHARS));
       assert!(grid.line_chars() <= MAX_CHARS);
+      let Cell::Text(line) = &grid.cells[0] else {
+         panic!("a text cell");
+      };
+      // What the cell draws is cut to the column's room, an ellipsis last.
+      let drawn = clip(line, grid.line_chars());
+      assert_eq!(chars(&drawn), grid.line_chars());
+      assert!(drawn.last().is_some_and(|text| text.text.ends_with('…')));
+   }
+
+   #[test]
+   fn the_box_is_docked_to_the_bottom_right_corner() {
+      let [top, right, bottom, left] = dock(30.0);
+      // Right and bottom only, so it hugs the corner and leaves the left be.
+      assert_eq!((top, left), (None, None));
+      assert_eq!(right, Some(MARGIN));
+      assert_eq!(bottom, Some(30.0 + MARGIN));
    }
 
    #[test]
