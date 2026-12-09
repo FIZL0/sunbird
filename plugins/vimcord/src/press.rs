@@ -258,6 +258,12 @@ pub fn press(key: Key) -> Option<Act> {
       show_pending();
       return None;
    }
+   // While the which-key box ? opened is up, Ctrl-d and Ctrl-u scroll it
+   // rather than the chat behind it.
+   if matches!(key, Key::CtrlD | Key::CtrlU) && mode == Mode::Normal && help::box_open() {
+      help::scroll(matches!(key, Key::CtrlD));
+      return None;
+   }
    let pane = PANE.get();
    // A list pane's ring keys reach its list only while it holds Discord's
    // focus; elsewhere (the message box) they would edit or send.

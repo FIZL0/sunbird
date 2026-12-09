@@ -8,8 +8,10 @@
 //! now, like the status bar.
 //!
 //! Every line takes the widest entry's width (at least [`MIN_CHARS`]), so the
-//! column is as narrow as its entries allow; past the height cap its last
-//! lines are clipped.
+//! column is as narrow as its entries allow. It shows [`VIEW_LINES`] lines at
+//! once: [`scroll`] (Ctrl-d and Ctrl-u in vimcord) moves the view, and the
+//! bottom border says how many lines lie above and below it. Past the height
+//! cap, on a short window, its last lines are clipped.
 
 use std::{
    collections::BTreeMap,
@@ -54,6 +56,10 @@ const PAD_Y: f32 = 12.0;
 const MIN_CHARS: usize = 30;
 /// The share of the window's height the box may take at most.
 const MAX_HEIGHT: f32 = 0.8;
+/// The most lines the column shows at once. The box does not know the
+/// window's height, so this is what fits under [`MAX_HEIGHT`] of an 800 px
+/// window with room to spare: 28 lines and the frame take 586 px of its 640.
+const VIEW_LINES: usize = 28;
 /// Room either side of the arrow between a key and what it does.
 const ARROW_PAD: f32 = 6.0;
 const ARROW: &str = "→";
@@ -81,18 +87,27 @@ type Line = Vec<StatusSegment>;
 /// Each plugin's part, by mount id, drawn in mount order.
 static BOXES: Mutex<BTreeMap<u64, WhichKeySpec>> = Mutex::new(BTreeMap::new());
 
+/// The column's first line in view.
+static TOP: Mutex<usize> = Mutex::new(0);
+
 fn boxes() -> MutexGuard<'static, BTreeMap<u64, WhichKeySpec>> {
    BOXES.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+fn top() -> MutexGuard<'static, usize> {
+   TOP.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 /// Shows or redraws part `id`, hidden while it has no line, or returns
-/// `false` when the box cannot be drawn here.
+/// `false` when the box cannot be drawn here. A part whose lines change
+/// scrolls the box back to its top.
 pub fn show(id: u64, keys: &WhichKeySpec) -> bool {
    if !crate::modal::hooked() {
       return false;
    }
    let changed = boxes().insert(id, keys.clone()).as_ref() != Some(keys);
    if changed {
+      *top() = 0;
       crate::modal::force_redraw();
    }
    true
@@ -100,8 +115,65 @@ pub fn show(id: u64, keys: &WhichKeySpec) -> bool {
 
 pub fn remove(id: u64) {
    if boxes().remove(&id).is_some() {
+      *top() = 0;
       crate::modal::force_redraw();
    }
+}
+
+/// Scrolls the column by `pages` of [`VIEW_LINES`], up when negative, or
+/// returns `false` while no box shows.
+pub fn scroll(pages: f64) -> bool {
+   let parts = boxes().values().cloned().collect::<Vec<_>>();
+   let Some(grid) = grid(&parts) else {
+      return false;
+   };
+   let mut top = top();
+   let next = scrolled(*top, grid.cells.len(), pages);
+   if next != *top {
+      *top = next;
+      drop(top);
+      crate::modal::force_redraw();
+   }
+   true
+}
+
+/// The first line in view after scrolling a column of `lines` lines, its
+/// first in view `top`, by `pages` of [`VIEW_LINES`]: it stops where the
+/// last line comes into view, and at the first.
+#[expect(
+   clippy::cast_possible_truncation,
+   clippy::cast_precision_loss,
+   clippy::cast_sign_loss,
+   reason = "a column is a few dozen lines, and the result is clamped to them"
+)]
+const fn scrolled(top: usize, lines: usize, pages: f64) -> usize {
+   let last = lines.saturating_sub(VIEW_LINES);
+   pages.mul_add(VIEW_LINES as f64, top as f64).round().clamp(0.0, last as f64) as usize
+}
+
+/// The lines in view of a column of `lines` lines whose first in view is
+/// `top`, kept within the column.
+fn view(top: usize, lines: usize) -> std::ops::Range<usize> {
+   let start = top.min(lines.saturating_sub(VIEW_LINES));
+   start..lines.min(start + VIEW_LINES)
+}
+
+/// What the bottom border says of lines out of view, before the hints:
+/// `↑ 3` for lines above, `↓ 12 more` for lines below.
+fn out_of_view(shown: &std::ops::Range<usize>, lines: usize) -> Line {
+   let dim = |text: String| StatusSegment {
+      text,
+      color: None,
+      block: false,
+   };
+   let mut tags = Vec::new();
+   if shown.start > 0 {
+      tags.push(dim(format!("↑ {}", shown.start)));
+   }
+   if shown.end < lines {
+      tags.push(dim(format!("↓ {} more", lines - shown.end)));
+   }
+   tags
 }
 
 /// One cell of the grid.
@@ -385,8 +457,11 @@ pub fn build() -> Option<RawDiv> {
       give_way(s);
       s.set(s.at.overflow_y, OVERFLOW_HIDDEN);
    });
+   let shown = view(*top(), grid.cells.len());
+   let mut footer = out_of_view(&shown, grid.cells.len());
+   footer.extend(grid.footer.iter().cloned());
    let mut cells = gpui::v_stack(0.0)?;
-   for cell in &grid.cells {
+   for cell in &grid.cells[shown] {
       if let Some(div) = cell_div(&grid, cell, &colors) {
          cells = gpui::push_div(cells, div);
       }
@@ -402,8 +477,8 @@ pub fn build() -> Option<RawDiv> {
    {
       layer = gpui::push_div(layer, row);
    }
-   if !grid.footer.is_empty()
-      && let Some(hints) = footer_div(&grid.footer, &colors)
+   if !footer.is_empty()
+      && let Some(hints) = footer_div(&footer, &colors)
       && let Some(row) = border_tag(2, hints, background)
    {
       layer = gpui::push_div(layer, row);
@@ -590,6 +665,70 @@ mod tests {
       let grid = grid(&[a, empty, titled, b]).expect("a grid");
       assert_eq!(grid.cells, vec![key_cell("a", "one"), key_cell("b", "two")]);
       assert_eq!(grid.title.as_deref(), Some("Space"));
+   }
+
+   #[test]
+   fn half_a_page_scrolls_half_the_view_and_stops_at_the_ends() {
+      let lines = 60;
+      let last = lines - VIEW_LINES;
+      // Ctrl-d: half the lines in view, then on until the last line shows.
+      assert_eq!(scrolled(0, lines, 0.5), VIEW_LINES / 2);
+      assert_eq!(scrolled(VIEW_LINES / 2, lines, 0.5), VIEW_LINES);
+      assert_eq!(scrolled(VIEW_LINES, lines, 0.5), last);
+      assert_eq!(scrolled(last, lines, 0.5), last);
+      // Ctrl-u: back up, and no further than the first line.
+      assert_eq!(scrolled(last, lines, -0.5), last - VIEW_LINES / 2);
+      assert_eq!(scrolled(3, lines, -0.5), 0);
+      assert_eq!(scrolled(0, lines, -0.5), 0);
+      // A huge number reaches either end.
+      assert_eq!(scrolled(0, lines, 1e9), last);
+      assert_eq!(scrolled(last, lines, -1e9), 0);
+   }
+
+   #[test]
+   fn a_column_that_fits_does_not_scroll() {
+      assert_eq!(scrolled(0, VIEW_LINES, 0.5), 0);
+      assert_eq!(scrolled(0, 3, 1.0), 0);
+      assert_eq!(view(0, 3), 0..3);
+      assert_eq!(out_of_view(&view(0, 3), 3), Vec::<StatusSegment>::new());
+   }
+
+   #[test]
+   fn the_view_shows_its_lines_and_says_how_many_are_out_of_it() {
+      let lines = 60;
+      // At the top: the first lines, and how many follow.
+      let shown = view(0, lines);
+      assert_eq!(shown, 0..VIEW_LINES);
+      assert_eq!(out_of_view(&shown, lines), vec![segment(
+         &format!("↓ {} more", lines - VIEW_LINES),
+         false
+      )]);
+      // Half a page down: lines above and below.
+      let shown = view(VIEW_LINES / 2, lines);
+      assert_eq!(shown, VIEW_LINES / 2..VIEW_LINES / 2 + VIEW_LINES);
+      assert_eq!(out_of_view(&shown, lines), vec![
+         segment(&format!("↑ {}", VIEW_LINES / 2), false),
+         segment(&format!("↓ {} more", lines - VIEW_LINES / 2 - VIEW_LINES), false),
+      ]);
+      // At the bottom, the last line in view and nothing below.
+      let shown = view(lines - VIEW_LINES, lines);
+      assert_eq!(shown.end, lines);
+      assert_eq!(out_of_view(&shown, lines), vec![segment(
+         &format!("↑ {}", lines - VIEW_LINES),
+         false
+      )]);
+      // A top left past the end, after the column got shorter, keeps a
+      // full view that ends on the last line.
+      assert_eq!(view(50, 40), 40 - VIEW_LINES..40);
+   }
+
+   #[test]
+   fn the_view_fits_the_height_cap_of_an_800_px_window() {
+      #[expect(clippy::cast_precision_loss, reason = "a few dozen lines")]
+      let lines_px = VIEW_LINES as f32 * LINE_PX;
+      let box_px = 2.0f32.mul_add(PAD_Y + BORDER, lines_px);
+      // 800 px less the status bar (about 30 px) and the margin above it.
+      assert!(box_px <= MAX_HEIGHT.mul_add(800.0, -30.0 - MARGIN), "{box_px} px");
    }
 
    #[test]

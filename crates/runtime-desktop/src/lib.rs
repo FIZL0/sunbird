@@ -841,6 +841,13 @@ impl Platform for Desktop {
       which_key::remove(id);
    }
 
+   fn scroll_which_key(&self, pages: f64) -> Result<(), UiRefusal> {
+      if !cfg!(target_os = "linux") {
+         return Err(UiRefusal::NotOnThisPlatform);
+      }
+      if which_key::scroll(pages) { Ok(()) } else { Err(UiRefusal::Failed) }
+   }
+
    fn set_folder_icon(&self, id: u64, folder: u64, url: &str) -> Result<(), UiRefusal> {
       if folder_icons::set(id, folder, url) {
          Ok(())

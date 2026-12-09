@@ -283,6 +283,12 @@ interface ui {
    /// number reaches the top or the bottom. Linux desktop only: `not-found-in-this-build` where
    /// Discord's page scroll was not found.
    scroll-list: func(pages: f64) -> result<_, ui-error>;
+   /// Scrolls the which-key box's column by `pages` of the lines it shows at once, up when
+   /// negative, as Ctrl-d (0.5) and Ctrl-u (-0.5) do in LazyVim's which-key. It stops at the
+   /// column's first and last lines, and its bottom border says how many lines lie above and below
+   /// the view. A box whose entries change scrolls back to its top. `failed` while no box shows;
+   /// Linux desktop only.
+   scroll-which-key: func(pages: f64) -> result<_, ui-error>;
    /// Where a row goes in the chat list's visible area.
    enum list-spot { top, middle, bottom }
    /// Scrolls the chat list so message `id`'s row sits at `spot` of the list's visible area, from

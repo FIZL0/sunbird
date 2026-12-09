@@ -97,6 +97,22 @@ check_keys_page_steps() {
       check_fail "g with the ? box open changed the window's bottom right"
    fi
    check_step "g again: the oldest message, the ? box stays" -k g || exit 1
+   # The column is taller than the box shows (task F43): Ctrl-d scrolls it
+   # half the view down, to the later bindings, and Ctrl-u back to its top,
+   # so the patch inside the box changes and then comes back as it was.
+   box_top=$(grim -g "$((CHECK_W - 250)),$((CHECK_H - 200)) 200x150" - 2>/dev/null | cksum)
+   check_step "Ctrl-d scrolls the ? box down" -M ctrl -k d -m ctrl || exit 1
+   if [ "$box_top" = "$(grim -g "$((CHECK_W - 250)),$((CHECK_H - 200)) 200x150" - 2>/dev/null | cksum)" ]; then
+      check_fail "Ctrl-d left the ? box as it was: it did not scroll"
+   else
+      echo "   the box shows other lines"
+   fi
+   check_step "Ctrl-u scrolls the ? box back up" -M ctrl -k u -m ctrl || exit 1
+   if [ "$box_top" = "$(grim -g "$((CHECK_W - 250)),$((CHECK_H - 200)) 200x150" - 2>/dev/null | cksum)" ]; then
+      echo "   the box is back at its first lines"
+   else
+      check_fail "Ctrl-u did not bring the ? box back to its first lines"
+   fi
    check_corner_changes "Escape hides the box ? opened" -k Escape || exit 1
    # Again, so letting go of Escape and holding it once more both work, and
    # ? a second time closes the box too.

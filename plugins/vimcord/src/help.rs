@@ -38,6 +38,7 @@ use crate::{
          UiError,
          mount,
          open_page,
+         scroll_which_key,
       },
    },
 };
@@ -64,8 +65,12 @@ pub const HELP_TAG: u32 = 300;
 /// the prefix box's.
 const ALL_KEYS_TAG: u32 = 500;
 
-/// The hints in the box's bottom border: Escape and `?` both close it.
-const HELP_HINTS: [(&str, &str); 2] = [CLOSE_HINT, ("?", "close")];
+/// The hints in the box's bottom border: Escape and `?` both close it, and
+/// Ctrl-d and Ctrl-u scroll its column, which is taller than the box shows.
+const HELP_HINTS: [(&str, &str); 3] = [CLOSE_HINT, ("?", "close"), ("<c-d>/<c-u>", "scroll")];
+
+/// How far Ctrl-d scrolls the box: half the lines it shows, as in LazyVim.
+const HALF_PAGE: f64 = 0.5;
 
 fn text(value: String, style: TextStyle, color: Option<u32>) -> Component {
    Component::Text(Text { value, style, color })
@@ -137,6 +142,19 @@ pub fn closed() {
 /// Whether the box or page `?` opened is open.
 pub fn is_open() -> bool {
    HELP.with_borrow(Option::is_some)
+}
+
+/// Whether `?` opened the which-key box, not the bindings page.
+pub fn box_open() -> bool {
+   HELP.with_borrow(|open| matches!(open, Some(Open::Box { .. })))
+}
+
+/// Scrolls the box `?` opened half its lines down (Ctrl-d) or up (Ctrl-u).
+pub fn scroll(down: bool) {
+   let pages = if down { HALF_PAGE } else { -HALF_PAGE };
+   if let Err(err) = scroll_which_key(pages) {
+      write(Level::Warn, &format!("cannot scroll the which-key box: {}", err.name()));
+   }
 }
 
 /// Closes the box or page (Escape or `?` while it is open): dropping it takes

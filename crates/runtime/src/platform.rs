@@ -747,6 +747,12 @@ pub trait Platform: Sync {
 
    fn unmount_which_key(&self, _id: u64) {}
 
+   /// Scrolls the which-key box's column by `pages` of the lines it shows at
+   /// once, up when negative.
+   fn scroll_which_key(&self, _pages: f64) -> Result<(), UiRefusal> {
+      Err(UiRefusal::NotOnThisPlatform)
+   }
+
    /// Draws the picture at `url`, an `http(s)` URL the plugin may load, in
    /// place of server folder `folder`'s icons as picture `id`, until
    /// [`Self::unmount`] takes `id` down. The latest picture for a folder

@@ -2373,6 +2373,16 @@ impl ui::Host for Guest {
          .map_err(refusal)
    }
 
+   fn scroll_which_key(&mut self, pages: f64) -> Result<(), ui::UiError> {
+      if !pages.is_finite() {
+         return Err(ui::UiError::Invalid);
+      }
+      crate::platform()
+         .ok_or(ui::UiError::NotOnThisPlatform)?
+         .scroll_which_key(pages)
+         .map_err(refusal)
+   }
+
    fn align_message(&mut self, id: u64, spot: ui::ListSpot) -> Result<(), ui::UiError> {
       let spot = match spot {
          ui::ListSpot::Top => ListSpot::Top,
