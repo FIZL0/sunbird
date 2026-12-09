@@ -69,6 +69,9 @@ check_look_steps() {
       echo "   labels as before"
    fi
    check_look_side_panels
+   # Last: walking back to the DM can leave its message box focused, where
+   # the keys of the steps above would type.
+   check_look_friends
 }
 
 # The left edge, in screen x, of a side panel that many px wide at the
@@ -171,6 +174,42 @@ check_look_dm_profile() {
       *) check_fail "no DM open after Space \` and $tries J, for a DM's profile" ;;
    esac
    check_step "Space \`: back to the server" -k space -k grave -s 1500 || return 1
+}
+
+# A screenshot of the Friends page, whose header row must sit inside the
+# messages frame: Space ` goes to your DMs when the check is not there, K
+# walks back up the DMs' places to Friends, and Ctrl-o goes back to where the
+# check was. Only shot, not checked: says so when no Friends page came up.
+check_look_friends() {
+   start=$(check_title)
+   went=0
+   case "$start" in
+      @*|Friends*) ;;
+      *)
+         check_step "Space \`: to your DMs, for the Friends page" -k space -k grave -s 1500 || return 1
+         went=1
+         ;;
+   esac
+   while [ "$went" -lt 12 ]; do
+      case "$(check_title)" in
+         Friends*) break ;;
+      esac
+      check_step "K: the place before, for the Friends page" -M shift -k k -m shift -s 1500 || return 1
+      went=$((went + 1))
+   done
+   case "$(check_title)" in
+      Friends*) check_snap "look: the Friends page inside its frame" ;;
+      *) echo "   no Friends page after $went K: its look is not shot" ;;
+   esac
+   # Back with Ctrl-o, not J: J into a DM can leave its message box focused.
+   back=0
+   while [ "$back" -lt "$went" ] && [ "$(check_title)" != "$start" ]; do
+      check_step "Ctrl-o: back to where the check was" -M ctrl -k o -m ctrl -s 1500 || return 1
+      back=$((back + 1))
+   done
+   if [ "$(check_title)" != "$start" ]; then
+      echo "   not back where the check was after $back Ctrl-o"
+   fi
 }
 
 # check_look_dm_profile, then check_look_side for the member list in a

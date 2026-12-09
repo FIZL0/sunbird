@@ -358,6 +358,10 @@ pub mod buttons {
       let out = unsafe { orig(out, div, id, len) };
       let in_bar = IN_BAR.get();
       let in_panel = crate::user_panel::inside();
+      if !out.is_null() && !id.is_null() {
+         // SAFETY: the id, `len` bytes.
+         crate::pane_frames::named(unsafe { std::slice::from_raw_parts(id, len) }, out);
+      }
       if (in_bar || in_panel) && !out.is_null() && !id.is_null() {
          // SAFETY: the id, `len` bytes.
          let id = unsafe { std::slice::from_raw_parts(id, len) };
