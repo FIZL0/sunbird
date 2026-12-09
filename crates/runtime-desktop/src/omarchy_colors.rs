@@ -13,8 +13,12 @@ const MOST_BYTES: u64 = 64 * 1024;
 /// again on each call so a theme change shows on the next one. `None` when
 /// there is no `$HOME` or no theme.
 pub fn read() -> Option<String> {
-   let home = std::env::var_os("HOME")?;
-   read_in(&Path::new(&home).join(".config/omarchy/current/theme"))
+   read_home(Path::new(&std::env::var_os("HOME")?))
+}
+
+/// The current Omarchy theme's colors file under home folder `home`.
+fn read_home(home: &Path) -> Option<String> {
+   read_in(&home.join(".config/omarchy/current/theme"))
 }
 
 /// The first of [`FILES`] in theme folder `dir` that reads as UTF-8 text.
@@ -54,6 +58,17 @@ mod tests {
       std::fs::write(dir.join("alacritty.toml"), "[colors.primary]\n").unwrap();
       assert_eq!(read_in(&dir).as_deref(), Some("[colors.primary]\n"));
       std::fs::remove_dir_all(&dir).unwrap();
+   }
+
+   #[test]
+   fn reads_the_current_theme_under_a_home_folder() {
+      let home = sample_dir("home");
+      assert_eq!(read_home(&home), None);
+      let theme = home.join(".config/omarchy/current/theme");
+      std::fs::create_dir_all(&theme).unwrap();
+      std::fs::write(theme.join("colors.toml"), "background = \"#123456\"\n").unwrap();
+      assert_eq!(read_home(&home).as_deref(), Some("background = \"#123456\"\n"));
+      std::fs::remove_dir_all(&home).unwrap();
    }
 
    #[test]
