@@ -1,0 +1,81 @@
+# shellcheck shell=sh
+# vimcord-check's walk of the message cursor (task B66): j and k move it one
+# message per press, slow or fast, and never skip one. vimcord logs where j
+# and k put the cursor ("message cursor: j on <id>"); the walk reads those
+# lines and never prints the ids. From the newest message it walks up with k
+# a press at a time, then back down with j: j must visit the same messages
+# in the opposite order, each press one message on. A fast burst of k then
+# as many j must come back to the message it left. Sourced by
+# vimcord-check.sh.
+
+# How many slow presses each way, and how many in a fast burst.
+CHECK_WALK_SLOW=20
+CHECK_WALK_FAST=10
+
+# The message the log last says j or k put the cursor on, from line $1 on.
+check_walk_at() {
+   tail -n "+$1" "$LOG" | grep -a -o 'message cursor: [jk] on [0-9]*' | tail -n 1 | sed 's/.* on //'
+}
+
+# Presses key $1 $CHECK_WALK_SLOW times, a press at a time, and prints where
+# each left the cursor, one id a line (the one before when it did not move).
+check_walk_slow() {
+   at="$2"
+   i=0
+   while [ "$i" -lt "$CHECK_WALK_SLOW" ]; do
+      from=$(($(wc -l <"$LOG") + 1))
+      check_keys -k "$1" || return 1
+      sleep 0.6
+      now=$(check_walk_at "$from")
+      [ -n "$now" ] && at="$now"
+      echo "$at"
+      i=$((i + 1))
+   done
+}
+
+check_cursor_walk_steps() {
+   echo "-- the cursor walk: k and j one message per press"
+   check_step "G: to the newest message" -M shift -k g -m shift || exit 1
+   from=$(($(wc -l <"$LOG") + 1))
+   check_step "k: the cursor one message up" -k k || exit 1
+   start=$(check_walk_at "$from")
+   if [ -z "$start" ]; then
+      echo "   no 'message cursor' line in the log: no message cursor on this build? walk skipped"
+      return 0
+   fi
+   ups=$(check_walk_slow k "$start") || exit 1
+   downs=$(check_walk_slow j "$(echo "$ups" | tail -n 1)") || exit 1
+   check_alive "cursor walk" || exit 1
+   # Each k one message older, each j one newer: no id twice, in order.
+   if [ "$ups" != "$(echo "$ups" | sort -n -r -u)" ]; then
+      check_fail "k: the slow walk up did not go one older message per press"
+   fi
+   if [ "$downs" != "$(echo "$downs" | sort -n -u)" ]; then
+      check_fail "j: the slow walk down did not go one newer message per press"
+   fi
+   # j visits what k visited, the other way round, and ends where k began.
+   back=$(printf '%s\n%s\n' "$start" "$ups" | sed '$d' | tac)
+   if [ "$back" != "$downs" ]; then
+      check_fail "j: the walk down did not visit the messages k visited"
+   else
+      echo "   $CHECK_WALK_SLOW k then $CHECK_WALK_SLOW j: the same messages, in order, both ways"
+   fi
+   # A fast burst: wtype's 40 ms between keys is inside the cursor's 60 ms
+   # wait after a scroll.
+   before=$(check_walk_at 1)
+   from=$(($(wc -l <"$LOG") + 1))
+   # shellcheck disable=SC2046 # one -k k per press on purpose.
+   check_step "k k k...: a fast burst up" $(printf -- '-k k %.0s' $(seq "$CHECK_WALK_FAST")) || exit 1
+   moved=$(check_walk_at "$from")
+   # shellcheck disable=SC2046 # one -k j per press on purpose.
+   check_step "j j j...: as many j fast" $(printf -- '-k j %.0s' $(seq "$CHECK_WALK_FAST")) || exit 1
+   after=$(check_walk_at 1)
+   if [ -z "$moved" ] || [ "$moved" = "$before" ]; then
+      check_fail "k: the fast burst did not move the cursor"
+   elif [ "$after" != "$before" ]; then
+      check_fail "j: as many fast j as k did not come back to where the burst began"
+   else
+      echo "   $CHECK_WALK_FAST k then $CHECK_WALK_FAST j, fast: back on the same message"
+   fi
+   check_step "G: back to the newest message" -M shift -k g -m shift || exit 1
+}

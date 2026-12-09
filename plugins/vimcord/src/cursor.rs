@@ -16,6 +16,13 @@ use std::cell::{
 };
 
 use crate::{
+   cursor_steps::{
+      Along,
+      Landing,
+      Rows,
+      landing,
+      nearest,
+   },
    keymap::{
       JUMP_PAGES,
       Mode,
@@ -70,8 +77,8 @@ const END_SETTLE_MS: u32 = 150;
 /// Where the cursor goes once the list has drawn after a scroll.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Then {
-   /// The row after the cursor, newer or older.
-   Next { down: bool },
+   /// Rows on from a row, for j and k (see [`crate::cursor_steps`]).
+   Along(Rows),
    /// The oldest row on screen.
    First,
    /// The newest row on screen.
@@ -89,8 +96,8 @@ thread_local! {
    /// The highlight drawn on it, dropped in INSERT.
    static SHOWN: RefCell<Option<Mounted>> = const { RefCell::new(None) };
    /// What to do once the list has drawn, for the deferred settle: where to,
-   /// how many rows for [`Then::Next`], and how long to wait.
-   static THEN: Cell<Option<(Then, usize, u32)>> = const { Cell::new(None) };
+   /// and how long to wait.
+   static THEN: Cell<Option<(Then, u32)>> = const { Cell::new(None) };
    /// The latest settle's number; an earlier one that wakes does nothing.
    static SETTLES: Cell<u64> = const { Cell::new(0) };
    /// Whether the host refused to draw the cursor, said once in the log.
@@ -198,42 +205,54 @@ pub fn show_for(mode: Mode) {
    }
 }
 
-/// One message down or up.
+/// One message down or up, as [`crate::cursor_steps::along`] says.
 fn along(down: bool) {
-   let drawn = drawn_messages();
-   // Without rows on screen or a cursor drawn on them, j and k page as
-   // before.
-   if drawn.is_empty() || REFUSED.get() {
+   // Without a cursor drawn, j and k page as before.
+   if REFUSED.get() {
       page(down, 1);
       return;
    }
-   let Some(here) = AT.get().and_then(|id| drawn.iter().position(|&row| row == id)) else {
-      // No cursor yet, or it was scrolled off: it starts on the row nearest
-      // to where it was, or the newest one.
-      if !put(nearest(&drawn, AT.get())) {
-         page(down, 1);
-      }
-      return;
+   let pending = match THEN.get() {
+      Some((Then::Along(rows), _)) => Some(rows),
+      _ => None,
    };
-   let next = if down { here.checked_add(1) } else { here.checked_sub(1) };
-   match next.and_then(|next| drawn.get(next).map(|&id| (next, id))) {
-      Some((next, id)) => {
-         put(id);
-         // The top and bottom rows may be cut off by the list's edge.
-         if next == 0 || next == drawn.len() - 1 {
-            scroll(if down { NUDGE_PAGES } else { -NUDGE_PAGES });
+   match crate::cursor_steps::along(&drawn_messages(), AT.get(), pending, down) {
+      Along::Page => page(down, 1),
+      Along::Put { id, nudge } => {
+         if !moved(down, id) {
+            page(down, 1);
+         } else if nudge {
+            scroll(nudge_pages(down));
          }
       },
-      None => {
-         // Already on the edge row: scroll, then take the row past it.
-         // Where the list cannot scroll by a share of a page, it pages.
-         if scroll(if down { NUDGE_PAGES } else { -NUDGE_PAGES }) {
-            settle(Then::Next { down }, SETTLE_MS);
+      // Where the list cannot scroll by a share of a page, it pages.
+      Along::Wait(rows) => {
+         if scroll(nudge_pages(down)) {
+            settle(Then::Along(rows), SETTLE_MS);
          } else {
             page(down, 1);
          }
       },
+      Along::Recheck(rows) => settle(Then::Along(rows), SETTLE_MS),
+      // The settle under way takes the row too, when it wakes.
+      Along::Count(rows) => {
+         if let Some((_, ms)) = THEN.get() {
+            THEN.set(Some((Then::Along(rows), ms)));
+         }
+      },
    }
+}
+
+/// A nudge's pages down, or up.
+fn nudge_pages(down: bool) -> f64 {
+   if down { NUDGE_PAGES } else { -NUDGE_PAGES }
+}
+
+/// Puts the cursor on message `id` for a j (`down`) or k, and logs it for
+/// vimcord-check's walk. False when the host refuses to draw it.
+fn moved(down: bool, id: u64) -> bool {
+   write(Level::Info, &format!("message cursor: {} on {id}", if down { "j" } else { "k" }));
+   put(id)
 }
 
 /// To the newest or the oldest message.
@@ -243,13 +262,6 @@ fn to_end(down: bool) {
    } else {
       page(down, JUMP_PAGES);
    }
-}
-
-/// The row nearest to message `id` by time, or the newest row without one.
-fn nearest(drawn: &[u64], id: Option<u64>) -> u64 {
-   let newest = drawn.last().copied().unwrap_or_default();
-   id.and_then(|id| drawn.iter().copied().min_by_key(|row| row.abs_diff(id)))
-      .unwrap_or(newest)
 }
 
 /// Puts the cursor on message `id` and draws it, unless in INSERT. False
@@ -297,14 +309,10 @@ fn page(down: bool, times: usize) {
 }
 
 /// Waits `ms` for the list to draw, then moves the cursor as `then` says.
-/// A later key's wait replaces this one, adding up rows of the same
-/// [`Then::Next`], as when j is held at the bottom row.
+/// A later key's wait replaces this one; a j or k during a wait of theirs
+/// only counts on it ([`Along::Count`]).
 fn settle(then: Then, ms: u32) {
-   let rows = match THEN.get() {
-      Some((pending, rows, _)) if pending == then => rows + 1,
-      _ => 1,
-   };
-   THEN.set(Some((then, rows, ms)));
+   THEN.set(Some((then, ms)));
    let number = SETTLES.get().wrapping_add(1);
    SETTLES.set(number);
    defer(SETTLE_TAG, number);
@@ -316,7 +324,7 @@ pub async fn settled(tag: u32, number: u64) {
    if tag != SETTLE_TAG {
       return;
    }
-   let Some((_, _, ms)) = THEN.get() else {
+   let Some((_, ms)) = THEN.get() else {
       return;
    };
    sleep(ms).await;
@@ -324,10 +332,14 @@ pub async fn settled(tag: u32, number: u64) {
    if SETTLES.get() != number {
       return;
    }
-   let Some((then, rows, _)) = THEN.take() else {
+   let Some((then, _)) = THEN.take() else {
       return;
    };
    let drawn = drawn_messages();
+   if let Then::Along(wait) = then {
+      land(&drawn, wait);
+      return;
+   }
    if drawn.is_empty() {
       return;
    }
@@ -336,10 +348,9 @@ pub async fn settled(tag: u32, number: u64) {
    let id = match (then, here) {
       (Then::First, _) => drawn[0],
       (Then::Last, _) => drawn[last],
-      (Then::Next { down: true }, Some(here)) => drawn[(here + rows).min(last)],
-      (Then::Next { down: false }, Some(here)) => drawn[here.saturating_sub(rows)],
+      (Then::Along(_), _) => return,
       (Then::Stay, Some(here)) => drawn[here],
-      (Then::Next { .. } | Then::Stay, None) => nearest(&drawn, AT.get()),
+      (Then::Stay, None) => nearest(&drawn, AT.get()),
       (Then::Find { id, .. }, _) if drawn.contains(&id) => id,
       (Then::Find { id, tries }, _) => {
          find_further(id, tries);
@@ -348,5 +359,29 @@ pub async fn settled(tag: u32, number: u64) {
    };
    if Some(id) != AT.get() || SHOWN.with_borrow(Option::is_none) {
       put(id);
+   }
+}
+
+/// Ends a j or k's wait on the rows `drawn` now: the cursor lands, and what
+/// is left scrolls a nudge and waits again, or looks again
+/// ([`crate::cursor_steps::landing`]).
+fn land(drawn: &[u64], wait: Rows) {
+   let down = wait.rows >= 0;
+   match landing(drawn, wait) {
+      None => {},
+      Some(Landing::Put(id)) => {
+         if Some(id) != AT.get() || SHOWN.with_borrow(Option::is_none) {
+            moved(down, id);
+         }
+      },
+      Some(Landing::Further(id, rest)) => {
+         if Some(id) != AT.get() {
+            moved(down, id);
+         }
+         if scroll(nudge_pages(rest.rows > 0)) {
+            settle(Then::Along(rest), SETTLE_MS);
+         }
+      },
+      Some(Landing::Recheck(again)) => settle(Then::Along(again), SETTLE_MS),
    }
 }

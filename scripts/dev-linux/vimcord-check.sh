@@ -19,6 +19,8 @@
 . "$REPO/scripts/dev-linux/check-keys-page.sh"
 # shellcheck source=check-message.sh
 . "$REPO/scripts/dev-linux/check-message.sh"
+# shellcheck source=check-cursor-walk.sh
+. "$REPO/scripts/dev-linux/check-cursor-walk.sh"
 # shellcheck source=check-look.sh
 . "$REPO/scripts/dev-linux/check-look.sh"
 
@@ -206,7 +208,7 @@ EOF
    # The areas' steps, in this order: each starts where the one before left
    # Discord. VIMCORD_CHECK_AREAS runs only the areas it names (e.g. look).
    # escape_ladder goes last: its final Escape is the ladder's last rung that is sent.
-   for area in ${VIMCORD_CHECK_AREAS:-box scroll cursor_keys places switcher panels keys_page message look escape_ladder}; do
+   for area in ${VIMCORD_CHECK_AREAS:-box scroll cursor_walk cursor_keys places switcher panels keys_page message look escape_ladder}; do
       "check_${area}_steps"
    done
 
