@@ -156,7 +156,7 @@ lists (servers, channels, members).
 | `j` in a list pane | Down | moves Discord's ring one row down; nothing opens or is read |
 | `k` in a list pane | Up | moves Discord's ring one row up |
 | `Return` in a list pane | Enter | opens the ringed row (a channel, a server) and goes back to the messages pane, since Discord moves its focus to the message box when a channel opens |
-| `l` or `o` in a list pane | Enter | opens the ringed row, same as Return (goes back to the messages pane) |
+| `l` or `g` `x` in a list pane | Enter | opens the ringed row, same as Return (goes back to the messages pane) |
 | `Escape` or `3` in a list pane | nothing | back to the messages pane; Escape is not sent to Discord |
 
 Picking a list pane moves Discord's own keyboard focus into that list, as Discord's F6 does, so
@@ -179,6 +179,10 @@ Phoenix's own Tab navigation works only in INSERT.
 | --- | --- | --- |
 | `i` | nothing | enters INSERT |
 | `a` | nothing | enters INSERT, as `i` does (Phoenix's message box has no "after the cursor" place to append at) |
+| `A` (Shift+a) | Ctrl+End | enters INSERT with the caret at the end of the message box's text |
+| `I` (Shift+i) | Ctrl+Home | enters INSERT with the caret at the start of the message box's text |
+| `o` | End, then Shift+Enter | opens a new line below the caret's line and enters INSERT there |
+| `O` (Shift+o) | Home, Shift+Enter, then Up | opens a new line above the caret's line and enters INSERT there |
 | `j` | nothing | moves the message cursor one message down (newer) |
 | `k` | nothing | moves the message cursor one message up (older) |
 | `u` | Page Up | scrolls the messages up a page |
@@ -227,6 +231,8 @@ Phoenix's own Tab navigation works only in INSERT.
 | `?` (Shift+/) | nothing | opens the which-key box listing every NORMAL binding, titled `NORMAL`; Escape or `?` again closes it. Where no box can be drawn, it opens the keys page instead |
 | `Escape` | nothing, or Discord's own Escape | backs out one thing per press (the Escape ladder): first any keys typed so far (a waiting `g`, `Space`, `z`…), then a list pane (back to messages), then, in the messages pane where vimcord lets Escape through to Discord, Discord's own Escape, which drops a pending reply; on the next press it marks the channel read |
 
+After `A`, `I`, `o` and `O`, as after `i`, Escape only comes back to NORMAL. In a list pane (servers, channels, members), which holds Discord's keyboard focus, `A`, `I`, `o` and `O` send nothing and enter INSERT as `i` does.
+
 `z` waits for its next key like `g`: the status bar shows it, and the which-key box, titled `z +align`, lists `z`, `t` and `b`. `zt`, `zz` and `zb` scroll the cursor's message exactly to the top, middle or bottom of the list, measured from where Discord drew its row (Phoenix's `align-message` call). On Discord Linux 2.0.100825, which draws chat rows without the message row render, so the cursor's row is not wrapped and Phoenix cannot measure it, vimcord falls back to an estimate: it takes the message's place among the rows on screen, with all rows taken to be one height, so with a tall row on screen (a picture, a long message) the message lands near the spot, not on it. `H` and `L` take the first and last row on screen, which may be partly cut off at the list's edge.
 
 `Space` `s` `g` sends Ctrl+Shift+F, the second default key of Phoenix's FOCUS_SEARCH in its keyboard shortcuts list, as the original vimcord sends it for "search everywhere". Whether Phoenix's search then covers every server rather than this channel was not checked.
@@ -250,7 +256,7 @@ on screen, each one only shows a toast: "Put the cursor on a message first (j or
 | `f` | Discord API request (forward) | forwards it to one of your 8 latest DMs or group DMs, picked from a list |
 | `U` (Shift+u) | Discord API request (mark unread) | marks the channel unread from this message on |
 | `g` `d` | nothing | moves the cursor to the message this one replies to |
-| `o` | nothing | opens the message's first link in the browser: the first http/https link in its text, else its first embed's link, else its first attachment; a toast "The message has no link" when there is none |
+| `g` `x` (vim's open-link key) | nothing | opens the message's first link in the browser: the first http/https link in its text, else its first embed's link, else its first attachment; a toast "The message has no link" when there is none |
 
 `y` waits for the next key, as `g` does, and the status bar shows it. A toast says what was
 copied. Pin, unpin, delete, react, forward and mark unread are sent as Discord API requests
