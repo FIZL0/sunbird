@@ -17,12 +17,13 @@ check_walk_at() {
    tail -n "+$1" "$LOG" | grep -a -o 'message cursor: [jk] on [0-9]*' | tail -n 1 | sed 's/.* on //'
 }
 
-# Presses key $1 $CHECK_WALK_SLOW times, a press at a time, and prints where
-# each left the cursor, one id a line (the one before when it did not move).
+# Presses key $1 $3 times, a press at a time, from message $2, and prints
+# where each left the cursor, one id a line (the one before when it did not
+# move).
 check_walk_slow() {
    at="$2"
    i=0
-   while [ "$i" -lt "$CHECK_WALK_SLOW" ]; do
+   while [ "$i" -lt "$3" ]; do
       from=$(($(wc -l <"$LOG") + 1))
       check_keys -k "$1" || return 1
       # The log line may come a while after the key: wait for it, up to 2 s.
@@ -52,8 +53,23 @@ check_cursor_walk_steps() {
       echo "   no 'message cursor' line in the log: no message cursor on this build? walk skipped"
       return 0
    fi
-   ups=$(check_walk_slow k "$start") || exit 1
-   downs=$(check_walk_slow j "$(echo "$ups" | tail -n 1)") || exit 1
+   ups=$(check_walk_slow k "$start" "$CHECK_WALK_SLOW") || exit 1
+   # A channel shorter than the walk: k stays on its oldest message, so the
+   # walk up may end in presses that stayed. Only there; j then walks back
+   # as many presses as k moved.
+   moves=$(echo "$ups" | uniq)
+   stayed=$(($(echo "$ups" | wc -l) - $(echo "$moves" | wc -l)))
+   oldest=$(echo "$moves" | tail -n 1)
+   if [ "$stayed" -gt 0 ]; then
+      expected=$(printf '%s\n' "$moves"; i=0; while [ "$i" -lt "$stayed" ]; do echo "$oldest"; i=$((i + 1)); done)
+      if [ "$ups" = "$expected" ]; then
+         echo "   the channel's oldest message after $(echo "$moves" | wc -l) k: the rest stayed there"
+      else
+         check_fail "k: a press of the slow walk up did not move the cursor, before the channel's top"
+      fi
+      ups="$moves"
+   fi
+   downs=$(check_walk_slow j "$oldest" "$(echo "$ups" | wc -l)") || exit 1
    check_alive "cursor walk" || exit 1
    # Each k one message older, each j one newer: no id twice, in order.
    if [ "$ups" != "$(echo "$ups" | sort -n -r -u)" ]; then
@@ -67,7 +83,7 @@ check_cursor_walk_steps() {
    if [ "$back" != "$downs" ]; then
       check_fail "j: the walk down did not visit the messages k visited"
    else
-      echo "   $CHECK_WALK_SLOW k then $CHECK_WALK_SLOW j: the same messages, in order, both ways"
+      echo "   $(echo "$ups" | wc -l) k then as many j: the same messages, in order, both ways"
    fi
    # A fast burst: wtype's 40 ms between keys is inside the cursor's 60 ms
    # wait after a scroll.

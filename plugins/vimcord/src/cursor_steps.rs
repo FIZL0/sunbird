@@ -41,8 +41,15 @@ impl Rows {
 
 /// How many waits in a row may find no row past the cursor, or not the
 /// cursor's row, before the move ends where it is: at the newest or oldest
-/// message the list cannot scroll further.
-pub const STALLS: u8 = 3;
+/// message the list cannot scroll further. Six nudges make more than a
+/// page, past any message's row: with three, a tall row (a picture) lost a
+/// k in vimcord-check's walk (task F40).
+pub const STALLS: u8 = 6;
+
+/// How many looks a wait takes for the row it counts from before it takes
+/// the row nearest to it: after `u` or `d` paged it off screen, the cursor
+/// waits no longer than this.
+pub const RECHECKS: u8 = 3;
 
 /// What one j (`down`) or k does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -105,12 +112,12 @@ pub enum Landing {
 /// the rows on screen reach. Rows past the first or last row drawn go on
 /// after another nudge and wait, until [`STALLS`] waits in a row drew no row
 /// past it. When the row it counts from is not drawn it looks again, and
-/// after [`STALLS`] looks takes the row nearest to it. None with no rows on
+/// after [`RECHECKS`] looks takes the row nearest to it. None with no rows on
 /// screen.
 pub fn landing(drawn: &[u64], wait: Rows) -> Option<Landing> {
    let last = drawn.len().checked_sub(1)?;
    let Some(here) = wait.from.and_then(|id| drawn.iter().position(|&row| row == id)) else {
-      if wait.from.is_some() && wait.stalls + 1 < STALLS {
+      if wait.from.is_some() && wait.stalls + 1 < RECHECKS {
          return Some(Landing::Recheck(wait.stalled()));
       }
       return Some(Landing::Put(nearest(drawn, wait.from)));

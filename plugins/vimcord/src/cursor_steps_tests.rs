@@ -7,6 +7,7 @@ use crate::cursor_steps::{
    Along,
    Landing,
    Rows,
+   RECHECKS,
    STALLS,
    along,
    landing,
@@ -284,7 +285,7 @@ fn k_through_the_channel_visits_every_message_in_order() {
 fn a_wait_whose_row_stays_off_screen_lands_on_the_nearest() {
    let drawn: Vec<u64> = (20..28).map(id).collect();
    let mut wait = Rows::new(Some(id(5)), 1);
-   for _ in 1..STALLS {
+   for _ in 1..RECHECKS {
       match landing(&drawn, wait) {
          Some(Landing::Recheck(again)) => wait = again,
          other => panic!("looks again first, not {other:?}"),
