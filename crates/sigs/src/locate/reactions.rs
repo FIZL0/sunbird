@@ -69,6 +69,94 @@ pub fn quick_reaction_take(ix: &Index<'_>) -> Found<usize> {
    crate::one("quick reaction take", &own)
 }
 
+/// The shortcut entry that opens the reaction picker, in Phoenix's table of
+/// default shortcuts.
+pub const REACT_SHORTCUT: &[u8] = b"MESSAGE_REACT";
+/// The focus context the entry's keys act in: a message row that holds
+/// Discord's keyboard focus.
+pub const MESSAGE_CONTEXT: &[u8] = b"ChatMessage";
+/// More keys than one shortcut entry lists.
+const MOST_KEYS: usize = 8;
+/// The longest key name read, like `shift+=`.
+const LONGEST_KEY: usize = 32;
+
+/// Phoenix's shortcut that opens its reaction picker on the message holding
+/// the keyboard focus, as its shortcut table lists it.
+///
+/// Each entry of the table is laid out `context: &str, name: &str, action:
+/// fn() -> Box<dyn Action>, keys: &[&str]`. On Linux 2.0.100825 the
+/// `MESSAGE_REACT` entry is `ChatMessage`, `nav::MessageReact` and
+/// `["plus", "shift+="]`, the same action the hover bar's Add Reaction button
+/// and `+` on a focused message run.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct ReactShortcut {
+   /// The entry's address in the table.
+   pub entry:  usize,
+   /// `fn() -> Box<dyn Action>`, which builds `nav::MessageReact`.
+   pub action: usize,
+   /// The keys bound to it, in GPUI's keystroke spelling.
+   pub keys:   Vec<String>,
+}
+
+/// The `MESSAGE_REACT` entry of Phoenix's shortcut table: the one entry whose
+/// name is exactly that and whose context is a focused message.
+pub fn react_shortcut(ix: &Index<'_>) -> Found<ReactShortcut> {
+   let image = ix.image;
+   let word = |at: usize| image.read_usize(at);
+   let text = |at: usize, len: usize| image.read(at, len).map(<[u8]>::to_vec);
+   let mut found = image
+      .find_data(REACT_SHORTCUT)
+      .into_iter()
+      .flat_map(|name| image.pointers_to(name))
+      .filter_map(|slot| shortcut_entry(slot, &word, &text))
+      .collect::<Vec<_>>();
+   found.sort_unstable_by_key(|entry| entry.entry);
+   found.dedup_by_key(|entry| entry.entry);
+   match found.as_slice() {
+      [only] => Ok(only.clone()),
+      _ => Err(format!("reaction shortcut entries: {}", found.len())),
+   }
+}
+
+/// The shortcut entry whose name pointer sits at `slot`, when it is
+/// `MESSAGE_REACT` in the focused message's context. `word` reads a pointer
+/// or a length, `text` a string's bytes.
+fn shortcut_entry(
+   slot: usize,
+   word: &impl Fn(usize) -> Option<usize>,
+   text: &impl Fn(usize, usize) -> Option<Vec<u8>>,
+) -> Option<ReactShortcut> {
+   const WORD: usize = 8;
+   let string = |at: usize| -> Option<Vec<u8>> {
+      let len = word(at + WORD)?;
+      if len == 0 || len > LONGEST_KEY {
+         return None;
+      }
+      text(word(at)?, len)
+   };
+   if string(slot)? != REACT_SHORTCUT {
+      return None;
+   }
+   let entry = slot.checked_sub(2 * WORD)?;
+   if string(entry)? != MESSAGE_CONTEXT {
+      return None;
+   }
+   let action = word(slot + 2 * WORD).filter(|&action| action != 0)?;
+   let keys_at = word(slot + 3 * WORD)?;
+   let count = word(slot + 4 * WORD).filter(|count| (1..=MOST_KEYS).contains(count))?;
+   let keys = (0..count)
+      .map(|index| {
+         let key = string(keys_at + index * 2 * WORD)?;
+         String::from_utf8(key).ok()
+      })
+      .collect::<Option<Vec<_>>>()?;
+   Some(ReactShortcut {
+      entry,
+      action,
+      keys,
+   })
+}
+
 /// The count the take's code bytes hold.
 #[must_use]
 pub fn count(isa: Isa, code: [u8; 4]) -> Option<u8> {
@@ -229,4 +317,97 @@ fn take_store(isa: Isa, steps: &[Step], at: usize) -> Option<usize> {
       laid_out |= offset == start;
    }
    laid_out.then_some(code)
+}
+
+#[cfg(test)]
+mod tests {
+   use std::collections::HashMap;
+
+   use super::{
+      MESSAGE_CONTEXT,
+      REACT_SHORTCUT,
+      ReactShortcut,
+      shortcut_entry,
+   };
+
+   /// Strings at their own addresses, words at theirs.
+   #[derive(Default)]
+   struct Memory {
+      words:   HashMap<usize, usize>,
+      strings: HashMap<usize, Vec<u8>>,
+   }
+
+   impl Memory {
+      fn word(&self, at: usize) -> Option<usize> {
+         self.words.get(&at).copied()
+      }
+
+      fn text(&self, at: usize, len: usize) -> Option<Vec<u8>> {
+         self.strings.get(&at).map(|text| text[..len.min(text.len())].to_vec())
+      }
+
+      fn put_str(&mut self, slot: usize, at: usize, text: &[u8]) {
+         self.words.insert(slot, at);
+         self.words.insert(slot + 8, text.len());
+         self.strings.insert(at, text.to_vec());
+      }
+   }
+
+   const ENTRY: usize = 0x1809_d310;
+   const ACTION: usize = 0xf53_ec77;
+   const KEYS: usize = 0x1809_bde8;
+
+   /// The `MESSAGE_REACT` entry as Linux 2.0.100825 lays it out: the
+   /// context, the name, the action's constructor and its two keys.
+   fn linux_entry(name: &[u8], context: &[u8], keys: &[&[u8]]) -> Memory {
+      let mut memory = Memory::default();
+      memory.put_str(ENTRY, 0x29d_5a5a, context);
+      memory.put_str(ENTRY + 0x10, 0x29d_5a85, name);
+      memory.words.insert(ENTRY + 0x20, ACTION);
+      memory.words.insert(ENTRY + 0x28, KEYS);
+      memory.words.insert(ENTRY + 0x30, keys.len());
+      for (index, key) in keys.iter().enumerate() {
+         memory.put_str(KEYS + index * 0x10, 0x262_ed78 + index * 0x100, key);
+      }
+      memory
+   }
+
+   fn read(memory: &Memory) -> Option<ReactShortcut> {
+      shortcut_entry(ENTRY + 0x10, &|at| memory.word(at), &|at, len| {
+         memory.text(at, len)
+      })
+   }
+
+   #[test]
+   fn the_linux_entry_reads_its_keys_and_action() {
+      let memory = linux_entry(REACT_SHORTCUT, MESSAGE_CONTEXT, &[b"plus", b"shift+="]);
+      assert_eq!(
+         read(&memory),
+         Some(ReactShortcut {
+            entry:  ENTRY,
+            action: ACTION,
+            keys:   vec!["plus".to_owned(), "shift+=".to_owned()],
+         })
+      );
+   }
+
+   #[test]
+   fn a_longer_name_sharing_the_prefix_is_not_the_entry() {
+      // `MESSAGE_REACTION_ADD` and the like start with the same bytes.
+      let memory = linux_entry(b"MESSAGE_REACTION", MESSAGE_CONTEXT, &[b"plus"]);
+      assert_eq!(read(&memory), None);
+   }
+
+   #[test]
+   fn another_context_is_not_the_entry() {
+      let memory = linux_entry(REACT_SHORTCUT, b"ChatMessageList", &[b"plus"]);
+      assert_eq!(read(&memory), None);
+   }
+
+   #[test]
+   fn an_entry_without_keys_or_with_too_many_is_refused() {
+      assert_eq!(read(&linux_entry(REACT_SHORTCUT, MESSAGE_CONTEXT, &[])), None);
+      let many: Vec<&[u8]> = vec![b"plus"; 9];
+      assert_eq!(read(&linux_entry(REACT_SHORTCUT, MESSAGE_CONTEXT, &many)), None);
+   }
 }

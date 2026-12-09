@@ -611,6 +611,12 @@ pub const LOCATORS: &[Locator] = &[
    },
    #[cfg(desktop_locators)]
    Locator {
+      name:     "reaction shortcut",
+      families: DESKTOP,
+      run:      |ix| reactions::react_shortcut(ix).map(|found| format!("{found:x?}")),
+   },
+   #[cfg(desktop_locators)]
+   Locator {
       name:     "call buttons",
       families: DESKTOP,
       run:      |ix| calls::call_buttons(ix).map(|found| format!("{found:x?}")),
