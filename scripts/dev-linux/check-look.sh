@@ -34,7 +34,62 @@ check_look_set() {
       -d "{\"key\":\"tui\",\"value\":$1}" "http://127.0.0.1:4242/plugins/vimcord/setting" >/dev/null
 }
 
+# Saves vimcord setting <key> as <JSON value> through the debug shell.
+# Usage: check_look_put colors '"tokyo-night"'
+check_look_put() {
+   tok=$(cat "$DATA/debug-shell-token" 2>/dev/null || true)
+   curl -fsS -X POST -H "X-Sunbird-Token: $tok" -H 'Content-Type: application/json' \
+      -d "{\"key\":\"$1\",\"value\":$2}" "http://127.0.0.1:4242/plugins/vimcord/setting" >/dev/null
+}
+
+# The messages' background: the commonest "r g b" down the window's middle.
+check_look_background() {
+   check_look_column $((CHECK_W / 2)) | sort | uniq -c | sort -rn | head -n 1 \
+      | sed 's/^ *[0-9]* *//; s/  */ /g'
+}
+
+# The Colors pick list: the settings page lists the palettes, Tokyo Night
+# and system24 each draw the messages on their own background, and an older
+# vimcord's "system24 colors" switch saved off moves over to Discord's colors.
+check_look_palettes() {
+   echo "-- Colors: the palettes"
+   tok=$(cat "$DATA/debug-shell-token" 2>/dev/null || true)
+   page=$(curl -fsS -H "X-Sunbird-Token: $tok" "http://127.0.0.1:4242/plugins/vimcord" || true)
+   for value in discord system24 omarchy tokyo-night catppuccin-mocha catppuccin-latte; do
+      case "$page" in
+         *"\"$value\""*) ;;
+         *) check_fail "the Colors pick list has no $value" ;;
+      esac
+   done
+   for pick in '"tokyo-night" 26 27 38' 'false' '"system24" 20 20 20'; do
+      # shellcheck disable=SC2086 # split into the value and the color
+      set -- $pick
+      if ! check_look_put colors "$1"; then
+         check_fail "could not save Colors as $1"
+         return 1
+      fi
+      sleep 1.5
+      check_snap "Colors $1"
+      check_alive "Colors $1" || return 1
+      got=$(check_look_background)
+      shift
+      want="$*"
+      if [ -n "$want" ]; then
+         if [ "$got" = "$want" ]; then
+            echo "   messages background $got"
+         else
+            check_fail "Colors $pick: messages background $got, not $want"
+         fi
+      elif [ "$got" = "20 20 20" ] || [ "$got" = "26 27 38" ]; then
+         check_fail "the old switch off kept a palette ($got), not Discord's colors"
+      else
+         echo "   the old switch off: Discord's colors ($got)"
+      fi
+   done
+}
+
 check_look_steps() {
+   check_look_palettes
    check_snap "look: four labelled panels, the messages one lit"
    check_look_changes "1: the servers frame lights up" -k 1 || exit 1
    check_look_changes "2: the channels frame lights up" -k 2 || exit 1

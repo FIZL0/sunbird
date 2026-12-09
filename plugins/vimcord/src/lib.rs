@@ -80,11 +80,11 @@ struct Options {
    tui:    bool,
    #[setting(
       key = "colors",
-      title = "system24 colors",
-      description = "The TUI look in refact0r's system24 colors: one dark flat background, muted grey text, a purple accent and square corners. It takes the place of a theme you applied. Off: Discord's colors, or your theme",
-      default = true
+      title = "Colors",
+      description = "The palette the TUI look draws Discord in, each with one flat background and square corners: refact0r's system24, your Omarchy theme's (system24's until Sunbird can read it), Tokyo Night or Catppuccin. It takes the place of a theme you applied. Discord: Discord's colors, or your theme",
+      default = look::Colors::System24
    )]
-   colors: bool,
+   colors: look::Colors,
    #[setting(
       key = "font",
       title = "Terminal font",
@@ -92,6 +92,30 @@ struct Options {
       default = ""
    )]
    font:   String,
+}
+
+impl look::Colors {
+   /// The `colors` setting's pick list.
+   fn choices() -> Vec<sunbird::plugin::settings::Choice> {
+      Self::ALL
+         .map(|colors| {
+            sunbird::plugin::settings::Choice {
+               value: colors.as_str().to_owned(),
+               label: colors.label().to_owned(),
+            }
+         })
+         .into()
+   }
+}
+
+/// The palette picked, after moving an older vimcord's "system24 colors"
+/// switch, saved under the same key, over: off is Discord's colors.
+fn picked_colors(options: &Options) -> look::Colors {
+   let old_switch = match sunbird::plugin::settings::get("colors") {
+      sunbird::plugin::settings::Value::Switch(on) => Some(on),
+      _ => None,
+   };
+   look::Colors::moved_over(old_switch, options.colors)
 }
 
 #[sunbird_sdk::plugin(
@@ -115,13 +139,13 @@ impl Plugin for Vimcord {
       press::start();
       // The TUI look first, so the status bar knows whether to draw arrows.
       let options = Options::load();
-      look_shown::set(options.tui, options.colors, &options.font);
+      look_shown::set(options.tui, picked_colors(&options), &options.font);
       status::show_status(press::mode());
       Ok(())
    }
 
    async fn setting_changed(_key: OptionsKey, options: Options) {
-      look_shown::set(options.tui, options.colors, &options.font);
+      look_shown::set(options.tui, picked_colors(&options), &options.font);
       status::redraw_again();
    }
 

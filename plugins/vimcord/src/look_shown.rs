@@ -2,11 +2,17 @@
 //! vimcord holds for [`crate::look::plan`], let go when the look goes off or
 //! vimcord stops.
 
-use std::cell::RefCell;
+use std::{
+   borrow::Cow,
+   cell::RefCell,
+};
 
 use crate::{
    keymap::Pane,
-   look::plan,
+   look::{
+      Colors,
+      plan,
+   },
    sunbird::plugin::{
       appearance::{
          Look,
@@ -30,15 +36,15 @@ use crate::{
 #[derive(Default)]
 struct Shown {
    tui:      bool,
-   /// The `colors` setting: system24's colors.
-   colors:   bool,
+   /// The `colors` setting: the palette picked.
+   colors:   Colors,
    wanted:   String,
    /// The installed font families, read once.
    families: Option<Vec<String>>,
    pane:     Option<Pane>,
    frames:   Option<(u8, Held)>,
    font:     Option<(String, Look)>,
-   theme:    Option<(&'static str, Look)>,
+   theme:    Option<(Cow<'static, str>, Look)>,
    arrows:   bool,
 }
 
@@ -81,15 +87,15 @@ fn hold_font(shown: &mut Shown, family: Option<String>) {
 
 /// Holds `css` as Discord's theme, or lets the held one go for `None`, which
 /// brings back Discord's colors (or a theme file the person applied after).
-fn hold_theme(shown: &mut Shown, css: Option<&'static str>) {
-   if shown.theme.as_ref().map(|(held, _)| *held) == css {
+fn hold_theme(shown: &mut Shown, css: Option<Cow<'static, str>>) {
+   if shown.theme.as_ref().map(|(held, _)| held) == css.as_ref() {
       return;
    }
    shown.theme = None;
    let Some(css) = css else {
       return;
    };
-   match theme_css(css) {
+   match theme_css(&css) {
       Ok(look) => shown.theme = Some((css, look)),
       Err(LookError::NotOnThisPlatform) => {},
       Err(err) => write(Level::Info, &format!("the TUI look keeps Discord's colors: {err:?}")),
@@ -102,7 +108,10 @@ fn apply(shown: &mut Shown) {
    }
    let pane = shown.pane.unwrap_or(Pane::Messages);
    let families = shown.families.as_deref().unwrap_or_default();
-   let planned = plan(shown.tui, shown.colors, &shown.wanted, families, pane);
+   // A plugin cannot read files yet, so the Omarchy choice has no colors
+   // file to read and draws system24's.
+   let omarchy = None;
+   let planned = plan(shown.tui, shown.colors, omarchy, &shown.wanted, families, pane);
    hold_frames(shown, planned.frames);
    hold_font(shown, planned.font);
    hold_theme(shown, planned.colors);
@@ -111,7 +120,7 @@ fn apply(shown: &mut Shown) {
 
 /// Shows the look as the `tui`, `colors` and `font` settings set it, at start
 /// and when a setting changes.
-pub fn set(tui: bool, colors: bool, font: &str) {
+pub fn set(tui: bool, colors: Colors, font: &str) {
    SHOWN.with_borrow_mut(|shown| {
       shown.tui = tui;
       shown.colors = colors;
