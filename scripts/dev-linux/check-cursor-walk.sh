@@ -25,7 +25,16 @@ check_walk_slow() {
    while [ "$i" -lt "$CHECK_WALK_SLOW" ]; do
       from=$(($(wc -l <"$LOG") + 1))
       check_keys -k "$1" || return 1
-      sleep 0.6
+      # The log line may come a while after the key: wait for it, up to 2 s.
+      tries=0
+      now=""
+      while [ -z "$now" ] && [ "$tries" -lt 20 ]; do
+         sleep 0.1
+         now=$(check_walk_at "$from")
+         tries=$((tries + 1))
+      done
+      # A wait may still land it further: let it end.
+      sleep 0.4
       now=$(check_walk_at "$from")
       [ -n "$now" ] && at="$now"
       echo "$at"
