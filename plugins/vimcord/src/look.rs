@@ -229,7 +229,11 @@ impl Colors {
          Self::Discord => return None,
          Self::System24 => SYSTEM24,
          Self::Omarchy => {
-            return Some(omarchy.and_then(omarchy_css).map_or(Cow::Borrowed(SYSTEM24), Cow::Owned));
+            return Some(
+               omarchy
+                  .and_then(omarchy_css)
+                  .map_or(Cow::Borrowed(SYSTEM24), Cow::Owned),
+            );
          },
          Self::TokyoNight => TOKYO_NIGHT,
          Self::CatppuccinMocha => CATPPUCCIN_MOCHA,
@@ -280,7 +284,11 @@ impl Rgb {
          let mixed = (to - from).mul_add(share, from).round() as u8;
          mixed
       };
-      Self(step(self.0, toward.0), step(self.1, toward.1), step(self.2, toward.2))
+      Self(
+         step(self.0, toward.0),
+         step(self.1, toward.1),
+         step(self.2, toward.2),
+      )
    }
 
    fn hex(self) -> String {
@@ -294,7 +302,10 @@ fn toml_value<'a>(toml: &'a str, section: &str, key: &str) -> Option<&'a str> {
    let mut current = "";
    for line in toml.lines() {
       let line = line.trim();
-      if let Some(name) = line.strip_prefix('[').and_then(|rest| rest.strip_suffix(']')) {
+      if let Some(name) = line
+         .strip_prefix('[')
+         .and_then(|rest| rest.strip_suffix(']'))
+      {
          current = name.trim();
          continue;
       }
@@ -308,16 +319,33 @@ fn toml_value<'a>(toml: &'a str, section: &str, key: &str) -> Option<&'a str> {
          continue;
       }
       let value = value.trim();
-      let quote = value.chars().next().filter(|first| *first == '"' || *first == '\'')?;
-      return value[1..].split(quote).next();
+      // Quoted as TOML, or bare as ghostty writes its colors.
+      return match value.chars().next() {
+         Some(quote @ ('"' | '\'')) => value[1..].split(quote).next(),
+         _ => Some(value),
+      };
    }
    None
+}
+
+/// Color `index` of a ghostty config's palette, its `palette = 4=#7aa2f7`
+/// lines.
+fn ghostty_palette(config: &str, index: u8) -> Option<Rgb> {
+   config.lines().find_map(|line| {
+      let (name, value) = line.split_once('=')?;
+      if name.trim() != "palette" {
+         return None;
+      }
+      let (at, color) = value.split_once('=')?;
+      (at.trim().parse() == Ok(index)).then(|| Rgb::parse(color))?
+   })
 }
 
 /// The current Omarchy theme's colors as a theme CSS in [`SYSTEM24`]'s
 /// variables, from its `colors.toml` (`background`, `foreground`, `accent`,
 /// `color4`, `color15`) or its `alacritty.toml` (`[colors.primary]`,
-/// `[colors.normal] blue`, `[colors.bright] white`). Every pane takes the
+/// `[colors.normal] blue`, `[colors.bright] white`) or its ghostty config
+/// (bare `background`, `foreground`, `palette = 4=` and `15=`). Every pane takes the
 /// background; surfaces, borders, muted and the dimmest text are the
 /// foreground mixed into it a set share, so a light theme works as a dark
 /// one; the accent is the theme's accent, else its blue. `None` without a
@@ -331,10 +359,18 @@ pub fn omarchy_css(colors: &str) -> Option<String> {
    let background = read(&[("", "background"), ("colors.primary", "background")])?;
    let foreground = read(&[("", "foreground"), ("colors.primary", "foreground")])?;
    let accent = read(&[("", "accent"), ("", "color4"), ("colors.normal", "blue")])
-      .unwrap_or(Rgb(0xb5, 0x89, 0xd6));
-   let strong = read(&[("", "color15"), ("colors.bright", "white")]).unwrap_or(foreground);
+      .or_else(|| ghostty_palette(colors, 4))
+      .unwrap_or(Rgb(0xB5, 0x89, 0xD6));
+   let strong = read(&[("", "color15"), ("colors.bright", "white")])
+      .or_else(|| ghostty_palette(colors, 15))
+      .unwrap_or(foreground);
    let toward = |share| background.mix(foreground, share).hex();
-   let (bg, fg, surface, border) = (background.hex(), foreground.hex(), toward(0.08), toward(0.12));
+   let (bg, fg, surface, border) = (
+      background.hex(),
+      foreground.hex(),
+      toward(0.08),
+      toward(0.12),
+   );
    let (muted, subtle, accent, strong) = (toward(0.6), toward(0.3), accent.hex(), strong.hex());
    Some(format!(
       "/* @name vimcord Omarchy */
@@ -457,13 +493,13 @@ mod tests {
    #[test]
    fn on_by_default_it_frames_the_panes_and_lights_the_picked_one() {
       let installed = families(&["Noto Sans", "JetBrainsMono Nerd Font", "Hack Nerd Font"]);
-      assert_eq!(plan(true, Colors::System24, None,"", &installed, Pane::Messages), Plan {
+      assert_eq!(plan(true, Colors::System24, None, "", &installed, Pane::Messages), Plan {
          frames: Some(3),
          font:   Some("JetBrainsMono Nerd Font".to_owned()),
          arrows: true,
          colors: Some(Cow::Borrowed(SYSTEM24)),
       });
-      let lit = Pane::ALL.map(|pane| plan(true, Colors::System24, None,"", &installed, pane).frames);
+      let lit = Pane::ALL.map(|pane| plan(true, Colors::System24, None, "", &installed, pane).frames);
       assert_eq!(lit, [Some(1), Some(2), Some(3), Some(4)]);
    }
 
@@ -587,6 +623,17 @@ blue = '#89b4fa'
       assert_eq!(var(&css, "bg-primary"), Some("#1e1e2e"));
       assert_eq!(var(&css, "accent"), Some("#89b4fa"));
       assert_eq!(var(&css, "text-strong"), Some("#cdd6f4"));
+      let ghostty = "background = 1a1b26
+foreground = #a9b1d6
+palette = 0=#32344a
+palette = 4=#7aa2f7
+palette = 15=#acb0d0
+";
+      let css = omarchy_css(ghostty).expect("ghostty's colors");
+      assert_eq!(var(&css, "bg-primary"), Some("#1a1b26"));
+      assert_eq!(var(&css, "text-normal"), Some("#a9b1d6"));
+      assert_eq!(var(&css, "accent"), Some("#7aa2f7"));
+      assert_eq!(var(&css, "text-strong"), Some("#acb0d0"));
       // No theme, or one with no background, is system24's.
       assert_eq!(omarchy_css("accent = \"#7aa2f7\"\nforeground = \"#a9b1d6\""), None);
       assert_eq!(omarchy_css(""), None);
@@ -606,14 +653,14 @@ blue = '#89b4fa'
    #[test]
    fn the_font_setting_wins_and_only_a_nerd_font_draws_arrows() {
       let installed = families(&["JetBrainsMono Nerd Font", "Iosevka", "Hack Nerd Font"]);
-      let iosevka = plan(true, Colors::System24, None,"iosevka", &installed, Pane::Messages);
+      let iosevka = plan(true, Colors::System24, None, "iosevka", &installed, Pane::Messages);
       assert_eq!(iosevka.font.as_deref(), Some("Iosevka"));
       assert!(!iosevka.arrows);
-      let hack = plan(true, Colors::System24, None," Hack Nerd Font ", &installed, Pane::Messages);
+      let hack = plan(true, Colors::System24, None, " Hack Nerd Font ", &installed, Pane::Messages);
       assert_eq!(hack.font.as_deref(), Some("Hack Nerd Font"));
       assert!(hack.arrows);
       // A font not installed keeps Discord's, and the frames still show.
-      let missing = plan(true, Colors::System24, None,"Comic Mono", &installed, Pane::Members);
+      let missing = plan(true, Colors::System24, None, "Comic Mono", &installed, Pane::Members);
       assert_eq!(missing.font, None);
       assert_eq!(missing.frames, Some(4));
    }
@@ -622,10 +669,10 @@ blue = '#89b4fa'
    fn with_no_likely_font_any_nerd_font_does_and_none_keeps_discords() {
       let installed = families(&["Noto Sans", "Mononoki Nerd Font Mono"]);
       assert_eq!(
-         plan(true, Colors::System24, None,"", &installed, Pane::Messages).font.as_deref(),
+         plan(true, Colors::System24, None, "", &installed, Pane::Messages).font.as_deref(),
          Some("Mononoki Nerd Font Mono")
       );
-      let plain = plan(true, Colors::System24, None,"", &families(&["Noto Sans"]), Pane::Messages);
+      let plain = plan(true, Colors::System24, None, "", &families(&["Noto Sans"]), Pane::Messages);
       assert_eq!((plain.font, plain.arrows), (None, false));
    }
 }
