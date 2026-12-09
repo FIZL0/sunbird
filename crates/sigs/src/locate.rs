@@ -613,7 +613,13 @@ pub const LOCATORS: &[Locator] = &[
    Locator {
       name:     "reaction shortcut",
       families: DESKTOP,
-      run:      |ix| reactions::react_shortcut(ix).map(|found| format!("{found:x?}")),
+      run:      |ix| {
+         if ix.image.format == phoenix_hook::image::Format::Elf {
+            reactions::react_shortcut(ix).map(|found| format!("{found:x?}"))
+         } else {
+            Ok(reactions::LINUX_ONLY.to_owned())
+         }
+      },
    },
    #[cfg(desktop_locators)]
    Locator {

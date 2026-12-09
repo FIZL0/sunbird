@@ -77,8 +77,11 @@ pub const REACT_SHORTCUT: &[u8] = b"MESSAGE_REACT";
 pub const MESSAGE_CONTEXT: &[u8] = b"ChatMessage";
 /// More keys than one shortcut entry lists.
 const MOST_KEYS: usize = 8;
-/// The longest key name read, like `shift+=`.
-const LONGEST_KEY: usize = 32;
+/// The longest context, name or key read from an entry, like `ChatMessage`.
+const LONGEST_TEXT: usize = 32;
+/// Why a build other than Linux reports no shortcut: only the Linux table has
+/// been read.
+pub const LINUX_ONLY: &str = "Linux only";
 
 /// Phoenix's shortcut that opens its reaction picker on the message holding
 /// the keyboard focus, as its shortcut table lists it.
@@ -86,8 +89,8 @@ const LONGEST_KEY: usize = 32;
 /// Each entry of the table is laid out `context: &str, name: &str, action:
 /// fn() -> Box<dyn Action>, keys: &[&str]`. On Linux 2.0.100825 the
 /// `MESSAGE_REACT` entry is `ChatMessage`, `nav::MessageReact` and
-/// `["plus", "shift+="]`, the same action the hover bar's Add Reaction button
-/// and `+` on a focused message run.
+/// `["plus", "shift+="]`. The action carries no message: a listener on the
+/// workspace runs it on the message row holding Discord's keyboard focus.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ReactShortcut {
    /// The entry's address in the table.
@@ -102,6 +105,9 @@ pub struct ReactShortcut {
 /// name is exactly that and whose context is a focused message.
 pub fn react_shortcut(ix: &Index<'_>) -> Found<ReactShortcut> {
    let image = ix.image;
+   if image.format != phoenix_hook::image::Format::Elf {
+      return Err(LINUX_ONLY.to_owned());
+   }
    let word = |at: usize| image.read_usize(at);
    let text = |at: usize, len: usize| image.read(at, len).map(<[u8]>::to_vec);
    let mut found = image
@@ -129,7 +135,7 @@ fn shortcut_entry(
    const WORD: usize = 8;
    let string = |at: usize| -> Option<Vec<u8>> {
       let len = word(at + WORD)?;
-      if len == 0 || len > LONGEST_KEY {
+      if len == 0 || len > LONGEST_TEXT {
          return None;
       }
       text(word(at)?, len)
@@ -343,7 +349,9 @@ mod tests {
       }
 
       fn text(&self, at: usize, len: usize) -> Option<Vec<u8>> {
-         self.strings.get(&at).map(|text| text[..len.min(text.len())].to_vec())
+         // Only a read of the string's own length finds it, so a wrong
+         // length word fails as it would on the image.
+         self.strings.get(&at).filter(|text| text.len() == len).cloned()
       }
 
       fn put_str(&mut self, slot: usize, at: usize, text: &[u8]) {
