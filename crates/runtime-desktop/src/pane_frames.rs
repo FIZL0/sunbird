@@ -449,6 +449,117 @@ fn frame_div(frame: &Frame, lit: bool, bottom: f32) -> Option<RawDiv> {
    Some(gpui::push_div(div, tag))
 }
 
+/// Which of a pane's edges a part of it holds, so its padding goes there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Edges {
+   top:    bool,
+   sides:  bool,
+   bottom: bool,
+}
+
+const WHOLE: Edges = Edges {
+   top:    true,
+   sides:  true,
+   bottom: true,
+};
+/// A header row along a pane's top.
+const HEADER: Edges = Edges {
+   top:    true,
+   sides:  true,
+   bottom: false,
+};
+/// A pane's body under its header row.
+const BODY: Edges = Edges {
+   top:    false,
+   sides:  true,
+   bottom: true,
+};
+const SIDES: Edges = Edges {
+   top:    false,
+   sides:  true,
+   bottom: false,
+};
+const BOTTOM: Edges = Edges {
+   top:    false,
+   sides:  false,
+   bottom: true,
+};
+
+/// The ids Discord names the framed panes' parts with, and the edges each
+/// holds (read on 2.0.100825 from every id `Div::id` named, and looked at in
+/// vimcord-check's screenshots): the server rail, the channel sidebar, the
+/// header row over the messages and the panel at the window's right, the
+/// messages (a chat, or the Friends page) and that panel (the member list,
+/// or a DM's profile), whose list keeps its own height.
+const PANE_IDS: [(&[u8], Edges); 10] = [
+   (b"rail", WHOLE),
+   (b"sidebar-nav", WHOLE),
+   (b"channel-header", HEADER),
+   (b"friends-header", HEADER),
+   (b"chat-pane", BODY),
+   (b"friends-main", BODY),
+   (b"side-panel-members", SIDES),
+   (b"side-panel-dm-profile", SIDES),
+   (b"member-list-aside", BOTTOM),
+   (b"dm-profile-aside", BOTTOM),
+];
+
+/// The edges the part named `id` holds, `None` for no framed pane's.
+fn edges(id: &[u8]) -> Option<Edges> {
+   PANE_IDS
+      .iter()
+      .find(|(pane, _)| *pane == id)
+      .map(|&(_, edges)| edges)
+}
+
+/// How far a framed pane's content keeps in from its edges, at 100% zoom: a
+/// [`GAP`] and a [`BORDER`] at the sides, and at the top the label's line
+/// and the border under it, as the label hangs half its line above the
+/// frame's top edge. The bottom takes the status bar too, in px as the
+/// frame's own bottom is.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Padding {
+   top:    f32,
+   side:   f32,
+   bottom: f32,
+}
+
+fn padding(bar: f32) -> Padding {
+   Padding {
+      top:    LABEL_LINE + BORDER,
+      side:   GAP + BORDER,
+      bottom: bar + GAP + BORDER,
+   }
+}
+
+/// Pads a pane `Div::id` just named with `id` in by its frame, while the
+/// frames are shown, so the pane's content sits inside the frame. From the
+/// `Div::id` hook ([`crate::composer`]); `div` holds the div it returned.
+pub fn named(id: &[u8], div: *mut RawDiv) {
+   if LIT.load(Ordering::Acquire) == 0 {
+      return;
+   }
+   let Some(edges) = edges(id) else {
+      return;
+   };
+   let pad = padding(crate::status_bar::height());
+   // SAFETY: `div` holds the live div `Div::id` just returned, which nothing
+   // else touches until the hook returns it.
+   let div = unsafe { &mut *div };
+   gpui::style_div(div, |s| {
+      let [top, right, bottom, left] = s.at.padding;
+      if edges.top {
+         s.length(top, zoomed(pad.top));
+      }
+      if edges.sides {
+         s.lengths(&[left, right], zoomed(pad.side));
+      }
+      if edges.bottom {
+         s.length(bottom, gpui_px(pad.bottom));
+      }
+   });
+}
+
 /// The frames, or `None` while no plugin holds them or the sidebar was not
 /// laid out yet. No press listener: clicks reach the panes under them.
 pub fn build() -> Option<RawDiv> {
@@ -555,6 +666,110 @@ mod tests {
       let members_left = shown[3].right.unwrap() + shown[3].width.unwrap();
       assert_eq!(shown[2].right.unwrap() - members_left, 2.0 * GAP);
       assert_eq!(shown[3].right, Some(GAP));
+   }
+
+   /// A box in window px: left, top, right and bottom edges.
+   #[derive(Debug)]
+   struct Rect {
+      left:   f32,
+      top:    f32,
+      right:  f32,
+      bottom: f32,
+   }
+
+   /// Where `frame`'s left and right edges land in a window `window` px wide
+   /// at `zoom`, from the edges and width it holds.
+   fn across(frame: &Frame, zoom: f32, window: f32) -> (f32, f32) {
+      let width = frame.width.map(|width| width * zoom);
+      let from_right = |right: f32| right.mul_add(-zoom, window);
+      match (frame.left, frame.right) {
+         (Some(left), Some(right)) => (left * zoom, from_right(right)),
+         (Some(left), None) => (left * zoom, left.mul_add(zoom, width.unwrap())),
+         (None, Some(right)) => (from_right(right) - width.unwrap(), from_right(right)),
+         (None, None) => unreachable!("a frame holds an edge"),
+      }
+   }
+
+   /// What lies inside `frame`'s border and under its label, as
+   /// [`frame_div`] draws it.
+   fn inner_box(frame: &Frame, zoom: f32, window: (f32, f32), bar: f32) -> Rect {
+      let (left, right) = across(&inset(frame), zoom, window.0);
+      let top = (TITLE_BAR + LABEL_LINE / 2.0) * zoom;
+      let label_bottom = top + (BORDER - LABEL_LINE) / 2.0 + LABEL_LINE;
+      Rect {
+         left:   left + BORDER,
+         top:    label_bottom.max(top + BORDER),
+         right:  right - BORDER,
+         bottom: window.1 - (bar + GAP) - BORDER,
+      }
+   }
+
+   /// The pane's content box: the pane, from under the title bar to the
+   /// window's bottom, less [`padding`].
+   fn content_box(frame: &Frame, zoom: f32, window: (f32, f32), bar: f32) -> Rect {
+      let (left, right) = across(frame, zoom, window.0);
+      let pad = padding(bar);
+      Rect {
+         left:   pad.side.mul_add(zoom, left),
+         top:    (TITLE_BAR + pad.top) * zoom,
+         right:  pad.side.mul_add(-zoom, right),
+         bottom: window.1 - pad.bottom,
+      }
+   }
+
+   #[test]
+   fn each_pane_content_lies_inside_its_frame() {
+      let window = (1276.0, 770.0);
+      for zoom in [1.0, 1.1] {
+         for bar in [0.0, 20.0] {
+            for side in [Side::Members, Side::Profile, Side::Nothing] {
+               // Edges at 100% zoom, which the frames and padding scale.
+               for frame in frames(73.0, 377.0, side) {
+                  let inner = inner_box(&frame, zoom, window, bar);
+                  let content = content_box(&frame, zoom, window, bar);
+                  let inside = content.left >= inner.left
+                     && content.top >= inner.top
+                     && content.right <= inner.right
+                     && content.bottom <= inner.bottom;
+                  assert!(
+                     inside,
+                     "[{}] at {zoom}: {content:?} not inside {inner:?}",
+                     frame.number
+                  );
+               }
+            }
+         }
+      }
+   }
+
+   #[test]
+   fn the_rail_icons_fit_its_padded_width() {
+      // The rail is 72 px and its 1 px border at 100% zoom, its icons 48 px.
+      let inner = 2.0f32.mul_add(-padding(0.0).side, 73.0);
+      assert!(inner >= 48.0, "{inner}");
+   }
+
+   #[test]
+   fn only_the_panes_are_padded() {
+      assert_eq!(edges(b"rail"), Some(WHOLE));
+      assert_eq!(edges(b"chat-pane"), Some(BODY));
+      assert_eq!(edges(b"chat-messages"), None);
+      assert_eq!(edges(b"rail-nav"), None);
+      // Each pane's edges are padded once: its parts hold different ones.
+      for (header, body) in [
+         ("channel-header", "chat-pane"),
+         ("friends-header", "friends-main"),
+      ] {
+         let (header, body) = (edges(header.as_bytes()).unwrap(), edges(body.as_bytes()).unwrap());
+         assert!(header.top && !body.top && body.bottom && !header.bottom);
+      }
+      for (outer, list) in [
+         ("side-panel-members", "member-list-aside"),
+         ("side-panel-dm-profile", "dm-profile-aside"),
+      ] {
+         let (outer, list) = (edges(outer.as_bytes()).unwrap(), edges(list.as_bytes()).unwrap());
+         assert!(outer.sides && !list.sides && list.bottom && !outer.bottom);
+      }
    }
 
    #[test]
