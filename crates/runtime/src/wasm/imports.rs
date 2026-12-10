@@ -2019,6 +2019,50 @@ fn open_picker_with(
    open(id).map_err(refusal)
 }
 
+/// The channel and attachment ids an attachment's URL names:
+/// `https://cdn.discordapp.com/attachments/<channel>/<attachment>/<name>`, or
+/// the same path on another Discord host (`media.discordapp.net`). None for
+/// any other URL, like an embed's image on another site.
+fn attachment_ids(url: &str) -> Option<(u64, u64)> {
+   let rest = url
+      .strip_prefix("https://")
+      .or_else(|| url.strip_prefix("http://"))?;
+   let (host, path) = rest.split_once('/')?;
+   let discord = ["discordapp.com", "discordapp.net", "discord.com", "discord.net"]
+      .iter()
+      .any(|domain| host == *domain || host.ends_with(&format!(".{domain}")));
+   if !discord {
+      return None;
+   }
+   let mut parts = path.strip_prefix("attachments/")?.split('/');
+   let id = |part: Option<&str>| {
+      part.filter(|part| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit()))?
+         .parse::<u64>()
+         .ok()
+         .filter(|&id| id != 0)
+   };
+   let channel = id(parts.next())?;
+   let attachment = id(parts.next())?;
+   // The file's name comes after the ids.
+   parts.next().filter(|name| !name.is_empty())?;
+   Some((channel, attachment))
+}
+
+/// `ui.open-media-viewer` with the platform's call `open(channel, message,
+/// attachment)`: id 0 and a URL that names no attachment are refused before
+/// `open`, and its refusals become the import's errors.
+fn open_viewer_with(
+   id: u64,
+   url: &str,
+   open: impl FnOnce(u64, u64, u64) -> Result<(), UiRefusal>,
+) -> Result<(), ui::UiError> {
+   if id == 0 {
+      return Err(ui::UiError::Invalid);
+   }
+   let (channel, attachment) = attachment_ids(url).ok_or(ui::UiError::Invalid)?;
+   open(channel, id, attachment).map_err(refusal)
+}
+
 /// The list `ui.focus-list` names, as platforms take it.
 const fn focus_target(list: ui::DiscordList) -> FocusList {
    match list {
@@ -2423,6 +2467,14 @@ impl ui::Host for Guest {
       })
    }
 
+   fn open_media_viewer(&mut self, id: u64, url: String) -> Result<(), ui::UiError> {
+      open_viewer_with(id, &url, |channel, message, attachment| {
+         crate::platform()
+            .ok_or(UiRefusal::NotOnThisPlatform)?
+            .open_media_viewer(channel, message, attachment)
+      })
+   }
+
    fn insert_composer(&mut self, text: String) -> Result<(), ui::UiError> {
       crate::platform()
          .ok_or(ui::UiError::NotOnThisPlatform)?
@@ -2529,7 +2581,9 @@ mod tests {
       Vouched,
       button_ids,
       focus_target,
+      attachment_ids,
       open_picker_with,
+      open_viewer_with,
       shortcut_key,
       written,
    };
@@ -2580,6 +2634,62 @@ mod tests {
          (UiRefusal::Failed, UiError::Failed),
       ] {
          assert_eq!(open_picker_with(7, |_| Err(refused)), Err(error));
+      }
+   }
+
+   const ATTACHMENT_URL: &str = "https://cdn.discordapp.com/attachments/111222333444555666/\
+                                 777888999000111222/cat.png?ex=1&is=2&hm=3";
+
+   #[test]
+   fn the_media_viewer_opens_the_attachment_its_url_names() {
+      let mut asked = None;
+      let result = open_viewer_with(42, ATTACHMENT_URL, |channel, message, attachment| {
+         asked = Some((channel, message, attachment));
+         Ok(())
+      });
+      assert_eq!(result, Ok(()));
+      assert_eq!(asked, Some((111_222_333_444_555_666, 42, 777_888_999_000_111_222)));
+   }
+
+   #[test]
+   fn attachment_urls_on_discords_hosts_name_their_ids() {
+      let ids = Some((5, 6));
+      assert_eq!(attachment_ids("https://media.discordapp.net/attachments/5/6/a.mp4"), ids);
+      assert_eq!(attachment_ids("https://cdn.discordapp.com/attachments/5/6/a%20b.png"), ids);
+      assert_eq!(attachment_ids("http://cdn.discordapp.com/attachments/5/6/a"), ids);
+      assert_eq!(attachment_ids("https://cdn.discord.com/attachments/5/6/a"), ids);
+   }
+
+   #[test]
+   fn urls_that_name_no_attachment_are_refused() {
+      for url in [
+         "",
+         "https://i.imgur.com/attachments/5/6/a.png",
+         "https://evil-discordapp.com/attachments/5/6/a.png",
+         "https://cdn.discordapp.com/avatars/5/6.png",
+         "https://cdn.discordapp.com/attachments/5/6",
+         "https://cdn.discordapp.com/attachments/5/6/",
+         "https://cdn.discordapp.com/attachments/x/6/a.png",
+         "https://cdn.discordapp.com/attachments/0/6/a.png",
+         "https://cdn.discordapp.com/attachments/5/99999999999999999999999/a.png",
+         "file:///attachments/5/6/a.png",
+      ] {
+         assert_eq!(attachment_ids(url), None, "{url}");
+         let result = open_viewer_with(7, url, |_, _, _| panic!("{url} reached the platform"));
+         assert_eq!(result, Err(UiError::Invalid));
+      }
+   }
+
+   #[test]
+   fn the_media_viewer_refuses_id_zero_and_passes_on_refusals() {
+      let result = open_viewer_with(0, ATTACHMENT_URL, |_, _, _| panic!("id 0 reached it"));
+      assert_eq!(result, Err(UiError::Invalid));
+      for (refused, error) in [
+         (UiRefusal::NotOnThisPlatform, UiError::NotOnThisPlatform),
+         (UiRefusal::NotFoundInThisBuild, UiError::NotFoundInThisBuild),
+         (UiRefusal::Failed, UiError::Failed),
+      ] {
+         assert_eq!(open_viewer_with(7, ATTACHMENT_URL, |_, _, _| Err(refused)), Err(error));
       }
    }
 

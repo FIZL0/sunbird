@@ -255,7 +255,7 @@ pub fn press_jump() -> Result<(), UiRefusal> {
 
 unsafe extern "C" fn jump_detour(forward: bool, window: usize, app: usize) -> bool {
    let found = FOUND.get().expect("the detour only runs once FOUND is set");
-   if crate::reactions::picker::on_jump(window, app) {
+   if crate::reactions::picker::on_jump(window, app) || crate::media_viewer::on_jump(window, app) {
       return true;
    }
    let queued = take_queued(

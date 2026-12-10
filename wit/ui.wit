@@ -315,6 +315,16 @@ interface ui {
    /// `invalid` for id 0. Linux desktop only: `not-found-in-this-build` where the picker, the chat
    /// pane's update or F6 was not found.
    open-reaction-picker: func(id: snowflake) -> result<_, ui-error>;
+   /// Opens Discord's own media viewer full size on the image or video attachment at `url` of
+   /// message `id`, as a click on it does. Escape closes the viewer. `url` is the attachment's URL
+   /// as Discord gives it (`https://cdn.discordapp.com/attachments/<channel>/<attachment>/<name>`
+   /// or its `media.discordapp.net` copy), which names the message's channel and the attachment.
+   /// It returns once the viewer is open. `invalid` for id 0 or a URL that is no Discord
+   /// attachment's (an embed's image), `failed` when Discord found no such message or attachment
+   /// to show, or did not take the call within a second (before Discord's window has had a key or
+   /// pointer event). Linux desktop only: `not-found-in-this-build` where the viewer or F6 was not
+   /// found.
+   open-media-viewer: func(id: snowflake, url: string) -> result<_, ui-error>;
    /// Asks `ui-handler.double-tapped` on each double tap on a message (double click on Desktop).
    add-double-tap: func(tag: u32) -> result<mounted, ui-error>;
    enum tap-modifier { ctrl, shift }

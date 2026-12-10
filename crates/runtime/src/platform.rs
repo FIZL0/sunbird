@@ -816,6 +816,17 @@ pub trait Platform: Sync {
       Err(UiRefusal::NotOnThisPlatform)
    }
 
+   /// Opens Discord's own media viewer on attachment `attachment` of message
+   /// `message` in channel `channel`.
+   fn open_media_viewer(
+      &self,
+      _channel: u64,
+      _message: u64,
+      _attachment: u64,
+   ) -> Result<(), UiRefusal> {
+      Err(UiRefusal::NotOnThisPlatform)
+   }
+
    /// Whether this platform can draw wasm user panels now.
    fn user_panels(&self) -> Result<(), UiRefusal> {
       Err(UiRefusal::NotOnThisPlatform)
