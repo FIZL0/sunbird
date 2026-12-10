@@ -92,6 +92,18 @@ check_hold_key() {
    fi
 }
 
+# G, g g, Ctrl-d and Ctrl-u in the list pane named $1 (task B65): each moves
+# Discord's ring (the screen changes) and opens nothing (the title stays),
+# where they used to scroll the messages. g g goes last, so the ring ends on
+# the list's first row.
+check_list_jumps() {
+   check_ring_moves "G in the $1 pane: the ring goes to the last row" -M shift -k g -m shift || exit 1
+   check_ring_moves "Ctrl-u in the $1 pane: the ring goes up half the list" -M ctrl -k u -m ctrl || exit 1
+   check_ring_moves "g g in the $1 pane: the ring goes to the first row" -k g -k g || exit 1
+   check_ring_moves "Ctrl-d in the $1 pane: the ring goes down half the list" -M ctrl -k d -m ctrl || exit 1
+   check_ring_moves "g g in the $1 pane: back to the first row" -k g -k g || exit 1
+}
+
 # In the servers pane a held j moves the ring down and a held k back up,
 # to the top row, Discord's home (the DMs), which Return opens: the DM list
 # is long enough to hold j in, where a server may have three text channels.
@@ -100,12 +112,16 @@ check_list_hold_steps() {
    check_bar_changes "1: the servers pane, for a held j" -k 1 || exit 1
    check_hold_key j "hold j for 2 s in the servers pane: the ring keeps up" check_servers_strip 400
    check_hold_key k "hold k for 2 s in the servers pane: the ring keeps up" check_servers_strip 400
+   check_list_jumps "servers"
    check_title_note "Return: the top row (the DMs) opens" -k Return || exit 1
    check_bar_changes "2: the channels pane (the DM list), for a held j" -k 2 || exit 1
    # Each change is a channel opening: its row is lit in the list. A
    # screenshot takes tens of ms, and the last open may draw a moment
    # later, so 400 ms after release is the bound.
    check_hold_key j "hold j for 2 s in the channels pane: it keeps up" check_channels_strip 400
+   # After j the message box has Discord's focus: G must put it back in the
+   # list first.
+   check_list_jumps "channels"
    check_bar_changes "Escape: back to the messages pane" -k Escape || exit 1
    check_title_note "Space backtick: back to the server before" -k space -k grave || exit 1
 }

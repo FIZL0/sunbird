@@ -770,7 +770,9 @@ pub fn step_with(
 /// the channels pane `j`/`k` send Alt+Down and Alt+Up, which open the next or
 /// previous channel at once; in the servers and members panes they send
 /// Down and Up, which move the ring without opening anything. In any list
-/// pane Return, `l` and `g` `x` send Enter, which opens the ringed row
+/// pane `g` `g` and `G` send Home and End, and Ctrl-d and Ctrl-u
+/// [`LIST_HALF_ROWS`] Downs or Ups, which move the ring only. Return, `l`
+/// and `g` `x` send Enter, which opens the ringed row
 /// and goes back to the messages pane. Escape goes back too, sending nothing;
 /// every other
 /// key does what it does in the messages pane, and stays in the pane until
@@ -1014,13 +1016,17 @@ pub const BINDINGS: &[(&str, &str)] = &[
    ("g t / g T", "next / previous server"),
    ("] u / [ u", "next / previous unread channel"),
    ("] m / [ m", "next / previous channel with a mention"),
-   ("1", "servers pane (j / k move, Return opens)"),
-   ("2", "channels pane (j / k open the next / previous)"),
+   ("1", "servers pane (j / k move, g g / G / Ctrl-d / Ctrl-u ring further, Return opens)"),
+   ("2", "channels pane (j / k open the next / previous; g g / G / Ctrl-d / Ctrl-u ring, Return opens)"),
    ("3", "messages pane (Escape or Return also)"),
-   ("4", "members pane (j / k move; Space m shows it)"),
+   ("4", "members pane (j / k move, g g / G / Ctrl-d / Ctrl-u ring further; Space m shows it)"),
    ("Tab / Shift-Tab", "next / previous pane"),
    ("Ctrl-h / Ctrl-l", "pane to the left / right"),
    ("l", "open the ringed row (in a list pane)"),
+   // In a list pane they move Discord's ring: the which-key box shows each
+   // beside what it does in the messages pane.
+   ("g g / G", "first / last row in a list"),
+   ("Ctrl-d / Ctrl-u", "8 rows down / up in a list"),
    ("Escape", "back out: keys typed, list pane, reply, then mark the channel read"),
    ("Ctrl-i / Ctrl-o", "forward / back"),
    ("Space Space or Ctrl-k", "quick switcher (then type)"),
@@ -1232,6 +1238,16 @@ mod tests {
             assert!(step.sends.iter().all(list_key), "{pane:?} {keys:?}");
          }
       }
+      assert_eq!(run(&[Key::One, Key::CtrlD]).sends.len(), LIST_HALF_ROWS);
+      // In the messages pane they still scroll the messages.
+      assert_eq!(run(&[Key::G, Key::G]), Step::moving(Move::Oldest));
+      assert_eq!(run(&[Key::Two, Key::Three, Key::ShiftG]), Step::moving(Move::Newest));
+      // The keys page names them in the list panes' rows and rows of their own.
+      for pane_key in ["1", "2", "4"] {
+         let (_, does) = BINDINGS.iter().find(|(keys, _)| *keys == pane_key).expect("a pane row");
+         assert!(does.contains("g g / G / Ctrl-d / Ctrl-u"), "{does}");
+      }
+      assert!(BINDINGS.iter().any(|(keys, does)| *keys == "g g / G" && does.contains("in a list")));
    }
 
    #[test]
