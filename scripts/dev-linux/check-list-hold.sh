@@ -163,12 +163,31 @@ check_hold_key() {
       fi
    done <"$changes"
    late=$((last_change - released))
-   # The polls while the key was down: each could see the ring move, as it
-   # moves on every key repeat (40 a second, faster than a poll), but in the
-   # repeat's first 250 ms.
-   looked=$(awk -v from="$start" -v to="$released" \
+   # A change is stamped by the poll that saw it, up to a poll after it came
+   # (60 ms, 170 ms under load); it came after the poll before, so the
+   # bounds below take that one (task T22). The stamp is taken before the
+   # poll's screenshot, so a slow screenshot never makes a change look later.
+   first=$(head -n 1 "$changes")
+   lag=0
+   if [ -n "$first" ]; then
+      lag=$(($(check_poll_before "$polls" "$first" "$start") - start))
+   fi
+   late_from=0
+   if [ "$after" -gt 0 ]; then
+      late_from=$(($(check_poll_before "$polls" "$last_change" "$released") - released))
+   fi
+   # How long the ring stood still before the key was let go: at the list's
+   # end in every hold of task T22 (330 to 660 ms), as the server list has
+   # about 12 rows.
+   still=$((released - ${prev:-$start}))
+   # The polls while the ring moved, from the one that saw the first change
+   # to the one that saw the last before release: each could see it move, as
+   # it moves on every key repeat (40 a second, faster than a poll). Not the
+   # polls after: a held j or k takes the ring to the list's end well before
+   # release, and the polls there see nothing move (task T22).
+   looked=$(awk -v from="${first:-$start}" -v to="${prev:-$released}" \
       '$1 >= from && $1 <= to { n++ } END { print n + 0 }' "$polls")
-   echo "   held $((released - start)) ms: $during changes while held, in $looked polls (longest still $longest ms), $after after; the last $late ms after release; $(check_load)"
+   echo "   held $((released - start)) ms: $during changes while held, in $looked polls while it moved (first $lag ms after the press, longest still $longest ms, still $still ms before release), $after after; the last $late ms after release (from $late_from ms); $(check_load)"
    if [ -n "$late_probe" ]; then
       # Draws while held: changes of $3 with a change of $6 since the last
       # draw counted, so the dot's frames after one open count once. The
@@ -212,14 +231,58 @@ check_hold_key() {
       need=$((looked * 3 / 4))
       [ "$need" -lt 2 ] && need=2
    fi
+   # Under load Discord's thread can fall behind the keys, and the runtime's
+   # repeat of a taken key stops only when that thread reads the release, so
+   # repeats sent meanwhile move the ring after the key is let go (task T22,
+   # which saw none in 12 holds at load 20-28, and B83's run 3 one ending
+   # 436 ms after). So the ring may change after release for as long as it
+   # was seen behind while held: its first change after the press, its
+   # longest stand-still between moves, or, when it moves again after
+   # release, its stand-still before it. At most 600 ms (the longest seen
+   # was 512 ms): more is a list held back, whatever holds it. A ring that
+   # runs on moves steadily up to the release and goes on, so it is behind
+   # by about a poll and still fails.
+   slack="$lag"
+   [ "$longest" -gt "$slack" ] && slack="$longest"
+   [ "$after" -gt 0 ] && [ "$still" -gt "$slack" ] && slack="$still"
+   [ "$slack" -gt 600 ] && slack=600
    if [ "$during" -lt "$need" ]; then
       if [ "$need" -lt "$fewest" ]; then
-         check_fail "'$what' changed only $during times while $key was held, in $looked polls (at least $need: 3 in 4 polls, as the polls came slowly)"
+         check_fail "'$what' changed only $during times while $key was held, in $looked polls while it moved (at least $need: 3 in 4 polls, as the polls came slowly)"
       else
          check_fail "'$what' changed only $during times${late_probe:+ (draws)} while $key was held (at least $fewest)"
       fi
-   elif [ "$late" -gt "$most" ]; then
-      check_fail "'$what' still changed (${late_probe:-$probe}) $late ms after $key was let go (at most $most ms)"
+   elif [ -n "$late_probe" ] && [ "$late" -gt "$most" ]; then
+      check_fail "'$what' still changed ($late_probe) $late ms after $key was let go (at most $most ms)"
+   elif [ -z "$late_probe" ] && [ "$late_from" -gt $((most + slack)) ]; then
+      check_fail "'$what' still changed $late_from ms after $key was let go (at most $most ms, and $slack ms more as the ring was that far behind while held)"
+   fi
+}
+
+# The latest poll in file $1 (one millisecond time a line) before time $2,
+# or $3 when there is none, or when it is earlier than $3.
+check_poll_before() {
+   awk -v at="$2" -v floor="$3" '
+      $1 < at && $1 > best { best = $1 }
+      END { print (best > floor ? best : floor) }' "$1"
+}
+
+# After a hold that should have taken the ring to an end of the server
+# list: sends the jump to that end (wtype's arguments after $1), and fails
+# when the server list changes, so the hold stopped short of the end. The
+# 3-in-4 bound counts only the polls while the ring moved, so a ring that
+# stopped mid-list is this step's to catch (task T22).
+# Usage: check_hold_at_end <what> <wtype arguments>
+check_hold_at_end() {
+   end_what="$1"
+   shift
+   end_before=$(check_servers_strip)
+   check_step "$end_what" "$@" || return 1
+   end_after=$(check_servers_strip)
+   if [ "$end_before" != "$end_after" ]; then
+      check_fail "'$end_what' moved the ring, so the hold left it short of the list's end"
+   else
+      echo "   the server list stayed as it was: the hold reached the end"
    fi
 }
 
@@ -622,8 +685,12 @@ check_list_hold_steps() {
    # each hold.
    check_strip_learn
    check_hold_key j "hold j for 2 s in the servers pane: the ring keeps up" check_servers_strip 150 12
+   # The list is short (about 12 rows): each hold takes the ring to its end
+   # well before release, which G and g g after it then leave as it is.
+   check_hold_at_end "G after the held j: the ring is on the last row already" -M shift -k g -m shift || exit 1
    check_strip_learn
    check_hold_key k "hold k for 2 s in the servers pane: the ring keeps up" check_servers_strip 150 12
+   check_hold_at_end "g g after the held k: the ring is on the first row already" -k g -k g || exit 1
    check_strip_forget
    check_list_jumps "servers"
    check_title_note "Return: the top row (the DMs) opens" -k Return || exit 1
