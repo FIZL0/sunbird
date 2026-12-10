@@ -64,6 +64,21 @@ thread_local! {
    static CANCEL: RefCell<Vec<Mounted>> = const { RefCell::new(Vec::new()) };
 }
 
+/// Puts Discord's focus back in `pane`'s list before ring keys go there:
+/// an open channel (`j` in the channels pane) gives the message box the
+/// focus. Discord rings the open channel then. Whether the list has it now.
+fn refocus_list(pane: Pane) -> bool {
+   let Some(list) = discord_list(pane) else {
+      return false;
+   };
+   let focused = focus_list(list);
+   if let Err(err) = &focused {
+      write(Level::Warn, &format!("cannot focus the {list:?} list again: {}", err.name()));
+   }
+   LIST_FOCUSED.set(focused.is_ok());
+   focused.is_ok()
+}
+
 /// The keys [`CANCEL`] holds, each with and without Shift. NORMAL holds Tab
 /// itself, for the panes.
 const CANCEL_KEYS: [&str; 5] = ["Enter", "Up", "Down", "Left", "Right"];
@@ -267,8 +282,11 @@ pub fn press(key: Key) -> Option<Act> {
    let pane = PANE.get();
    // A list pane's ring keys reach its list only while it holds Discord's
    // focus; elsewhere (the message box) they would edit or send.
-   let ring_keys_go = !pane.is_list() || LIST_FOCUSED.get();
+   let mut ring_keys_go = !pane.is_list() || LIST_FOCUSED.get();
    let next = step_in(pane, mode, PENDING.get(), OPENED.get(), FINDER.get(), key);
+   if !ring_keys_go && next.sends.iter().any(keymap::list_key) {
+      ring_keys_go = refocus_list(pane);
+   }
    PENDING.set(next.pending);
    OPENED.set(next.opened);
    FINDER.set(next.finder);

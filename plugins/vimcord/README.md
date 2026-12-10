@@ -155,11 +155,26 @@ lists (servers, channels, members).
 | `Shift+Tab` | F6 into the list, if it lands on one | previous pane, wrapping |
 | `Ctrl+h` | F6 into the list, if it lands on one | the pane to the left (servers ← channels ← messages ← members); stops at servers, no wrapping |
 | `Ctrl+l` | F6 into the list, if it lands on one | the pane to the right; stops at members |
-| `j` in a list pane | Down | moves Discord's ring one row down; nothing opens or is read |
-| `k` in a list pane | Up | moves Discord's ring one row up |
+| `j` in a list pane | Down | moves Discord's ring one row down; nothing opens or is read (in the channels pane it sends Alt+Down and opens the next channel, see below) |
+| `k` in a list pane | Up | moves Discord's ring one row up (in the channels pane it sends Alt+Up and opens the previous channel, see below) |
+| `g` `g` in a list pane | Home | moves the ring to the list's first row; nothing opens |
+| `G` (Shift+g) in a list pane | End | moves the ring to the list's last row; nothing opens |
+| `Ctrl+d` in a list pane | Down, 8 times | moves the ring 8 rows down (about half the channel list on a laptop screen); nothing opens |
+| `Ctrl+u` in a list pane | Up, 8 times | moves the ring 8 rows up (about half the channel list on a laptop screen); nothing opens |
 | `Return` in a list pane | Enter | opens the ringed row (a channel, a server) and goes back to the messages pane, since Discord moves its focus to the message box when a channel opens |
 | `l` or `g` `x` in a list pane | Enter | opens the ringed row, same as Return (goes back to the messages pane) |
 | `Escape` or `3` in a list pane | nothing | back to the messages pane; Escape is not sent to Discord |
+
+In the channels pane `j` and `k` open the next and previous channel at once, as `J` and `K` do.
+`g` `g`, `G`, `Ctrl+d` and `Ctrl+u` only move the ring there, and Return opens the ringed row: the
+ring stops on voice channels, which Enter would join, and on categories, which it would fold. If
+the list has lost Discord's keyboard focus (opening a channel with `j` gives the message box the
+focus), vimcord puts the focus back in the list first, so the ring is on the open channel and the
+keys move on from there. That lets Return work after `j`.
+
+Holding `j` or `k` in the channels pane opens a channel on every key repeat. The channel list keeps
+up, but Discord draws the chat only once the opens stop, 200-300 ms after the key is let go. That
+is the same at 12, 25 or 40 opens a second.
 
 Picking a list pane moves Discord's own keyboard focus into that list, as Discord's F6 does, so
 Discord draws its ring on one row there without opening it. The ring starts on the open channel

@@ -478,7 +478,7 @@ mod tests {
    fn g_shows_its_next_keys() {
       assert_eq!(
          hints_text(Mode::Normal, Some(Prefix::G)),
-         "g oldest message  ·  d go to the message it replies to  ·  i first unread message  ·  \
+         "g oldest message / first row in a list  ·  d go to the message it replies to  ·  i first unread message  ·  \
           x open the message's first link  ·  t next server  ·  T previous server"
       );
    }
@@ -612,7 +612,7 @@ mod tests {
       let (title, _) = which_key(Some(Prefix::G)).expect("a box after g");
       assert_eq!(title, "g  +go");
       assert_eq!(which_key_text(Some(Prefix::G)), [
-         "g → oldest message",
+         "g → oldest message / first row in a list",
          "d → go to the message it replies to",
          "i → first unread message",
          "x → open the message's first link",
@@ -725,7 +725,7 @@ mod tests {
          "O → type on a new line above",
          "j → cursor down a message",
          "k → cursor up a message",
-         "G → newest message",
+         "G → newest message / last row in a list",
          "g → +go",
          "H → cursor to the top message on screen",
          "M → cursor to the middle message on screen",
@@ -733,8 +733,8 @@ mod tests {
          "z → +align",
          "Ctrl-e → scroll down a line",
          "Ctrl-y → scroll up a line",
-         "Ctrl-d → scroll down half a page",
-         "Ctrl-u → scroll up half a page",
+         "Ctrl-d → scroll down half a page / 8 rows down in a list",
+         "Ctrl-u → scroll up half a page / 8 rows up in a list",
          "Ctrl-f → scroll down a page",
          "Ctrl-b → scroll up a page",
          "d → scroll the messages down a page",
@@ -785,7 +785,7 @@ mod tests {
          "` → between the last server and your DMs",
          "|",
          "g  +go",
-         "g → oldest message",
+         "g → oldest message / first row in a list",
          "d → go to the message it replies to",
          "i → first unread message",
          "x → open the message's first link",
@@ -835,7 +835,12 @@ mod tests {
       for (keys, _) in single_bindings() {
          assert!(typed.contains(&keys), "{keys} is not in the ? box");
       }
-      assert_eq!(typed.len(), single_bindings().len(), "{typed:?}");
+      // A key with two rows (G in the messages pane and in a list) has one
+      // row in the box, which says both.
+      let mut keys = single_bindings().into_iter().map(|(keys, _)| keys).collect::<Vec<_>>();
+      keys.sort();
+      keys.dedup();
+      assert_eq!(typed.len(), keys.len(), "{typed:?}");
       // Every group a row starts has a group of its own.
       for group in &groups {
          for row in group.rows.iter().filter(|row| row.group) {
