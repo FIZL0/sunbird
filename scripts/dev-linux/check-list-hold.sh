@@ -1,8 +1,8 @@
 # shellcheck shell=sh
 # vimcord-check's steps for the list panes' longer moves (task B65): a held
 # j or k keeps up in the servers pane (the ring stops when the key is let
-# go), how often Discord draws the chat while j is held in the channels
-# pane (a measure), and G, g g, Ctrl-d and Ctrl-u move the ring in both
+# go), Discord draws the chat all along while j or k is held in the
+# channels pane (task B65a), and G, g g, Ctrl-d and Ctrl-u move the ring in both
 # panes. Sourced by vimcord-check.sh; run alone with
 # VIMCORD_CHECK_AREAS=list_hold.
 
@@ -131,11 +131,14 @@ check_list_hold_steps() {
    check_title_note "Return: the top row (the DMs) opens" -k Return || exit 1
    check_bar_changes "2: the channels pane (the DM list), for a held j" -k 2 || exit 1
    # Each change is a channel drawn: the chat's header names it. Discord
-   # draws it once or not at all while j is held and channels open one
-   # after another, at 25, 40 or 12 opens a second alike, then 200-300 ms
-   # after the key is let go (task B65). Measured, never failed: vimcord
-   # cannot make Discord draw sooner.
-   check_hold_key j "hold j for 2 s in the channels pane: how often the chat draws" check_chat_header note 0
+   # gives up drawing a channel when the next opens within about 210 ms, so
+   # vimcord opens one per 250 ms (task B65a): it drew every 260 ms, 6 to 9
+   # times in a hold, where every repeat opening a channel drew it once or
+   # not at all, then after the key was let go. The first repeat comes at
+   # 250 ms, so 8 is the most a 2 s hold draws; fewer than 6 is the chat
+   # held back. After release one more open may go, drawn about 500 ms on.
+   check_hold_key j "hold j for 2 s in the channels pane: how often the chat draws" check_chat_header 700 6
+   check_hold_key k "hold k for 2 s in the channels pane: how often the chat draws" check_chat_header 700 6
    check_bar_changes "Escape: back to the messages pane" -k Escape || exit 1
    check_title_note "Space backtick: back to the server before" -k space -k grave || exit 1
    # A server's channel list fits on screen, where the DM list's ring goes

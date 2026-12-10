@@ -1,3 +1,4 @@
+mod channel_open;
 mod cursor;
 mod cursor_steps;
 mod help;
@@ -8,6 +9,7 @@ mod look_shown;
 mod message;
 mod message_keys;
 mod open;
+mod open_pace;
 mod press;
 mod status;
 mod which_key;
@@ -154,6 +156,7 @@ impl Plugin for Vimcord {
    async fn deferred(tag: u32, id: u64) {
       cursor::settled(tag, id).await;
       status::poll_place(tag).await;
+      open_pace::waited(tag, id).await;
    }
 
    async fn ui_event(tag: u32, event: Event, _place: Place) {
