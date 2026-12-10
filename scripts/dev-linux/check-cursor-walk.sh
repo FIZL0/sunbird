@@ -160,7 +160,12 @@ check_cursor_hold_steps() {
    swaymsg -q 'input type:keyboard repeat_rate 40' 2>/dev/null
    swaymsg -q 'input type:keyboard repeat_delay 250' 2>/dev/null
    check_cursor_hold_key k 40 250 1000
-   check_cursor_hold_key j 40 250 "$CHECK_HOLD_MOVED"
+   # j walks back over what k moved: with nothing moved it would check nothing.
+   if [ "$CHECK_HOLD_MOVED" -gt 0 ]; then
+      check_cursor_hold_key j 40 250 "$CHECK_HOLD_MOVED"
+   else
+      check_fail "k held: the cursor did not move, so the held j has nothing to walk back"
+   fi
    check_alive "cursor hold" || exit 1
    swaymsg -q 'input type:keyboard repeat_rate 25' 2>/dev/null
    swaymsg -q 'input type:keyboard repeat_delay 600' 2>/dev/null
