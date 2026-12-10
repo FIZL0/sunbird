@@ -112,17 +112,18 @@ check_list_jumps() {
 # Space backtick goes back after.
 check_list_hold_steps() {
    check_bar_changes "1: the servers pane, for a held j" -k 1 || exit 1
-   # The key repeats from 600 ms on, about 35 times in 2 s here; a list that
-   # keeps up moves at least 10 times.
-   check_hold_key j "hold j for 2 s in the servers pane: the ring keeps up" check_servers_strip 400 10
-   check_hold_key k "hold k for 2 s in the servers pane: the ring keeps up" check_servers_strip 400 10
+   # The key repeats from 600 ms on, about 35 times in 2 s here, and the
+   # screenshots catch about 25 moves of a list that keeps up (23 in the DM
+   # list before B65); fewer than 15 is a list held back.
+   check_hold_key j "hold j for 2 s in the servers pane: the ring keeps up" check_servers_strip 400 15
+   check_hold_key k "hold k for 2 s in the servers pane: the ring keeps up" check_servers_strip 400 15
    check_list_jumps "servers"
    check_title_note "Return: the top row (the DMs) opens" -k Return || exit 1
    check_bar_changes "2: the channels pane (the DM list), for a held j" -k 2 || exit 1
    # Each change is a channel opening: its row is lit in the list. A
    # screenshot takes tens of ms, and the last open may draw a moment
    # later, so 400 ms after release is the bound.
-   check_hold_key j "hold j for 2 s in the channels pane: it keeps up" check_channels_strip 400 10
+   check_hold_key j "hold j for 2 s in the channels pane: it keeps up" check_channels_strip 400 15
    # After j the message box has Discord's focus: G must put it back in the
    # list first.
    check_list_jumps "channels"
