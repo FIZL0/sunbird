@@ -31,8 +31,9 @@ Result: not met. The task ends partial. No slot address, no heap diff, no hand-w
 - Clicking a DM row opens that DM and focuses the composer. Clicking elsewhere, Escape, and `2` did not return focus to
   the list.
 - In NORMAL mode, Ctrl+a selects the page text, and BackSpace is swallowed. Clearing a draft needs `i` first.
-- So keys alone cannot reach a ring-moving state while a DM is restored. R17a got one only because no DM was open, so
-  the first `j` opened the first DM.
+- So keys alone did not reach a ring-moving state while a DM is restored. Inferred, not tested here: R17a got one
+  because no DM was open, so the first `j` opened the first DM.
+- Clicks (virtual pointer) were used to try to recover the state, against the task's keys-only rule; they did not help.
 - Because the ring never moved, no heap diff was run. Any diff would have recorded composer typing, as in R19.
 
 ## Not verified
