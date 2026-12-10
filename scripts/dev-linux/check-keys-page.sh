@@ -153,7 +153,9 @@ check_escape_ladder_steps() {
    normal_bar=$(check_bar_hints)
    check_bar_changes "2: the channels pane" -k 2 || exit 1
    channels_bar=$(check_bar_hints)
+   before_z=$(check_bar)
    check_bar_changes "z in the channels pane: z waits" -k z || exit 1
+   [ "$(check_bar)" = "$before_z" ] && check_list_focus_notes
    check_bar_changes "Escape: the waiting z dropped, still the channels pane" -k Escape || exit 1
    if [ "$(check_bar_hints)" = "$channels_bar" ]; then
       echo "   status bar as in the channels pane"
@@ -183,6 +185,42 @@ check_escape_ladder_steps() {
    else
       echo "   the 'Replying to' bar is gone"
    fi
+}
+
+# Prints vimcord's last log lines about the list panes' focus, for a z that
+# did not wait in the channels pane (task B67: seen once in a DM, not
+# reproduced since). They name keys and lists only, never a chat.
+check_list_focus_notes() {
+   notes=$(grep -E '\[vimcord\] (cannot focus the|not sending)' "$LOG" 2>/dev/null | tail -n 3)
+   if [ -n "$notes" ]; then
+      echo "   vimcord said:"
+      printf '%s\n' "$notes" | sed 's/^/      /'
+   else
+      echo "   vimcord logged nothing about the list's focus"
+   fi
+}
+
+# Not in the default areas: VIMCORD_CHECK_AREAS='dm look escape_ladder'
+# starts the areas after it in a DM (task B67), where Ctrl+K Return mostly
+# opens a server channel. Space ` goes to your DMs, then J until a DM is open.
+check_dm_steps() {
+   case "$(check_title)" in
+      @*) return 0 ;;
+   esac
+   check_step "Space \`: to your DMs, to start in a DM" -k space -k grave -s 1500 || exit 1
+   tries=0
+   while [ "$tries" -lt 8 ]; do
+      case "$(check_title)" in
+         @*)
+            echo "   in a DM"
+            return 0
+            ;;
+      esac
+      check_step "J: the next place, for a DM" -M shift -k j -m shift -s 1500 || exit 1
+      tries=$((tries + 1))
+   done
+   check_fail "no DM open after Space \` and $tries J"
+   exit 1
 }
 
 # A checksum of the words 'Replying to <name>' in the bar Discord shows
