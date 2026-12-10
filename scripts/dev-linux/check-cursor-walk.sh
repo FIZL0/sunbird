@@ -103,4 +103,66 @@ check_cursor_walk_steps() {
       echo "   $CHECK_WALK_FAST k then $CHECK_WALK_FAST j, fast: back on the same message"
    fi
    check_step "G: back to the newest message" -M shift -k g -m shift || exit 1
+   check_cursor_hold_steps
+}
+
+# How many 'message cursor: j|k on' lines the log holds.
+check_walk_moves() {
+   grep -a -c 'message cursor: [jk] on' "$LOG"
+}
+
+# Holds key $1 for 2 s, repeating at the system rate set by the caller
+# ($2 a second after $3 ms), and checks that the cursor moved about one
+# message per repeat while held, at most $4 messages, and at most the last
+# repeat's own move once the key was let go (task B72). Sets CHECK_HOLD_MOVED to how many
+# messages it moved.
+check_cursor_hold_key() {
+   key="$1"
+   rate="$2"
+   delay="$3"
+   most="$4"
+   before=$(check_walk_moves)
+   start=$(($(date +%s%N) / 1000000))
+   # shellcheck disable=SC2086 # WTYPE_US is a word list on purpose.
+   if ! timeout 10 wtype $WTYPE_US -P "$key" -s 2000 -p "$key"; then
+      check_fail "wtype could not hold $key"
+      CHECK_HOLD_MOVED=0
+      return
+   fi
+   released=$(($(date +%s%N) / 1000000))
+   # A move the last repeat started may still be written: 100 ms.
+   sleep 0.1
+   held=$(($(check_walk_moves) - before))
+   sleep 1.5
+   after=$(($(check_walk_moves) - before - held))
+   repeats=$((1 + (released - start - delay) * rate / 1000))
+   [ "$repeats" -gt "$most" ] && repeats="$most"
+   echo "   held $key $((released - start)) ms: about $repeats repeats, the cursor moved $held messages, $after after release"
+   # The last repeat's own move may land once the list draws, up to a few
+   # 60 ms waits later at a tall row; a second one would be a queue.
+   if [ "$after" -gt 1 ]; then
+      check_fail "$key held: the cursor moved $after more messages after the key was let go"
+   fi
+   # Repeats that come while the list has not drawn the next row yet are
+   # dropped, not queued: in the check's channel, whose rows are tall (3 to 7
+   # on screen), a held k moved 49 to 62 messages for 71 repeats and j about
+   # one per repeat. Main's code before B72 moved 26.
+   if [ $((held * 5)) -lt $((repeats * 3)) ]; then
+      check_fail "$key held: the cursor moved $held messages for about $repeats repeats (fewer than 3 in 5)"
+   fi
+   CHECK_HOLD_MOVED="$held"
+}
+
+# A held k from the newest message, then a held j back down, at the
+# repeat rate Omarchy sets (40 a second after 250 ms); set back after.
+check_cursor_hold_steps() {
+   echo "-- hold k, then j, for 2 s: the cursor moves one message per repeat"
+   swaymsg -q 'input type:keyboard repeat_rate 40' 2>/dev/null
+   swaymsg -q 'input type:keyboard repeat_delay 250' 2>/dev/null
+   check_cursor_hold_key k 40 250 1000
+   check_cursor_hold_key j 40 250 "$CHECK_HOLD_MOVED"
+   check_alive "cursor hold" || exit 1
+   swaymsg -q 'input type:keyboard repeat_rate 25' 2>/dev/null
+   swaymsg -q 'input type:keyboard repeat_delay 600' 2>/dev/null
+   check_step "G: back to the newest message" -M shift -k g -m shift || exit 1
 }

@@ -22,6 +22,7 @@ use crate::{
       Rows,
       landing,
       nearest,
+      view,
    },
    keymap::{
       JUMP_PAGES,
@@ -61,6 +62,11 @@ const COLOR: u32 = 0xFF_61_AF_EF;
 /// bottom edge, in Page Down's steps.
 const NUDGE_PAGES: f64 = 0.2;
 
+/// How many rows of the average height on screen a nudge scrolls at
+/// least: a page's rows, as Page Down's step, are taken as the rows on
+/// screen.
+const NUDGE_ROWS: f64 = 1.5;
+
 /// Pages that reach the top or bottom of any list.
 const END_PAGES: f64 = 1e6;
 
@@ -68,7 +74,12 @@ const END_PAGES: f64 = 1e6;
 pub const SETTLE_TAG: u32 = 300;
 
 /// How long the list takes to draw after a nudge or a scroll: a few frames.
+/// A j or k's wait ends sooner, as soon as the list draws (task B72).
 const SETTLE_MS: u32 = 60;
+
+/// How often a j or k's wait looks whether the list has drawn: about half
+/// a frame.
+const POLL_MS: u32 = 8;
 
 /// After gg and G: the list jumps to an end, and gg's end may load older
 /// messages.
@@ -102,6 +113,9 @@ thread_local! {
    static SETTLES: Cell<u64> = const { Cell::new(0) };
    /// Whether the host refused to draw the cursor, said once in the log.
    static REFUSED: Cell<bool> = const { Cell::new(false) };
+   /// The rows on screen ([`view`]) when j or k last asked for a nudge:
+   /// while they stay the same, the nudge has not drawn yet.
+   static NUDGED: Cell<Option<u64>> = const { Cell::new(None) };
 }
 
 /// Asks for the rows on screen once, so the host notes them from now on and
@@ -212,40 +226,78 @@ fn along(down: bool) {
       page(down, 1);
       return;
    }
-   let pending = match THEN.get() {
-      Some((Then::Along(rows), _)) => Some(rows),
-      _ => None,
-   };
-   match crate::cursor_steps::along(&drawn_messages(), AT.get(), pending, down) {
-      Along::Page => page(down, 1),
-      Along::Put { id, nudge } => {
-         if !moved(down, id) {
-            page(down, 1);
-         } else if nudge {
-            scroll(nudge_pages(down));
-         }
-      },
-      // Where the list cannot scroll by a share of a page, it pages.
-      Along::Wait(rows) => {
-         if scroll(nudge_pages(down)) {
-            settle(Then::Along(rows), SETTLE_MS);
-         } else {
-            page(down, 1);
-         }
-      },
-      Along::Recheck(rows) => settle(Then::Along(rows), SETTLE_MS),
-      // The settle under way takes the row too, when it wakes.
-      Along::Count(rows) => {
-         if let Some((_, ms)) = THEN.get() {
-            THEN.set(Some((Then::Along(rows), ms)));
-         }
-      },
+   // A wait that lands first ([`Along::Land`]) leaves at most a new wait
+   // on the rows just looked at, which the next look counts on; a frame
+   // that drew only some rows may make it look again once more.
+   for _ in 0..4 {
+      let pending = match THEN.get() {
+         Some((Then::Along(rows), _)) => Some(rows),
+         _ => None,
+      };
+      let drawn = drawn_messages();
+      if NUDGED.get().is_some_and(|seen| seen != view(&drawn)) {
+         NUDGED.set(None);
+      }
+      match crate::cursor_steps::along(&drawn, AT.get(), pending, NUDGED.get(), down) {
+         Along::Page => page(down, 1),
+         Along::Put { id, nudge } => {
+            if !moved(down, id) {
+               page(down, 1);
+            } else if nudge {
+               nudge_list(&drawn, down);
+            }
+         },
+         // Where the list cannot scroll by a share of a page, it pages.
+         Along::Wait(rows) => {
+            if nudge_list(&drawn, down) {
+               settle(Then::Along(rows), SETTLE_MS);
+            } else {
+               page(down, 1);
+            }
+         },
+         Along::Recheck(rows) => look_again(&drawn, rows),
+         // The settle under way takes the row too, when it wakes.
+         Along::Count(rows) => {
+            if let Some((_, ms)) = THEN.get() {
+               THEN.set(Some((Then::Along(rows), ms)));
+            }
+         },
+         Along::Land(wait) => {
+            cancel_settle();
+            land(&drawn, wait);
+            continue;
+         },
+      }
+      return;
    }
 }
 
-/// A nudge's pages down, or up.
-fn nudge_pages(down: bool) -> f64 {
-   if down { NUDGE_PAGES } else { -NUDGE_PAGES }
+/// Scrolls the list a nudge down or up for j or k, with `drawn` on screen,
+/// and notes it so the next nudge waits for this one to draw. False when the
+/// host cannot.
+///
+/// After a scroll alone GPUI draws again only the rows it brought in, and
+/// the host can take those few for the rows on screen for a while (task
+/// B69). Showing the cursor again redraws every row, so the next frame
+/// holds them all.
+fn nudge_list(drawn: &[u64], down: bool) -> bool {
+   if !scroll(nudge_pages(down, drawn.len())) {
+      return false;
+   }
+   NUDGED.set(Some(view(drawn)));
+   if let Some(at) = AT.get() {
+      put(at);
+   }
+   true
+}
+
+/// A nudge's pages down, or up, with `rows` rows on screen: a fifth of a
+/// page, or more where the rows are tall, so a nudge brings in more than one
+/// row and a held key does not outrun the list (task B72).
+fn nudge_pages(down: bool, rows: usize) -> f64 {
+   #[expect(clippy::cast_precision_loss, reason = "a few dozen rows")]
+   let pages = NUDGE_PAGES.max(NUDGE_ROWS / rows.max(1) as f64);
+   if down { pages } else { -pages }
 }
 
 /// Puts the cursor on message `id` for a j (`down`) or k, and logs it for
@@ -318,6 +370,12 @@ fn settle(then: Then, ms: u32) {
    defer(SETTLE_TAG, number);
 }
 
+/// Drops the wait under way: its deferred side wakes and does nothing.
+fn cancel_settle() {
+   THEN.set(None);
+   SETTLES.set(SETTLES.get().wrapping_add(1));
+}
+
 /// The deferred side of [`settle`], when `tag` is its tag; `number` is the
 /// settle's.
 pub async fn settled(tag: u32, number: u64) {
@@ -327,10 +385,24 @@ pub async fn settled(tag: u32, number: u64) {
    let Some((_, ms)) = THEN.get() else {
       return;
    };
-   sleep(ms).await;
-   // A later key's settle came meanwhile and does the move instead.
-   if SETTLES.get() != number {
-      return;
+   // A j or k's wait ends as soon as the list draws, the rest after `ms`.
+   let mut waited = 0;
+   loop {
+      let polls = matches!(THEN.get(), Some((Then::Along(_), _)));
+      let nap = if polls { POLL_MS.min(ms - waited) } else { ms };
+      sleep(nap).await;
+      waited += nap;
+      // A later key's settle came meanwhile and does the move instead.
+      if SETTLES.get() != number {
+         return;
+      }
+      let drew = match THEN.get() {
+         Some((Then::Along(wait), _)) => crate::cursor_steps::drew(&drawn_messages(), wait),
+         _ => false,
+      };
+      if drew || waited >= ms {
+         break;
+      }
    }
    let Some((then, _)) = THEN.take() else {
       return;
@@ -378,10 +450,24 @@ fn land(drawn: &[u64], wait: Rows) {
          if Some(id) != AT.get() {
             moved(down, id);
          }
-         if scroll(nudge_pages(rest.rows > 0)) {
+         if nudge_list(drawn, rest.rows > 0) {
             settle(Then::Along(rest), SETTLE_MS);
          }
       },
-      Some(Landing::Recheck(again)) => settle(Then::Along(again), SETTLE_MS),
+      Some(Landing::Recheck(again)) => look_again(drawn, again),
    }
+}
+
+/// Waits for the list to draw again and then takes `rows`. When the
+/// cursor's row is not among the rows `drawn`, the host may hold a frame
+/// that drew only some rows for a long while (GPUI keeps the others drawn):
+/// showing the cursor again redraws every row, so the next look finds them
+/// all (task B69).
+fn look_again(drawn: &[u64], rows: Rows) {
+   if let Some(at) = AT.get()
+      && !drawn.contains(&at)
+   {
+      put(at);
+   }
+   settle(Then::Along(rows), SETTLE_MS);
 }

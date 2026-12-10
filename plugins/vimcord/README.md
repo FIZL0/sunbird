@@ -326,11 +326,21 @@ key.
 **The message cursor.** `j` and `k` move a highlight over the messages on screen: a 3-pixel blue
 bar on the left edge of one message and a faint blue wash behind it. The text keeps its colours.
 `j` moves it one message down (newer), `k` one up (older). The first `j` or `k` only places it,
-on the newest message on screen. When the cursor is on the top or bottom row on screen, the list
-first scrolls a fifth of a page (a nudge) so that row shows whole; from the edge row, the next
-press nudges and then takes the next row. A message taller than the screen takes a few presses to
-pass. If the cursor was scrolled off screen (with the mouse, or by changing channel), the next
-`j` or `k` puts it on the on-screen row nearest to where it was.
+on the newest message on screen. When the cursor comes within two rows of the top or bottom edge
+of the list, the list scrolls a nudge ahead of it: a fifth of a page, or about one and a half rows
+where the rows on screen are tall. So the rows past it are already drawn when the next press comes.
+The list waits for one nudge to draw before it asks for the next, so it never runs away from the
+cursor. From the edge row itself (the list drew late, or the row is tall), a press nudges and takes
+the next row as soon as the list has drawn it, not after a fixed wait. A message taller than the
+screen still takes a few presses to pass. Holding `j` or `k` moves the cursor one message per key
+repeat, at the system's repeat rate (40 a second after 250 ms on Omarchy). Presses that come while
+a move still waits for the list to draw are dropped, not queued: the cursor stops the moment the
+key is let go and never catches up afterwards. A held key never skips a message. Where the list
+cannot keep up (very tall rows such as pictures, or Discord loading older messages at the top), the
+cursor moves fewer messages than repeats, still in order. In vimcord-check (measured 2026-12-10, a
+channel of tall rows), a 2 s hold of `k` moved 49 to 62 messages for about 71 repeats, and a hold of
+`j` back about one per repeat, with nothing moving after release. If the cursor was scrolled off screen (with the mouse, or by changing
+channel), the next `j` or `k` puts it on the on-screen row nearest to where it was.
 
 `gg` scrolls to the top of the loaded messages and puts the cursor on the oldest message on
 screen; Discord may then load older ones. `G` scrolls to the bottom and puts the cursor on the

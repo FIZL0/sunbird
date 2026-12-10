@@ -1,7 +1,10 @@
-//! j and k against a message list that draws late (task B66): a scroll the
-//! cursor asks for shows in `drawn` only once the list draws, and the wait
-//! for that draw ends later still. However the presses fall between the
-//! draws, N presses move the cursor exactly N rows.
+//! j and k against a message list that draws late (tasks B66, B72): a
+//! scroll the cursor asks for shows in `drawn` only once the list draws, and
+//! the wait for that draw ends when the list draws or later still. However
+//! the presses fall between the draws, the cursor goes one message at a
+//! time, in order, never off screen, and never further than the presses.
+//! A key held at 40 repeats a second moves one message per repeat and stops
+//! when it is let go.
 
 use crate::cursor_steps::{
    Along,
@@ -10,12 +13,14 @@ use crate::cursor_steps::{
    RECHECKS,
    STALLS,
    along,
+   drew,
    landing,
    nearest,
+   view,
 };
 
 /// Messages in the channel, rows on screen, and rows a nudge scrolls.
-const MESSAGES: usize = 60;
+const MESSAGES: usize = 200;
 const SCREEN: usize = 8;
 const NUDGE: isize = 2;
 
@@ -28,11 +33,17 @@ struct List {
    asked:   isize,
    at:      Option<u64>,
    pending: Option<Rows>,
+   /// The rows on screen when the last nudge was asked.
+   nudged:  Option<u64>,
    /// Whether each draw's first look finds only one row, as the host
    /// reported just after a scroll in vimcord-check.
    glitchy: bool,
    /// Whether the next look finds only one row.
    partial: bool,
+   /// Every row the cursor was put on, in order.
+   visits:  Vec<usize>,
+   /// Whether the cursor's row was ever not on screen once the list drew.
+   lost:    bool,
 }
 
 fn id(index: usize) -> u64 {
@@ -45,7 +56,17 @@ fn index(id: u64) -> usize {
 
 impl List {
    fn new(at: usize, top: usize) -> Self {
-      Self { top, asked: 0, at: Some(id(at)), pending: None, glitchy: false, partial: false }
+      Self {
+         top,
+         asked: 0,
+         at: Some(id(at)),
+         pending: None,
+         nudged: None,
+         glitchy: false,
+         partial: false,
+         visits: vec![at],
+         lost: false,
+      }
    }
 
    fn with(glitchy: bool, at: usize, top: usize) -> Self {
@@ -65,25 +86,44 @@ impl List {
       self.drawn()
    }
 
-   fn scroll(&mut self, down: bool) {
+   fn put(&mut self, at: u64) {
+      if self.at != Some(at) {
+         self.visits.push(index(at));
+      }
+      self.at = Some(at);
+   }
+
+   fn nudge(&mut self, drawn: &[u64], down: bool) {
       self.asked += if down { NUDGE } else { -NUDGE };
+      self.nudged = Some(view(drawn));
    }
 
    fn press(&mut self, down: bool) {
-      let drawn = self.look();
-      match along(&drawn, self.at, self.pending, down) {
-         Along::Page => panic!("rows are on screen; j must not page"),
-         Along::Put { id, nudge } => {
-            self.at = Some(id);
-            if nudge {
-               self.scroll(down);
-            }
-         },
-         Along::Wait(rows) => {
-            self.pending = Some(rows);
-            self.scroll(down);
-         },
-         Along::Recheck(rows) | Along::Count(rows) => self.pending = Some(rows),
+      for _ in 0..4 {
+         let drawn = self.look();
+         if self.nudged.is_some_and(|seen| seen != view(&drawn)) {
+            self.nudged = None;
+         }
+         match along(&drawn, self.at, self.pending, self.nudged, down) {
+            Along::Page => panic!("rows are on screen; j must not page"),
+            Along::Put { id, nudge } => {
+               self.put(id);
+               if nudge {
+                  self.nudge(&drawn, down);
+               }
+            },
+            Along::Wait(rows) => {
+               self.pending = Some(rows);
+               self.nudge(&drawn, down);
+            },
+            Along::Recheck(rows) | Along::Count(rows) => self.pending = Some(rows),
+            Along::Land(wait) => {
+               self.pending = None;
+               self.land(&drawn, wait);
+               continue;
+            },
+         }
+         return;
       }
    }
 
@@ -93,6 +133,23 @@ impl List {
       self.partial = self.glitchy && top != self.top;
       self.top = top;
       self.asked = 0;
+      if self.at.is_some_and(|at| !self.drawn().contains(&at)) {
+         self.lost = true;
+      }
+   }
+
+   /// A wait ends on the rows `drawn`, as `cursor.rs`'s `land`.
+   fn land(&mut self, drawn: &[u64], wait: Rows) {
+      match landing(drawn, wait) {
+         None => {},
+         Some(Landing::Put(id)) => self.put(id),
+         Some(Landing::Further(id, left)) => {
+            self.put(id);
+            self.pending = Some(left);
+            self.nudge(drawn, left.rows > 0);
+         },
+         Some(Landing::Recheck(again)) => self.pending = Some(again),
+      }
    }
 
    /// The wait after a scroll ends: the cursor lands, and what is left
@@ -102,15 +159,14 @@ impl List {
          return;
       };
       let drawn = self.look();
-      match landing(&drawn, wait) {
-         None => {},
-         Some(Landing::Put(id)) => self.at = Some(id),
-         Some(Landing::Further(id, left)) => {
-            self.at = Some(id);
-            self.pending = Some(left);
-            self.scroll(left.rows > 0);
-         },
-         Some(Landing::Recheck(again)) => self.pending = Some(again),
+      self.land(&drawn, wait);
+   }
+
+   /// The wait looks whether the list drew, as `cursor.rs`'s settle does
+   /// every few ms, and ends if it did.
+   fn poll(&mut self) {
+      if self.pending.is_some_and(|wait| drew(&self.drawn(), wait)) {
+         self.settle();
       }
    }
 
@@ -129,10 +185,20 @@ impl List {
    fn row(&self) -> usize {
       index(self.at.expect("a cursor"))
    }
+
+   /// The rows visited go one message at a time the way `down` says, from
+   /// where the cursor began.
+   fn assert_in_order(&self, down: bool, what: &str) {
+      for pair in self.visits.windows(2) {
+         let step = if down { pair[0] + 1 } else { pair[0] - 1 };
+         assert_eq!(pair[1], step, "{what}: skipped from {} to {}, visits {:?}", pair[0], pair[1], self.visits);
+      }
+      assert!(!self.lost, "{what}: the cursor's row went off screen");
+   }
 }
 
 /// When the list draws and the wait ends, between presses.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Pace {
    /// Each press draws and settles before the next.
    Slow,
@@ -152,6 +218,13 @@ const PACES: [Pace; 5] =
 /// Every pace, with whole frames and with a one-row frame after each scroll.
 fn cases() -> impl Iterator<Item = (Pace, bool)> {
    PACES.into_iter().flat_map(|pace| [(pace, false), (pace, true)])
+}
+
+/// Paces where the list draws between every two presses: there each press
+/// moves the cursor one message. Where it does not, presses that come
+/// while a move waits for the list join it and do not queue (task B72).
+fn draws_between(pace: Pace) -> bool {
+   matches!(pace, Pace::Slow | Pace::DrawnNotSettled)
 }
 
 fn presses(list: &mut List, n: usize, down: bool, pace: Pace) {
@@ -178,12 +251,33 @@ fn presses(list: &mut List, n: usize, down: bool, pace: Pace) {
    list.rest();
 }
 
+/// `n` presses from row `at` with `top` the first row on screen, each pace:
+/// the cursor goes one message at a time, never past `n`, and exactly `n`
+/// where the list draws between presses.
+fn check_presses(at: usize, top: usize, down: bool) {
+   let key = if down { "j" } else { "k" };
+   for (pace, glitchy) in cases() {
+      for n in 1..=20 {
+         let mut list = List::with(glitchy, at, top);
+         presses(&mut list, n, down, pace);
+         let what = format!("{n} {key} at {pace:?} from row {at}, one-row frames {glitchy}");
+         list.assert_in_order(down, &what);
+         let moved = list.row().abs_diff(at);
+         assert!(moved <= n, "{what}: moved {moved}");
+         assert!(moved >= 1, "{what}: did not move");
+         if draws_between(pace) {
+            assert_eq!(moved, n, "{what}");
+         }
+      }
+   }
+}
+
 #[test]
 fn before_b66_a_one_row_frame_made_k_skip_a_message() {
    // The cursor on the top row; k scrolls up a nudge, and the first frame
    // after it draws only the row it brought in, two rows up.
    let mut list = List::with(true, 30, 30);
-   list.scroll(false);
+   list.asked = -NUDGE;
    list.draw();
    let drawn = list.look();
    // The rule before B66: the cursor's row not among the rows drawn, the
@@ -198,64 +292,60 @@ fn before_b66_a_one_row_frame_made_k_skip_a_message() {
 }
 
 #[test]
-fn j_moves_exactly_n_rows_from_mid_screen() {
-   for (pace, glitchy) in cases() {
-      for n in 1..=20 {
-         let mut list = List::with(glitchy,13, 10);
-         presses(&mut list, n, true, pace);
-         assert_eq!(list.row(), 13 + n, "{n} j at {pace:?} from mid-screen");
-      }
-   }
+fn j_moves_one_message_at_a_time_from_mid_screen() {
+   check_presses(13, 10, true);
 }
 
 #[test]
-fn j_moves_exactly_n_rows_from_the_bottom_row() {
-   for (pace, glitchy) in cases() {
-      for n in 1..=20 {
-         let mut list = List::with(glitchy,17, 10);
-         presses(&mut list, n, true, pace);
-         assert_eq!(list.row(), 17 + n, "{n} j at {pace:?} from the bottom row");
-      }
-   }
+fn j_moves_one_message_at_a_time_from_the_bottom_row() {
+   check_presses(17, 10, true);
 }
 
 #[test]
-fn k_moves_exactly_n_rows_from_mid_screen() {
-   for (pace, glitchy) in cases() {
-      for n in 1..=20 {
-         let mut list = List::with(glitchy,33, 30);
-         presses(&mut list, n, false, pace);
-         assert_eq!(list.row(), 33 - n, "{n} k at {pace:?} from mid-screen");
-      }
-   }
+fn k_moves_one_message_at_a_time_from_mid_screen() {
+   check_presses(33, 30, false);
 }
 
 #[test]
-fn k_moves_exactly_n_rows_from_the_top_row() {
-   for (pace, glitchy) in cases() {
-      for n in 1..=20 {
-         let mut list = List::with(glitchy,30, 30);
-         presses(&mut list, n, false, pace);
-         assert_eq!(list.row(), 30 - n, "{n} k at {pace:?} from the top row");
-      }
-   }
+fn k_moves_one_message_at_a_time_from_the_top_row() {
+   check_presses(30, 30, false);
 }
 
 #[test]
 fn j_then_k_during_one_wait_comes_back() {
+   // j from the bottom row waits; the list has not drawn when k comes, so
+   // the two cancel out and the cursor stays.
    let mut list = List::new(17, 10);
-   list.press(true);
-   list.draw();
    list.press(true);
    list.press(false);
    list.rest();
-   assert_eq!(list.row(), 18);
+   assert_eq!(list.row(), 17);
+   // Once the list drew, j lands first and k then goes back up.
+   let mut list = List::new(17, 10);
+   list.press(true);
+   list.draw();
+   list.press(false);
+   list.rest();
+   assert_eq!(list.visits, vec![17, 18, 17]);
+}
+
+#[test]
+fn presses_during_a_wait_do_not_queue() {
+   // From the bottom row, 20 j before the list draws at all: the first
+   // waits, the rest join it, and the cursor moves one message, not 20
+   // after the key is let go.
+   let mut list = List::new(17, 10);
+   for _ in 0..20 {
+      list.press(true);
+   }
+   list.rest();
+   assert_eq!(list.visits, vec![17, 18]);
 }
 
 #[test]
 fn j_through_the_channel_visits_every_message_in_order() {
    for (pace, glitchy) in cases() {
-      let mut list = List::with(glitchy,0, 0);
+      let mut list = List::with(glitchy, 0, 0);
       let mut seen = vec![list.row()];
       for _ in 1..MESSAGES {
          presses(&mut list, 1, true, pace);
@@ -271,7 +361,7 @@ fn j_through_the_channel_visits_every_message_in_order() {
 #[test]
 fn k_through_the_channel_visits_every_message_in_order() {
    for (pace, glitchy) in cases() {
-      let mut list = List::with(glitchy,MESSAGES - 1, MESSAGES - SCREEN);
+      let mut list = List::with(glitchy, MESSAGES - 1, MESSAGES - SCREEN);
       let mut seen = vec![list.row()];
       for _ in 1..MESSAGES {
          presses(&mut list, 1, false, pace);
@@ -281,10 +371,89 @@ fn k_through_the_channel_visits_every_message_in_order() {
    }
 }
 
+/// A key held for `presses` repeats, one every `every` ms, while the list
+/// draws a frame every `frame` ms and a wait looks every 8 ms and gives up
+/// after 60 ms, as `cursor.rs` does. Runs on for a second after the last
+/// repeat and returns the ms of the last repeat and of each move.
+fn hold(list: &mut List, down: bool, presses: usize, every: u64, frame: u64) -> (u64, Vec<u64>) {
+   let mut moves = Vec::new();
+   let mut sent = 0;
+   let mut last_press = 0;
+   let mut wait_since = None;
+   for t in 0..(presses as u64 * every + 1000) {
+      let before = list.visits.len();
+      if t % frame == 0 {
+         list.draw();
+      }
+      if t % every == 0 && sent < presses {
+         list.press(down);
+         sent += 1;
+         last_press = t;
+      }
+      if list.pending.is_none() {
+         wait_since = None;
+      } else if wait_since.is_none() {
+         wait_since = Some(t);
+      }
+      if t % 8 == 0 {
+         if wait_since.is_some_and(|since| t - since >= 60) {
+            list.settle();
+            wait_since = None;
+         } else {
+            list.poll();
+         }
+      }
+      moves.extend((before..list.visits.len()).map(|_| t));
+   }
+   (last_press, moves)
+}
+
+#[test]
+fn a_held_key_at_40_a_second_moves_one_message_per_repeat() {
+   // A press every 25 ms; the list draws every 16 ms (60 a second).
+   for glitchy in [false, true] {
+      for (down, at, top) in [(true, 60, 55), (true, 63, 56), (false, 140, 136), (false, 136, 136)] {
+         let mut list = List::with(glitchy, at, top);
+         let (last, moves) = hold(&mut list, down, 70, 25, 16);
+         let what = format!("{} held from row {at}, one-row frames {glitchy}", if down { "j" } else { "k" });
+         list.assert_in_order(down, &what);
+         assert_eq!(moves.len(), 70, "{what}: one move per repeat, visits {:?}", list.visits);
+         // Each repeat moves the cursor by the next frame, and nothing moves
+         // after the last one's.
+         assert!(moves.iter().all(|&t| t <= last + 16), "{what}: moved after the key was let go");
+      }
+   }
+}
+
+#[test]
+fn a_held_key_on_a_slow_list_stops_when_let_go() {
+   // The list draws only every 100 ms: the cursor cannot keep up, so the
+   // repeats that come while it waits are dropped, and it stops at once.
+   for down in [true, false] {
+      let (at, top) = if down { (60, 55) } else { (140, 136) };
+      let mut list = List::new(at, top);
+      let (last, moves) = hold(&mut list, down, 70, 25, 100);
+      let what = format!("{} held on a slow list", if down { "j" } else { "k" });
+      list.assert_in_order(down, &what);
+      assert!(moves.len() >= 15, "{what}: moved only {}", moves.len());
+      assert!(moves.len() <= 70, "{what}: moved {}", moves.len());
+      assert!(moves.iter().all(|&t| t <= last + 100), "{what}: caught up after the key was let go");
+   }
+}
+
+#[test]
+fn a_held_key_at_the_channels_end_stops_there() {
+   let mut list = List::new(MESSAGES - 10, MESSAGES - SCREEN - 4);
+   let (_, moves) = hold(&mut list, true, 70, 25, 16);
+   list.assert_in_order(true, "j held to the newest message");
+   assert_eq!(list.row(), MESSAGES - 1);
+   assert_eq!(moves.len(), 9);
+}
+
 #[test]
 fn a_wait_whose_row_stays_off_screen_lands_on_the_nearest() {
    let drawn: Vec<u64> = (20..28).map(id).collect();
-   let mut wait = Rows::new(Some(id(5)), 1);
+   let mut wait = Rows::new(Some(id(5)), 1, &drawn);
    for _ in 1..RECHECKS {
       match landing(&drawn, wait) {
          Some(Landing::Recheck(again)) => wait = again,
@@ -298,12 +467,12 @@ fn a_wait_whose_row_stays_off_screen_lands_on_the_nearest() {
 #[test]
 fn a_wait_that_draws_nothing_new_gives_up_after_stalls() {
    let drawn: Vec<u64> = (0..8).map(id).collect();
-   let mut wait = Rows::new(Some(id(7)), 2);
+   let mut wait = Rows::new(Some(id(7)), 1, &drawn);
    for _ in 1..STALLS {
       match landing(&drawn, wait) {
          Some(Landing::Further(at, left)) => {
             assert_eq!(at, id(7));
-            assert_eq!(left.rows, 2);
+            assert_eq!(left.rows, 1);
             wait = left;
          },
          other => panic!("scrolls on first, not {other:?}"),
@@ -315,6 +484,74 @@ fn a_wait_that_draws_nothing_new_gives_up_after_stalls() {
 #[test]
 fn a_cursor_whose_row_is_not_drawn_looks_again_before_moving() {
    let drawn: Vec<u64> = (20..28).map(id).collect();
-   assert_eq!(along(&drawn, Some(id(5)), None, true), Along::Recheck(Rows::new(Some(id(5)), 1)));
-   assert_eq!(along(&drawn, None, None, true), Along::Put { id: id(27), nudge: false });
+   assert_eq!(along(&drawn, Some(id(5)), None, None, true), Along::Recheck(Rows::new(Some(id(5)), 1, &drawn)));
+   assert_eq!(along(&drawn, None, None, None, true), Along::Put { id: id(27), nudge: false });
+}
+
+#[test]
+fn the_list_scrolls_ahead_of_the_cursor_once_per_draw() {
+   let drawn: Vec<u64> = (20..28).map(id).collect();
+   // Two rows from the bottom edge: the list scrolls a nudge ahead.
+   assert_eq!(along(&drawn, Some(id(24)), None, None, true), Along::Put { id: id(25), nudge: true });
+   // Not again while that nudge has not drawn.
+   let nudged = Some(view(&drawn));
+   assert_eq!(along(&drawn, Some(id(25)), None, nudged, true), Along::Put { id: id(26), nudge: false });
+   // On the edge row with a nudge on its way, it only waits.
+   assert!(matches!(along(&drawn, Some(id(27)), None, nudged, true), Along::Recheck(_)));
+   // Mid-screen, nothing scrolls.
+   assert_eq!(along(&drawn, Some(id(23)), None, None, true), Along::Put { id: id(24), nudge: false });
+   assert_eq!(along(&drawn, Some(id(23)), None, None, false), Along::Put { id: id(22), nudge: true });
+   // With four tall rows on screen the margin is one row.
+   let tall: Vec<u64> = (20..24).map(id).collect();
+   assert_eq!(along(&tall, Some(id(23)), None, None, false), Along::Put { id: id(22), nudge: false });
+   assert_eq!(along(&tall, Some(id(22)), None, None, false), Along::Put { id: id(21), nudge: true });
+}
+
+#[test]
+fn a_frame_without_the_cursors_row_after_two_stalls_looks_again() {
+   // Seen in vimcord-check (task B69): k on the top row waits for its
+   // nudge; a row drops off the bottom before the scroll draws, the wait
+   // finds nothing above the cursor twice, and then a frame draws only some
+   // rows, not the cursor's. It must look again, not take the nearest row:
+   // that skipped the message just above.
+   let (older, above, at) = (100, 150, 200);
+   let drawn = [at, 210, 220, 230, 240];
+   let wait = Rows::new(Some(at), -1, &drawn);
+   // A row dropped off the bottom is no draw to land on.
+   let dropped = [at, 210, 220, 230];
+   assert!(!drew(&dropped, wait));
+   // The wait's full time ends twice with nothing above the cursor.
+   let mut wait = wait;
+   for _ in 0..2 {
+      match landing(&dropped, wait) {
+         Some(Landing::Further(id, left)) if id == at => wait = left,
+         other => panic!("waits again, not {other:?}"),
+      }
+   }
+   // A frame of only some rows, without the cursor's.
+   let partial = [older, 220];
+   assert!(drew(&partial, wait));
+   match landing(&partial, wait) {
+      Some(Landing::Recheck(again)) => wait = again,
+      other => panic!("looks again, not {other:?}"),
+   }
+   // The whole list then: the row just above the cursor.
+   let whole = [older, above, at, 210, 220];
+   assert!(drew(&whole, wait));
+   assert_eq!(landing(&whole, wait), Some(Landing::Put(above)));
+}
+
+#[test]
+fn a_frame_of_fewer_rows_with_the_cursors_does_not_end_a_wait_early() {
+   // Seen in vimcord-check (task B69): after k's nudges the host reported
+   // the rows GPUI drew again, the two the scroll brought in and the
+   // cursor's, without the two between: the row before the cursor's there
+   // was two messages up.
+   let drawn = [300, 310, 320, 330];
+   let wait = Rows::new(Some(300), -1, &drawn);
+   let partial = [100, 200, 300];
+   assert!(!drew(&partial, wait), "fewer rows than before: wait the full time");
+   let whole = [200, 250, 280, 300];
+   assert!(drew(&whole, wait));
+   assert_eq!(landing(&whole, wait), Some(Landing::Put(280)));
 }
