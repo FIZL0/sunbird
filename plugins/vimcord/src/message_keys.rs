@@ -266,8 +266,10 @@ async fn delete(message: &Message, channel: u64, id: u64) {
    said(sent, "Deleted the message", "delete it");
 }
 
-/// Opens Discord's own reaction picker on the message, then INSERT to search
-/// it: Return reacts and Escape closes it. Where the host cannot open it
+/// Opens Discord's own reaction picker on the message, then INSERT to type in
+/// its search box: Escape switches to moving its selection with `h` `j` `k`
+/// `l`, where `i` types again and a second Escape closes it, and Return reacts
+/// in either ([`crate::keymap::step_picker`]). Where the host cannot open it
 /// (another platform or build), the person picks from [`REACTIONS`].
 async fn react(channel: u64, id: u64) {
    match open_reaction_picker(id) {

@@ -16,8 +16,9 @@ use crate::{
       Key,
       Mode,
       Pane,
+      Picker,
       Prefix,
-      step_in,
+      step_at,
    },
    message::Act,
    status::redraw,
@@ -50,6 +51,9 @@ thread_local! {
    /// In INSERT, whether what vimcord opened is the quick switcher or
    /// search, so Return is held to come back to NORMAL.
    static FINDER: Cell<bool> = const { Cell::new(false) };
+   /// Whether Discord's reaction picker, which `+` opened, is open, and
+   /// whether the keys type into its search box or move its selection.
+   static PICKER: Cell<Option<Picker>> = const { Cell::new(None) };
    /// The shortcuts held for the current mode. Dropping one lets the key through.
    static HELD: RefCell<Vec<Mounted>> = const { RefCell::new(Vec::new()) };
    /// Escape, held while a prefix waits, so it reaches vimcord, which drops
@@ -86,7 +90,7 @@ const CANCEL_KEYS: [&str; 5] = ["Enter", "Up", "Down", "Left", "Right"];
 /// The keys the mode, the pane, the keys page and what vimcord opened hold
 /// now.
 fn held_now() -> &'static [Key] {
-   Key::held_in(MODE.get(), PANE.get(), help::is_open(), FINDER.get())
+   Key::held_at(MODE.get(), PANE.get(), help::is_open(), FINDER.get(), PICKER.get())
 }
 
 /// Whether the keys held now take `name` with `shift` already, so holding
@@ -174,6 +178,7 @@ pub fn start() {
    LIST_FOCUSED.set(false);
    OPENED.set(false);
    FINDER.set(false);
+   PICKER.set(None);
    hold(Mode::Normal);
 }
 
@@ -200,7 +205,7 @@ fn hold(mode: Mode) {
    if mode == Mode::Insert {
       PANE.set(Pane::Messages);
    }
-   let held = Key::held_in(mode, PANE.get(), help::is_open(), FINDER.get())
+   let held = Key::held_at(mode, PANE.get(), help::is_open(), FINDER.get(), PICKER.get())
       .iter()
       .filter_map(|key| {
          let (name, shift) = key.shortcut();
@@ -243,12 +248,14 @@ fn hold(mode: Mode) {
    crate::cursor::show_for(mode);
 }
 
-/// Goes to INSERT after a message key opened a picker to search in (Discord's
-/// reaction picker): Escape goes on to Discord to close it, and Return picks
-/// and comes back to NORMAL, as from the quick switcher.
+/// Goes to INSERT after `+` opened Discord's reaction picker, typing into its
+/// search box ([`Picker::Typing`]): Return reacts and comes back to NORMAL,
+/// Escape switches to moving its selection with `h` `j` `k` `l`.
 pub fn finder_after_act() {
    insert_after_act();
-   FINDER.set(MODE.get() == Mode::Insert);
+   let typing = MODE.get() == Mode::Insert;
+   FINDER.set(typing);
+   PICKER.set(typing.then_some(Picker::Typing));
    hold(Mode::Insert);
 }
 
@@ -261,6 +268,7 @@ pub fn insert_after_act() {
    PENDING.set(None);
    OPENED.set(true);
    FINDER.set(false);
+   PICKER.set(None);
    hold(Mode::Insert);
    redraw(MODE.get(), PANE.get(), None);
    show_pending();
@@ -292,16 +300,19 @@ pub fn press(key: Key) -> Option<Act> {
    // A list pane's ring keys reach its list only while it holds Discord's
    // focus; elsewhere (the message box) they would edit or send.
    let mut ring_keys_go = !pane.is_list() || LIST_FOCUSED.get();
-   let next = step_in(pane, mode, PENDING.get(), OPENED.get(), FINDER.get(), key);
+   let picker = PICKER.get();
+   let next = step_at(pane, mode, PENDING.get(), OPENED.get(), FINDER.get(), picker, key);
    if !ring_keys_go && next.sends.iter().any(keymap::list_key) {
       ring_keys_go = refocus_list(pane);
    }
    PENDING.set(next.pending);
    OPENED.set(next.opened);
    FINDER.set(next.finder);
+   PICKER.set(next.picker);
    PANE.set(next.pane);
-   // A list pane holds Escape, the messages pane does not.
-   if next.mode != mode || next.pane.is_list() != pane.is_list() {
+   // A list pane holds Escape, the messages pane does not; moving in the
+   // reaction picker holds it, NORMAL after it does not.
+   if next.mode != mode || next.pane.is_list() != pane.is_list() || next.picker != picker {
       hold(next.mode);
    }
    redraw(MODE.get(), PANE.get(), PENDING.get());
