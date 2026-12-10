@@ -10,7 +10,8 @@
 //! draw again when the list moves (a scroll, a new message, another channel)
 //! or the whole window is redrawn. So a run that only repeats rows on screen
 //! changes nothing, and a run with a row that was not on screen replaces them,
-//! as does the biggest run just after a page scroll or a whole redraw. A
+//! as does the biggest run just after a page scroll or a whole redraw, once it
+//! holds more than half as many rows as were on screen (or the window ends). A
 //! Discord id grows with time, so sorting the rows by id puts them top to
 //! bottom.
 
@@ -58,6 +59,12 @@ struct Frames {
    whole:      Option<(Instant, Instant)>,
    /// The most rows a frame drew since [`Self::whole`] was set.
    whole_most: usize,
+   /// How many rows were on screen when [`Self::whole`] was set: a frame in
+   /// the window replaces them only when it draws more than half as many.
+   whole_before: usize,
+   /// The biggest frame in the window too small to replace the rows on
+   /// screen yet: it does once the window ends with no bigger one.
+   whole_pending: Option<Vec<u64>>,
 }
 
 impl Frames {
@@ -68,6 +75,8 @@ impl Frames {
          at:         None,
          whole:      None,
          whole_most: 0,
+         whole_before: 0,
+         whole_pending: None,
       }
    }
 
@@ -86,8 +95,25 @@ impl Frames {
    /// Notes that every row draws again from `now`: the list scrolled or the
    /// whole window is being redrawn.
    fn moved(&mut self, now: Instant) {
+      // The frame drawn before the move ends first, however recent, so its
+      // rows count as the ones on screen: a scroll or a redraw is asked for
+      // between frames, never while one draws.
+      self.finish();
+      self.settle(now);
       self.whole = Some((now, now + WHOLE));
       self.whole_most = 0;
+      self.whole_before = self.shown.len();
+      self.whole_pending = None;
+   }
+
+   /// Takes the biggest frame of a window that ended at or before `now`
+   /// without one big enough as the rows on screen: the list got shorter.
+   fn settle(&mut self, now: Instant) {
+      if self.whole.is_some_and(|(_, until)| now > until)
+         && let Some(rows) = self.whole_pending.take()
+      {
+         self.shown = rows;
+      }
    }
 
    /// Ends the frame being drawn and takes its rows as the rows on screen
@@ -97,15 +123,24 @@ impl Frames {
       let (Some(at), false) = (self.at, rows.is_empty()) else {
          return;
       };
+      self.settle(at);
       let whole = self
          .whole
          .is_some_and(|(from, until)| (from..=until).contains(&at));
       if whole {
          // Every row draws now: the biggest frame is the whole list, and
-         // smaller ones a hover or an animation in it.
+         // smaller ones a hover or an animation in it. A frame of only the
+         // row a nudge scroll brought in can come before the whole list, so
+         // a frame replaces the rows on screen only when it draws more than
+         // half as many; a smaller one waits for the window to end.
          if rows.len() >= self.whole_most {
             self.whole_most = rows.len();
-            self.shown = rows;
+            if rows.len() * 2 > self.whole_before {
+               self.whole_pending = None;
+               self.shown = rows;
+            } else {
+               self.whole_pending = Some(rows);
+            }
          }
          return;
       }
@@ -127,6 +162,7 @@ impl Frames {
       {
          self.finish();
       }
+      self.settle(now);
       let mut ids = self.shown.clone();
       ids.sort_unstable();
       ids.dedup();
@@ -378,6 +414,43 @@ mod tests {
       // Past the window a lone row changes nothing again.
       frame(&mut frames, start, 900, &[40]);
       assert_eq!(frames.drawn(at(start, 1000)), vec![20, 30, 40]);
+   }
+
+   #[test]
+   fn a_one_row_frame_after_a_nudge_scroll_keeps_the_rows_on_screen() {
+      let start = Instant::now();
+      let mut frames = Frames::new();
+      frame(&mut frames, start, 0, &[10, 20, 30, 40, 50]);
+      // Nudged down a row: the frame that draws only the row scrolled in
+      // comes before the one that draws the whole list.
+      frames.moved(at(start, 400));
+      frame(&mut frames, start, 405, &[60]);
+      assert_eq!(frames.drawn(at(start, 420)), vec![10, 20, 30, 40, 50]);
+      frame(&mut frames, start, 430, &[20, 30, 40, 50, 60]);
+      assert_eq!(frames.drawn(at(start, 450)), vec![20, 30, 40, 50, 60]);
+   }
+
+   #[test]
+   fn a_scroll_right_after_a_frame_counts_its_rows() {
+      let start = Instant::now();
+      let mut frames = Frames::new();
+      frame(&mut frames, start, 0, &[10, 20, 30, 40, 50]);
+      // The scroll comes a millisecond after the last row was drawn.
+      frames.moved(at(start, 1));
+      frame(&mut frames, start, 17, &[60]);
+      assert_eq!(frames.drawn(at(start, 40)), vec![10, 20, 30, 40, 50]);
+   }
+
+   #[test]
+   fn a_small_frame_is_the_rows_on_screen_once_the_redraw_window_ends() {
+      let start = Instant::now();
+      let mut frames = Frames::new();
+      frame(&mut frames, start, 0, &[10, 20, 30, 40]);
+      // A redraw that finds a list of one row: no bigger frame comes.
+      frames.moved(at(start, 400));
+      frame(&mut frames, start, 410, &[7]);
+      assert_eq!(frames.drawn(at(start, 500)), vec![10, 20, 30, 40]);
+      assert_eq!(frames.drawn(at(start, 700)), vec![7]);
    }
 
    #[test]
