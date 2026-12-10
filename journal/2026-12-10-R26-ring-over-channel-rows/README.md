@@ -54,6 +54,9 @@ value, and no write drew or moved the ring in the server channel list.
 - A different server, or a folder.
 - Whether the slot exists in another run.
 - Windows and macOS.
+- The brief's other routes: a diff with more positions and larger steps (only three positions one row apart were used), and a diff of a snapshot before and after pressing key 2. Not run for lack of time after the write tests.
+- Writing a slot "after j" and looking for the ring on the row (the tests wrote with the ring one row down, and the trigger was Down then Up).
+- The filter kept only words that return to their first value after Up. If Up at the open row moves the ring, that filter could have dropped the real slot; I did not record how Up behaved there.
 - Whether the pointer nudge is a valid repaint trigger.
 
 ## Next ideas
