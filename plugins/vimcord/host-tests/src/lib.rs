@@ -21,10 +21,3 @@ pub mod cursor_steps;
 #[cfg(test)]
 #[path = "../../src/cursor_steps_tests.rs"]
 mod cursor_steps_tests;
-
-#[path = "../../src/channel_open.rs"]
-pub mod channel_open;
-
-#[cfg(test)]
-#[path = "../../src/channel_open_tests.rs"]
-mod channel_open_tests;

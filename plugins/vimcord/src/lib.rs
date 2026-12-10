@@ -1,4 +1,3 @@
-mod channel_open;
 mod cursor;
 mod cursor_steps;
 mod help;
