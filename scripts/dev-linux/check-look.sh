@@ -42,10 +42,21 @@ check_look_put() {
       -d "{\"key\":\"$1\",\"value\":$2}" "http://127.0.0.1:4242/plugins/vimcord/setting" >/dev/null
 }
 
-# The messages' background: the commonest "r g b" down the window's middle.
+# Screen x of the messages' left gutter: inside the messages frame, left of
+# the avatars (at 288), where no message content sits. The panes left of it
+# keep their width, whatever the window's.
+CHECK_LOOK_GUTTER_X=280
+
+# The messages' background: the commonest "r g b" down two columns where no
+# message content sits, so an image, an embed or a code block in the newest
+# messages (they reach right of the window's middle) cannot outvote it: the
+# left gutter, and 30 px left of a DM profile's edge, right of the widest
+# image (550 px from x 344) and left of any side panel.
 check_look_background() {
-   check_look_column $((CHECK_W / 2)) | sort | uniq -c | sort -rn | head -n 1 \
-      | sed 's/^ *[0-9]* *//; s/  */ /g'
+   {
+      check_look_column "$CHECK_LOOK_GUTTER_X"
+      check_look_column $(($(check_look_side_edge 322) - 30))
+   } | sort | uniq -c | sort -rn | head -n 1 | sed 's/^ *[0-9]* *//; s/  */ /g'
 }
 
 # The messages' background of the sample Omarchy theme below, #123456.
