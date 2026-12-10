@@ -93,6 +93,7 @@
 !scripts/*.sh
 !scripts/dev-linux/
 !scripts/dev-linux/*.sh
+!scripts/dev-linux/*.py
 
 !web/
 !web/discord.json

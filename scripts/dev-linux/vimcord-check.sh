@@ -31,6 +31,8 @@
 . "$REPO/scripts/dev-linux/check-look.sh"
 # shellcheck source=check-list-hold.sh
 . "$REPO/scripts/dev-linux/check-list-hold.sh"
+# shellcheck source=check-double-click.sh
+. "$REPO/scripts/dev-linux/check-double-click.sh"
 
 vimcord_check_usage() {
    cat <<HELP
@@ -91,6 +93,11 @@ mute, deafen, disconnect or mark-read, which change the account, nor the
 message keys x, e, p, f and U, which delete, edit, pin, forward and mark
 unread, nor Return while the reaction picker is open (but with
 VIMCORD_CHECK_REACT_ENTER=1).
+VIMCORD_CHECK_AREAS=double_click (not in the default list yet) installs a
+small plugin through the debug shell whose double-click handler answers
+reply, double-clicks a message with a virtual pointer (virtual-pointer.py,
+needs python3), checks the reply bar shows above the message box and that
+Escape drops it, and removes the plugin; Return is never pressed.
 
 Needs sway, swaymsg, wtype, grim and jq, and Discord Phoenix logged in. Refuses
 to run while Discord Phoenix or another debug shell is already running. A
@@ -101,6 +108,8 @@ HELP
 }
 
 vimcord_check_cleanup() {
+   # An area stopped between installing its plugin and removing it.
+   [ "${CHECK_DOUBLE_CLICK_INSTALLED:-0}" = 1 ] && check_double_click_uninstall
    if [ -n "${DISCORD_PID:-}" ]; then
       kill "$DISCORD_PID" 2>/dev/null || true
       sleep 2
