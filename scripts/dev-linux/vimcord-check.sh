@@ -65,7 +65,10 @@ message under the cursor: y i and y l (the clipboard must hold an ID and a
 message link; read with wl-paste, never printed), y y, r (the status bar shows
 INSERT) and Escape (the reply is dropped unsent), and g d. Then + opens
 Discord's own reaction picker on that message (the log says so, the screen and
-status bar change) and Escape closes it; nothing is picked.
+status bar change), t h u search it, Escape switches to moving (NORMAL), l moves
+the selection, i types again, Escape moves again and a second Escape closes it;
+nothing is picked unless VIMCORD_CHECK_REACT_ENTER=1, where Return reacts and
+the same keys then take the reaction back.
 It also checks H, M and L (the cursor's ring moves, the title stays), z b,
 z z and z t (the screen changes), Space n (the inbox), Space s g (search
 everywhere), Ctrl-h and Ctrl-l (the status bar names the pane beside),
@@ -78,7 +81,8 @@ back with Ctrl-o after; with no folder in the first twelve rows it says so
 and skips that setup. It never sends
 mute, deafen, disconnect or mark-read, which change the account, nor the
 message keys x, e, p, f and U, which delete, edit, pin, forward and mark
-unread, nor Return or an arrow while the reaction picker is open.
+unread, nor Return while the reaction picker is open (but with
+VIMCORD_CHECK_REACT_ENTER=1).
 
 Needs sway, swaymsg, wtype, grim and jq, and Discord Phoenix logged in. Refuses
 to run while Discord Phoenix or another debug shell is already running. A

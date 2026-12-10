@@ -93,6 +93,9 @@ pub enum Key {
    ShiftA,
    ShiftI,
    ShiftO,
+   /// `h`: held for Discord's reaction picker, where it moves the emoji
+   /// selection left ([`Picker::Moving`]); elsewhere it does nothing.
+   H,
    Escape,
    /// Backspace, held only while a prefix waits, where it takes back the
    /// last key typed. Not in [`Key::ALL`]: its tag is [`BACKSPACE_TAG`].
@@ -110,7 +113,7 @@ pub enum Key {
 
 impl Key {
    /// Every key, its tag being its index here.
-   pub const ALL: [Self; 61] = [
+   pub const ALL: [Self; 62] = [
       Self::I,
       Self::J,
       Self::K,
@@ -170,6 +173,7 @@ impl Key {
       Self::ShiftA,
       Self::ShiftI,
       Self::ShiftO,
+      Self::H,
       Self::Enter,
       Self::Escape,
    ];
@@ -218,6 +222,22 @@ impl Key {
       match mode {
          Mode::Normal if pane.is_list() => &Self::ALL,
          _ => Self::held_for(mode, keys_page, finder),
+      }
+   }
+
+   /// As [`Key::held_in`], with Discord's reaction picker open or not.
+   /// Moving in it holds every key, Escape too, which closes it; typing in
+   /// it holds Return and Escape, as INSERT from a finder does.
+   pub fn held_at(
+      mode: Mode,
+      pane: Pane,
+      keys_page: bool,
+      finder: bool,
+      picker: Option<Picker>,
+   ) -> &'static [Self] {
+      match picker {
+         Some(Picker::Moving) => &Self::ALL,
+         Some(Picker::Typing) | None => Self::held_in(mode, pane, keys_page, finder),
       }
    }
 
@@ -320,6 +340,7 @@ impl Key {
          Self::ShiftA => ("A", true),
          Self::ShiftI => ("I", true),
          Self::ShiftO => ("O", true),
+         Self::H => ("H", false),
          Self::Escape => ("Escape", false),
          Self::Enter => ("Enter", false),
          Self::Backspace => ("Backspace", false),
@@ -600,6 +621,9 @@ pub struct Step {
    /// Discord and comes back to NORMAL. False after `i`, after a reply or an
    /// edit, and in NORMAL.
    pub finder:  bool,
+   /// Whether Discord's reaction picker, which `+` opened, is open, and
+   /// whether the keys type into its search box or move its selection.
+   pub picker:  Option<Picker>,
    pub cursor:  Option<Move>,
    /// What to do to the message under the cursor. Acts that end in INSERT
    /// (a reply, an edit) switch the mode themselves once they have run.
@@ -621,6 +645,7 @@ impl Step {
          help: false,
          opened: false,
          finder: false,
+         picker: None,
          cursor: None,
          act: None,
          pane: Pane::Messages,
@@ -665,6 +690,7 @@ impl Step {
          pending: None,
          opened: !sends.is_empty(),
          finder: false,
+         picker: None,
          sends,
          help: false,
          cursor: None,
@@ -702,6 +728,7 @@ impl Step {
          help:    false,
          opened:  false,
          finder:  false,
+         picker:  None,
          cursor:  None,
          act:     None,
          pane:    Pane::Messages,
@@ -853,6 +880,74 @@ pub fn step_in(
    }
 }
 
+/// Where the keys go while Discord's reaction picker, which `+` opened, is
+/// open.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Picker {
+   /// INSERT: letters go to the picker's search box. Escape moves.
+   Typing,
+   /// NORMAL: `h` `j` `k` `l` move the emoji selection, `i` types again and
+   /// Escape closes the picker.
+   Moving,
+}
+
+/// INSERT in Discord's reaction picker, which `+` opened: letters go to its
+/// search box, Return reacts and Escape switches to moving its selection.
+pub fn picker_typing() -> Step {
+   Step {
+      opened: true,
+      finder: true,
+      picker: Some(Picker::Typing),
+      ..Step::insert(Vec::new())
+   }
+}
+
+/// NORMAL in Discord's reaction picker, sending `sends` to it.
+fn picker_moving(sends: Vec<Press>) -> Step {
+   Step {
+      picker: Some(Picker::Moving),
+      ..Step::normal(sends)
+   }
+}
+
+/// What `key` does in Discord's reaction picker. Return reacts with the
+/// selected emoji in either mode, as a click on it does, and comes back to
+/// NORMAL. Typing, Escape switches to moving, sending nothing, so the
+/// search stays. Moving, `h` `j` `k` `l` send the arrows, which move the
+/// selection, `i` types again, Escape goes on to Discord to close the picker
+/// and comes back to NORMAL, and every other key does nothing.
+pub fn step_picker(picker: Picker, key: Key) -> Step {
+   match (picker, key) {
+      (_, Key::Enter) => Step::normal(vec![plain("Enter")]),
+      (Picker::Typing, Key::Escape) => picker_moving(Vec::new()),
+      (Picker::Typing, _) => picker_typing(),
+      (Picker::Moving, Key::Escape) => Step::normal(vec![plain("Escape")]),
+      (Picker::Moving, Key::I) => picker_typing(),
+      (Picker::Moving, Key::H) => picker_moving(vec![plain("Left")]),
+      (Picker::Moving, Key::J) => picker_moving(vec![plain("Down")]),
+      (Picker::Moving, Key::K) => picker_moving(vec![plain("Up")]),
+      (Picker::Moving, Key::L) => picker_moving(vec![plain("Right")]),
+      (Picker::Moving, _) => picker_moving(Vec::new()),
+   }
+}
+
+/// As [`step_in`], with Discord's reaction picker open or not
+/// ([`step_picker`]).
+pub fn step_at(
+   pane: Pane,
+   mode: Mode,
+   pending: Option<Prefix>,
+   opened: bool,
+   finder: bool,
+   picker: Option<Picker>,
+   key: Key,
+) -> Step {
+   match picker {
+      Some(picker) => step_picker(picker, key),
+      None => step_in(pane, mode, pending, opened, finder, key),
+   }
+}
+
 /// What `key` does in the messages pane.
 fn step_keys(mode: Mode, pending: Option<Prefix>, opened: bool, finder: bool, key: Key) -> Step {
    if mode == Mode::Insert {
@@ -963,6 +1058,7 @@ fn step_keys(mode: Mode, pending: Option<Prefix>, opened: bool, finder: bool, ke
          | Key::L
          | Key::N
          | Key::B
+         | Key::H
          | Key::CtrlH
          | Key::CtrlL
          | Key::Comma
@@ -2225,5 +2321,102 @@ mod tests {
       assert_eq!(run(&[Key::G, Key::Enter]), Step::normal(Vec::new()));
       // It is on the keys page.
       assert!(BINDINGS.iter().any(|(keys, _)| *keys == "Return"));
+   }
+
+   /// Runs `keys` from `state`, with Discord's reaction picker open or not.
+   fn run_from(mut state: Step, keys: &[Key]) -> Step {
+      for key in keys {
+         state = step_at(
+            state.pane,
+            state.mode,
+            state.pending,
+            state.opened,
+            state.finder,
+            state.picker,
+            *key,
+         );
+      }
+      state
+   }
+
+   #[test]
+   fn the_reaction_picker_opens_typing() {
+      // + asks to react; the plugin opens the picker, then types in it.
+      assert_eq!(run(&[Key::Plus]), Step::acting(Act::React));
+      let typing = picker_typing();
+      assert_eq!(typing.mode, Mode::Insert);
+      assert_eq!(typing.picker, Some(Picker::Typing));
+      // Letters type into its search box: only Return and Escape are held.
+      assert_eq!(
+         Key::held_at(Mode::Insert, Pane::Messages, false, true, Some(Picker::Typing)),
+         &[Key::Enter, Key::Escape]
+      );
+      assert!(unbound(Mode::Insert).is_empty());
+      // A key that reaches vimcord anyway keeps typing.
+      assert_eq!(run_from(typing.clone(), &[Key::J]), typing);
+   }
+
+   #[test]
+   fn escape_in_the_reaction_picker_switches_to_moving_then_closes() {
+      let moving = run_from(picker_typing(), &[Key::Escape]);
+      assert_eq!(moving.mode, Mode::Normal);
+      assert_eq!(moving.picker, Some(Picker::Moving));
+      // The search stays: nothing goes to Discord.
+      assert!(moving.sends.is_empty());
+      // Moving holds every key, Escape too, so letters never type into the
+      // search box and Escape reaches vimcord.
+      let held = Key::held_at(Mode::Normal, Pane::Messages, false, false, Some(Picker::Moving));
+      assert_eq!(held, &Key::ALL);
+      assert!(held.contains(&Key::H) && held.contains(&Key::Escape));
+      assert!(!unbound(Mode::Normal).contains(&("H", false)));
+      // A second Escape closes the picker in Discord, back to NORMAL.
+      let closed = run_from(moving, &[Key::Escape]);
+      assert_eq!(closed, Step::normal(vec![plain("Escape")]));
+      assert_eq!(closed.picker, None);
+      assert_eq!(
+         Key::held_at(Mode::Normal, Pane::Messages, false, false, closed.picker),
+         Key::held(Mode::Normal)
+      );
+   }
+
+   #[test]
+   fn hjkl_move_the_reaction_pickers_selection() {
+      let moving = run_from(picker_typing(), &[Key::Escape]);
+      for (key, arrow) in [(Key::H, "Left"), (Key::J, "Down"), (Key::K, "Up"), (Key::L, "Right")] {
+         let step = run_from(moving.clone(), &[key]);
+         assert_eq!(step.sends, vec![plain(arrow)], "{key:?}");
+         assert_eq!(step.picker, Some(Picker::Moving), "{key:?}");
+         assert_eq!(step.mode, Mode::Normal, "{key:?}");
+         assert_eq!(step.cursor, None, "{key:?}");
+      }
+      // Other keys do nothing there: no message act, no pane, no prefix.
+      for key in [Key::Plus, Key::X, Key::G, Key::Two, Key::Question, Key::Unbound] {
+         assert_eq!(run_from(moving.clone(), &[key]), moving, "{key:?}");
+      }
+      // i goes back to typing in the search box.
+      assert_eq!(run_from(moving, &[Key::I]), picker_typing());
+      // Outside the picker h does nothing.
+      assert_eq!(run(&[Key::H]), Step::normal(Vec::new()));
+   }
+
+   #[test]
+   fn return_reacts_in_either_picker_mode() {
+      let typing = picker_typing();
+      let moving = run_from(typing.clone(), &[Key::Escape, Key::L]);
+      for (state, mode) in [(typing, "typing"), (moving, "moving")] {
+         let reacted = run_from(state, &[Key::Enter]);
+         assert_eq!(reacted, Step::normal(vec![plain("Enter")]), "{mode}");
+         assert_eq!(reacted.picker, None, "{mode}");
+      }
+      // The check's walk: + then t h u, Escape, l, Return.
+      let walk = run_from(picker_typing(), &[
+         Key::Unbound,
+         Key::Unbound,
+         Key::Unbound,
+         Key::Escape,
+         Key::L,
+      ]);
+      assert_eq!(walk.sends, vec![plain("Right")]);
+      assert_eq!(run_from(walk, &[Key::Enter]).sends, vec![plain("Enter")]);
    }
 }
