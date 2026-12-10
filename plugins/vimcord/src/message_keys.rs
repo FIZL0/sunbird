@@ -57,6 +57,7 @@ use crate::{
          current_place,
          drawn_message,
          drawn_messages,
+         open_media_viewer,
          open_reaction_picker,
          open_url,
          send_key,
@@ -118,7 +119,7 @@ pub async fn run(act: Act) {
          said(sent, "Marked unread from this message", "mark it unread");
       },
       Act::OpenLink => open_link(&message),
-      Act::Open => open(&message),
+      Act::Open => open(&message, id),
       Act::GoToReplied => {
          match message.reply_to() {
             Some(replied) => cursor::go_to(replied),
@@ -143,10 +144,11 @@ fn open_link(message: &Message) {
    }
 }
 
-/// Enter: opens the message's first image or video, else its first link.
-/// Phoenix's media viewer cannot be opened from a plugin yet, so an image or
-/// video opens full size in the browser.
-fn open(message: &Message) {
+/// Enter: opens the message's first image or video in Phoenix's own media
+/// viewer, else its first link in the browser. Where the viewer cannot be
+/// opened (another platform or build, or Discord did not take the call), the
+/// image or video opens full size in the browser.
+fn open(message: &Message, id: u64) {
    let embeds = message.embeds().iter().map(|embed| embed.url()).collect::<Vec<_>>();
    let files = message
       .attachments()
@@ -158,7 +160,17 @@ fn open(message: &Message) {
       })
       .collect::<Vec<_>>();
    let url = match open::what_enter_opens(message.content().as_deref(), &embeds, &files) {
-      Opens::Media(url) | Opens::Link(url) => url,
+      Opens::Media(url) => {
+         match open_media_viewer(id, &url) {
+            Ok(()) => return,
+            Err(UiError::NotOnThisPlatform | UiError::NotFoundInThisBuild) => {},
+            Err(err) => {
+               write(Level::Warn, &format!("cannot open the media viewer: {}", err.name()));
+            },
+         }
+         url
+      },
+      Opens::Link(url) => url,
       Opens::Nothing => {
          toast("The message has no image, video or link");
          return;

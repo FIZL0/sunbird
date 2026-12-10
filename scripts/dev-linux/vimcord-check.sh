@@ -21,6 +21,8 @@
 . "$REPO/scripts/dev-linux/check-message.sh"
 # shellcheck source=check-react.sh
 . "$REPO/scripts/dev-linux/check-react.sh"
+# shellcheck source=check-open.sh
+. "$REPO/scripts/dev-linux/check-open.sh"
 # shellcheck source=check-cursor-walk.sh
 . "$REPO/scripts/dev-linux/check-cursor-walk.sh"
 # shellcheck source=check-insert-keys.sh
@@ -69,6 +71,12 @@ status bar change), t h u search it, Escape switches to moving (NORMAL), l moves
 the selection, i types again, Escape moves again and a second Escape closes it;
 nothing is picked unless VIMCORD_CHECK_REACT_ENTER=1, where Return reacts and
 the same keys then take the reaction back.
+Then Return, walking up from the newest message with k, until one opens
+Phoenix's own media viewer on an image or video (the log says so, and the
+viewer covers the channel list), and Escape closes it (the channel list shows
+again); with none in the last 15 it skips. Discord
+gets a stand-in xdg-open that only counts calls, so a Return on a link opens
+no browser.
 It also checks H, M and L (the cursor's ring moves, the title stays), z b,
 z z and z t (the screen changes), Space n (the inbox), Space s g (search
 everywhere), Ctrl-h and Ctrl-l (the status bar names the pane beside),
@@ -101,6 +109,8 @@ vimcord_check_cleanup() {
    [ -n "${SWAY_PID:-}" ] && kill "$SWAY_PID" 2>/dev/null
    [ -n "${CHECK_DIR:-}" ] && check_look_omarchy_home_cleanup
    [ -n "${CHECK_DIR:-}" ] && rm -f "$CHECK_DIR/config" "$CHECK_DIR/env" "$CHECK_DIR/sway.log"
+   [ -n "${CHECK_DIR:-}" ] && rm -f "$CHECK_DIR/bin/xdg-open" "$CHECK_DIR/xdg-open.count"
+   [ -n "${CHECK_DIR:-}" ] && rmdir "$CHECK_DIR/bin" 2>/dev/null
    [ -n "${CHECK_DIR:-}" ] && rmdir "$CHECK_DIR" 2>/dev/null
    if [ "${SHOT_N:-0}" -gt 0 ]; then
       echo "Screenshots: $SHOT_DIR (they show your chats: delete them once you have looked)"
@@ -194,7 +204,12 @@ EOF
    timeout 3600 wtype $WTYPE_US -s 3600000 9>&- &
    HOLD_PID=$!
 
-   SUNBIRD_NO_X11=1 vimcord "${1:-}" 9>&-
+   # Return on a message with only a link opens it with xdg-open: this one
+   # only counts the call, so no browser opens and no link is kept.
+   mkdir -p "$CHECK_DIR/bin"
+   printf '#!/bin/sh\necho opened >>"%s/xdg-open.count"\n' "$CHECK_DIR" >"$CHECK_DIR/bin/xdg-open"
+   chmod +x "$CHECK_DIR/bin/xdg-open"
+   PATH="$CHECK_DIR/bin:$PATH" SUNBIRD_NO_X11=1 vimcord "${1:-}" 9>&-
    if ! api /plugins 2>/dev/null | tr -d ' \n' | grep -q '"name":"vimcord","enabled":true'; then
       echo "FAIL: vimcord is not on (log: $LOG)" >&2
       exit 1
@@ -222,7 +237,7 @@ EOF
    # The areas' steps, in this order: each starts where the one before left
    # Discord. VIMCORD_CHECK_AREAS runs only the areas it names (e.g. look).
    # escape_ladder goes last: its final Escape is the ladder's last rung that is sent.
-   for area in ${VIMCORD_CHECK_AREAS:-box insert_keys scroll cursor_walk cursor_keys places switcher panels keys_page message react look list_hold escape_ladder}; do
+   for area in ${VIMCORD_CHECK_AREAS:-box insert_keys scroll cursor_walk cursor_keys places switcher panels keys_page message react open look list_hold escape_ladder}; do
       "check_${area}_steps"
    done
 

@@ -44,6 +44,7 @@ mod message;
 mod message_cursor;
 #[cfg(target_os = "linux")] mod list_scroll;
 #[cfg(target_os = "linux")] mod focus;
+#[cfg(target_os = "linux")] mod media_viewer;
 mod modal;
 #[cfg(x86_desktop)]
 mod node_row_place;
@@ -425,6 +426,8 @@ pub fn prepare(home: &Path) -> Result<(), Error> {
    feature("focus_list", || focus::install(&image, &ix));
    #[cfg(target_os = "linux")]
    feature("reaction_picker", || reactions::picker::install(&image, &ix));
+   #[cfg(target_os = "linux")]
+   feature("media_viewer", || media_viewer::install(&ix));
    feature("call_buttons", || call_buttons::install(&image, &ix));
    feature("call_idle_dm", || call_idle::install_dm(&image, &ix));
    feature("call_idle_afk", || call_idle::install_guild_afk(&image, &ix));
@@ -934,6 +937,16 @@ impl Platform for Desktop {
          return Err(UiRefusal::NotFoundInThisBuild);
       }
       reactions::picker::open(message)
+   }
+
+   #[cfg(target_os = "linux")]
+   fn open_media_viewer(
+      &self,
+      channel: u64,
+      message: u64,
+      attachment: u64,
+   ) -> Result<(), UiRefusal> {
+      media_viewer::open(channel, message, attachment)
    }
 
    fn user_panels(&self) -> Result<(), UiRefusal> {

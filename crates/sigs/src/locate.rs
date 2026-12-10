@@ -1224,8 +1224,8 @@ pub const LOCATORS: &[Locator] = &[
          }
          let found = media_viewer::message_viewer(ix)?;
          Ok(format!(
-            "open {:#x}, hook {:#x} at +{:#x}",
-            found.open, found.hook, found.slot
+            "open {:#x}, hook {:#x} at +{:#x}, show {:#x}",
+            found.open, found.hook, found.slot, found.show
          ))
       },
    },

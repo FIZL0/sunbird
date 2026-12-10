@@ -278,9 +278,9 @@ on screen, each one only shows a toast: "Put the cursor on a message first (j or
 | `U` (Shift+u) | Discord API request (mark unread) | marks the channel unread from this message on |
 | `g` `d` | nothing | moves the cursor to the message this one replies to |
 | `g` `x` (vim's open-link key) | nothing | opens the message's first link in the browser: the first http/https link in its text, else its first embed's link, else its first attachment; a toast "The message has no link" when there is none |
-| `Return` | nothing | opens the message's first image or video, else its first link, as `g` `x` does; a toast "The message has no image, video or link" when there is none. Discord never gets Return in NORMAL, so it does not send a draft from here |
+| `Return` | Phoenix's own media viewer (ui.open-media-viewer) | opens the message's first image or video in the viewer, full size: Escape closes it. Else its first link opens in the browser, as `g` `x` does; a toast "The message has no image, video or link" when there is none. Discord never gets Return in NORMAL, so it does not send a draft from here |
 
-Until Phoenix's media viewer can be opened from a plugin, Return opens an image or video in the browser at full size, not in Phoenix.
+Where the viewer cannot be opened (another platform or build), Return opens the image or video in the browser at full size instead. A forwarded message's attachment may not open in the viewer (not tried), since the viewer finds the message by the channel in the attachment's URL.
 
 `y` waits for the next key, as `g` does, and the status bar shows it. A toast says what was
 copied. Pin, unpin, delete, react, forward and mark unread are sent as Discord API requests

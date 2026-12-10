@@ -310,7 +310,8 @@ const TABLE_WORDS: usize = 16;
 ///
 /// Seen live on Linux 2.0.100825: the message row called `open`
 /// twice per click, with the flag 1 and then 0, and `open` called `hook`
-/// with the same four arguments.
+/// with the same four arguments. Those prepare the viewer; on the release the
+/// row called `show`, which opened it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct MessageViewer {
    /// `fn(request: &mut MediaViewerRequest, flag: bool, window: &mut Window,
@@ -324,7 +325,17 @@ pub struct MessageViewer {
    pub hook: usize,
    /// Where the hooks table keeps `hook`.
    pub slot: isize,
+   /// `fn(request: &mut MediaViewerRequest, items: &mut Vec<_>, window:
+   /// &mut Window, cx: &mut App) -> bool`, which opens the viewer: the row
+   /// calls it on the click's release, with the same request as `open` and
+   /// the message's gallery items (0x80 bytes each), or an empty `Vec` when
+   /// the media is not among them. It moves both out of their pointers and
+   /// returns whether the viewer opened. It calls the hooks' first slot.
+   pub show: usize,
 }
+
+/// Where the hooks table keeps the function `show` calls.
+const SHOW_SLOT: isize = 0;
 
 /// The app's media viewer `open` and the hook it calls.
 ///
@@ -394,10 +405,23 @@ pub fn message_viewer(ix: &Index<'_>) -> Found<MessageViewer> {
             .any(|reader| reads_slot(ix.isa, &steps, reader.start, slot))
       })
       .one("media viewer open")?;
+   // The hooks' first slot is the one every reader also tests for the hooks
+   // being installed, but only `show` loads it to call it.
+   let show = readers
+      .callers()
+      .filter(|func| {
+         let steps = func.steps();
+         func.start != open.start
+            && readers
+               .iter()
+               .any(|reader| reads_slot(ix.isa, &steps, reader.start, SHOW_SLOT))
+      })
+      .one("media viewer show")?;
    Ok(MessageViewer {
       open: open.start,
       hook,
       slot,
+      show: show.start,
    })
 }
 
@@ -616,6 +640,20 @@ mod tests {
       // Another hook's thunk loads another slot.
       assert!(!reads_slot(X86, &steps, CALLEE, 0x30));
       assert!(!reads_slot(X86, &steps, CALLEE + 1, 0x40));
+   }
+
+   #[test]
+   fn show_loads_the_first_slot_where_open_only_tests_it() {
+      // Linux 2.0.100825's `show`: `lea rdi, [rsp + 0x20]`, `mov rsi, rcx`,
+      // `call reader`, `mov r8, [rsp + 0x20]`, `test r8, r8`.
+      let mut show = vec![0x48, 0x8D, 0x7C, 0x24, 0x20, 0x48, 0x89, 0xCE];
+      show.extend(call_after(show.len()));
+      show.extend([0x4C, 0x8B, 0x44, 0x24, 0x20, 0x4D, 0x85, 0xC0]);
+      assert!(reads_slot(X86, &steps_of(&show), CALLEE, 0));
+      // `open` tests the first slot with `cmp qword [rsp], 0`, which loads
+      // nothing.
+      let open = open_code(&[0x48, 0x89, 0xE7], 0x40);
+      assert!(!reads_slot(X86, &steps_of(&open), CALLEE, 0));
    }
 
    #[test]
