@@ -304,10 +304,16 @@ check_look_dm_profile() {
    check_step "Space \`: back to the server" -k space -k grave -s 1500 || return 1
 }
 
+# How many K check_look_friends sends at most: Space ` can land far down a
+# long DM list, and Friends is the first of the DMs' places.
+CHECK_LOOK_FRIENDS_K=80
+
 # A screenshot of the Friends page, whose header row must sit inside the
 # messages frame: Space ` goes to your DMs when the check is not there, K
-# walks back up the DMs' places to Friends, and Ctrl-o goes back to where the
-# check was. Only shot, not checked: says so when no Friends page came up.
+# walks back up the DMs' places to Friends (until the title is Friends, or
+# stops changing as the top is reached, or CHECK_LOOK_FRIENDS_K), and Ctrl-o
+# goes back to where the check was. Only shot, not checked: says so when no
+# Friends page came up.
 check_look_friends() {
    start=$(check_title)
    went=0
@@ -318,23 +324,50 @@ check_look_friends() {
          went=1
          ;;
    esac
-   while [ "$went" -lt 12 ]; do
-      case "$(check_title)" in
+   ks=0
+   title=$(check_title)
+   while [ "$ks" -lt "$CHECK_LOOK_FRIENDS_K" ]; do
+      case "$title" in
          Friends*) break ;;
       esac
-      check_step "K: the place before, for the Friends page" -M shift -k k -m shift -s 1500 || return 1
+      if ! check_keys -M shift -k k -m shift -s 700; then
+         check_fail "wtype could not send K, for the Friends page"
+         return 1
+      fi
+      ks=$((ks + 1))
       went=$((went + 1))
+      before=$title
+      title=$(check_title)
+      if [ "$title" = "$before" ]; then
+         # A slow place: one more look before calling it the top.
+         sleep 1
+         title=$(check_title)
+         if [ "$title" = "$before" ]; then
+            went=$((went - 1))
+            break
+         fi
+      fi
    done
-   case "$(check_title)" in
+   check_alive "K up the DMs' places, for the Friends page" || return 1
+   echo "   $ks K up the DMs' places"
+   case "$title" in
       Friends*) check_snap "look: the Friends page inside its frame" ;;
-      *) echo "   no Friends page after $went K: its look is not shot" ;;
+      *) echo "   no Friends page after $ks K (the title stopped changing or the cap): its look is not shot" ;;
    esac
    # Back with Ctrl-o, not J: J into a DM can leave its message box focused.
+   # Quietly, a step per key, as the walk up can be long.
+   echo "-- Ctrl-o: back to where the check was"
    back=0
    while [ "$back" -lt "$went" ] && [ "$(check_title)" != "$start" ]; do
-      check_step "Ctrl-o: back to where the check was" -M ctrl -k o -m ctrl -s 1500 || return 1
+      if ! check_keys -M ctrl -k o -m ctrl -s 700; then
+         check_fail "wtype could not send Ctrl-o, back to where the check was"
+         return 1
+      fi
       back=$((back + 1))
    done
+   sleep 1
+   check_snap "Ctrl-o: back to where the check was"
+   check_alive "Ctrl-o: back to where the check was" || return 1
    if [ "$(check_title)" != "$start" ]; then
       echo "   not back where the check was after $back Ctrl-o"
    fi
