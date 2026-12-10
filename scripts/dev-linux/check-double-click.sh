@@ -1,0 +1,133 @@
+# shellcheck shell=sh
+# vimcord-check's steps for a double click on a message: a plugin handler
+# that answers reply (phoenix.ui.onEvent("rowDoubleTap") pressing "reply")
+# should put a reply to that message in the message box, with no menu. The
+# headless sway has no pointer, so virtual-pointer.py beside this file makes
+# one on zwlr_virtual_pointer_v1 for the clicks. The handler is a small JS
+# plugin installed through the debug shell for this area only and removed
+# after it. Escape drops the reply; Return is never pressed, so nothing is
+# sent. Sourced by vimcord-check.sh.
+
+CHECK_DOUBLE_CLICK_PLUGIN=check-double-click
+
+# Where to double-click: a row in the middle of the message list, in its
+# left padding, left of the avatar. There a click never lands on the hover
+# bar at the row's top right (its first buttons react), an avatar (a
+# profile), a link or a picture.
+CHECK_DOUBLE_CLICK_AT="${VIMCORD_CHECK_DOUBLE_CLICK_AT:-393 400}"
+
+# The strip just above the message box, where Discord draws the reply bar
+# ("Replying to ...", y 672-706 at 1280x800) over the bottom of the message
+# list: its words only, not the box's blinking caret below it nor the toasts
+# at the right.
+CHECK_REPLY_BAR="400,676 400x26"
+
+check_reply_bar() {
+   grim -g "$CHECK_REPLY_BAR" - 2>/dev/null | cksum | cut -d ' ' -f 1
+}
+
+# Plays virtual-pointer.py's actions on the headless output.
+check_pointer() {
+   timeout 20 python3 "$REPO/scripts/dev-linux/virtual-pointer.py" "$CHECK_W" "$CHECK_H" "$@"
+}
+
+# The debug shell, with a method and a body: api in dev-linux.sh only GETs.
+check_double_click_api() {
+   method="$1"
+   path="$2"
+   shift 2
+   tok=$(cat "$DATA/debug-shell-token" 2>/dev/null || true)
+   curl -fsS -X "$method" -H "X-Sunbird-Token: $tok" "$@" "http://127.0.0.1:4242$path"
+}
+
+check_double_click_uninstall() {
+   if check_double_click_api DELETE "/plugins/$CHECK_DOUBLE_CLICK_PLUGIN" >/dev/null 2>&1; then
+      echo "   the double click plugin was removed"
+   else
+      check_fail "could not remove the $CHECK_DOUBLE_CLICK_PLUGIN plugin (debug shell DELETE /plugins/$CHECK_DOUBLE_CLICK_PLUGIN)"
+   fi
+}
+
+check_double_click_lines() {
+   wc -l <"$LOG" 2>/dev/null || echo 0
+}
+
+# Whether the log has $2 after line $1.
+check_double_click_logged() {
+   tail -n "+$(($1 + 1))" "$LOG" 2>/dev/null | grep -q "$2"
+}
+
+check_double_click_steps() {
+   if ! command -v python3 >/dev/null 2>&1 || ! command -v curl >/dev/null 2>&1; then
+      check_fail "the double click area needs python3 (the virtual pointer) and curl (the debug shell)"
+      return 0
+   fi
+   source='// @description vimcord-check: a double click on a message answers reply.
+phoenix.ui.onEvent("rowDoubleTap", (ev) => {
+   console.log("double click: reply on " + ev.messageId);
+   ev.press("reply");
+});
+'
+   echo "-- install a plugin whose rowDoubleTap handler answers reply"
+   if ! printf '%s' "$source" | check_double_click_api PUT "/plugins/$CHECK_DOUBLE_CLICK_PLUGIN" \
+      --data-binary @- >/dev/null; then
+      check_fail "could not install the $CHECK_DOUBLE_CLICK_PLUGIN plugin through the debug shell"
+      return 0
+   fi
+   check_double_click_api POST "/plugins/$CHECK_DOUBLE_CLICK_PLUGIN/enable" >/dev/null 2>&1 || true
+   sleep 1
+   # The reply bar needs a message box: an announcements channel has a
+   # Follow bar instead.
+   if ! check_box_place; then
+      check_double_click_uninstall
+      return 0
+   fi
+   check_step "G: the newest message, scrolled to the bottom" -M shift -k g -m shift || {
+      check_double_click_uninstall
+      exit 1
+   }
+   # The strip is read with the pointer parked on the status bar, before and
+   # after: a hovered row (its hover bar, its lighter look) must not count
+   # as the reply bar.
+   park="4 $((CHECK_H - 4))"
+   # shellcheck disable=SC2086 # park and CHECK_DOUBLE_CLICK_AT are "X Y" on purpose.
+   check_pointer move $park wait 800 || check_fail "the virtual pointer did not start"
+   bar=$(check_reply_bar)
+   lines=$(check_double_click_lines)
+   echo "-- double click on a message: the reply bar above the message box"
+   # The pointer rests on the row first, so the row is hovered when the
+   # clicks come.
+   # shellcheck disable=SC2086
+   if ! check_pointer move $CHECK_DOUBLE_CLICK_AT wait 400 double wait 300 move $park wait 1200; then
+      check_fail "the virtual pointer could not double-click"
+   fi
+   check_snap "double click a message"
+   check_alive "double click" || {
+      check_double_click_uninstall
+      exit 1
+   }
+   if check_double_click_logged "$lines" 'double click: reply on'; then
+      echo "   the plugin's handler ran"
+   else
+      check_fail "the double click did not reach the rowDoubleTap handler (log: $LOG)"
+   fi
+   if [ "$bar" = "$(check_reply_bar)" ]; then
+      check_fail "the double click left the strip above the message box as it was (no reply bar)"
+   else
+      echo "   the reply bar shows above the message box"
+   fi
+   if check_double_click_logged "$lines" 'commands: '; then
+      check_fail "the reply command failed:"
+      tail -n "+$((lines + 1))" "$LOG" | grep 'commands: ' | head -n 3 | cut -c 1-300 >&2
+   fi
+   check_step "Escape: the reply dropped, nothing sent" -k Escape || {
+      check_double_click_uninstall
+      exit 1
+   }
+   if [ "$bar" = "$(check_reply_bar)" ]; then
+      echo "   the reply bar is gone: the strip above the message box is as before"
+   else
+      check_fail "after Escape the strip above the message box is not as before the double click (reply bar still there?)"
+   fi
+   check_double_click_uninstall
+}

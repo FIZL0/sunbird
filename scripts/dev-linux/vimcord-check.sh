@@ -31,6 +31,8 @@
 . "$REPO/scripts/dev-linux/check-look.sh"
 # shellcheck source=check-list-hold.sh
 . "$REPO/scripts/dev-linux/check-list-hold.sh"
+# shellcheck source=check-double-click.sh
+. "$REPO/scripts/dev-linux/check-double-click.sh"
 
 vimcord_check_usage() {
    cat <<HELP
