@@ -32,7 +32,7 @@ A hint is 1-3 words and says what the key does. It never repeats its group's nam
 
 The top level of a box lists only single keys and `+groups`. A group's keys show only after its prefix is typed, in that prefix's own box.
 
-A pair shares one row, `keyA/B → wordA/wordB`, with the keys and the words in the same order: `Ctrl-i/o → forward/back`, `j/k → down/up`. Each action has one row, so `Space/f → quick switcher` and `i/n → inbox` each take one row. The keys page `?` opens where no box can be drawn keeps its longer text, but it too has one entry per action: the quick switcher's three keys share one line, as do the inbox's two.
+A pair shares one row, `keyA/B → wordA/wordB`, with the keys and the words in the same order: `Ctrl-i/o → forward/back`, `j/k → down/up`. Each action has one row, so `Space/f → quick switcher` and `i/n → inbox` each take one row. The keys page (what `?` opens where no box can be drawn) keeps its longer text, but it too has one entry per action: the quick switcher's three keys share one line, as do the inbox's two.
 
 ## Which-key box
 
