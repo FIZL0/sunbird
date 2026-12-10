@@ -9,8 +9,9 @@
 //! drawn: 60 Downs at once and 400 at once stopped on the same row. So the
 //! Downs go [`STEP_ROWS`] at a time, [`STEP_MS`] apart, for Discord to draw
 //! the rows below between steps; `g` `g`'s Ups go in batches with longer
-//! waits, as paced Ups made Discord panic ([`UP_STEP_ROWS`]). vimcord cannot tell the DM list from a
-//! server's channel list (the desktop's place names no server), and the walk
+//! waits, as paced Ups made Discord panic ([`UP_STEP_ROWS`]). vimcord cannot
+//! tell the DM list from a server's channel list (the desktop's place names
+//! no server), and the walk
 //! reaches a server's last and first rows too, so it walks in both.
 
 use crate::keymap::{
