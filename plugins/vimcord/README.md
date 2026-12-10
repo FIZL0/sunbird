@@ -172,9 +172,13 @@ the list has lost Discord's keyboard focus (opening a channel with `j` gives the
 focus), vimcord puts the focus back in the list first, so the ring is on the open channel and the
 keys move on from there. That lets Return work after `j`.
 
-Holding `j` or `k` in the channels pane opens a channel on every key repeat. The channel list keeps
-up, but Discord draws the chat only once the opens stop, 200-300 ms after the key is let go. That
-is the same at 12, 25 or 40 opens a second.
+Holding `j` or `k` in the channels pane opens at most one channel every 250 ms, so Discord draws each
+channel's chat while the key is held, as the servers pane's ring moves (about 4 channels a second).
+Discord gives up drawing a channel when the next one opens within about 210 ms, which is why every key
+repeat (40 a second) used to leave the chat still until the key was let go. A press that comes sooner
+than 250 ms after the last open waits and goes when the 250 ms are up. Only the last such press waits,
+so two quick taps still open two channels, and a held key opens at most one more channel after it is
+let go. Any other key drops the waiting open.
 
 Picking a list pane moves Discord's own keyboard focus into that list, as Discord's F6 does, so
 Discord draws its ring on one row there without opening it. The ring starts on the open channel
