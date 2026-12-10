@@ -3,12 +3,22 @@
 //! at its edge. `cursor.rs` carries it out; the host tests run it against a
 //! list that draws late.
 //!
-//! A j on the bottom row scrolls the list a nudge and waits for it to draw
-//! before taking the row past it. A j or k that comes during that wait only
-//! counts on it: it neither moves the cursor nor scrolls again, so the row
-//! the wait counts from stays on screen. Once the list has drawn, the wait
-//! takes as many rows as it counted, as far as the rows drawn reach; rows
-//! left over scroll another nudge and wait again (task B66).
+//! A held j or k must move one message per key repeat, at the system's
+//! repeat rate, and stop the moment the key is let go (task B72). So the
+//! list scrolls a nudge ahead of the cursor: when the cursor comes within
+//! [`MARGIN`] rows of the list's edge, before it reaches the edge row, so
+//! the rows past it are drawn by the next repeat. One nudge waits for the
+//! list to draw before the next is asked, so the list never runs away from
+//! the cursor.
+//!
+//! A j on the edge row all the same (the list drew late, or a tall row)
+//! scrolls a nudge and waits for it to draw before taking the row past it.
+//! The wait ends as soon as the list draws the row past the cursor
+//! ([`drew`]), not after a fixed time. A j or k that comes during the wait, before the
+//! list drew, joins it: the wait takes at most one row either way, so
+//! presses never queue up to move the cursor after the key is let go. One
+//! that comes after the list drew lands the wait first and then moves on
+//! its own ([`Along::Land`]).
 //!
 //! Just after a scroll the host can report only the one or two rows a frame
 //! drew, without the cursor's (seen in vimcord-check, task B66). Taking the
@@ -21,22 +31,68 @@
 pub struct Rows {
    /// The message the cursor was on when the wait began.
    pub from:   Option<u64>,
-   /// Rows on from it, newer when above zero.
+   /// Rows on from it, newer when above zero: -1, 0 or 1.
    pub rows:   i32,
-   /// Waits in a row that found no row past the cursor, or not the
-   /// cursor's row: the list is at its end, or slow to draw.
+   /// Waits in a row that found no row past the cursor: the list is at its
+   /// end, or slow to draw.
    pub stalls: u8,
+   /// Looks in a row that did not find the cursor's row: a frame that drew
+   /// only some rows, or the cursor scrolled off screen. Counted apart from
+   /// `stalls`, so waits at the edge do not use up the looks (task B69).
+   pub looks:  u8,
+   /// The rows on screen when the wait began ([`view`]): the list has
+   /// drawn since once they differ.
+   pub view:   u64,
+   /// How many rows were on screen when the wait began.
+   pub count:  usize,
 }
 
 impl Rows {
-   /// A new wait `rows` on from `from`.
-   pub const fn new(from: Option<u64>, rows: i32) -> Self {
-      Self { from, rows, stalls: 0 }
+   /// A new wait `rows` on from `from`, with `drawn` on screen.
+   pub fn new(from: Option<u64>, rows: i32, drawn: &[u64]) -> Self {
+      Self { from, rows, stalls: 0, looks: 0, view: view(drawn), count: drawn.len() }
    }
 
-   const fn stalled(self) -> Self {
-      Self { stalls: self.stalls.saturating_add(1), ..self }
+   const fn looked(self, drawn: &[u64], view: u64) -> Self {
+      Self { looks: self.looks.saturating_add(1), view, count: drawn.len(), ..self }
    }
+}
+
+/// Whether a wait can land early on the rows `drawn`: the list drew since
+/// it began, and the row it goes to is drawn, or the row it counts from is
+/// gone (it looks again then). Rows that changed without bringing a row past
+/// the cursor (a row dropped at the far edge before the scroll drew) are not
+/// enough: landing on them found nothing past the cursor and nudged again,
+/// and two such early landings used up the looks, so a frame that drew only
+/// some rows then put the cursor past a message (task B69). The wait ends
+/// after its full time then.
+///
+/// Fewer rows than when the wait began are not enough either: just after a
+/// scroll the host can report a frame of only the rows GPUI drew again (the
+/// rows the scroll brought in and the cursor's), not next to each other, and
+/// the row before the cursor's there was two messages up (vimcord-check, task
+/// B69). A list that really shows fewer rows now (a tall row came in) lands
+/// after the wait's full time, by when the host has every row.
+pub fn drew(drawn: &[u64], wait: Rows) -> bool {
+   if drawn.is_empty() || view(drawn) == wait.view {
+      return false;
+   }
+   let Some(here) = wait.from.and_then(|id| drawn.iter().position(|&row| row == id)) else {
+      return true;
+   };
+   let to = i64::try_from(here).unwrap_or(i64::MAX) + i64::from(wait.rows);
+   drawn.len() >= wait.count && (0..i64::try_from(drawn.len()).unwrap_or(i64::MAX)).contains(&to)
+}
+
+/// A mark of the rows on screen, `drawn`: it changes when the list draws
+/// other rows.
+pub fn view(drawn: &[u64]) -> u64 {
+   // FNV-1a over the ids.
+   drawn.iter().fold(0xcbf2_9ce4_8422_2325, |hash, &id| {
+      id.to_le_bytes()
+         .iter()
+         .fold(hash, |hash, &byte| (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3))
+   })
 }
 
 /// How many waits in a row may find no row past the cursor, or not the
@@ -51,29 +107,52 @@ pub const STALLS: u8 = 6;
 /// waits no longer than this.
 pub const RECHECKS: u8 = 3;
 
+/// How many rows from the list's edge the cursor's row may come before the
+/// list scrolls a nudge ahead of it (task B72), and at most a third of the
+/// rows on screen. The edge row itself may be cut off; the rows inside it
+/// are the next repeats' rows.
+pub const MARGIN: usize = 2;
+
 /// What one j (`down`) or k does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Along {
    /// No rows on screen: page instead.
    Page,
-   /// The cursor goes on message `id`; `nudge` when its row is at the
-   /// list's edge and may be cut off, so the list scrolls a nudge.
+   /// The cursor goes on message `id`; `nudge` when its row is within
+   /// [`MARGIN`] of the list's edge, so the list scrolls a nudge ahead.
    Put { id: u64, nudge: bool },
    /// Scroll a nudge, then wait for the list to draw and take [`Rows`].
    Wait(Rows),
-   /// The cursor's row is not among the rows drawn: wait without scrolling
-   /// and take [`Rows`] once it is.
+   /// Wait without scrolling and take [`Rows`] once the list has drawn:
+   /// the cursor's row is not among the rows drawn, or the nudge asked for
+   /// has not drawn yet.
    Recheck(Rows),
-   /// A wait is already on: it now takes [`Rows`]. Nothing scrolls.
+   /// A wait is on and the list has not drawn since it began: it now takes
+   /// [`Rows`], at most one row either way. Nothing scrolls.
    Count(Rows),
+   /// A wait is on and the list drew since it began: the wait lands now
+   /// ([`landing`]), and then the key goes again.
+   Land(Rows),
 }
 
 /// One j (`down`) or k over the rows on screen, `drawn` oldest first, with
-/// the cursor on `at` and `pending` the move still waiting, if any.
-pub fn along(drawn: &[u64], at: Option<u64>, pending: Option<Rows>, down: bool) -> Along {
+/// the cursor on `at`, `pending` the move still waiting, if any, and
+/// `nudged` the [`view`] of the rows on screen when the last nudge was
+/// asked: while they are still the same, that nudge has not drawn yet.
+pub fn along(
+   drawn: &[u64],
+   at: Option<u64>,
+   pending: Option<Rows>,
+   nudged: Option<u64>,
+   down: bool,
+) -> Along {
    let step = if down { 1 } else { -1 };
+   let now = view(drawn);
    if let Some(wait) = pending {
-      return Along::Count(Rows { rows: wait.rows + step, ..wait });
+      if drew(drawn, wait) {
+         return Along::Land(wait);
+      }
+      return Along::Count(Rows { rows: (wait.rows + step).clamp(-1, 1), ..wait });
    }
    if drawn.is_empty() {
       return Along::Page;
@@ -85,14 +164,24 @@ pub fn along(drawn: &[u64], at: Option<u64>, pending: Option<Rows>, down: bool) 
    let Some(here) = drawn.iter().position(|&row| row == at) else {
       // Its row is not drawn: scrolled off (a wait puts it on the nearest
       // row then), or a frame that drew only some rows.
-      return Along::Recheck(Rows::new(Some(at), step));
+      return Along::Recheck(Rows::new(Some(at), step, drawn));
    };
+   let in_flight = nudged == Some(now);
+   let last = drawn.len() - 1;
    let next = if down { here.checked_add(1) } else { here.checked_sub(1) };
    match next.and_then(|next| drawn.get(next).map(|&id| (next, id))) {
-      // The top and bottom rows may be cut off by the list's edge.
-      Some((next, id)) => Along::Put { id, nudge: next == 0 || next == drawn.len() - 1 },
-      // Already on the edge row: scroll, then take the row past it.
-      None => Along::Wait(Rows::new(Some(at), step)),
+      Some((next, id)) => {
+         // A third of the rows at most: with three to five tall rows on
+         // screen, a nudge two rows from the edge would push the cursor's
+         // row to the far edge.
+         let margin = MARGIN.min(drawn.len() / 3);
+         let near_edge = if down { last - next <= margin } else { next <= margin };
+         Along::Put { id, nudge: near_edge && !in_flight }
+      },
+      // Already on the edge row: scroll, then take the row past it; only
+      // wait when a nudge is already on its way.
+      None if in_flight => Along::Recheck(Rows::new(Some(at), step, drawn)),
+      None => Along::Wait(Rows::new(Some(at), step, drawn)),
    }
 }
 
@@ -116,9 +205,10 @@ pub enum Landing {
 /// screen.
 pub fn landing(drawn: &[u64], wait: Rows) -> Option<Landing> {
    let last = drawn.len().checked_sub(1)?;
+   let now = view(drawn);
    let Some(here) = wait.from.and_then(|id| drawn.iter().position(|&row| row == id)) else {
-      if wait.from.is_some() && wait.stalls + 1 < RECHECKS {
-         return Some(Landing::Recheck(wait.stalled()));
+      if wait.from.is_some() && wait.looks + 1 < RECHECKS {
+         return Some(Landing::Recheck(wait.looked(drawn, now)));
       }
       return Some(Landing::Put(nearest(drawn, wait.from)));
    };
@@ -133,7 +223,8 @@ pub fn landing(drawn: &[u64], wait: Rows) -> Option<Landing> {
    if stalls >= STALLS {
       return Some(Landing::Put(id));
    }
-   Some(Landing::Further(id, Rows { from: Some(id), rows: left, stalls }))
+   let count = drawn.len();
+   Some(Landing::Further(id, Rows { from: Some(id), rows: left, stalls, looks: 0, view: now, count }))
 }
 
 /// The row nearest to message `id` by time, or the newest row without one.
