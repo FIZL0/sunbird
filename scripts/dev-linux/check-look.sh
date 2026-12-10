@@ -42,10 +42,21 @@ check_look_put() {
       -d "{\"key\":\"$1\",\"value\":$2}" "http://127.0.0.1:4242/plugins/vimcord/setting" >/dev/null
 }
 
-# The messages' background: the commonest "r g b" down the window's middle.
+# Screen x of the messages' left gutter: inside the messages frame, left of
+# the avatars (at 288), where no message content sits. The panes left of it
+# keep their width, whatever the window's.
+CHECK_LOOK_GUTTER_X=280
+
+# The messages' background: the commonest "r g b" down two columns where no
+# message content sits, so an image, an embed or a code block in the newest
+# messages (they reach right of the window's middle) cannot outvote it: the
+# left gutter, and 30 px left of a DM profile's edge, right of the widest
+# image (550 px from x 344) and left of any side panel.
 check_look_background() {
-   check_look_column $((CHECK_W / 2)) | sort | uniq -c | sort -rn | head -n 1 \
-      | sed 's/^ *[0-9]* *//; s/  */ /g'
+   {
+      check_look_column "$CHECK_LOOK_GUTTER_X"
+      check_look_column $(($(check_look_side_edge 322) - 30))
+   } | sort | uniq -c | sort -rn | head -n 1 | sed 's/^ *[0-9]* *//; s/  */ /g'
 }
 
 # The messages' background of the sample Omarchy theme below, #123456.
@@ -304,10 +315,16 @@ check_look_dm_profile() {
    check_step "Space \`: back to the server" -k space -k grave -s 1500 || return 1
 }
 
+# How many K check_look_friends sends at most: Space ` can land far down a
+# long DM list, and Friends is the first of the DMs' places.
+CHECK_LOOK_FRIENDS_K=80
+
 # A screenshot of the Friends page, whose header row must sit inside the
 # messages frame: Space ` goes to your DMs when the check is not there, K
-# walks back up the DMs' places to Friends, and Ctrl-o goes back to where the
-# check was. Only shot, not checked: says so when no Friends page came up.
+# walks back up the DMs' places to Friends (until the title is Friends, or
+# stops changing as the top is reached, or CHECK_LOOK_FRIENDS_K), and Ctrl-o
+# goes back to where the check was. Only shot, not checked: says so when no
+# Friends page came up.
 check_look_friends() {
    start=$(check_title)
    went=0
@@ -318,23 +335,50 @@ check_look_friends() {
          went=1
          ;;
    esac
-   while [ "$went" -lt 12 ]; do
-      case "$(check_title)" in
+   ks=0
+   title=$(check_title)
+   while [ "$ks" -lt "$CHECK_LOOK_FRIENDS_K" ]; do
+      case "$title" in
          Friends*) break ;;
       esac
-      check_step "K: the place before, for the Friends page" -M shift -k k -m shift -s 1500 || return 1
+      if ! check_keys -M shift -k k -m shift -s 700; then
+         check_fail "wtype could not send K, for the Friends page"
+         return 1
+      fi
+      ks=$((ks + 1))
       went=$((went + 1))
+      before=$title
+      title=$(check_title)
+      if [ "$title" = "$before" ]; then
+         # A slow place: one more look before calling it the top.
+         sleep 1
+         title=$(check_title)
+         if [ "$title" = "$before" ]; then
+            went=$((went - 1))
+            break
+         fi
+      fi
    done
-   case "$(check_title)" in
+   check_alive "K up the DMs' places, for the Friends page" || return 1
+   echo "   $ks K up the DMs' places"
+   case "$title" in
       Friends*) check_snap "look: the Friends page inside its frame" ;;
-      *) echo "   no Friends page after $went K: its look is not shot" ;;
+      *) echo "   no Friends page after $ks K (the title stopped changing or the cap): its look is not shot" ;;
    esac
    # Back with Ctrl-o, not J: J into a DM can leave its message box focused.
+   # Quietly, a step per key, as the walk up can be long.
+   echo "-- Ctrl-o: back to where the check was"
    back=0
    while [ "$back" -lt "$went" ] && [ "$(check_title)" != "$start" ]; do
-      check_step "Ctrl-o: back to where the check was" -M ctrl -k o -m ctrl -s 1500 || return 1
+      if ! check_keys -M ctrl -k o -m ctrl -s 700; then
+         check_fail "wtype could not send Ctrl-o, back to where the check was"
+         return 1
+      fi
       back=$((back + 1))
    done
+   sleep 1
+   check_snap "Ctrl-o: back to where the check was"
+   check_alive "Ctrl-o: back to where the check was" || return 1
    if [ "$(check_title)" != "$start" ]; then
       echo "   not back where the check was after $back Ctrl-o"
    fi
