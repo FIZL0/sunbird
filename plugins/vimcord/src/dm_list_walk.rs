@@ -28,6 +28,21 @@ pub const STEP_MS: u32 = 30;
 /// stops the walk, so Return opens the row the ring is on then.
 pub const STEPS: u32 = 60;
 
+/// How many times `pane`'s list gets the focus jump and the keys that ring a
+/// row when a ring key must put the focus back in it ([`crate::press`]'s
+/// refocus, after `j` gave the message box the focus): twice in the channels
+/// pane (task B82). Now and then, more often under load and mostly on the
+/// first `G` after a server opened, Shift+Tab and Tab after the jump passed
+/// the channel list and rang the pane divider beside it, so the walk's
+/// Downs and the keys after it moved nothing. A second round, which leaves
+/// the list for the servers list and comes back, never failed in the few
+/// tries made of it, in the DM list or a server's (vimcord cannot tell them
+/// apart, so both get it); after a first round that worked it rings the
+/// same row again.
+pub fn refocus_rounds(pane: Pane) -> u32 {
+   if pane == Pane::Channels { 2 } else { 1 }
+}
+
 /// Which way the ring walks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Walk {
