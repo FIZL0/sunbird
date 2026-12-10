@@ -8,10 +8,12 @@
 //! now, like the status bar.
 //!
 //! Every line takes the widest entry's width (at least [`MIN_CHARS`]), so the
-//! column is as narrow as its entries allow. It shows [`VIEW_LINES`] lines at
-//! once: [`scroll`] (Ctrl-d and Ctrl-u in vimcord) moves the view, and the
-//! bottom border says how many lines lie above and below it. Past the height
-//! cap, on a short window, its last lines are clipped.
+//! column is as narrow as its entries allow. It shows as many lines at once
+//! as fit under its height cap ([`fit_lines`]), the window's height read off
+//! an invisible div that fills the overlay area and tracks a GPUI scroll
+//! handle of ours, which GPUI writes the div's laid-out bounds into:
+//! [`scroll`] (Ctrl-d and Ctrl-u in vimcord) moves the view, and the bottom
+//! border says how many lines lie above and below it.
 
 use std::{
    collections::BTreeMap,
@@ -56,10 +58,14 @@ const PAD_Y: f32 = 12.0;
 const MIN_CHARS: usize = 30;
 /// The share of the window's height the box may take at most.
 const MAX_HEIGHT: f32 = 0.8;
-/// The most lines the column shows at once. The box does not know the
-/// window's height, so this is what fits under [`MAX_HEIGHT`] of an 800 px
-/// window with room to spare: 28 lines and the frame take 586 px of its 640.
+/// The lines the column shows at once while the window's height is unknown
+/// (no scroll handle on this build, or before the first frame is laid out):
+/// what fits under [`MAX_HEIGHT`] of an 800 px window with room to spare, 28
+/// lines and the frame taking 586 px of its 640.
 const VIEW_LINES: usize = 28;
+/// The height the frame adds to its lines: padding and border, top and
+/// bottom. The title and hints sit in the borders and add none.
+const FRAME_PX: f32 = 2.0 * (PAD_Y + BORDER);
 /// Room either side of the arrow between a key and what it does.
 const ARROW_PAD: f32 = 6.0;
 const ARROW: &str = "→";
@@ -84,6 +90,8 @@ const WHITE_SPACE_NOWRAP: u8 = 1;
 /// One line of a part: its texts, left to right.
 type Line = Vec<StatusSegment>;
 
+type ScrollNewFn = unsafe extern "C" fn() -> usize;
+
 /// Each plugin's part, by mount id, drawn in mount order.
 static BOXES: Mutex<BTreeMap<u64, WhichKeySpec>> = Mutex::new(BTreeMap::new());
 
@@ -96,6 +104,95 @@ fn boxes() -> MutexGuard<'static, BTreeMap<u64, WhichKeySpec>> {
 
 fn top() -> MutexGuard<'static, usize> {
    TOP.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// How many lines the column showed at once on the last frame, which a page
+/// of [`scroll`] counts.
+static FIT: Mutex<usize> = Mutex::new(VIEW_LINES);
+
+fn fit() -> MutexGuard<'static, usize> {
+   FIT.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// The overlay area's measure: our scroll handle's `Rc` pointer, one
+/// reference ours for good, and the area's height the last frame read.
+struct Area {
+   handle: Option<usize>,
+   px:     Option<f32>,
+}
+
+static AREA: Mutex<Area> = Mutex::new(Area {
+   handle: None,
+   px:     None,
+});
+
+fn area() -> MutexGuard<'static, Area> {
+   AREA.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// An invisible div filling the overlay area, which tracks our scroll handle
+/// so its layout notes the area's height, or `None` where GPUI's scroll
+/// handle was not found. It has no listener, so clicks pass through it.
+fn area_div() -> Option<RawDiv> {
+   let layout = crate::row_place::layout()?;
+   let mut div = gpui::raw_div()?;
+   gpui::style_div(&mut div, |s| {
+      s.set(s.at.position, POSITION_ABSOLUTE);
+      s.lengths(&s.at.inset, gpui_px(0.0));
+   });
+   let interactivity = crate::modal::interactivity(&mut div)?;
+   let handle = *area().handle.get_or_insert_with(|| {
+      // SAFETY: `sigs` checked `new` takes nothing and returns the `Rc`.
+      unsafe { std::mem::transmute::<usize, ScrollNewFn>(layout.new)() }
+   });
+   // SAFETY: `interactivity` is our fresh div's live `Interactivity`, whose
+   // `tracked_scroll_handle` starts empty and takes one counted reference,
+   // dropped with the div, as `row_place` does.
+   unsafe {
+      let strong = std::ptr::with_exposed_provenance_mut::<usize>(handle);
+      strong.write(strong.read() + 1);
+      interactivity
+         .add(layout.tracked)
+         .cast::<usize>()
+         .write_unaligned(handle);
+   }
+   Some(div)
+}
+
+/// The overlay area's height in window pixels as the last frame laid it out,
+/// or `None` before then or where it cannot be read. Read on the UI thread,
+/// as the overlays render, before this frame's layout.
+fn area_px() -> Option<f32> {
+   let layout = crate::row_place::layout()?;
+   let handle = area().handle?;
+   // SAFETY: our handle's `Rc` allocation lives for good; its `RefCell` is
+   // read only while nothing borrows it, at the offsets `sigs` decoded.
+   let bounds = unsafe {
+      let handle = std::ptr::with_exposed_provenance::<u8>(handle);
+      let free = handle.add(layout.borrow).cast::<isize>().read_unaligned() == 0;
+      free.then(|| handle.add(layout.bounds).cast::<[f32; 4]>().read_unaligned())
+   }?;
+   (bounds[3].is_finite() && bounds[3] > 0.0).then_some(bounds[3])
+}
+
+/// How many lines the column shows at once in an overlay area `area_px`
+/// tall (`None` when unknown, which shows [`VIEW_LINES`]) above a status bar
+/// `bar_px` tall: as many as fit, with the frame, under [`MAX_HEIGHT`] of
+/// the area and between the window's top and the status bar, and at least
+/// one.
+#[expect(
+   clippy::cast_possible_truncation,
+   clippy::cast_sign_loss,
+   reason = "clamped to a few hundred lines first"
+)]
+fn fit_lines(area_px: Option<f32>, bar_px: f32) -> usize {
+   let Some(area_px) = area_px else {
+      return VIEW_LINES;
+   };
+   let room = MAX_HEIGHT * area_px;
+   let room = room.min(2.0f32.mul_add(-MARGIN, area_px - bar_px)) - FRAME_PX;
+   // A hair under a whole line still counts as one, against rounding.
+   ((room + 0.01) / LINE_PX).floor().clamp(1.0, 500.0) as usize
 }
 
 /// Shows or redraws part `id`, hidden while it has no line, or returns
@@ -120,15 +217,16 @@ pub fn remove(id: u64) {
    }
 }
 
-/// Scrolls the column by `pages` of [`VIEW_LINES`], up when negative, or
+/// Scrolls the column by `pages` of the lines in view, up when negative, or
 /// returns `false` while no box shows.
 pub fn scroll(pages: f64) -> bool {
    let parts = boxes().values().cloned().collect::<Vec<_>>();
    let Some(grid) = grid(&parts) else {
       return false;
    };
+   let fit = *fit();
    let mut top = top();
-   let next = scrolled(*top, grid.cells.len(), pages);
+   let next = scrolled(*top, grid.cells.len(), fit, pages);
    if next != *top {
       *top = next;
       drop(top);
@@ -138,24 +236,24 @@ pub fn scroll(pages: f64) -> bool {
 }
 
 /// The first line in view after scrolling a column of `lines` lines, its
-/// first in view `top`, by `pages` of [`VIEW_LINES`]: it stops where the
-/// last line comes into view, and at the first.
+/// first in view `top`, by `pages` of the `fit` lines in view: it stops
+/// where the last line comes into view, and at the first.
 #[expect(
    clippy::cast_possible_truncation,
    clippy::cast_precision_loss,
    clippy::cast_sign_loss,
    reason = "a column is a few dozen lines, and the result is clamped to them"
 )]
-const fn scrolled(top: usize, lines: usize, pages: f64) -> usize {
-   let last = lines.saturating_sub(VIEW_LINES);
-   pages.mul_add(VIEW_LINES as f64, top as f64).round().clamp(0.0, last as f64) as usize
+const fn scrolled(top: usize, lines: usize, fit: usize, pages: f64) -> usize {
+   let last = lines.saturating_sub(fit);
+   pages.mul_add(fit as f64, top as f64).round().clamp(0.0, last as f64) as usize
 }
 
 /// The lines in view of a column of `lines` lines whose first in view is
-/// `top`, kept within the column.
-fn view(top: usize, lines: usize) -> std::ops::Range<usize> {
-   let start = top.min(lines.saturating_sub(VIEW_LINES));
-   start..lines.min(start + VIEW_LINES)
+/// `top`, `fit` at once, kept within the column.
+fn view(top: usize, lines: usize, fit: usize) -> std::ops::Range<usize> {
+   let start = top.min(lines.saturating_sub(fit));
+   start..lines.min(start + fit)
 }
 
 /// What the bottom border says of lines out of view, before the hints:
@@ -417,14 +515,39 @@ const fn dock(bar_px: f32) -> [Option<f32>; 4] {
    [None, Some(MARGIN), Some(bar_px + MARGIN), None]
 }
 
-/// The box, or `None` while no plugin has a line in it.
+/// The box in the invisible div that measures the overlay area, the div
+/// alone while no plugin has a line in the box, so the window's height is
+/// known before it opens; or the box alone, or `None`, where the area
+/// cannot be measured.
 pub fn build() -> Option<RawDiv> {
+   let measure = area_div();
+   let px = area_px();
+   let changed = std::mem::replace(&mut area().px, px) != px;
+   let bar_px = crate::status_bar::height();
+   *fit() = fit_lines(px, bar_px);
+   let Some(layer) = build_box(bar_px) else {
+      return measure;
+   };
+   if changed {
+      // This frame's lines follow the last frame's layout: one more frame
+      // fits them to a window that was just resized.
+      crate::modal::force_redraw();
+   }
+   Some(match measure {
+      Some(measure) => gpui::push_div(measure, layer),
+      None => layer,
+   })
+}
+
+/// The box, docked above a status bar `bar_px` tall, or `None` while no
+/// plugin has a line in it.
+fn build_box(bar_px: f32) -> Option<RawDiv> {
    let parts = boxes().values().cloned().collect::<Vec<_>>();
    let grid = grid(&parts)?;
    let pal = sunbird_palette();
    let colors = colors();
    let background = color_to_hsla(pal.bg_code, None);
-   let insets = dock(crate::status_bar::height());
+   let insets = dock(bar_px);
    let mut layer = gpui::v_stack(0.0)?;
    gpui::style_div(&mut layer, |s| {
       s.set(s.at.position, POSITION_ABSOLUTE);
@@ -457,7 +580,7 @@ pub fn build() -> Option<RawDiv> {
       give_way(s);
       s.set(s.at.overflow_y, OVERFLOW_HIDDEN);
    });
-   let shown = view(*top(), grid.cells.len());
+   let shown = view(*top(), grid.cells.len(), *fit());
    let mut footer = out_of_view(&shown, grid.cells.len());
    footer.extend(grid.footer.iter().cloned());
    let mut cells = gpui::v_stack(0.0)?;
@@ -670,65 +793,103 @@ mod tests {
    #[test]
    fn half_a_page_scrolls_half_the_view_and_stops_at_the_ends() {
       let lines = 60;
-      let last = lines - VIEW_LINES;
-      // Ctrl-d: half the lines in view, then on until the last line shows.
-      assert_eq!(scrolled(0, lines, 0.5), VIEW_LINES / 2);
-      assert_eq!(scrolled(VIEW_LINES / 2, lines, 0.5), VIEW_LINES);
-      assert_eq!(scrolled(VIEW_LINES, lines, 0.5), last);
-      assert_eq!(scrolled(last, lines, 0.5), last);
-      // Ctrl-u: back up, and no further than the first line.
-      assert_eq!(scrolled(last, lines, -0.5), last - VIEW_LINES / 2);
-      assert_eq!(scrolled(3, lines, -0.5), 0);
-      assert_eq!(scrolled(0, lines, -0.5), 0);
-      // A huge number reaches either end.
-      assert_eq!(scrolled(0, lines, 1e9), last);
-      assert_eq!(scrolled(last, lines, -1e9), 0);
+      for fit in [VIEW_LINES, 22, 30] {
+         let last = lines - fit;
+         // Ctrl-d: half the lines in view, then on until the last line shows.
+         assert_eq!(scrolled(0, lines, fit, 0.5), fit / 2);
+         assert_eq!(scrolled(fit / 2, lines, fit, 0.5), fit.min(last));
+         assert_eq!(scrolled(last, lines, fit, 0.5), last);
+         // Ctrl-u: back up, and no further than the first line.
+         assert_eq!(scrolled(last, lines, fit, -0.5), last.saturating_sub(fit / 2));
+         assert_eq!(scrolled(3, lines, fit, -0.5), 0);
+         assert_eq!(scrolled(0, lines, fit, -0.5), 0);
+         // A huge number reaches either end.
+         assert_eq!(scrolled(0, lines, fit, 1e9), last);
+         assert_eq!(scrolled(last, lines, fit, -1e9), 0);
+      }
+      assert_eq!(scrolled(VIEW_LINES, lines, VIEW_LINES, 0.5), lines - VIEW_LINES);
+      // A tall window's view: half of it is past the last stop.
+      assert_eq!(scrolled(0, lines, 46, 0.5), lines - 46);
    }
 
    #[test]
    fn a_column_that_fits_does_not_scroll() {
-      assert_eq!(scrolled(0, VIEW_LINES, 0.5), 0);
-      assert_eq!(scrolled(0, 3, 1.0), 0);
-      assert_eq!(view(0, 3), 0..3);
-      assert_eq!(out_of_view(&view(0, 3), 3), Vec::<StatusSegment>::new());
+      assert_eq!(scrolled(0, VIEW_LINES, VIEW_LINES, 0.5), 0);
+      assert_eq!(scrolled(0, 3, VIEW_LINES, 1.0), 0);
+      assert_eq!(view(0, 3, VIEW_LINES), 0..3);
+      assert_eq!(out_of_view(&view(0, 3, VIEW_LINES), 3), Vec::<StatusSegment>::new());
+      // A column a taller window fits whole, though a short one scrolls it.
+      assert_eq!(scrolled(0, 40, 46, 0.5), 0);
+      assert_eq!(view(0, 40, 46), 0..40);
    }
 
    #[test]
    fn the_view_shows_its_lines_and_says_how_many_are_out_of_it() {
       let lines = 60;
-      // At the top: the first lines, and how many follow.
-      let shown = view(0, lines);
-      assert_eq!(shown, 0..VIEW_LINES);
-      assert_eq!(out_of_view(&shown, lines), vec![segment(
-         &format!("↓ {} more", lines - VIEW_LINES),
-         false
-      )]);
-      // Half a page down: lines above and below.
-      let shown = view(VIEW_LINES / 2, lines);
-      assert_eq!(shown, VIEW_LINES / 2..VIEW_LINES / 2 + VIEW_LINES);
-      assert_eq!(out_of_view(&shown, lines), vec![
-         segment(&format!("↑ {}", VIEW_LINES / 2), false),
-         segment(&format!("↓ {} more", lines - VIEW_LINES / 2 - VIEW_LINES), false),
-      ]);
-      // At the bottom, the last line in view and nothing below.
-      let shown = view(lines - VIEW_LINES, lines);
-      assert_eq!(shown.end, lines);
-      assert_eq!(out_of_view(&shown, lines), vec![segment(
-         &format!("↑ {}", lines - VIEW_LINES),
-         false
-      )]);
-      // A top left past the end, after the column got shorter, keeps a
-      // full view that ends on the last line.
-      assert_eq!(view(50, 40), 40 - VIEW_LINES..40);
+      for fit in [VIEW_LINES, 22, 30] {
+         // At the top: the first lines, and how many follow.
+         let shown = view(0, lines, fit);
+         assert_eq!(shown, 0..fit);
+         assert_eq!(out_of_view(&shown, lines), vec![segment(
+            &format!("↓ {} more", lines - fit),
+            false
+         )]);
+         // Half a page down: lines above and below.
+         let shown = view(fit / 2, lines, fit);
+         assert_eq!(shown, fit / 2..fit / 2 + fit);
+         assert_eq!(out_of_view(&shown, lines), vec![
+            segment(&format!("↑ {}", fit / 2), false),
+            segment(&format!("↓ {} more", lines - fit / 2 - fit), false),
+         ]);
+         // At the bottom, the last line in view and nothing below.
+         let shown = view(lines - fit, lines, fit);
+         assert_eq!(shown.end, lines);
+         assert_eq!(out_of_view(&shown, lines), vec![segment(
+            &format!("↑ {}", lines - fit),
+            false
+         )]);
+         // A top left past the end, after the column got shorter, keeps a
+         // full view that ends on the last line.
+         assert_eq!(view(50, 40, fit), 40 - fit..40);
+      }
+   }
+
+   /// The status bar's height on Linux.
+   const BAR_PX: f32 = 20.0;
+
+   #[expect(clippy::cast_precision_loss, reason = "a few dozen lines")]
+   fn box_px(lines: usize) -> f32 {
+      (lines as f32).mul_add(LINE_PX, FRAME_PX)
    }
 
    #[test]
-   fn the_view_fits_the_height_cap_of_an_800_px_window() {
-      #[expect(clippy::cast_precision_loss, reason = "a few dozen lines")]
-      let lines_px = VIEW_LINES as f32 * LINE_PX;
-      let box_px = 2.0f32.mul_add(PAD_Y + BORDER, lines_px);
-      // 800 px less the status bar (20 px, 30 to spare) and the margin above it.
-      assert!(box_px <= MAX_HEIGHT.mul_add(800.0, -30.0 - MARGIN), "{box_px} px");
+   fn the_view_follows_the_window_height() {
+      // Unknown: the lines an 800 px window fits with room to spare.
+      assert_eq!(fit_lines(None, BAR_PX), VIEW_LINES);
+      assert!(box_px(VIEW_LINES) <= MAX_HEIGHT.mul_add(800.0, -30.0 - MARGIN));
+      // 80% of the window, less the frame's 26 px, in 20 px lines.
+      assert_eq!(fit_lines(Some(800.0), BAR_PX), 30);
+      assert_eq!(fit_lines(Some(600.0), BAR_PX), 22);
+      assert_eq!(fit_lines(Some(720.0), BAR_PX), 27);
+      assert_eq!(fit_lines(Some(1080.0), BAR_PX), 41);
+      assert_eq!(fit_lines(Some(1440.0), BAR_PX), 56);
+      // A tiny window still shows a line, its box clipped.
+      assert_eq!(fit_lines(Some(100.0), BAR_PX), 1);
+      assert_eq!(fit_lines(Some(10.0), BAR_PX), 1);
+   }
+
+   #[test]
+   fn the_view_and_frame_fit_every_window_from_200_px() {
+      for height in 200..2000u16 {
+         let height = f32::from(height);
+         let fit = fit_lines(Some(height), BAR_PX);
+         let px = box_px(fit);
+         // Under the box's cap, between the window's top and the status bar,
+         // and one more line would not be.
+         assert!(px <= MAX_HEIGHT * height, "{height} px: {fit} lines, {px} px");
+         assert!(2.0f32.mul_add(MARGIN, px + BAR_PX) <= height, "{height} px: {fit} lines");
+         assert!(box_px(fit + 1) > MAX_HEIGHT * height, "{height} px: {fit} lines");
+      }
    }
 
    #[test]

@@ -44,6 +44,12 @@ pub fn found() -> bool {
    LAYOUT.get().is_some()
 }
 
+/// GPUI's scroll handle layout, for a div of another module to track a handle
+/// of its own ([`crate::which_key`] reads the window's height so).
+pub fn layout() -> Option<&'static ScrollHandle> {
+   LAYOUT.get()
+}
+
 /// Has `div`, the wrapper of message `message`'s row, track our handle, so
 /// its next layout notes where the row is drawn. Runs on the UI thread as
 /// the row renders.
