@@ -278,6 +278,13 @@ pub static AVATAR_VIEWER: Locator<AvatarViewer> =
    Locator::new("media_viewer::avatar_viewer", |ix| {
       media_viewer::avatar_viewer(ix)
    });
+/// Found on Linux only, where a click on a message's media was traced.
+#[cfg(target_os = "linux")]
+#[expect(dead_code, reason = "the media viewer host call (F39b) is its first user")]
+pub static MESSAGE_VIEWER: Locator<media_viewer::MessageViewer> =
+   Locator::new("media_viewer::message_viewer", |ix| {
+      media_viewer::message_viewer(ix)
+   });
 pub static FAVORITE_MEDIA: Locator<FavoriteMedia> =
    Locator::new("favorite_media::favorite_media", |ix| {
       favorite_media::favorite_media(ix)

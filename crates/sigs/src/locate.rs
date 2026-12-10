@@ -1216,6 +1216,21 @@ pub const LOCATORS: &[Locator] = &[
    },
    #[cfg(desktop_locators)]
    Locator {
+      name:     "message media viewer",
+      families: DESKTOP,
+      run:      |ix| {
+         if ix.image.format != phoenix_hook::image::Format::Elf {
+            return Ok(reactions::LINUX_ONLY.to_owned());
+         }
+         let found = media_viewer::message_viewer(ix)?;
+         Ok(format!(
+            "open {:#x}, hook {:#x} at +{:#x}",
+            found.open, found.hook, found.slot
+         ))
+      },
+   },
+   #[cfg(desktop_locators)]
+   Locator {
       name:     "server list entry",
       families: DESKTOP,
       run:      |ix| {
