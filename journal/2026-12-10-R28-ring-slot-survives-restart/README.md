@@ -5,8 +5,8 @@
 The ring slot (the word behind the blue row ring, R27) sits at a different heap offset every run (0xe5522c, 0xBF58FC,
 0xA0D22C). Is there a struct around it, and a pointer chain from the binary's data, that finds it again in a new run?
 
-Result: yes. A chain found in run 1 predicted the slot in run 2 (one hit), and in run 3 it was used blind (no diff)
-and writing the predicted word moved the ring. Research only, no product change.
+Result: yes. A chain derived from runs 1 and 2 found the slot in run 2 (one hit, the word the diff test had found), and
+in run 3 it was used blind (no diff): writing the word it found moved the ring. Research only, no product change.
 
 ## What I did
 
@@ -44,8 +44,10 @@ and writing the predicted word moved the ring. Research only, no product change.
 
 ## Findings
 
-- The slot is a fixed offset (0x3fdc) inside a 16 KB heap page whose address moves per run, but a pointer chain of
-  three hops from a static in the binary's data reaches the page in every run tried (3 of 3).
+- The slot is a fixed offset (0x3fdc) inside a 16 KB malloc chunk whose address moves per run. Chain A (a static in the
+  binary's data, then four pointer reads) reached it in runs 2 and 3. Only run 3 was blind: the chain's shape (the
+  scan over the first array) was made after comparing the chains of runs 1 and 2, so run 2 confirms it and does not
+  predict it. Run 1 is where the chain came from, not a test of it.
 - The chain needs one scan: the index in the first array differs per run. The page header check (0x4071 at page - 8)
   picked the right entry each time.
 - The numbers (static offset 0x18ae00a8, Y+5248, Z+6440) are build-specific. A product would need to recover them
@@ -58,7 +60,9 @@ and writing the predicted word moved the ring. Research only, no product change.
 - The server channel list slot through this chain: R27 found it is the same word, and this run only wrote it on the DM
   list.
 - Whether the page's address ever changes within a run (list reload, server switch): the chain was only read once per run.
-- Uniqueness of the page signature across the heap (a heap scan for it was not run); and Windows or macOS.
+- More than one blind run (only run 3), and the DM list only (not the server channel list) for the chain.
+- Uniqueness of the chunk size 0x4071 header check beyond the chain (any chunk of that size passes it; the chain's
+  pointers made it unique in runs 2 and 3), and the chunk signature across the heap (a heap scan for it was not run); and Windows or macOS.
 
 ## Next ideas
 
