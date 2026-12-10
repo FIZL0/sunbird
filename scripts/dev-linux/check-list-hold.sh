@@ -15,14 +15,17 @@ check_now_ms() {
 # Prints, one per line, the milliseconds at which $1 (a command printing a
 # checksum or a title) changed, polling every 50 ms until it has stayed the
 # same for 3 s or 20 s have passed. Run in the background beside a hold.
+# With $2, a file, writes there the milliseconds of every poll too.
 check_watch_changes() {
    probe="$1"
+   polls="${2:-/dev/null}"
    last=$($probe)
    still_since=$(check_now_ms)
    end=$((still_since + 20000))
    while :; do
       sleep 0.05
       now=$(check_now_ms)
+      echo "$now" >>"$polls"
       seen=$($probe)
       if [ "$seen" != "$last" ]; then
          echo "$now"
@@ -36,8 +39,59 @@ check_watch_changes() {
 
 # The server list down the window's left edge, where the servers pane's
 # ring moves.
+CHECK_STRIP="0,0 72x780"
+
+# A checksum of the server list, leaving out the pixels that change by
+# themselves there (an animated server icon, a badge), once
+# check_strip_learn has found them: one changed 2123 ms after a held k was
+# let go, under load (task T19).
 check_servers_strip() {
-   grim -g "0,0 72x780" - 2>/dev/null | cksum | cut -d ' ' -f 1
+   keep="$CHECK_DIR/strip-keep.png"
+   if [ -s "$keep" ]; then
+      grim -g "$CHECK_STRIP" -t ppm - 2>/dev/null \
+         | magick - "$keep" -compose multiply -composite ppm:- 2>/dev/null \
+         | cksum | cut -d ' ' -f 1
+   else
+      grim -g "$CHECK_STRIP" - 2>/dev/null | cksum | cut -d ' ' -f 1
+   fi
+}
+
+# Watches the server list for 3 s with no key down (12 pictures, 250 ms
+# apart) and adds what changed, and 6 pixels round it, to the pixels
+# check_servers_strip leaves out. Says how many it leaves out.
+check_strip_learn() {
+   self="$CHECK_DIR/strip-self.png"
+   keep="$CHECK_DIR/strip-keep.png"
+   prev="$CHECK_DIR/strip-prev.png"
+   now="$CHECK_DIR/strip-now.png"
+   diff="$CHECK_DIR/strip-diff.png"
+   [ -s "$self" ] || magick -size 72x780 xc:black "$self" 2>/dev/null
+   grim -g "$CHECK_STRIP" "$prev" 2>/dev/null
+   n=0
+   while [ "$n" -lt 12 ]; do
+      sleep 0.25
+      grim -g "$CHECK_STRIP" "$now" 2>/dev/null
+      if check_list_diff "$prev" "$now" "$diff"; then
+         magick "$self" "$diff" -compose lighten -composite "$self" 2>/dev/null
+      fi
+      mv -f "$now" "$prev"
+      n=$((n + 1))
+   done
+   magick "$self" -morphology Dilate Square:6 -negate "$keep" 2>/dev/null
+   left_out=$(magick "$keep" -negate -colorspace gray -format '%[fx:round(mean*w*h)]' info: 2>/dev/null)
+   rm -f "$prev" "$now" "$diff"
+   echo "   the server list changes by itself on ${left_out:-?} pixels, left out of the holds"
+}
+
+# Drops what check_strip_learn found.
+check_strip_forget() {
+   rm -f "$CHECK_DIR/strip-self.png" "$CHECK_DIR/strip-keep.png"
+}
+
+# The load average over the last minute and the cores, for the holds'
+# output: under load the screenshots come slower (task T19).
+check_load() {
+   echo "load $(cut -d ' ' -f 1 /proc/loadavg) on $(nproc) cores"
 }
 
 # The chat's header, which names the open channel. The channel list itself
@@ -72,7 +126,9 @@ check_hold_key() {
    echo "-- $what"
    changes="$CHECK_DIR/hold-changes"
    late_changes="$CHECK_DIR/hold-late-changes"
-   check_watch_changes "$probe" >"$changes" &
+   polls="$CHECK_DIR/hold-polls"
+   : >"$polls"
+   check_watch_changes "$probe" "$polls" >"$changes" &
    watch_pid=$!
    late_pid=""
    if [ -n "$late_probe" ]; then
@@ -105,7 +161,10 @@ check_hold_key() {
       fi
    done <"$changes"
    late=$((last_change - released))
-   echo "   held $((released - start)) ms: $during changes while held (longest still $longest ms), $after after; the last $late ms after release"
+   # The polls while the key was held, past its first 250 ms (the repeat
+   # delay): under load each takes longer, so fewer moves are seen.
+   polled=$(awk -v from=$((start + 250)) -v to="$released" '$1 > from && $1 <= to { n++ } END { print n + 0 }' "$polls")
+   echo "   held $((released - start)) ms: $during changes while held (longest still $longest ms, $polled polls), $after after; the last $late ms after release; $(check_load)"
    if [ -n "$late_probe" ]; then
       # Draws while held: changes of $3 with a change of $6 since the last
       # draw counted, so the dot's frames after one open count once. The
@@ -133,11 +192,19 @@ check_hold_key() {
       echo "   $draws draws while held; $late_probe: $opens_after changes after release, the last $late ms after"
       during="$draws"
    fi
-   rm -f "$changes" "$late_changes"
+   rm -f "$changes" "$late_changes" "$polls"
    check_snap "$what"
    check_alive "$what" || return 1
    # A measure only: says what it saw and never fails.
    [ "$most" = note ] && return 0
+   # The ring moves about 40 times a second, faster than the polls, so each
+   # poll sees it moved; a list held back leaves polls with no move. At load
+   # 13 to 18 the polls came so slow that 9 and 11 moves were seen in a run
+   # that kept up (task T19), so the bound is at most 3 in 4 of the polls.
+   if [ $((polled * 3 / 4)) -lt "$fewest" ]; then
+      echo "   only $polled polls while held: at least $((polled * 3 / 4)) changes, not $fewest"
+      fewest=$((polled * 3 / 4))
+   fi
    if [ "$during" -lt "$fewest" ]; then
       check_fail "'$what' changed only $during times${late_probe:+ (draws)} while $key was held (at least $fewest)"
    elif [ "$late" -gt "$most" ]; then
@@ -389,9 +456,14 @@ check_list_hold_steps() {
    # The key repeats about 70 times in 2 s; the screenshots, each tens of
    # ms, catch 15 to 19 moves of the ring, and fewer than 12 is a list held
    # back. The ring stopped at release (0 ms after) in every run; a poll
-   # every 50 ms plus a screenshot gives the 150 ms bound.
+   # every 50 ms plus a screenshot gives the 150 ms bound. What the server
+   # list changes by itself is left out, learned with the ring still before
+   # each hold.
+   check_strip_learn
    check_hold_key j "hold j for 2 s in the servers pane: the ring keeps up" check_servers_strip 150 12
+   check_strip_learn
    check_hold_key k "hold k for 2 s in the servers pane: the ring keeps up" check_servers_strip 150 12
+   check_strip_forget
    check_list_jumps "servers"
    check_title_note "Return: the top row (the DMs) opens" -k Return || exit 1
    check_bar_changes "2: the channels pane (the DM list), for a held j" -k 2 || exit 1
