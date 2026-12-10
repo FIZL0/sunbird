@@ -91,11 +91,14 @@ fn refocus_list(pane: Pane) -> bool {
    let Some(list) = discord_list(pane) else {
       return false;
    };
-   let mut focused = Ok(());
-   for _ in 0..dm_list_walk::refocus_rounds(pane) {
-      focused = focus_pane_list(pane, list, false);
+   let mut focused = focus_pane_list(pane, list, false);
+   // A second round that fails leaves the list as the first put it.
+   for _ in 1..dm_list_walk::refocus_rounds(pane) {
       if focused.is_err() {
          break;
+      }
+      if let Err(err) = focus_pane_list(pane, list, false) {
+         write(Level::Warn, &format!("cannot focus the {list:?} list a second time: {}", err.name()));
       }
    }
    if let Err(err) = &focused {

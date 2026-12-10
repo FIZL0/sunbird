@@ -47,6 +47,9 @@ Cost: two more focus jumps on a ring key right after j in the channels pane. Eac
 
 - That the second round always recovers. The failure is rare, about 1 in 10 to 20. The variant runs gave only a few tries of each. No try caught a first round failing and the second round then rescuing it on screen.
 - The cause of the missing tab stop.
+- The fix itself, against the bug: the failure is rare, so unchanged code might also pass 3 runs. The two rounds are backed only by the variant tries.
+- The DM list gets the second round too: vimcord cannot tell it from a server's channel list (both are the channels pane). Two rounds worked in every DM list try, and the DM list steps of runs 3 and 4 passed with it.
+- After the spec review, a second round that fails no longer marks the list as unfocused when the first round worked. This was not run live.
 - macOS and Windows. The check is Linux-only.
 - Privacy: screenshots were looked at locally, blurred and deleted. None were committed.
 - The whole list_hold area passing 3 times in a row under load: runs 2 and 5 failed in the DM list's G and runs 5 and 6 in the servers pane holds, outside this task; filed as the follow-up B83.

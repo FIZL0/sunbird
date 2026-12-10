@@ -35,8 +35,10 @@ pub const STEPS: u32 = 60;
 /// first `G` after a server opened, Shift+Tab and Tab after the jump passed
 /// the channel list and rang the pane divider beside it, so the walk's
 /// Downs and the keys after it moved nothing. A second round, which leaves
-/// the list for the servers list and comes back, rang a row in every try;
-/// after a first round that worked it rings the same row again.
+/// the list for the servers list and comes back, never failed in the few
+/// tries made of it, in the DM list or a server's (vimcord cannot tell them
+/// apart, so both get it); after a first round that worked it rings the
+/// same row again.
 pub fn refocus_rounds(pane: Pane) -> u32 {
    if pane == Pane::Channels { 2 } else { 1 }
 }
