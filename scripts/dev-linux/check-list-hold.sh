@@ -15,8 +15,11 @@ check_now_ms() {
 # Prints, one per line, the milliseconds at which $1 (a command printing a
 # checksum or a title) changed, polling every 50 ms until it has stayed the
 # same for 3 s or 20 s have passed. Run in the background beside a hold.
+# With $2, a file, also writes there the milliseconds of every poll, so the
+# hold can tell a list that stood still from polls that came slowly.
 check_watch_changes() {
    probe="$1"
+   polls="${2:-/dev/null}"
    last=$($probe)
    still_since=$(check_now_ms)
    end=$((still_since + 20000))
@@ -24,6 +27,7 @@ check_watch_changes() {
       sleep 0.05
       now=$(check_now_ms)
       seen=$($probe)
+      echo "$now" >>"$polls"
       if [ "$seen" != "$last" ]; then
          echo "$now"
          last="$seen"
@@ -124,7 +128,9 @@ check_hold_key() {
    echo "-- $what"
    changes="$CHECK_DIR/hold-changes"
    late_changes="$CHECK_DIR/hold-late-changes"
-   check_watch_changes "$probe" >"$changes" &
+   polls="$CHECK_DIR/hold-polls"
+   : >"$polls"
+   check_watch_changes "$probe" "$polls" >"$changes" &
    watch_pid=$!
    late_pid=""
    if [ -n "$late_probe" ]; then
@@ -157,7 +163,12 @@ check_hold_key() {
       fi
    done <"$changes"
    late=$((last_change - released))
-   echo "   held $((released - start)) ms: $during changes while held (longest still $longest ms), $after after; the last $late ms after release; $(check_load)"
+   # The polls while the key was down: each could see the ring move, as it
+   # moves on every key repeat (40 a second, faster than a poll), but in the
+   # repeat's first 250 ms.
+   looked=$(awk -v from="$start" -v to="$released" \
+      '$1 >= from && $1 <= to { n++ } END { print n + 0 }' "$polls")
+   echo "   held $((released - start)) ms: $during changes while held, in $looked polls (longest still $longest ms), $after after; the last $late ms after release; $(check_load)"
    if [ -n "$late_probe" ]; then
       # Draws while held: changes of $3 with a change of $6 since the last
       # draw counted, so the dot's frames after one open count once. The
@@ -185,13 +196,28 @@ check_hold_key() {
       echo "   $draws draws while held; $late_probe: $opens_after changes after release, the last $late ms after"
       during="$draws"
    fi
-   rm -f "$changes" "$late_changes"
+   rm -f "$changes" "$late_changes" "$polls"
    check_snap "$what"
    check_alive "$what" || return 1
    # A measure only: says what it saw and never fails.
    [ "$most" = note ] && return 0
-   if [ "$during" -lt "$fewest" ]; then
-      check_fail "'$what' changed only $during times${late_probe:+ (draws)} while $key was held (at least $fewest)"
+   # Under load each poll's screenshot takes longer: at load 29-50 the polls
+   # came about 170 ms apart, so a ring that moved on every poll still showed
+   # only 7 to 11 changes in 2 s (task B83). So the fewest is lowered to 3 in
+   # 4 of the polls taken while the key was down: a list held back stands
+   # still for polls in a row, which the poll rate does not explain. Not for
+   # draws, which count something else.
+   need="$fewest"
+   if [ -z "$late_probe" ] && [ $((looked * 3 / 4)) -lt "$need" ]; then
+      need=$((looked * 3 / 4))
+      [ "$need" -lt 2 ] && need=2
+   fi
+   if [ "$during" -lt "$need" ]; then
+      if [ "$need" -lt "$fewest" ]; then
+         check_fail "'$what' changed only $during times while $key was held, in $looked polls (at least $need: 3 in 4 polls, as the polls came slowly)"
+      else
+         check_fail "'$what' changed only $during times${late_probe:+ (draws)} while $key was held (at least $fewest)"
+      fi
    elif [ "$late" -gt "$most" ]; then
       check_fail "'$what' still changed (${late_probe:-$probe}) $late ms after $key was let go (at most $most ms)"
    fi
@@ -237,6 +263,36 @@ check_list_ring_pixels() {
    esac
 }
 
+# How many walks of the ring (DM list or a server's channel list) vimcord
+# logged as ended.
+check_walks_ended() {
+   walks=$(grep -a -c '\[vimcord\] walked ' "$LOG" 2>/dev/null)
+   echo "${walks:-0}"
+}
+
+# As check_step, for G or g g in the channels pane, whose walk of the ring
+# goes on after the keys: waits, 15 s at most, until vimcord logs that the
+# walk ended, so the pictures after show where it stopped, not the list
+# still scrolling, and the next key does not stop it. The walk takes about
+# 1.9 s (task B83), longer than check_step's 1.5 s, so the pictures after G
+# came while it ran. Says how long it waited, and when the walk did not end.
+check_walk_step() {
+   ended=$(check_walks_ended)
+   check_step "$@" || return 1
+   waited=0
+   while [ "$(check_walks_ended)" -le "$ended" ]; do
+      if [ "$waited" -ge 150 ]; then
+         # A walk that lost the list's focus or could not send ends unlogged.
+         check_fail "'$1': vimcord logged no end of the walk in 15 s (it stopped early or never started)"
+         return 1
+      fi
+      sleep 0.1
+      waited=$((waited + 1))
+   done
+   echo "   the walk ended $((waited / 10)).$((waited % 10)) s after the step's wait"
+   check_snap "$1 (the walk ended)"
+}
+
 # The ring of a list (2 or 3 pixels round a row 280 wide, off one row and
 # onto another) changes about 5000 pixels; a timer's digit changing on the
 # minute about 100.
@@ -248,13 +304,19 @@ CHECK_RING_PIXELS=1000
 # LIVE badge more often, so a whole-screen checksum changed with no ring
 # moved (task T18). Fails when the title changes (something opened) or
 # fewer than $CHECK_RING_PIXELS pixels change outside what moved by itself in
-# the second before and after the key.
+# the second before and after the key. With --walk first, the key walks
+# the ring and the pictures after wait for the walk's end (check_walk_step).
 check_list_ring_moves() {
+   list_step=check_step
+   if [ "$1" = --walk ]; then
+      list_step=check_walk_step
+      shift
+   fi
    what="$1"
    shift
    before=$(check_title)
    check_list_pair "$CHECK_DIR/ring-before"
-   check_step "$what" "$@" || return 1
+   $list_step "$what" "$@" || return 1
    check_list_pair "$CHECK_DIR/ring-after"
    pixels=$(check_list_ring_pixels "$CHECK_DIR/ring-before" "$CHECK_DIR/ring-after")
    for shot in before-a before-b before-self after-a after-b after-self after-moved; do
@@ -277,15 +339,24 @@ check_list_ring_moves() {
 # ring, even in a list shorter than half a page (Ctrl-u after G reached the
 # first row of a five-row server, so g g after it moved nothing, task T18):
 # G from the first row, g g from the last, then Ctrl-d and Ctrl-u, which
-# ends the ring back on the first row.
+# ends the ring back on the first row. In the channels pane G and g g walk
+# the ring, and the check waits for the walk to end (check_walk_step).
 check_list_jumps() {
-   check_list_ring_moves "G in the $1 pane: the ring goes to the last row" -M shift -k g -m shift || exit 1
-   check_list_ring_moves "g g in the $1 pane: the ring goes to the first row" -k g -k g || exit 1
+   walk_step=check_step
+   walk=""
+   if [ "$1" = channels ]; then
+      walk_step=check_walk_step
+      walk=--walk
+   fi
+   # shellcheck disable=SC2086 # walk is empty or one word on purpose.
+   check_list_ring_moves $walk "G in the $1 pane: the ring goes to the last row" -M shift -k g -m shift || exit 1
+   # shellcheck disable=SC2086
+   check_list_ring_moves $walk "g g in the $1 pane: the ring goes to the first row" -k g -k g || exit 1
    check_list_ring_moves "Ctrl-d in the $1 pane: the ring goes down half the list" -M ctrl -k d -m ctrl || exit 1
    check_list_ring_moves "Ctrl-u in the $1 pane: the ring goes back up to the first row" -M ctrl -k u -m ctrl || exit 1
    # Unchecked (the ring is on the first row already, so nothing moves): the
    # steps after count on the first row, whatever Ctrl-u did.
-   check_step "g g in the $1 pane: the ring stays on the first row" -k g -k g || exit 1
+   $walk_step "g g in the $1 pane: the ring stays on the first row" -k g -k g || exit 1
 }
 
 # Opens a server, whose channel list the channels-pane jumps are checked in:
@@ -454,6 +525,12 @@ check_dm_list_at_end() {
          fi
          ;;
    esac
+   if [ -z "$shift_px" ] && [ "$pixels" != error ] && [ "${pixels:-0}" -ge "$CHECK_RING_PIXELS" ] 2>/dev/null; then
+      # Kept to look at: what the wheel moved (task B83).
+      for shot in a b c moved; do
+         cp -f "$shots-$shot.png" "$SHOT_DIR/dm-end-$way-$shot.png" 2>/dev/null
+      done
+   fi
    for shot in a b c self moved keep; do
       rm -f "$shots-$shot.png"
    done
@@ -485,7 +562,7 @@ check_dm_list_at_end() {
 # wheel then scrolled the list further than check_dm_list_at_end allows;
 # from Friends it passed at the same load.
 check_dm_list_start() {
-   check_step "g g in the DM list: the ring goes to Friends (unchecked)" -k g -k g || return 1
+   check_walk_step "g g in the DM list: the ring goes to Friends (unchecked)" -k g -k g || return 1
    # Unchecked title: Friends is open already when the check's first
    # channel was a server's (see check_dm_open).
    check_step "Return: Friends opens, so G has rows to walk" -k Return || return 1
@@ -515,11 +592,11 @@ check_dm_list_start() {
 # the holds' opens scrolled the list): then these keys move nothing.
 check_dm_list_jumps() {
    check_dm_list_start || return 1
-   check_list_ring_moves "G in the DM list: the ring goes to the last DM" -M shift -k g -m shift || return 1
+   check_list_ring_moves --walk "G in the DM list: the ring goes to the last DM" -M shift -k g -m shift || return 1
    check_dm_list_at_end wheel "G in the DM list" || return 1
    check_title_changes "Return after G in the DM list: the last DM opens" -k Return || return 1
    check_bar_changes "2: the channels pane (the DM list)" -k 2 || return 1
-   check_list_ring_moves "g g in the DM list: the ring goes to Friends" -k g -k g || return 1
+   check_list_ring_moves --walk "g g in the DM list: the ring goes to Friends" -k g -k g || return 1
    check_dm_list_at_end wheelup "g g in the DM list" || return 1
    check_list_ring_moves "Ctrl-d in the DM list: the ring goes down half the list" -M ctrl -k d -m ctrl || return 1
    check_title_changes "Return after Ctrl-d in the DM list: that DM opens" -k Return || return 1

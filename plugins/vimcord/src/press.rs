@@ -29,6 +29,7 @@ use crate::{
    sunbird::plugin::{
       host::{
          defer,
+         now,
          sleep,
       },
       log::{
@@ -156,11 +157,12 @@ pub async fn walked(tag: u32, number: u64) {
    if tag != WALK_TAG {
       return;
    }
+   let Some(walk) = WALK.get() else {
+      return;
+   };
+   let started = now();
    for _ in 0..dm_list_walk::STEPS {
-      let Some(walk) = WALK.get() else {
-         return;
-      };
-      if WALKS.get() != number {
+      if WALK.get().is_none() || WALKS.get() != number {
          return;
       }
       // The ring keys go only to a list that holds Discord's focus: an Up in
@@ -184,7 +186,11 @@ pub async fn walked(tag: u32, number: u64) {
       }
       sleep(dm_list_walk::STEP_MS).await;
    }
-   if WALKS.get() == number {
+   if WALKS.get() == number && WALK.get().is_some() {
+      // When a walk left alone ended: vimcord-check waits for this line
+      // before it looks at the list (task B83).
+      let took = now().saturating_sub(started);
+      write(Level::Info, &format!("walked {}: {} steps in {took} ms", walk.key(), dm_list_walk::STEPS));
       WALK.set(None);
    }
 }
