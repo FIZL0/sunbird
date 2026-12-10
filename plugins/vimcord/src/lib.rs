@@ -124,7 +124,9 @@ fn picked_colors(options: &Options) -> look::Colors {
 
 #[sunbird_sdk::plugin(
    settings: Options,
-   grants: [discord_write],
+   // http: Return and g x open a message's link in the browser, and links
+   // off Discord need it (Permissions::link).
+   grants: [discord_write, http],
    description: "Vim keys for Discord: j/k move a message cursor, gg/G, Ctrl-e/y/d/u/f/b or u/d scroll, r/e/x/yy/p/+ on the message under the cursor, J/K for channels, gt/gT for servers, ]u/[u unread, Space Space for the quick switcher, ? for every key (Linux desktop)",
    version: "0.1.0",
    author: "RyanAHayden",
