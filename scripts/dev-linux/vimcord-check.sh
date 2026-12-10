@@ -33,6 +33,8 @@
 . "$REPO/scripts/dev-linux/check-list-hold.sh"
 # shellcheck source=check-double-click.sh
 . "$REPO/scripts/dev-linux/check-double-click.sh"
+# shellcheck source=check-dm-ring.sh
+. "$REPO/scripts/dev-linux/check-dm-ring.sh"
 
 vimcord_check_usage() {
    cat <<HELP
@@ -98,6 +100,9 @@ small plugin through the debug shell whose double-click handler answers
 reply, double-clicks a message with a virtual pointer (virtual-pointer.py,
 needs python3), checks the reply bar shows above the message box and that
 Escape drops it, and removes the plugin; Return is never pressed.
+Only when named (VIMCORD_CHECK_AREAS=dm_ring): with the last DM restored,
+j and k after 2 each open a DM, move the open row in the DM list and stay
+in the channels pane.
 
 Needs sway, swaymsg, wtype, grim and jq, and Discord Phoenix logged in. Refuses
 to run while Discord Phoenix or another debug shell is already running. A
