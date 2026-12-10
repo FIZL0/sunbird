@@ -68,6 +68,17 @@ thread_local! {
    static CANCEL: RefCell<Vec<Mounted>> = const { RefCell::new(Vec::new()) };
 }
 
+/// Whether the channels pane is the one picked now.
+pub fn in_channels_pane() -> bool {
+   PANE.get() == Pane::Channels
+}
+
+/// After a channel open that waited went: Discord gave the message box its
+/// focus, so the ring keys after it must put it back in the list first.
+pub fn open_sent() {
+   LIST_FOCUSED.set(false);
+}
+
 /// Puts Discord's focus back in `pane`'s list before ring keys go there:
 /// an open channel (`j` in the channels pane) gives the message box the
 /// focus. Discord rings the open channel then. Whether the list has it now.
@@ -337,7 +348,15 @@ pub fn press(key: Key) -> Option<Act> {
    if let Some(step) = next.cursor {
       crate::cursor::go(step);
    }
+   if !next.sends.iter().any(crate::open_pace::opens) {
+      crate::open_pace::forget();
+   }
    for press in next.sends {
+      // A held j or k in the channels pane: an open right after the last
+      // waits, as Discord would draw neither (task B65a).
+      if pane == Pane::Channels && !crate::open_pace::may_go(&press) {
+         continue;
+      }
       if !ring_keys_go && keymap::list_key(&press) {
          write(Level::Warn, &format!("not sending {}: the list has no focus", press.key));
          continue;
