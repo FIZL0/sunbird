@@ -474,6 +474,31 @@ check_dm_list_at_end() {
    echo "   the wheel scrolls the DM list no further ($pixels pixels moved): it shows its end"
 }
 
+# Puts the DM list on a known row before its jumps: Friends open and
+# ringed, with the list at its top. The servers pane's Return reopens the DM
+# that was open last, and a run that stopped after "Return after G" left the
+# list's last DM open: G then moved no ring and its Return opened nothing new
+# (task T21). g g (unchecked: from Friends it moves nothing) rings Friends
+# and Return opens it, so G has rows to walk and its Return a DM to open.
+# Not the first DM: after j's opened it, G under load (about 50 on 16
+# cores) stopped with the last DM flush at the list's bottom edge, and the
+# wheel then scrolled the list further than check_dm_list_at_end allows;
+# from Friends it passed at the same load.
+check_dm_list_start() {
+   check_step "g g in the DM list: the ring goes to Friends (unchecked)" -k g -k g || return 1
+   # Unchecked title: Friends is open already when the check's first
+   # channel was a server's (see check_dm_open).
+   check_step "Return: Friends opens, so G has rows to walk" -k Return || return 1
+   case "$(check_title)" in
+      "@"*)
+         check_fail "g g and Return in the DM list left a DM open, not Friends"
+         return 1
+         ;;
+   esac
+   # Unchecked bar: the G after it checks the ring moves.
+   check_step "2: the channels pane (the DM list), for G" -k 2
+}
+
 # G, g g and Ctrl-d in the DM list (tasks B74, B75). Discord's jump lands
 # on the DM list itself, not on a row, and its End and Home ring rows it
 # has not drawn: vimcord rings a row with Shift+Tab and Tab, then steps the
@@ -486,6 +511,7 @@ check_dm_list_at_end() {
 # ringed in the list, and none when that row is scrolled out of view (after
 # the holds' opens scrolled the list): then these keys move nothing.
 check_dm_list_jumps() {
+   check_dm_list_start || return 1
    check_list_ring_moves "G in the DM list: the ring goes to the last DM" -M shift -k g -m shift || return 1
    check_dm_list_at_end wheel "G in the DM list" || return 1
    check_title_changes "Return after G in the DM list: the last DM opens" -k Return || return 1
