@@ -33,12 +33,15 @@ Result: partial. Ring moves over rows by `j` were not reached, so no slot is nam
   returned to their first value, so they are positional. They cluster in 0x7fcb7a22e000-0x7fcb7a2b3000, plus a few at
   0x7fcbd00cedc8 and 0x7fcbd8074fa0. Heap addresses move per run. About 25 hold 0, 1, 2; the others hold 1,3,5, 5,3,1,
   2,1,0, 4,2,0, or 65536, 66048, 66560 (two words).
-- Hand-written test: each of the 58 words was written with its position-2 value (read/write via `/proc/pid/mem` works
-  from the launcher).
-  - Test 1: no change in a hash of the window screenshot after pointer moves (58 same).
-  - Test 2: after the write, `j` still opened #bin as normal (title checked), and 58 were the same.
-  - So none of the 58 decides the drawn ring or `j`'s target. They are probably downstream counters, such as frame or
-    list index tables. No slot address is named.
+- Hand-written test: one word at a time, each of the 58 was written with its value at the third position (common; the
+  positions count from 0: info.pdf, bin, common) while info.pdf was open, then written back
+  (read/write via `/proc/pid/mem` works from the launcher).
+  - Test 1: no change in a hash of the window screenshot after pointer moves (58 same). Weak: the ring was on the
+    composer and on no row, so a word that picks the ringed row could change and the picture still look the same.
+  - Test 2: after the write, `j` still opened #bin as normal (title checked), 58 same.
+  - So none of the 58 changes `j`'s target. Whether any decides the drawn row ring is not settled. They are probably
+    downstream counters, such as frame or list index tables. No slot address is named.
+  - Not saved: the launcher copy (R19's `launch.py` logic, in R19's other worktree only) and the screenshots.
   - Writes were restored after each test.
 - A try at an on-row and on-composer pair (R, C, R states on the same channel) failed. After `j` then `k` the screenshot
   showed the ring on the row again, so the two states looked the same. No diff was run on it.
