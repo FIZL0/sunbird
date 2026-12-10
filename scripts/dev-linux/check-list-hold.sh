@@ -367,8 +367,9 @@ CHECK_DM_END_SLACK=24
 # Prints how many pixels, 1 to $CHECK_DM_END_SLACK, the DM list's rows
 # moved from picture $1 to picture $2 ($3: wheel, up; wheelup, down): the
 # shift at which the two match best, when they match there in all but
-# $CHECK_RING_PIXELS pixels. Prints nothing when no shift that small
-# matches (the list scrolled further, or changed otherwise).
+# $CHECK_RING_PIXELS pixels, leaving out the black pixels of mask $4 (those
+# that change by themselves, in $1's place). Prints nothing when no shift
+# that small matches (the list scrolled further, or changed otherwise).
 check_dm_list_shift() {
    size=$(magick identify -format '%w %h' "$1" 2>/dev/null) || return 0
    w=${size% *}
@@ -387,10 +388,13 @@ check_dm_list_shift() {
       rows=$((h - k))
       magick "$1" -crop "${w}x${rows}+0+$from" +repage "$CHECK_DIR/dm-shift-b.png" 2>/dev/null
       magick "$2" -crop "${w}x${rows}+0+$to" +repage "$CHECK_DIR/dm-shift-c.png" 2>/dev/null
-      # compare prints the count of differing pixels, then its share.
-      differ=$(magick compare -fuzz 8% -metric AE "$CHECK_DIR/dm-shift-b.png" \
-         "$CHECK_DIR/dm-shift-c.png" null: 2>&1)
-      differ=${differ%% *}
+      differ=""
+      if check_list_diff "$CHECK_DIR/dm-shift-b.png" "$CHECK_DIR/dm-shift-c.png" \
+         "$CHECK_DIR/dm-shift-d.png"; then
+         differ=$(magick "$4" -crop "${w}x${rows}+0+$from" +repage "$CHECK_DIR/dm-shift-d.png" \
+            -compose multiply -composite -alpha off -colorspace gray \
+            -format '%[fx:round(mean*w*h)]' info: 2>/dev/null)
+      fi
       case "$differ" in
          '' | *[!0-9]*) ;;
          *)
@@ -402,7 +406,7 @@ check_dm_list_shift() {
       esac
       k=$((k + 1))
    done
-   rm -f "$CHECK_DIR/dm-shift-b.png" "$CHECK_DIR/dm-shift-c.png"
+   rm -f "$CHECK_DIR/dm-shift-b.png" "$CHECK_DIR/dm-shift-c.png" "$CHECK_DIR/dm-shift-d.png"
    [ -n "$best" ] && echo "$best"
    return 0
 }
@@ -445,11 +449,12 @@ check_dm_list_at_end() {
       '' | *[!0-9]*) ;;
       *)
          if [ "$pixels" -ge "$CHECK_RING_PIXELS" ]; then
-            shift_px=$(check_dm_list_shift "$shots-b.png" "$shots-c.png" "$way")
+            magick "$shots-self.png" -morphology Dilate Square:6 -negate "$shots-keep.png" 2>/dev/null
+            shift_px=$(check_dm_list_shift "$shots-b.png" "$shots-c.png" "$way" "$shots-keep.png")
          fi
          ;;
    esac
-   for shot in a b c self moved; do
+   for shot in a b c self moved keep; do
       rm -f "$shots-$shot.png"
    done
    case "$pixels" in
@@ -473,8 +478,8 @@ check_dm_list_at_end() {
 # on the DM list itself, not on a row, and its End and Home ring rows it
 # has not drawn: vimcord rings a row with Shift+Tab and Tab, then steps the
 # ring with Downs and Ups. G must ring the last DM with the list scrolled
-# to its bottom (the wheel scrolls it no further down than its padding) and Return must open
-# it; g g must ring
+# to its bottom (the wheel scrolls it no further down than its padding) and
+# Return must open it; g g must ring
 # Friends with the list at its top; Ctrl-d must move the ring and Return
 # open that DM. Starts in the channels pane just picked, before the holds,
 # and ends there, on the DM Ctrl-d opened. The Tabs ring the row Discord last
