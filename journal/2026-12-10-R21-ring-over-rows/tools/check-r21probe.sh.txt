@@ -1,0 +1,28 @@
+# shellcheck shell=sh
+# R21 temporary probe, never committed.
+r21ctl() { python3 "$R21_DIR/../ctl.py" "$@"; }
+check_r21heap_steps() {
+   check_keys -k 1; sleep 1
+   check_keys -k Return; sleep 2
+   check_keys -k 2; sleep 2
+   check_snap "p0"
+   echo "p0a $(r21ctl snap p0a)"; sleep 1; echo "p0b $(r21ctl snap p0b)"
+   check_keys -k Down; sleep 2; check_snap "p1"
+   echo "p1a $(r21ctl snap p1a)"; sleep 1; echo "p1b $(r21ctl snap p1b)"
+   check_keys -k Down; sleep 2; check_snap "p2"
+   echo "p2a $(r21ctl snap p2a)"; sleep 1; echo "p2b $(r21ctl snap p2b)"
+   check_keys -k Up; sleep 2; check_snap "p1again"
+   echo "p1c $(r21ctl snap p1c)"; check_keys -k Down; sleep 1; check_keys -k Up; sleep 2; echo "p1d $(r21ctl snap p1d)"
+   echo "READY" >"$R21_DIR/ready"
+   r21n=0
+   while [ ! -e "$R21_DIR/quit" ] && [ "$r21n" -lt 2400 ]; do
+      if [ -e "$R21_DIR/next.sh" ]; then
+         mv "$R21_DIR/next.sh" "$R21_DIR/run.sh"
+         . "$R21_DIR/run.sh"
+         touch "$R21_DIR/done.$(cat "$R21_DIR/seq" 2>/dev/null)"
+         rm -f "$R21_DIR/run.sh"
+      fi
+      sleep 1
+      r21n=$((r21n + 1))
+   done
+}
