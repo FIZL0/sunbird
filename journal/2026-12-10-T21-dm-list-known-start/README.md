@@ -23,6 +23,8 @@ Task T21 (vimcord, Vim keys for Discord Phoenix): `list_hold`'s DM list step `G`
   - `g g`, Ctrl-d and Return in the DM list passed.
   - The task's check passes.
 - The area still failed later. The servers-pane hold `j` got 8 of 12 changes under load. In a server's channel list, `g g`, Ctrl-d and Ctrl-u moved no ring after `G`. That is open task B82, not this one.
+- Spec review: the guard only failed on a title starting with `@`, but the last DM is often a group DM, whose title names no `@`. The guard now requires a title starting with `Friends` (as `check-look.sh` matches the Friends page).
+- Run 6, with that guard, at load about 26, starting from the server channel run 5 ended on: the whole `list_hold` area passed (exit 0, no FAIL), the new start steps and every DM list step included.
 - The temporary stop and the env switch were removed before the commit.
 - Screenshots (private chats) were looked at for runs 1-3 and deleted for every run.
 
@@ -33,7 +35,7 @@ Task T21 (vimcord, Vim keys for Discord Phoenix): `list_hold`'s DM list step `G`
 
 ## Not verified
 
-- A whole passing `list_hold` area. It is blocked by load-caused hold failures and by B82 in a server's channel list.
-- Runs at low load. Other slots kept the load near 50 all session.
+- Runs at low load. Other slots kept the load between 26 and 50 all session.
+- The `Friends` guard on a run that starts with the last DM open: run 6 started elsewhere. Run 5 (the old `@` guard) did start there and reached Friends.
 - Whether the new `g g` from the last DM makes R22's panic likelier. It walks the same long way up that the existing `g g` step does. One panic came in the 3 runs that reached it.
 - The start where the check's first channel is a server's (Friends already open). It was only read, not run, since Ctrl+K Return opened a DM in every run.

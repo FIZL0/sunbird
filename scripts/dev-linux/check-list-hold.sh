@@ -489,9 +489,12 @@ check_dm_list_start() {
    # Unchecked title: Friends is open already when the check's first
    # channel was a server's (see check_dm_open).
    check_step "Return: Friends opens, so G has rows to walk" -k Return || return 1
+   # The title must name Friends (as check-look.sh matches it), not only
+   # name no @: the last DM is often a group DM, whose title names no @.
    case "$(check_title)" in
-      "@"*)
-         check_fail "g g and Return in the DM list left a DM open, not Friends"
+      Friends*) ;;
+      *)
+         check_fail "g g and Return in the DM list did not open Friends"
          return 1
          ;;
    esac
