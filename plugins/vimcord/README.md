@@ -253,7 +253,7 @@ on screen, each one only shows a toast: "Put the cursor on a message first (j or
 | `y` `y` | nothing | copies the message's text |
 | `y` `l` | nothing | copies the message's link, as Discord's Copy Message Link does |
 | `y` `i` | nothing | copies the message's ID |
-| `+` | Phoenix's own reaction picker (ui.open-reaction-picker) | opens the picker beside the message and enters INSERT: type to search, arrows move, Return reacts and comes back to NORMAL, Escape closes it. Where the picker cannot be opened, it picks from a list of 8 and adds it |
+| `+` | Phoenix's own reaction picker (ui.open-reaction-picker) | opens the picker beside the message and enters INSERT: type to search, arrows move, Return should react and come back to NORMAL (not tried yet), Escape closes it. Where the picker cannot be opened, it picks from a list of 8 and adds it |
 | `p` | Discord API request (pin) | pins the message, or unpins it when it is pinned |
 | `f` | Discord API request (forward) | forwards it to one of your 8 latest DMs or group DMs, picked from a list |
 | `U` (Shift+u) | Discord API request (mark unread) | marks the channel unread from this message on |
