@@ -3,7 +3,8 @@
 # j or k keeps up in the servers pane (the ring stops when the key is let
 # go), how often Discord draws the chat while j or k is held in the
 # channels pane (a measure, task B73), and G, g g, Ctrl-d and Ctrl-u move the ring in both
-# panes. Sourced by vimcord-check.sh; run alone with
+# panes, and in the DM list too, which must scroll to show the ring (tasks
+# B74, B75). Sourced by vimcord-check.sh; run alone with
 # VIMCORD_CHECK_AREAS=list_hold.
 
 # Milliseconds since the epoch.
@@ -299,6 +300,81 @@ check_dm_open() {
    esac
 }
 
+# The DM list below its search button, where the wheel scrolls it.
+CHECK_DM_LIST="82,130 288x590"
+CHECK_DM_LIST_X=225
+CHECK_DM_LIST_Y=450
+
+# Fails unless the DM list is at its end: three notches of the wheel ($1:
+# wheel for down, wheelup for up) over it move fewer than
+# $CHECK_RING_PIXELS pixels, leaving out those that change by themselves in
+# the second before (an animated avatar or emoji in the list). A scroll moves
+# every row. The pointer rests on the list before the first picture, so a
+# row's hover look is in all three; it goes to the window's top right corner
+# after.
+check_dm_list_at_end() {
+   way="$1"
+   what="$2"
+   shots="$CHECK_DIR/dm-end"
+   check_pointer move "$CHECK_DM_LIST_X" "$CHECK_DM_LIST_Y" wait 500 || {
+      check_fail "the virtual pointer could not move for '$what'"
+      return 1
+   }
+   grim -g "$CHECK_DM_LIST" "$shots-a.png" 2>/dev/null
+   sleep 1
+   grim -g "$CHECK_DM_LIST" "$shots-b.png" 2>/dev/null
+   check_pointer "$way" 3 wait 800 || {
+      check_fail "the virtual pointer could not scroll for '$what'"
+      return 1
+   }
+   grim -g "$CHECK_DM_LIST" "$shots-c.png" 2>/dev/null
+   check_pointer move $((CHECK_W - 2)) 2 wait 300 >/dev/null 2>&1
+   pixels=error
+   if check_list_diff "$shots-a.png" "$shots-b.png" "$shots-self.png" \
+      && check_list_diff "$shots-b.png" "$shots-c.png" "$shots-moved.png"; then
+      pixels=$(magick "$shots-self.png" -morphology Dilate Square:6 -negate "$shots-moved.png" \
+         -compose multiply -composite -alpha off -colorspace gray \
+         -format '%[fx:round(mean*w*h)]' info: 2>/dev/null)
+   fi
+   for shot in a b c self moved; do
+      rm -f "$shots-$shot.png"
+   done
+   case "$pixels" in
+      '' | *[!0-9]*)
+         check_fail "could not take or compare the DM list pictures for '$what' (grim, magick)"
+         return 1
+         ;;
+   esac
+   if [ "$pixels" -ge "$CHECK_RING_PIXELS" ]; then
+      check_fail "'$what': the wheel still scrolled the DM list ($pixels pixels moved), so the ring is not on its end row"
+      return 1
+   fi
+   echo "   the wheel scrolls the DM list no further ($pixels pixels moved): it shows its end"
+}
+
+# G, g g and Ctrl-d in the DM list (tasks B74, B75). Discord's jump lands
+# on the DM list itself, not on a row, and its End and Home ring rows it
+# has not drawn: vimcord rings a row with Shift+Tab and Tab, then steps the
+# ring with Downs and Ups. G must ring the last DM with the list scrolled
+# to its bottom (the wheel scrolls it no further down) and Return must open
+# it; g g must ring
+# Friends with the list at its top; Ctrl-d must move the ring and Return
+# open that DM. Starts in the channels pane just picked, before the holds,
+# and ends there, on the DM Ctrl-d opened. The Tabs ring the row Discord last
+# ringed in the list, and none when that row is scrolled out of view (after
+# the holds' opens scrolled the list): then these keys move nothing.
+check_dm_list_jumps() {
+   check_list_ring_moves "G in the DM list: the ring goes to the last DM" -M shift -k g -m shift || return 1
+   check_dm_list_at_end wheel "G in the DM list" || return 1
+   check_title_changes "Return after G in the DM list: the last DM opens" -k Return || return 1
+   check_bar_changes "2: the channels pane (the DM list)" -k 2 || return 1
+   check_list_ring_moves "g g in the DM list: the ring goes to Friends" -k g -k g || return 1
+   check_dm_list_at_end wheelup "g g in the DM list" || return 1
+   check_list_ring_moves "Ctrl-d in the DM list: the ring goes down half the list" -M ctrl -k d -m ctrl || return 1
+   check_title_changes "Return after Ctrl-d in the DM list: that DM opens" -k Return || return 1
+   check_bar_changes "2: the channels pane (the DM list), for the holds" -k 2 || return 1
+}
+
 # In the servers pane a held j moves the ring down and a held k back up,
 # to the top row, Discord's home (the DMs), which Return opens: the DM list
 # is long enough to hold j in, where a server may have three text channels.
@@ -319,6 +395,11 @@ check_list_hold_steps() {
    check_list_jumps "servers"
    check_title_note "Return: the top row (the DMs) opens" -k Return || exit 1
    check_bar_changes "2: the channels pane (the DM list), for a held j" -k 2 || exit 1
+   # Before the holds: their opens scroll the DM list, which can take the
+   # row Discord keeps for its Tab out of view (see check_dm_list_jumps).
+   # And before check_dm_open: G's Return opens the last DM, often a group
+   # DM, whose title names no @; Ctrl-d's Return opens one near the top.
+   check_dm_list_jumps || exit 1
    check_dm_open || exit 1
    # Each change is a channel drawn: the chat's header names it. Discord
    # gives up drawing a channel when the next opens within about 210 ms, and
@@ -333,9 +414,8 @@ check_list_hold_steps() {
    check_hold_key k "hold k for 2 s in the channels pane: how often the chat draws" check_chat_header note 0 check_title_sum
    check_bar_changes "Escape: back to the messages pane" -k Escape || exit 1
    check_open_server || exit 1
-   # A server's channel list fits on screen, where the DM list's ring goes
-   # off it. After j opens a channel the message box has Discord's focus:
-   # G must put it back in the list first.
+   # After j opens a channel the message box has Discord's focus: G must
+   # put it back in the list first.
    check_bar_changes "2: the channels pane (a server's list)" -k 2 || exit 1
    check_title_note "j: the next channel opens, the message box takes the focus" -k j || exit 1
    check_list_jumps "channels"

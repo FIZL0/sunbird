@@ -1,0 +1,65 @@
+//! `G` and `g` `g` in the DM list walk the ring in steps (task B75).
+
+use crate::{
+   dm_list_walk::{
+      STEP_MS,
+      STEP_ROWS,
+      STEPS,
+      Walk,
+      take_ends,
+   },
+   keymap::{
+      Key,
+      LIST_HALF_ROWS,
+      Mode,
+      Pane,
+      Prefix,
+      Press,
+      list_key,
+      step_at,
+   },
+};
+
+/// What the keymap sends for `key` in the channels pane, after `pending`.
+fn sends(pending: Option<Prefix>, key: Key) -> Vec<Press> {
+   step_at(Pane::Channels, Mode::Normal, pending, false, false, None, key).sends
+}
+
+#[test]
+fn big_g_and_gg_in_the_channels_pane_walk_instead_of_end_and_home() {
+   // End and Home rang a row Discord had not drawn, and the focus was lost.
+   assert_eq!(take_ends(Pane::Channels, sends(None, Key::ShiftG)), (vec![], Some(Walk::Down)));
+   assert_eq!(take_ends(Pane::Channels, sends(Some(Prefix::G), Key::G)), (vec![], Some(Walk::Up)));
+   // Each step sends ring keys, which go only while the list has the focus.
+   for walk in [Walk::Down, Walk::Up] {
+      let press = Press { key: walk.key(), ctrl: false, shift: false, alt: false };
+      assert!(list_key(&press), "{walk:?}");
+   }
+}
+
+#[test]
+fn other_lists_and_keys_keep_what_they_send() {
+   // The servers and members lists scroll to End and Home themselves.
+   let end = sends(None, Key::ShiftG);
+   assert_eq!(take_ends(Pane::Servers, end.clone()), (end.clone(), None));
+   assert_eq!(take_ends(Pane::Members, end.clone()), (end, None));
+   // Ctrl-d's Downs move within the rows Discord draws.
+   let down = sends(None, Key::CtrlD);
+   assert_eq!(down.len(), LIST_HALF_ROWS);
+   assert_eq!(take_ends(Pane::Channels, down.clone()), (down, None));
+   // Ctrl+End, for the message box, is no ring key: it stays.
+   let ctrl_end = vec![Press { key: "End", ctrl: true, shift: false, alt: false }];
+   assert_eq!(take_ends(Pane::Channels, ctrl_end.clone()), (ctrl_end, None));
+}
+
+#[test]
+fn a_walk_reaches_past_a_long_dm_list_in_about_two_seconds() {
+   // Rows: more than a DM list shows in a few screens.
+   assert!(STEP_ROWS * STEPS as usize >= 400);
+   // Time: the next key stops it, but a walk left alone ends soon: its
+   // waits add up to no more than 2 s (sending the keys adds a little).
+   assert!(STEP_MS * STEPS <= 2_000);
+   // Each step stays within the rows Discord draws below the ring, as
+   // Ctrl-d's do.
+   assert!(STEP_ROWS <= LIST_HALF_ROWS);
+}

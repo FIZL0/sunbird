@@ -7,6 +7,10 @@ use std::cell::{
 };
 
 use crate::{
+   dm_list_walk::{
+      self,
+      Walk,
+   },
    help::{
       self,
       show_help,
@@ -23,6 +27,10 @@ use crate::{
    message::Act,
    status::redraw,
    sunbird::plugin::{
+      host::{
+         defer,
+         sleep,
+      },
       log::{
          Level,
          write,
@@ -31,6 +39,7 @@ use crate::{
          DiscordList,
          Mounted,
          Shortcut,
+         UiError,
          add_shortcut,
          focus_list,
          send_key,
@@ -38,7 +47,14 @@ use crate::{
    },
 };
 
+/// The deferred tag of a walk of the channel list's ring ([`dm_list_walk`]).
+const WALK_TAG: u32 = 600;
+
 thread_local! {
+   /// The walk of the channel list's ring under way, for `G` or `g` `g`.
+   static WALK: Cell<Option<Walk>> = const { Cell::new(None) };
+   /// The latest walk's number; an earlier one that wakes stops.
+   static WALKS: Cell<u64> = const { Cell::new(0) };
    static MODE: Cell<Mode> = const { Cell::new(Mode::Normal) };
    static PANE: Cell<Pane> = const { Cell::new(Pane::Messages) };
    /// Whether the list pane's list took Discord's focus when it was picked,
@@ -75,12 +91,93 @@ fn refocus_list(pane: Pane) -> bool {
    let Some(list) = discord_list(pane) else {
       return false;
    };
-   let focused = focus_list(list);
+   let focused = focus_pane_list(pane, list, false);
    if let Err(err) = &focused {
       write(Level::Warn, &format!("cannot focus the {list:?} list again: {}", err.name()));
    }
    LIST_FOCUSED.set(focused.is_ok());
    focused.is_ok()
+}
+
+/// Gives `list`, behind `pane`, Discord's focus, with a row ringed where the
+/// list rings none itself ([`keymap::ring_row_after_focus`]): the channel
+/// list gets Shift+Tab and Tab once the focus came in. The focus jump lands
+/// on the DM list itself only when it comes from another list: when the
+/// channel list holds Discord's focus already (Escape leaves it there), the
+/// jump does nothing and the keys would take the focus off the ringed row.
+/// So the focus goes to the servers list first. `list_held`: vimcord knows
+/// the list holds the focus already.
+fn focus_pane_list(pane: Pane, list: DiscordList, list_held: bool) -> Result<(), UiError> {
+   let ring = keymap::ring_row_after_focus(pane, list_held);
+   if ring.is_empty() {
+      return focus_list(list);
+   }
+   if let Err(err) = focus_list(DiscordList::Servers) {
+      write(Level::Warn, &format!("cannot focus the servers list first: {}", err.name()));
+   }
+   focus_list(list)?;
+   for press in ring {
+      let shortcut = Shortcut {
+         key:   press.key.to_owned(),
+         ctrl:  press.ctrl,
+         shift: press.shift,
+         alt:   press.alt,
+      };
+      if let Err(err) = send_key(&shortcut) {
+         write(Level::Warn, &format!("cannot send {} to ring a row: {}", press.key, err.name()));
+      }
+   }
+   Ok(())
+}
+
+/// Starts walking the channel list's ring `walk`'s way, replacing a walk under
+/// way.
+fn start_walk(walk: Walk) {
+   WALK.set(Some(walk));
+   let number = WALKS.get().wrapping_add(1);
+   WALKS.set(number);
+   defer(WALK_TAG, number);
+}
+
+/// The deferred side of [`start_walk`], when `tag` is its tag; `number` is
+/// the walk's. Sends [`dm_list_walk::STEP_ROWS`] Downs or Ups every
+/// [`dm_list_walk::STEP_MS`], [`dm_list_walk::STEPS`] times, until a key
+/// or a newer walk stops it.
+pub async fn walked(tag: u32, number: u64) {
+   if tag != WALK_TAG {
+      return;
+   }
+   for _ in 0..dm_list_walk::STEPS {
+      let Some(walk) = WALK.get() else {
+         return;
+      };
+      if WALKS.get() != number {
+         return;
+      }
+      // The ring keys go only to a list that holds Discord's focus: an Up in
+      // the message box would open the last message to edit.
+      if PANE.get() != Pane::Channels || MODE.get() != Mode::Normal || !LIST_FOCUSED.get() {
+         WALK.set(None);
+         return;
+      }
+      let shortcut = Shortcut {
+         key:   walk.key().to_owned(),
+         ctrl:  false,
+         shift: false,
+         alt:   false,
+      };
+      for _ in 0..dm_list_walk::STEP_ROWS {
+         if let Err(err) = send_key(&shortcut) {
+            write(Level::Warn, &format!("cannot send {}: {}", shortcut.key, err.name()));
+            WALK.set(None);
+            return;
+         }
+      }
+      sleep(dm_list_walk::STEP_MS).await;
+   }
+   if WALKS.get() == number {
+      WALK.set(None);
+   }
 }
 
 /// The keys [`CANCEL`] holds, each with and without Shift. NORMAL holds Tab
@@ -278,6 +375,9 @@ pub fn insert_after_act() {
 /// keys. What it asks to do to the message under the cursor comes back, for
 /// the caller to run.
 pub fn press(key: Key) -> Option<Act> {
+   // Any key stops a walk of the channel list's ring: Return then opens the row
+   // it is on.
+   WALK.set(None);
    let mode = MODE.get();
    // Escape is held only while what ? opened (the which-key box with every
    // binding, or the keys page) is open: it, or ? again, closes it and goes
@@ -300,6 +400,7 @@ pub fn press(key: Key) -> Option<Act> {
    // A list pane's ring keys reach its list only while it holds Discord's
    // focus; elsewhere (the message box) they would edit or send.
    let mut ring_keys_go = !pane.is_list() || LIST_FOCUSED.get();
+   let list_held = pane.is_list() && LIST_FOCUSED.get();
    let picker = PICKER.get();
    let next = step_at(pane, mode, PENDING.get(), OPENED.get(), FINDER.get(), picker, key);
    if !ring_keys_go && next.sends.iter().any(keymap::list_key) {
@@ -328,7 +429,7 @@ pub fn press(key: Key) -> Option<Act> {
    if next.focus
       && let Some(list) = discord_list(next.pane)
    {
-      let focused = focus_list(list);
+      let focused = focus_pane_list(next.pane, list, list_held && next.pane == pane);
       if let Err(err) = &focused {
          write(Level::Warn, &format!("cannot focus the {list:?} list: {}", err.name()));
       }
@@ -340,7 +441,19 @@ pub fn press(key: Key) -> Option<Act> {
    // A held j or k in the channels pane opens a channel on every key repeat,
    // at once: nothing waits, so nothing opens after the key is let go
    // (task B73; see channel_open.rs).
-   for press in next.sends {
+   let (sends, walk) = if next.pane == Pane::Channels && next.sends.iter().any(keymap::list_key) {
+      dm_list_walk::take_ends(next.pane, next.sends)
+   } else {
+      (next.sends, None)
+   };
+   if let Some(walk) = walk {
+      if ring_keys_go {
+         start_walk(walk);
+      } else {
+         write(Level::Warn, &format!("not walking {}: the list has no focus", walk.key()));
+      }
+   }
+   for press in sends {
       if !ring_keys_go && keymap::list_key(&press) {
          write(Level::Warn, &format!("not sending {}: the list has no focus", press.key));
          continue;
