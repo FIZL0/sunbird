@@ -307,6 +307,14 @@ interface ui {
    /// channels), when the focus did not get there in time, or before Discord's window has had a
    /// key or pointer event.
    focus-list: func(which: discord-list) -> result<_, ui-error>;
+   /// Opens Discord's own reaction picker on message `id`, beside its row, as the hover bar's Add
+   /// Reaction button does. The picker then takes the keys: typing searches, the arrows move, Enter
+   /// reacts and Escape closes it. Only the message cursor's row is measured: `failed` when `id` is
+   /// not the cursor's message, its row is not on screen yet, its chat pane is gone, or Discord did
+   /// not take the call within a second (before Discord's window has had a key or pointer event).
+   /// `invalid` for id 0. Linux desktop only: `not-found-in-this-build` where the picker, the chat
+   /// pane's update or F6 was not found.
+   open-reaction-picker: func(id: snowflake) -> result<_, ui-error>;
    /// Asks `ui-handler.double-tapped` on each double tap on a message (double click on Desktop).
    add-double-tap: func(tag: u32) -> result<mounted, ui-error>;
    enum tap-modifier { ctrl, shift }

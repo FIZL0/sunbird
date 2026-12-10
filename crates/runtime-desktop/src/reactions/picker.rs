@@ -1,0 +1,414 @@
+//! Opens Discord's own reaction picker on one message, for
+//! `ui.open-reaction-picker` ([`phoenix_sigs::locate::reactions`]).
+//!
+//! The hover bar's Add Reaction button calls `at_point` on the chat pane with
+//! the message and the button's bounds. That needs the pane leased with its
+//! context, which only Discord's thread with its window and app can give. So
+//! a call queues the message and presses F6, and the F6 jump's detour in
+//! [`crate::focus`] hands the window and app here. Then the pane that drew
+//! the message's row ([`crate::double_click::pane`]) is upgraded and updated
+//! the way its Edit menu item does it ([`phoenix_sigs::locate::pane_update`]),
+//! with a closure of ours that calls `at_point` anchored at the row's right
+//! end. The call waits for that outcome. Linux only, like the locators and
+//! the key it sends.
+
+use std::{
+   sync::{
+      Condvar,
+      Mutex,
+      OnceLock,
+      PoisonError,
+      atomic::{
+         AtomicU64,
+         Ordering,
+      },
+   },
+   time::{
+      Duration,
+      Instant,
+   },
+};
+
+use phoenix_runtime::UiRefusal;
+use phoenix_sigs::locate::{
+   pane_update::{
+      self,
+      PaneUpdate,
+   },
+   reactions,
+};
+
+use crate::{
+   double_click::pane::{
+      self,
+      HANDLE,
+   },
+   gpui::RcFnVtbl,
+};
+
+/// `WeakEntity<ChatPaneView>`, and an upgraded `Entity` of the same size.
+type Handle = [u8; HANDLE];
+
+/// `(out: &mut Option<Entity>, &WeakEntity)`.
+type UpgradeFn = unsafe extern "C" fn(*mut Handle, *const Handle);
+/// `(app, &Entity, location, location_len, closure, vtable)`.
+type UpdateFn =
+   unsafe extern "C" fn(usize, *const Handle, *const u8, usize, *mut Env, *const RcFnVtbl);
+/// `(&mut Entity)`.
+type ReleaseFn = unsafe extern "C" fn(*mut Handle);
+/// `(chat, message_id, _, _, anchor: &Bounds<Pixels>, centered, window, cx)`.
+type AtPointFn = unsafe extern "C" fn(*mut u8, u64, usize, usize, *const [f32; 4], u32, usize, *mut Cx);
+/// A `dyn Any` vtable's `type_id`, `(out, self)`.
+type TypeIdFn = unsafe extern "C" fn(*mut [u8; 16], *const u8);
+
+/// The size of the hover bar's Add Reaction button, which the anchor copies.
+const BUTTON: f32 = 28.0;
+/// How far from the row's right end the anchor sits, about where the hover
+/// bar puts the button.
+const RIGHT_INSET: f32 = 44.0;
+
+/// A message whose F6 has not reached the jump by now never will, so it is
+/// dropped rather than taking a later F6 the user presses.
+const STALE: Duration = Duration::from_secs(1);
+/// How long a call waits to hear whether the picker opened.
+const WAIT: Duration = Duration::from_millis(1000);
+
+/// Where the panic message of a failed update points, as Discord passes its
+/// own source location.
+const LOCATION: &str = "sunbird/reactions/picker.rs";
+
+/// A `dyn Any` vtable's `type_id` slot.
+const TYPE_ID: usize = 3;
+
+struct Found {
+   upgrade:   UpgradeFn,
+   update:    UpdateFn,
+   release:   ReleaseFn,
+   at_point:  AtPointFn,
+   pane_type: [u8; 16],
+}
+
+static FOUND: OnceLock<Found> = OnceLock::new();
+
+/// The closure the update calls. It is never copied or dropped by Discord:
+/// the update borrows it as `&mut dyn FnMut`.
+#[repr(C)]
+struct Env {
+   message: u64,
+   window:  usize,
+   anchor:  [f32; 4],
+   /// The pane's handle, which the context carries.
+   weak:    Handle,
+   opened:  bool,
+}
+
+/// `gpui::Context<ChatPaneView>`: the app, then the pane's weak handle.
+#[repr(C)]
+struct Cx {
+   app:  usize,
+   weak: Handle,
+}
+
+static ENV_VTBL: RcFnVtbl = RcFnVtbl::sized(
+   picker_closure as *const std::ffi::c_void,
+   size_of::<Env>(),
+   align_of::<Env>(),
+);
+
+/// A message waiting for its F6 to reach the jump.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Queued {
+   call:    u64,
+   message: u64,
+   at:      Instant,
+}
+
+static QUEUED: Mutex<Option<Queued>> = Mutex::new(None);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Outcome {
+   Opened,
+   Failed,
+}
+
+static CALLS: AtomicU64 = AtomicU64::new(0);
+static OUTCOME: Mutex<Option<(u64, Outcome)>> = Mutex::new(None);
+static SETTLED: Condvar = Condvar::new();
+
+/// Finds the picker and the pane's update, from [`crate::prepare`], after
+/// [`crate::double_click::pane::install`].
+pub fn install(ix: &crate::located::LazyIndex<'_>) {
+   let picker = match crate::located::get("reactions::reaction_picker", || {
+      reactions::reaction_picker(ix)
+   }) {
+      Ok(found) => found,
+      Err(err) => {
+         log::warn!("reaction picker: {err}, ui.open-reaction-picker is off");
+         return;
+      },
+   };
+   let (Some(edit), Some(pane_type)) = (pane::edit_handler(), pane::pane_type()) else {
+      log::warn!("reaction picker: no chat pane commands, ui.open-reaction-picker is off");
+      return;
+   };
+   let update = match crate::located::get("pane_update::pane_update", || {
+      pane_update::pane_update(ix, edit)
+   }) {
+      Ok(found) => found,
+      Err(err) => {
+         log::warn!("reaction picker: {err}, ui.open-reaction-picker is off");
+         return;
+      },
+   };
+   let PaneUpdate {
+      upgrade,
+      update,
+      release,
+   } = update;
+   // SAFETY: functions of these signatures, located by sigs.
+   let found = unsafe {
+      Found {
+         upgrade: std::mem::transmute::<usize, UpgradeFn>(upgrade),
+         update: std::mem::transmute::<usize, UpdateFn>(update),
+         release: std::mem::transmute::<usize, ReleaseFn>(release),
+         at_point: std::mem::transmute::<usize, AtPointFn>(picker.at_point),
+         pane_type,
+      }
+   };
+   let _ = FOUND.set(found);
+   log::info!("reaction picker: at_point @ {:#x}, pane update @ {update:#x}", picker.at_point);
+}
+
+/// Opens the reaction picker on `message`, waiting for Discord's thread to
+/// do it. Runs on the plugins' thread, never Discord's, which the wait would
+/// hold up.
+pub fn open(message: u64) -> Result<(), UiRefusal> {
+   if FOUND.get().is_none() || !crate::focus::hooked() {
+      return Err(UiRefusal::NotFoundInThisBuild);
+   }
+   let call = CALLS.fetch_add(1, Ordering::Relaxed) + 1;
+   *QUEUED.lock().unwrap_or_else(PoisonError::into_inner) = Some(Queued {
+      call,
+      message,
+      at: Instant::now(),
+   });
+   if let Err(err) = crate::focus::press_jump() {
+      QUEUED.lock().unwrap_or_else(PoisonError::into_inner).take();
+      return Err(err);
+   }
+   match wait_for(call, WAIT) {
+      Some(Outcome::Opened) => Ok(()),
+      Some(Outcome::Failed) => Err(UiRefusal::Failed),
+      None => {
+         // Its F6 never came: drop it so a later F6 of the user's is theirs.
+         QUEUED
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take_if(|queued| queued.call == call);
+         log::info!("reaction picker: Discord did not take the call in {WAIT:?}");
+         Err(UiRefusal::Failed)
+      },
+   }
+}
+
+fn wait_for(call: u64, wait: Duration) -> Option<Outcome> {
+   let last = *SETTLED
+      .wait_timeout_while(
+         OUTCOME.lock().unwrap_or_else(PoisonError::into_inner),
+         wait,
+         |outcome| !matches!(*outcome, Some((settled, _)) if settled == call),
+      )
+      .unwrap_or_else(PoisonError::into_inner)
+      .0;
+   last.filter(|&(settled, _)| settled == call).map(|(_, outcome)| outcome)
+}
+
+fn settle(call: u64, outcome: Outcome) {
+   *OUTCOME.lock().unwrap_or_else(PoisonError::into_inner) = Some((call, outcome));
+   SETTLED.notify_all();
+}
+
+/// The message queued if it is still due at `now`, taken off the queue.
+fn take_queued(queued: &mut Option<Queued>, now: Instant) -> Option<Queued> {
+   queued
+      .take()
+      .filter(|queued| now.saturating_duration_since(queued.at) <= STALE)
+}
+
+/// Where the picker is anchored for a row drawn at `row` (`[x, y, width,
+/// height]` in window pixels): a button-sized box at the row's top right,
+/// where the hover bar's Add Reaction button sits.
+fn anchor(row: [f32; 4]) -> [f32; 4] {
+   let [x, y, width, _] = row;
+   [(x + width - RIGHT_INSET).max(x), y, BUTTON, BUTTON]
+}
+
+/// Opens the queued message's picker with the F6 jump's window and app, from
+/// its detour on Discord's thread. False when nothing is queued, so the jump
+/// runs as usual.
+pub fn on_jump(window: usize, app: usize) -> bool {
+   let Some(found) = FOUND.get() else {
+      return false;
+   };
+   let Some(queued) = take_queued(
+      &mut QUEUED.lock().unwrap_or_else(PoisonError::into_inner),
+      Instant::now(),
+   ) else {
+      return false;
+   };
+   let outcome = std::panic::catch_unwind(|| open_now(found, queued.message, window, app))
+      .unwrap_or(Outcome::Failed);
+   settle(queued.call, outcome);
+   true
+}
+
+fn open_now(found: &Found, message: u64, window: usize, app: usize) -> Outcome {
+   let Some(weak) = pane::handle(message) else {
+      log::info!("reaction picker: no chat pane drew message {message}'s row");
+      return Outcome::Failed;
+   };
+   let Some(row) = crate::row_place::bounds(message) else {
+      log::info!("reaction picker: message {message}'s row has no place on screen");
+      return Outcome::Failed;
+   };
+   let mut entity: Handle = [0; HANDLE];
+   // SAFETY: the upgrade's own arguments: an out slot the size of its
+   // `Option<Entity>` and a copy of the pane's weak handle, which it only
+   // reads and counts up from.
+   unsafe { (found.upgrade)(&raw mut entity, &raw const weak) };
+   // `None` is a zero entity id, as the Edit handler tests it.
+   if entity[..4] == [0; 4] {
+      log::info!("reaction picker: message {message}'s chat pane is gone");
+      return Outcome::Failed;
+   }
+   let mut env = Env {
+      message,
+      window,
+      anchor: anchor(row),
+      weak,
+      opened: false,
+   };
+   // SAFETY: the update the Edit handler makes: the app the jump got, the
+   // upgraded entity, and a closure whose vtable's `call_mut` is
+   // `picker_closure`, borrowed for the call. The upgrade is released once,
+   // after it.
+   unsafe {
+      (found.update)(
+         app,
+         &raw const entity,
+         LOCATION.as_ptr(),
+         LOCATION.len(),
+         &raw mut env,
+         &raw const ENV_VTBL,
+      );
+      (found.release)(&raw mut entity);
+   }
+   if env.opened {
+      log::info!("reaction picker: opened on message {message}");
+      Outcome::Opened
+   } else {
+      Outcome::Failed
+   }
+}
+
+/// The update's `call_mut(closure, pane: &mut dyn Any, app)`, with the pane
+/// leased.
+unsafe extern "C" fn picker_closure(
+   env: *mut Env,
+   pane: *mut u8,
+   any_vtable: *const usize,
+   app: usize,
+) {
+   let Some(found) = FOUND.get() else { return };
+   // SAFETY: the update passes the closure it was given, our `Env`, alive
+   // and borrowed by nothing else for the call.
+   let env = unsafe { &mut *env };
+   let mut kind = [0u8; 16];
+   // SAFETY: the leased pane comes as a `dyn Any`, whose vtable's `type_id`
+   // writes its 16-byte type through the out pointer.
+   unsafe {
+      let type_id = std::mem::transmute::<usize, TypeIdFn>(any_vtable.add(TYPE_ID).read());
+      type_id(&raw mut kind, pane);
+   }
+   if kind != found.pane_type {
+      log::warn!("reaction picker: the updated entity is no chat pane");
+      return;
+   }
+   let mut cx = Cx {
+      app,
+      weak: env.weak,
+   };
+   // SAFETY: `at_point` as the hover bar calls it: the leased pane, the
+   // message, no extras, the anchor's bounds, not centered, and the window
+   // and the pane's context. The context's handle is a copy that holds no
+   // count and is never dropped.
+   unsafe {
+      (found.at_point)(
+         pane,
+         env.message,
+         0,
+         0,
+         &raw const env.anchor,
+         0,
+         env.window,
+         &raw mut cx,
+      );
+   }
+   env.opened = true;
+}
+
+#[cfg(test)]
+mod tests {
+   use std::time::{
+      Duration,
+      Instant,
+   };
+
+   use super::{
+      BUTTON,
+      Queued,
+      STALE,
+      anchor,
+      take_queued,
+   };
+
+   #[test]
+   fn the_anchor_sits_at_the_rows_top_right() {
+      let [x, y, width, height] = anchor([300.0, 500.0, 900.0, 64.0]);
+      assert!((x - 1156.0).abs() < f32::EPSILON);
+      assert!((y - 500.0).abs() < f32::EPSILON);
+      assert!((width - BUTTON).abs() < f32::EPSILON);
+      assert!((height - BUTTON).abs() < f32::EPSILON);
+   }
+
+   #[test]
+   fn a_narrow_row_keeps_the_anchor_inside_it() {
+      let [x, ..] = anchor([300.0, 500.0, 20.0, 64.0]);
+      assert!((x - 300.0).abs() < f32::EPSILON);
+   }
+
+   #[test]
+   fn a_stale_message_is_dropped() {
+      let at = Instant::now();
+      let mut queued = Some(Queued {
+         call: 1,
+         message: 7,
+         at,
+      });
+      assert_eq!(take_queued(&mut queued, at + STALE + Duration::from_millis(1)), None);
+      assert_eq!(queued, None);
+   }
+
+   #[test]
+   fn a_fresh_message_is_taken_once() {
+      let at = Instant::now();
+      let first = Queued {
+         call: 2,
+         message: 7,
+         at,
+      };
+      let mut queued = Some(first);
+      assert_eq!(take_queued(&mut queued, at), Some(first));
+      assert_eq!(take_queued(&mut queued, at), None);
+   }
+}

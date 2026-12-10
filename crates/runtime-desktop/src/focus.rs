@@ -242,8 +242,22 @@ fn take_queued(queued: &mut Option<Queued>, now: Instant) -> Option<Queued> {
       .filter(|queued| now.saturating_duration_since(queued.at) <= STALE)
 }
 
+/// Whether the jump is hooked, so [`press_jump`] reaches its detour.
+pub fn hooked() -> bool {
+   FOUND.get().is_some()
+}
+
+/// Presses F6 for a call of another module that the detour hands Discord's
+/// window and app ([`crate::reactions::picker::on_jump`]).
+pub fn press_jump() -> Result<(), UiRefusal> {
+   crate::shortcuts::linux::send_code(F6, 0)
+}
+
 unsafe extern "C" fn jump_detour(forward: bool, window: usize, app: usize) -> bool {
    let found = FOUND.get().expect("the detour only runs once FOUND is set");
+   if crate::reactions::picker::on_jump(window, app) {
+      return true;
+   }
    let queued = take_queued(
       &mut QUEUED.lock().unwrap_or_else(PoisonError::into_inner),
       Instant::now(),

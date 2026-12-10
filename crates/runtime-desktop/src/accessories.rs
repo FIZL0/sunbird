@@ -603,6 +603,9 @@ unsafe extern "C" fn row_helper_detour(
       // SAFETY: as in the render's detour, the row holds its message's `Arc`
       // at `ROW_RC`, the message `ROW_VALUE` into it, alive while it draws.
       unsafe { row_rendering(row, message_id) };
+      // The render never runs here, so its pane is noted from the stack (for
+      // the reaction picker and double clicks).
+      double_click::pane::note_from_stack(message_id);
    }
    // SAFETY: forwards all arguments verbatim to the original helper.
    unsafe { orig(sret, row, a2, a3, s0, s1, s2, s3, s4, s5, s6) }

@@ -2006,6 +2006,15 @@ pub(crate) const fn refusal(refused: UiRefusal) -> ui::UiError {
    }
 }
 
+/// The message `ui.open-reaction-picker` names: no message has id 0.
+const fn picker_message(id: u64) -> Result<u64, ui::UiError> {
+   if id == 0 {
+      Err(ui::UiError::Invalid)
+   } else {
+      Ok(id)
+   }
+}
+
 /// The list `ui.focus-list` names, as platforms take it.
 const fn focus_target(list: ui::DiscordList) -> FocusList {
    match list {
@@ -2402,6 +2411,14 @@ impl ui::Host for Guest {
          .map_err(refusal)
    }
 
+   fn open_reaction_picker(&mut self, id: u64) -> Result<(), ui::UiError> {
+      picker_message(id)?;
+      crate::platform()
+         .ok_or(ui::UiError::NotOnThisPlatform)?
+         .open_reaction_picker(id)
+         .map_err(refusal)
+   }
+
    fn insert_composer(&mut self, text: String) -> Result<(), ui::UiError> {
       crate::platform()
          .ok_or(ui::UiError::NotOnThisPlatform)?
@@ -2508,6 +2525,7 @@ mod tests {
       Vouched,
       button_ids,
       focus_target,
+      picker_message,
       shortcut_key,
       written,
    };
@@ -2516,7 +2534,10 @@ mod tests {
          FocusList,
          ShortcutSpec,
       },
-      wasm::bindings::sunbird::plugin::ui::DiscordList,
+      wasm::bindings::sunbird::plugin::ui::{
+         DiscordList,
+         UiError,
+      },
    };
 
    #[test]
@@ -2524,6 +2545,12 @@ mod tests {
       assert_eq!(focus_target(DiscordList::Servers), FocusList::Servers);
       assert_eq!(focus_target(DiscordList::Channels), FocusList::Channels);
       assert_eq!(focus_target(DiscordList::Members), FocusList::Members);
+   }
+
+   #[test]
+   fn the_reaction_picker_takes_a_message_id() {
+      assert_eq!(picker_message(0), Err(UiError::Invalid));
+      assert_eq!(picker_message(1_234_567_890_123), Ok(1_234_567_890_123));
    }
 
    #[test]
