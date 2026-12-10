@@ -173,7 +173,7 @@ focus), vimcord puts the focus back in the list first, so the ring is on the ope
 keys move on from there. That lets Return work after `j`.
 
 Holding `j` or `k` in the channels pane opens at most one channel every 250 ms, so Discord draws each
-channel's chat while the key is held, as the servers pane's ring moves (about 4 channels a second).
+channel's chat while the key is held (about 4 channels a second), rather than only after it is let go.
 Discord gives up drawing a channel when the next one opens within about 210 ms, which is why every key
 repeat (40 a second) used to leave the chat still until the key was let go. A press that comes sooner
 than 250 ms after the last open waits and goes when the 250 ms are up. Only the last such press waits,
