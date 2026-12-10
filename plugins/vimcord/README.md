@@ -89,13 +89,13 @@ the keys typed so far and their group name, with one space between, such as `Spa
 
 The keys sit in an even grid. Every cell is as wide as the widest entry, and the cells run left
 to right, then wrap onto the next line where the window ends. Each cell reads `key → what it does`:
-the key in bold cyan, a dim arrow, then what the key does. What it does is cut with an ellipsis
-after 36 characters, so three columns of the `?` list fit a 1280 px window. A key that starts a
-longer sequence shows `+name` in purple instead: after Space, `s` shows `+search` and `v` shows
-`+voice`.
+the key in bold cyan, a dim arrow, then what the key does. A key that starts a longer sequence
+shows `+name` in purple instead: after Space, `s` shows `+search` and `v` shows `+voice`.
 
-The keys come in the order of the keymap's BINDINGS table, without that table's parenthetical
-asides.
+A row can be a pair of keys that do opposite things, shown as `keyA/B → wordA/wordB`, such as
+`Ctrl-i/o → forward/back` or `j/k → down/up`. Each row's words are short, one to three words, and
+never repeat the group's name; FEEL.md's "Hint rule" has the rule. The rows, and the status bar's
+hints, come from one table in `hints.rs`.
 
 The box takes at most 80% of the window's height. Past that its last lines are cut off, and the
 title stays in view. Its bottom border holds the hints `<esc> close` and `<bs> back`, centred.
@@ -112,25 +112,25 @@ one-key prefix (`g`, `Space`, `y`, `z`, `]`, `[`) nothing waits any more, so the
 holds Backspace only while a prefix waits, so it never reaches Discord then. With nothing waiting,
 Backspace passes to Discord as usual.
 
-The rows come from the keymap's own table, so they cannot drift from the keys. The status bar
-keeps its short hints, and it still lists the prefix's next keys too.
+The rows come from the same table as the status bar's hints, and tests check them against the
+keymap, so they cannot drift from the keys. After a prefix, the status bar shows the same rows as
+the box, with groups as `+name` (`v +voice`). In NORMAL it shows `i type`, `j/k down/up`,
+`Space keys` and `? all keys`.
 
 This works on Linux desktop only. Where Sunbird cannot draw the box, vimcord logs
 `no which-key box` once, and the status bar hints still show.
 
 ### The `?` box
 
-`?` in NORMAL opens the same box with every NORMAL binding, titled `NORMAL`. It has no group
-headings. First come the keys typed first, where a prefix shows its `+name` in purple: `g +go`,
-`y +copy`, `z +align`, `] +next`, `[ +previous` and `Space +leader`. After them come every key of
-each prefix, with its whole sequence as the key, in this order of prefixes: Space, g, ], [, y, z,
-Space s and Space v. A sequence after a one-character prefix runs together (`gd`, `]u`, `yl`,
-`zt`). After a word it is spaced (`Space m`, `Space s g`, `Space v m`).
+`?` in NORMAL opens the same box with the top level only, titled `NORMAL`. It has no group
+headings. It lists single keys and `+groups` (`g +go`, `y +copy`, `z +align`, `] +next`,
+`[ +previous`, `Space +leader`), and nothing else. A group's keys show in its own box once its
+prefix is typed. In the box, the `?` row reads `all keys`.
 
-In the box, `?` reads "show / hide these keys". Its bottom border shows `<esc> close` and
-`? close`. Escape or `?` again closes it. While the box is open, vimcord holds Escape, so
-Escape only closes the box. Other keys still work, and no prefix box shows then, since this box
-already lists everything. Going to INSERT (`i`, `r`, `R`, `e`, search and so on) closes it.
+Its bottom border shows `<esc> close` and `? close`. Escape or `?` again closes it. While the box
+is open, vimcord holds Escape, so Escape only closes the box. Other keys still work, and no prefix
+box shows then, since this box already lists the top level. Going to INSERT (`i`, `r`, `R`, `e`,
+search and so on) closes it.
 
 Where Sunbird cannot draw the box (anything but Linux desktop), `?` opens the old keys page
 instead: one page with every binding in one code block, closed by Escape or its Close button.
@@ -245,7 +245,7 @@ Phoenix's own Tab navigation works only in INSERT.
 | `Space` `v` `d` | Ctrl+Shift+D | deafen |
 | `Space` `,` | Ctrl+, | Discord's user settings |
 | `Space` then `` ` `` | Ctrl+Alt+Right | switches between the last server and your DMs (Phoenix's TOGGLE_PREVIOUS_GUILD) |
-| `?` (Shift+/) | nothing | opens the which-key box listing every NORMAL binding, titled `NORMAL`; Escape or `?` again closes it. Where no box can be drawn, it opens the keys page instead |
+| `?` (Shift+/) | nothing | opens the which-key box listing the top-level keys and `+groups`, titled `NORMAL`; Escape or `?` again closes it. Where no box can be drawn, it opens the keys page instead |
 | `Escape` | nothing, or Discord's own Escape | backs out one thing per press (the Escape ladder): first any keys typed so far (a waiting `g`, `Space`, `z`…), then a list pane (back to messages), then, in the messages pane where vimcord lets Escape through to Discord, Discord's own Escape, which drops a pending reply; on the next press it marks the channel read |
 
 After `A`, `I`, `o` and `O`, as after `i`, Escape only comes back to NORMAL. In a list pane (servers, channels, members), which holds Discord's keyboard focus, `A`, `I`, `o` and `O` send nothing and enter INSERT as `i` does.
