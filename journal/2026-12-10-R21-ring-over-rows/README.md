@@ -5,15 +5,18 @@
 Which key makes Discord Phoenix's own blue ring move over rows, and can the heap slot behind it be found by a diff and
 hand-written?
 
-Result: fixed. Down and Up move the ring over rows. The slot is one 32-bit word in the process [heap]. It was found by
-diff and hand-written, and the screenshot shows the ring on the written row. Research only, no product change.
+Result: partial. Down and Up move the ring over the rows above the DM list (Friends to Quests). The slot is one 32-bit
+word in the process [heap]. It was found by diff and hand-written, and the screenshot shows the ring on the written row.
+Not done: DM rows and server channel rows, the mouse click and Ctrl+K tries, and the retest of R19a1's 58 words (queued
+as R24 for the rows). Research only, no product change. Pass 1 has no saved screenshots (they showed private chats);
+its results are my reading of them.
 
 ## What I did
 
 - The tools are in `tools/`. `launcher.py` is a subreaper launcher that runs `scripts/dev-linux.sh vimcord-check` with a
   temporary area and serves snapshot, peek and poke over a unix socket. It is needed because ptrace_scope is 1 and
   Discord is a grandchild of the shell. `ctl.py` is the client. `diff2.py` is a numpy diff over the memory-address
-  intersection of all snapshots, read in 4 MiB chunks. `check-r21probe.sh.txt` is the temporary area (never committed),
+  intersection of all snapshots, read in 4 MiB chunks. `check-r21probe.sh.txt` is the temporary area (kept as text only, not part of the scripts),
   which runs a command loop reading `next.sh`.
 - Keys were sent with `wtype` using the WTYPE_US prefix of `check_keys`. Mouse input used
   `scripts/dev-linux/virtual-pointer.py`.

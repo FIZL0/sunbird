@@ -1,5 +1,5 @@
 # shellcheck shell=sh
-# R21 temporary probe, never committed.
+# R21 temporary probe, kept as text only (not sourced by vimcord-check.sh).
 r21ctl() { python3 "$R21_DIR/../ctl.py" "$@"; }
 check_r21heap_steps() {
    check_keys -k 1; sleep 1
