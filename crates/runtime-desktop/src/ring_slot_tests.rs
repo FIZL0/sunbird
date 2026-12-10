@@ -59,8 +59,17 @@ fn the_chain_finds_the_slot_through_any_array_entry() {
 
 #[test]
 fn a_page_with_another_header_is_no_hit() {
-   for header in [0x4070, 0x4081, 0x91, 0] {
+   for header in [0x4081, 0x4078, 0x4060, 0x91, 0] {
       assert_eq!(find_slot(&image(12, header), BASE), Err(Miss::NoPage), "{header:#x}");
+   }
+}
+
+#[test]
+fn the_page_header_passes_with_its_flag_bits_either_way() {
+   // R30 saw one page's header read 0x4071 and 0x4070 within a run: the
+   // chunk's PREV_INUSE bit flips, the size stays 0x4070.
+   for header in [0x4070, 0x4071, 0x4072, 0x4074, 0x4077] {
+      assert_eq!(find_slot(&image(12, header), BASE), Ok(PAGE + 0x3fdc), "{header:#x}");
    }
 }
 
@@ -103,4 +112,40 @@ fn an_unreadable_or_odd_array_is_a_miss() {
    let mut fake = image(12, 0x4071);
    fake.put(ARRAY - 8, 0x201);
    assert_eq!(find_slot(&fake, BASE), Err(Miss::NoArray));
+}
+
+#[test]
+fn the_check_before_the_write_masks_the_flag_bits_too() {
+   assert!(is_page_header(0x4070));
+   assert!(is_page_header(0x4071));
+   for header in [0x4081, 0x4078, 0x4060, 0x91, 0] {
+      assert!(!is_page_header(header), "{header:#x}");
+   }
+}
+
+#[test]
+fn reach_says_how_far_each_entry_got() {
+   let reached = reach(&image(12, 0x4070), BASE).unwrap();
+   assert_eq!(reached.len(), 17);
+   assert_eq!(reached[0], Reach { y: 0, z: None, page_pointer: None, header: None });
+   assert_eq!(reached[1], Reach { y: 7, z: None, page_pointer: None, header: None });
+   // An object whose next pointer leads nowhere readable: Z only.
+   assert_eq!(reached[2], Reach {
+      y:            0x5600_0003_8000,
+      z:            Some(0x5700_0000_0000),
+      page_pointer: None,
+      header:       None,
+   });
+   assert_eq!(reached[12], Reach {
+      y:            0x5600_0002_0000,
+      z:            Some(0x5600_0004_0000),
+      page_pointer: Some(PAGE as u64 + PAGE_POINTER_SKEW),
+      header:       Some(0x4070),
+   });
+   assert_eq!(
+      reached[12].to_string(),
+      "Y 0x560000020000, Z 0x560000040000, page pointer 0x560000100010, header 0x4070"
+   );
+   assert_eq!(reached[0].to_string(), "Y 0x0, Z -, page pointer -, header -");
+   assert_eq!(reach(&Fake::default(), BASE), Err(Miss::NoArray));
 }
