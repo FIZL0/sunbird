@@ -163,15 +163,12 @@ check_hold_key() {
       fi
    done <"$changes"
    late=$((last_change - released))
-   # The polls from the first change to the release: each could see the ring
-   # move, as it moves on every key repeat (40 a second, faster than a poll).
-   first_change=$(head -n 1 "$changes")
-   looked=0
-   if [ -n "$first_change" ]; then
-      looked=$(awk -v from="$first_change" -v to="$released" \
-         '$1 >= from && $1 <= to { n++ } END { print n + 0 }' "$polls")
-   fi
-   echo "   held $((released - start)) ms: $during changes while held, in $looked polls from the first (longest still $longest ms), $after after; the last $late ms after release; $(check_load)"
+   # The polls while the key was down: each could see the ring move, as it
+   # moves on every key repeat (40 a second, faster than a poll), but in the
+   # repeat's first 250 ms.
+   looked=$(awk -v from="$start" -v to="$released" \
+      '$1 >= from && $1 <= to { n++ } END { print n + 0 }' "$polls")
+   echo "   held $((released - start)) ms: $during changes while held, in $looked polls (longest still $longest ms), $after after; the last $late ms after release; $(check_load)"
    if [ -n "$late_probe" ]; then
       # Draws while held: changes of $3 with a change of $6 since the last
       # draw counted, so the dot's frames after one open count once. The
@@ -207,7 +204,7 @@ check_hold_key() {
    # Under load each poll's screenshot takes longer: at load 29-50 the polls
    # came about 170 ms apart, so a ring that moved on every poll still showed
    # only 7 to 11 changes in 2 s (task B83). So the fewest is lowered to 3 in
-   # 4 of the polls taken from the first change on: a list held back stands
+   # 4 of the polls taken while the key was down: a list held back stands
    # still for polls in a row, which the poll rate does not explain. Not for
    # draws, which count something else.
    need="$fewest"
@@ -266,7 +263,8 @@ check_list_ring_pixels() {
    esac
 }
 
-# How many walks of the channels pane's ring vimcord logged as ended.
+# How many walks of the ring (DM list or a server's channel list) vimcord
+# logged as ended.
 check_walks_ended() {
    walks=$(grep -a -c '\[vimcord\] walked ' "$LOG" 2>/dev/null)
    echo "${walks:-0}"
@@ -284,8 +282,9 @@ check_walk_step() {
    waited=0
    while [ "$(check_walks_ended)" -le "$ended" ]; do
       if [ "$waited" -ge 150 ]; then
-         echo "   vimcord logged no end of the walk in 15 s"
-         return 0
+         # A walk that lost the list's focus or could not send ends unlogged.
+         check_fail "'$1': vimcord logged no end of the walk in 15 s (it stopped early or never started)"
+         return 1
       fi
       sleep 0.1
       waited=$((waited + 1))
