@@ -61,6 +61,7 @@ mod ready;
 mod recovery;
 #[cfg(windows)]
 mod restart;
+#[cfg(any(target_os = "linux", test))] mod ring_slot;
 mod roles;
 mod row_place;
 mod rows;
@@ -947,6 +948,11 @@ impl Platform for Desktop {
       attachment: u64,
    ) -> Result<(), UiRefusal> {
       media_viewer::open(channel, message, attachment)
+   }
+
+   #[cfg(target_os = "linux")]
+   fn ring_row(&self, id: u32) -> Result<(), UiRefusal> {
+      ring_slot::ring_row(id)
    }
 
    fn user_panels(&self) -> Result<(), UiRefusal> {

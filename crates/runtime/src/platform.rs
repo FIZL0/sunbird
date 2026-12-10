@@ -827,6 +827,11 @@ pub trait Platform: Sync {
       Err(UiRefusal::NotOnThisPlatform)
    }
 
+   /// Puts the DM or channel list's row ring on the row whose id is `id`.
+   fn ring_row(&self, _id: u32) -> Result<(), UiRefusal> {
+      Err(UiRefusal::NotOnThisPlatform)
+   }
+
    /// Whether this platform can draw wasm user panels now.
    fn user_panels(&self) -> Result<(), UiRefusal> {
       Err(UiRefusal::NotOnThisPlatform)

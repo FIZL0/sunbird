@@ -2475,6 +2475,13 @@ impl ui::Host for Guest {
       })
    }
 
+   fn ring_row(&mut self, id: u32) -> Result<(), ui::UiError> {
+      crate::platform()
+         .ok_or(ui::UiError::NotOnThisPlatform)?
+         .ring_row(id)
+         .map_err(refusal)
+   }
+
    fn insert_composer(&mut self, text: String) -> Result<(), ui::UiError> {
       crate::platform()
          .ok_or(ui::UiError::NotOnThisPlatform)?
