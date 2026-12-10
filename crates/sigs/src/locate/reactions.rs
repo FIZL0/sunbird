@@ -163,6 +163,102 @@ fn shortcut_entry(
    })
 }
 
+/// The reaction picker's own analytics, which name the picker it reports on.
+pub const PICKER_TELEMETRY: &str = "telemetry/expression_picker.rs";
+/// The picker name only the message reaction picker's analytics load.
+pub const REACTION_PICKER: &[u8] = b"message_reaction_emoji_picker";
+/// The expression picker kind that is the reaction picker on one message.
+pub const REACTION_KIND: u64 = 1;
+
+/// The calls that open Phoenix's reaction picker on one chosen message.
+///
+/// On Linux 2.0.100825 the hover bar's Add Reaction button calls `at_point`
+/// on the chat view it belongs to, which calls `toggle` with
+/// [`REACTION_KIND`] and the message's id. For that kind `toggle` calls an
+/// app-api hook (a function pointer it looks up, so no static call reaches
+/// it), and that hook is `open`: it makes the message the picker's target
+/// and logs `reaction_picker_opened`. Seen live: the button ran `at_point`,
+/// `toggle` and `open` with the same chat view and the hovered message's id,
+/// and the `MessageCommand` runner did not run.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct ReactionPicker {
+   /// `fn(chat: &mut ChatView, message_id: u64, cx)`: opens the picker on the
+   /// message where it was last placed.
+   pub open:     usize,
+   /// `fn(chat, kind, message_id, ..)`, the picker switch every expression
+   /// picker opens through, with its anchor point in `xmm0` and `xmm1`.
+   pub toggle:   usize,
+   /// `fn(chat, message_id, _, _, anchor: &Bounds<Pixels>, ..)`: the hover
+   /// bar's method, which places the picker at the button and opens it.
+   pub at_point: usize,
+}
+
+/// The reaction picker's openers, found from its analytics.
+///
+/// `open` is the one caller of the analytics that load [`REACTION_PICKER`],
+/// `toggle` the other caller of the picker-opened analytics both reach, and
+/// `at_point` the one caller of `toggle` that passes [`REACTION_KIND`].
+pub fn reaction_picker(ix: &Index<'_>) -> Found<ReactionPicker> {
+   // Both also call the panic and unwind helpers, which most code calls.
+   const FEW_CALLERS: usize = 8;
+   if ix.image.format != phoenix_hook::image::Format::Elf {
+      return Err(LINUX_ONLY.to_owned());
+   }
+   let telemetry = ix
+      .source(PICKER_TELEMETRY)
+      .and(&ix.literal(REACTION_PICKER))
+      .one("reaction picker analytics")?;
+   let open = telemetry.callers().one("reaction picker opener")?;
+   let opened = telemetry.calls();
+   let mut shared = open
+      .calls()
+      .into_iter()
+      .filter(|callee| opened.contains(callee))
+      .filter(|&callee| {
+         ix.function(callee)
+            .is_some_and(|func| func.callers().len() <= FEW_CALLERS)
+      })
+      .collect::<Vec<_>>();
+   shared.sort_unstable();
+   shared.dedup();
+   let opened = crate::one("picker opened analytics", &shared)?;
+   let toggle = ix
+      .function(opened)
+      .ok_or("picker opened analytics is no function")?
+      .callers()
+      .filter(|func| func.start != open.start && func.start != telemetry.start)
+      .one("expression picker switch")?;
+   let at_point = toggle
+      .callers()
+      .filter(|func| kind_passed(ix.isa, &func.flat_steps(), toggle.start) == Some(REACTION_KIND))
+      .one("reaction picker at a point")?;
+   Ok(ReactionPicker {
+      open: open.start,
+      toggle: toggle.start,
+      at_point: at_point.start,
+   })
+}
+
+/// The constant `steps` pass as the second argument of their first call to
+/// `callee`, when the last write to that register before it is one.
+fn kind_passed(isa: Isa, steps: &[Step], callee: usize) -> Option<u64> {
+   const REACH: usize = 12;
+   let arg = isa.arg(1)?;
+   let call = steps.iter().position(|step| step.op == Op::Call(callee))?;
+   steps[..call]
+      .iter()
+      .rev()
+      .take(REACH)
+      .find_map(|step| {
+         match step.op {
+            Op::Imm { reg, value } if reg == arg => Some(Some(value)),
+            _ if step.writes & (1 << arg) != 0 => Some(None),
+            _ => None,
+         }
+      })
+      .flatten()
+}
+
 /// The count the take's code bytes hold.
 #[must_use]
 pub fn count(isa: Isa, code: [u8; 4]) -> Option<u8> {
@@ -327,13 +423,30 @@ fn take_store(isa: Isa, steps: &[Step], at: usize) -> Option<usize> {
 
 #[cfg(test)]
 mod tests {
-   use std::collections::HashMap;
+   use std::{
+      borrow::Cow,
+      collections::HashMap,
+   };
+
+   use phoenix_hook::image::{
+      DataHits,
+      Format,
+      Image,
+      Segment,
+   };
 
    use super::{
       MESSAGE_CONTEXT,
       REACT_SHORTCUT,
+      REACTION_KIND,
       ReactShortcut,
+      kind_passed,
       shortcut_entry,
+   };
+   use crate::index::{
+      Isa,
+      Step,
+      op,
    };
 
    /// Strings at their own addresses, words at theirs.
@@ -410,6 +523,82 @@ mod tests {
    fn another_context_is_not_the_entry() {
       let memory = linux_entry(REACT_SHORTCUT, b"ChatMessageList", &[b"plus"]);
       assert_eq!(read(&memory), None);
+   }
+
+   const BASE: usize = 0x1000;
+   const TOGGLE: usize = 0x2000;
+
+   /// `steps` decoded from x86-64 `code` at [`BASE`], in an image padded
+   /// with `int3` past [`TOGGLE`] so calls to it land in code.
+   fn steps_of(code: &[u8]) -> Vec<Step> {
+      let mut bytes = code.to_vec();
+      bytes.resize(TOGGLE + 0x10 - BASE, 0xCC);
+      let image = Image {
+         path:            String::new(),
+         format:          Format::Elf,
+         build_id:        None,
+         segments:        vec![Segment {
+            addr:       BASE,
+            bytes:      Cow::Owned(bytes),
+            executable: true,
+            writable:   false,
+         }],
+         eh_frame_hdr:    None,
+         arm_exidx:       None,
+         pdata:           None,
+         pointer_width:   8,
+         function_starts: None,
+         data_hits:       DataHits::default(),
+      };
+      op::decode(&image, X86, BASE, BASE + code.len())
+   }
+
+   const X86: Isa = Isa::X86_64 { win64: false };
+
+   /// `code` followed by `call TOGGLE`.
+   fn calling_toggle(code: &[u8]) -> Vec<u8> {
+      let next = BASE + code.len() + 5;
+      let rel = i32::try_from(TOGGLE.cast_signed() - next.cast_signed()).unwrap();
+      [code, &[0xE8], &rel.to_le_bytes()[..]].concat()
+   }
+
+   #[test]
+   fn the_hover_bar_method_passes_the_reaction_kind() {
+      // As Linux 2.0.100825's hover bar method calls the picker switch.
+      let code = calling_toggle(&[
+         0x6A, 0x01, // push 1
+         0x5E, // pop rsi
+         0x4C, 0x89, 0xFF, // mov rdi, r15
+         0x48, 0x89, 0xEA, // mov rdx, rbp
+         0x4C, 0x89, 0xE9, // mov rcx, r13
+      ]);
+      assert_eq!(kind_passed(X86, &steps_of(&code), TOGGLE), Some(REACTION_KIND));
+   }
+
+   #[test]
+   fn a_kind_passed_through_a_register_is_not_known() {
+      // The 18-byte wrapper hands its own second argument on.
+      let code = calling_toggle(&[
+         0x49, 0x89, 0xC9, // mov r9, rcx
+         0x31, 0xC9, // xor ecx, ecx
+      ]);
+      assert_eq!(kind_passed(X86, &steps_of(&code), TOGGLE), None);
+      // A constant overwritten before the call is not the one passed.
+      let code = calling_toggle(&[
+         0x6A, 0x01, // push 1
+         0x5E, // pop rsi
+         0x48, 0x89, 0xDE, // mov rsi, rbx
+      ]);
+      assert_eq!(kind_passed(X86, &steps_of(&code), TOGGLE), None);
+   }
+
+   #[test]
+   fn another_kind_is_read_as_itself() {
+      let code = calling_toggle(&[
+         0xBE, 0x03, 0x00, 0x00, 0x00, // mov esi, 3
+      ]);
+      assert_eq!(kind_passed(X86, &steps_of(&code), TOGGLE), Some(3));
+      assert_eq!(kind_passed(X86, &steps_of(&code), TOGGLE + 0x10), None);
    }
 
    #[test]
