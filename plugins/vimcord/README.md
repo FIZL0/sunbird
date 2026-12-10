@@ -157,8 +157,8 @@ lists (servers, channels, members).
 | `Ctrl+l` | F6 into the list, if it lands on one | the pane to the right; stops at members |
 | `j` in a list pane | Down | moves Discord's ring one row down; nothing opens or is read (in the channels pane it sends Alt+Down and opens the next channel, see below) |
 | `k` in a list pane | Up | moves Discord's ring one row up (in the channels pane it sends Alt+Up and opens the previous channel, see below) |
-| `g` `g` in a list pane | Home | moves the ring to the list's first row; nothing opens |
-| `G` (Shift+g) in a list pane | End | moves the ring to the list's last row; nothing opens |
+| `g` `g` in a list pane | Home (in the channels pane, Up 8 at a time every 30 ms, up to 60 times) | moves the ring to the list's first row; nothing opens |
+| `G` (Shift+g) in a list pane | End (in the channels pane, Down 8 at a time every 30 ms, up to 60 times) | moves the ring to the list's last row; nothing opens |
 | `Ctrl+d` in a list pane | Down, 8 times | moves the ring 8 rows down (about half the channel list on a laptop screen); nothing opens |
 | `Ctrl+u` in a list pane | Up, 8 times | moves the ring 8 rows up (about half the channel list on a laptop screen); nothing opens |
 | `Return` in a list pane | Enter | opens the ringed row (a channel, a server) and goes back to the messages pane, since Discord moves its focus to the message box when a channel opens |
@@ -169,8 +169,15 @@ In the channels pane `j` and `k` open the next and previous channel at once, as 
 `g` `g`, `G`, `Ctrl+d` and `Ctrl+u` only move the ring there, and Return opens the ringed row: the
 ring stops on voice channels, which Enter would join, and on categories, which it would fold. If
 the list has lost Discord's keyboard focus (opening a channel with `j` gives the message box the
-focus), vimcord puts the focus back in the list first, so the ring is on the open channel and the
-keys move on from there. That lets Return work after `j`.
+focus), vimcord puts the focus back in the list first, with the same jump as picking the pane (see
+Panes below), and the keys move on from the ringed row. That lets Return work after `j`.
+
+In the channels pane `g` `g` and `G` walk the ring instead of jumping it. Discord's own Home and End
+ring a row in the DM list that it has not drawn: the list does not scroll, the ring shows nowhere
+and the keys after it reach nothing. So vimcord sends Up (for `g` `g`) or Down (for `G`) 8 at a
+time every 30 ms, up to 60 times, under 2 s, since Discord stops a batch of Downs at the last row it
+has drawn. The ring reaches the first or last row with the list scrolled to show it. Any key stops
+the walk, so Return then opens the row the ring is on.
 
 Holding `j` or `k` in the channels pane opens one channel per key repeat, at the system's repeat
 rate (40 a second on Omarchy), at once. Nothing waits: no opens queue up, and nothing more opens
@@ -179,10 +186,16 @@ drawing a channel when the next one opens within about 210 ms, so while the key 
 may not draw the chat until the key is let go.
 
 Picking a list pane moves Discord's own keyboard focus into that list, as Discord's F6 does, so
-Discord draws its ring on one row there without opening it. The ring starts on the open channel
-in the channels list, on the row Discord remembers in the servers list (the first time, Direct
-Messages at the top), and on the first member in the members list. Picking the pane you are
-already in does the same again. The focus call is Linux desktop only. Down, Up and Enter are sent
+Discord draws its ring on one row there without opening it. The ring starts on the row Discord
+remembers in the servers list (the first time, Direct Messages at the top) and on the first member
+in the members list. In the channels list, picking the pane from another pane (or when vimcord puts
+the focus back after `j`) also sends Shift+Tab then Tab, after first moving the focus to the servers
+list and back. In the DM list Discord's focus otherwise lands on the list itself, not on a row, so
+no ring shows; Shift+Tab then Tab rings the row Discord rang last there (Friends the first time). In
+a server's channel list they ring the row the focus went to (a Tab alone moved the ring onto that
+row's invite button). The jump to the servers list is needed because Escape leaves Discord's focus
+in the list, where a second jump does nothing. Picking the channels pane while already in it sends
+nothing more; picking the servers or members pane while already in it does the same again. The focus call is Linux desktop only. Down, Up and Enter are sent
 only if the focus call succeeded when the pane was picked. Where it fails (the list is not on
 screen, such as a hidden member list or Favorites' channels, or a Discord build where F6 was not
 found), `j`, `k` and `Return` in a list pane send nothing and vimcord logs a warning.
@@ -390,8 +403,10 @@ Every other key reaches Discord as typed.
 - The members pane needs the member list shown: Space `m` shows it in a server, and in a DM it shows the profile panel instead. Otherwise `4` moves no focus. vimcord
   finds the member list by its place among Discord's F6 sections, so with another panel in its
   place (a DM's profile panel) `4` may put the focus in that panel instead (not tried).
-- On the Friends page Discord drew no ring in the DM list, after `2` nor after `j`, so there is
-  nothing to see there.
+- When the row Discord rang last in the DM list has scrolled out of view (after holding `j` over
+  many DMs, a wheel scroll, or the list re-sorting), Shift+Tab and Tab ring no row, and `G`, `g` `g`,
+  `Ctrl+d` and Return do nothing there until a row is ringed again (pressing `2` after the list has
+  scrolled back, or clicking a row). Checked in a headless check on Linux only, not yet on a desktop.
 - Return does what Discord's own Enter does on the ringed row: on a voice channel that would
   join it, so look before pressing Return on one (not tried). On a server folder it opened no
   server in a check run, yet vimcord still goes back to the messages pane.
