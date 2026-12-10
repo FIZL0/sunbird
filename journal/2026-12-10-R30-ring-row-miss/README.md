@@ -30,13 +30,15 @@ So a ring-row call has no use for G or for a scrolled-out row. Vimcord keeps the
 
 ## What the probe showed
 
-- Run A: chain A missed on every read after g g. The static pointed to a 0x90-byte array (136 bytes of entries).
-  Seven entries reached a Z pointer, and only entry 8 reached a page pointer, `0x5620df138d90`. Its header read
-  0x4070. The same page, 0x5620df138d80, read header 0x4071 at the start and after G, but 0x4070 after g g, Return
-  and 2, after one Up, and after Down. The page did not move within the run.
+- Run A: chain A missed on the reads after g g, Return and 2, after one Up, and after Down, and hit at the start, after
+  G, and after G, Return and 2. On a miss, the static pointed to a 0x90-byte array (136 bytes of entries). Seven
+  entries reached a Z pointer, and only entry 8 reached a page pointer, `0x5620df138d90`; its header read 0x4070. The
+  probe's miss line shows only that entry, not where the other six led. A hit needs the header to read 0x4071 (the
+  run A probe did not print the header on a hit), and the hits named the same page, 0x5620df138d80, as the miss. So
+  the header of one page flipped between 0x4071 and 0x4070 within the run, and the page did not move.
 - Runs B and C: every read hit, and the header read 0x4071 every time. The page did not move within either run.
-- Run C, list at the top: Friends 0x69, Message Requests 0x6a, Nitro 0x6b, Shop 0x6c, and row 4 below Friends 0x6d.
-  The top rows' ids are consecutive. With the ring on Friends, I wrote 0x6d: the slot held 0x6d for 2 s and the
+- Run C, list at the top: the ring on Friends read 0x69, and each Down below it read 0x6a, 0x6b, 0x6c and 0x6d (the
+  probe did not name the rows). Those ids are consecutive. With the ring on Friends, I wrote 0x6d: the slot held 0x6d for 2 s and the
   ring stayed on Friends, with no key pressed. Moving the pointer over the DM list then drew the ring on the written
   row (y 294 to 337), again with no key. Down went to 0x70 and Up returned to 0x6d.
 - Run B, list scrolled down after G and Return, ring on the last DM (slot 0xd1): I wrote 105 (Friends, not drawn).
@@ -50,10 +52,13 @@ So a ring-row call has no use for G or for a scrolled-out row. Vimcord keeps the
    whether the chunk before this one is in use. It flips as Discord allocates and frees, so `find_slot` and the
    re-check in `ring_row` require exactly 0x4071 and miss a page whose header reads 0x4070. In run A the page and the
    slot were right; only the header differed. Masking the flag bits (header & !7 == 0x4070) fixes it. Filed as B84.
-   This is the cause of run 1 in F47b (NoPage, the walk ran instead).
+   This is the likely cause of run 1 in F47b (NoPage, the walk ran instead); F47b did not read the header, so it is
+   not shown.
 2. The slot is the list's keyboard focus, not a separate ring. Down and Up step from the row id in the slot. A write
    moves the ring only when Discord draws the list again. Run C showed this for a pointer move over the list. R28 saw
-   it with Down and Up. So the ring moves after a write, but at the next redraw, and that redraw is not a key.
+   it with Down and Up. So the ring moves after a write, but at the next redraw, which a pointer move or a key (one
+   that steps the ring) causes. No other trigger was tried. In run B, a second write (105 on a ring at 0x6a, Friends
+   visible) also left the ring where it was for 2 s, and the next Down stepped to 0x6a.
 3. When the written row is not drawn, the keys do nothing. In run B, Discord could not step from the unmounted
    row, and nothing scrolled to it. Discord also keeps the last rung row apart from the slot. The refocus in
    vimcord (Shift+Tab, then Tab) restores that row into the slot, so a write made before the refocus is overwritten
@@ -61,8 +66,8 @@ So a ring-row call has no use for G or for a scrolled-out row. Vimcord keeps the
    successful call was followed by an Up that stepped from Discord's row (a guess; see Not verified).
 4. Row ids are Discord's own counters. They are stable within a run for a given row (0xd1 came back after Up and
    Down), but they are not in row order and they differ between runs: the last DM was 0xd1 in run B, the DMs seen in
-   run A were 0xb0, and run B started at 0xaf. The four words after the slot grow with each key, so they look like a
-   counter. The top rows are consecutive, starting at Friends 0x69 (105) in these runs.
+   run A were 0xb0, and run B started at 0xaf. The word right after the slot grows with each key (0xd3, 0xd4, 0xd5 ...), so
+   it looks like a counter. The top rows are consecutive, starting at Friends 0x69 (105) in these runs.
 
 ## For a caller: how to learn a row's id
 
