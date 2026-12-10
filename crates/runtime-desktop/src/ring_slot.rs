@@ -123,6 +123,12 @@ pub fn ring_row(id: u32) -> Result<(), UiRefusal> {
       log::info!("ring row: chain A missed ({miss:?})");
       UiRefusal::Failed
    })?;
+   // Discord may have freed the page since the walk: read its header again
+   // right before the write, to keep that window as short as it can be.
+   if Live.read_u64(slot - SLOT - 8) != Some(PAGE_HEADER) {
+      log::info!("ring row: the page went away before the write");
+      return Err(UiRefusal::Failed);
+   }
    write_u32(slot, id).then_some(()).ok_or(UiRefusal::Failed)
 }
 
