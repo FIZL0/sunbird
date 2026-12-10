@@ -1,11 +1,14 @@
-//! The key hints on the status bar, like which-key: a few main keys in
-//! NORMAL, the next keys of a waiting prefix and what each does, and Escape in
-//! INSERT. The prefix hints come from the keymap's own [`BINDINGS`] table, so
-//! they cannot drift from the keys. No host calls, so it tests on the host
-//! (`cargo test -p vimcord-host-tests`).
+//! The key hints on the status bar and the rows of the which-key boxes, like
+//! which-key: a few main keys in NORMAL, the next keys of a waiting prefix
+//! and what each does, and Escape in INSERT. Every row comes from [`LABELS`],
+//! one to three words each (the rule is in FEEL.md), which the tests check
+//! against the keymap's own [`step`](crate::keymap::step) and [`BINDINGS`]
+//! table, so they cannot drift from the keys. No host calls, so it tests on
+//! the host (`cargo test -p vimcord-host-tests`).
 
+#[cfg(test)]
+use crate::keymap::BINDINGS;
 use crate::keymap::{
-   BINDINGS,
    Mode,
    Prefix,
    pending_label,
@@ -19,10 +22,10 @@ pub struct Hint {
 }
 
 /// The main keys in NORMAL with nothing pending. Each key is one of
-/// [`BINDINGS`]' keys or a prefix of them, which the tests check.
+/// [`LABELS`]' top-level keys, which the tests check.
 const NORMAL_HINTS: &[(&str, &str)] = &[
-   ("i", "insert"),
-   ("j/k", "move"),
+   ("i", "type"),
+   ("j/k", "down/up"),
    ("Space", "keys"),
    ("?", "all keys"),
 ];
@@ -38,61 +41,115 @@ const SEPARATOR: &str = "  ·  ";
 /// segment each for.
 pub const MAX_HINTS: usize = 12;
 
-/// [`BINDINGS`] with each entry's alternatives on their own: `j / k` with
-/// `scroll the messages down / up a page` becomes `j` scrolling down a page
-/// and `k` scrolling up a page; `/ or Space s s` gives both keys the same
-/// text.
-pub fn single_bindings() -> Vec<(String, String)> {
-   let mut out = Vec::new();
-   for (keys, does) in BINDINGS {
-      let alternatives = keys
-         .split(" or ")
-         .flat_map(|part| part.split(" / "))
-         .map(str::trim)
-         .collect::<Vec<_>>();
-      let texts = split_does(does, alternatives.len());
-      for (index, keys) in alternatives.iter().enumerate() {
-         let does = texts.get(index).unwrap_or(&texts[0]);
-         out.push(((*keys).to_owned(), does.clone()));
-      }
-   }
-   out
+/// One row of a which-key box: the keys typed before it (`group`, empty at
+/// the top level, `Space v` after Space v), the keys it shows (`keys`, a pair
+/// as `Ctrl-i/o`, see [`typed_keys`]) and what they do in one to three words,
+/// a pair's words in the keys' order (`forward/back`), or a group's `+name`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Label {
+   pub group: &'static str,
+   pub keys:  &'static str,
+   pub does:  &'static str,
 }
 
-/// `does` for each of `count` alternatives: `next / previous channel` for two
-/// gives `next channel` and `previous channel`; text without ` / ` is the
-/// same for each.
-fn split_does(does: &str, count: usize) -> Vec<String> {
-   let Some((left, right)) = does.split_once(" / ").filter(|_| count == 2) else {
-      return vec![does.to_owned()];
-   };
-   let (head, first) = left.rsplit_once(' ').unwrap_or(("", left));
-   let (second, tail) = right.split_once(' ').unwrap_or((right, ""));
-   let join = |word: &str| {
-      [head, word, tail]
-         .iter()
-         .filter(|part| !part.is_empty())
-         .copied()
-         .collect::<Vec<_>>()
-         .join(" ")
-   };
-   vec![join(first), join(second)]
+const fn label(group: &'static str, keys: &'static str, does: &'static str) -> Label {
+   Label { group, keys, does }
 }
 
-/// `does` short enough for the status bar: without its `(…)` asides.
-fn short(does: &str) -> String {
-   let mut out = String::new();
-   let mut depth = 0_usize;
-   for c in does.chars() {
-      match c {
-         '(' => depth += 1,
-         ')' => depth = depth.saturating_sub(1),
-         _ if depth == 0 => out.push(c),
-         _ => {},
-      }
+/// Every row of the which-key boxes, in each box's order: the top level
+/// (single keys and `+groups` only), then each group's keys after its prefix.
+/// One row per action: keys that do one thing, or a pair of opposites, share
+/// a row.
+pub const LABELS: &[Label] = &[
+   label("", "i/a", "type"),
+   label("", "A/I", "type end/start"),
+   label("", "o/O", "new line below/above"),
+   label("", "j/k", "down/up"),
+   label("", "G", "newest"),
+   label("", "g", "+go"),
+   label("", "H/M/L", "top/mid/bottom"),
+   label("", "z", "+align"),
+   label("", "Ctrl-e/y", "line down/up"),
+   label("", "Ctrl-d/u", "half page down/up"),
+   label("", "Ctrl-f/b", "page down/up"),
+   label("", "d/u", "screen down/up"),
+   label("", "r/R", "reply/no ping"),
+   label("", "e", "edit last"),
+   label("", "x", "delete"),
+   label("", "y", "+copy"),
+   label("", "+", "react"),
+   label("", "p", "pin"),
+   label("", "f", "forward to DM"),
+   label("", "U", "mark unread"),
+   label("", "Return", "open"),
+   label("", "J/K", "channel next/prev"),
+   label("", "]", "+next"),
+   label("", "[", "+previous"),
+   label("", "1-4", "panes"),
+   label("", "Tab/S-Tab", "pane next/prev"),
+   label("", "Ctrl-h/l", "pane left/right"),
+   label("", "l", "open row"),
+   label("", "Escape", "back out"),
+   label("", "Ctrl-i/o", "forward/back"),
+   label("", "Space", "+leader"),
+   label("", "Ctrl-k", "quick switcher"),
+   label("", "/", "search"),
+   label("", "?", "all keys"),
+   label("Space", "Space/f", "quick switcher"),
+   label("Space", "s", "+search"),
+   label("Space", "i/n", "inbox"),
+   label("Space", "p", "pins"),
+   label("Space", "m", "members"),
+   label("Space", "a", "attach"),
+   label("Space", "r", "mark read"),
+   label("Space", "v", "+voice"),
+   label("Space", ",", "settings"),
+   label("Space", "`", "toggle DMs"),
+   label("g", "g", "oldest"),
+   label("g", "d", "replied message"),
+   label("g", "i", "first unread"),
+   label("g", "x", "open link"),
+   label("g", "t/T", "server next/prev"),
+   label("]", "u", "unread"),
+   label("]", "m", "mention"),
+   label("[", "u", "unread"),
+   label("[", "m", "mention"),
+   label("y", "y", "text"),
+   label("y", "l", "link"),
+   label("y", "i", "ID"),
+   label("z", "z", "middle"),
+   label("z", "t", "top"),
+   label("z", "b", "bottom"),
+   label("Space s", "s", "this server"),
+   label("Space s", "g", "everywhere"),
+   label("Space v", "m", "mute"),
+   label("Space v", "d", "deafen"),
+];
+
+/// Each key a row's `keys` stands for, as typed after its group: `Ctrl-i/o`
+/// is Ctrl-i and Ctrl-o, `Tab/S-Tab` is Tab and Shift-Tab, `1-4` is 1, 2, 3
+/// and 4, and `/` is the slash key itself. The tests check each against the
+/// keymap.
+#[cfg(test)]
+pub fn typed_keys(keys: &str) -> Vec<String> {
+   if keys == "/" {
+      return vec![keys.to_owned()];
    }
-   // No space left before the `;` that followed an aside (`type (INSERT); …`).
-   out.split_whitespace().collect::<Vec<_>>().join(" ").replace(" ;", ";")
+   if let Some((from, to)) = keys.split_once('-')
+      && let (Ok(from), Ok(to)) = (from.parse::<u8>(), to.parse::<u8>())
+   {
+      return (from..=to).map(|digit| digit.to_string()).collect();
+   }
+   let mut parts = keys.split('/');
+   let first = parts.next().unwrap_or(keys);
+   let ctrl = first.starts_with("Ctrl-");
+   std::iter::once(first.to_owned())
+      .chain(parts.map(|part| match part.strip_prefix("S-") {
+         Some(key) => format!("Shift-{key}"),
+         None if ctrl => format!("Ctrl-{part}"),
+         None => part.to_owned(),
+      }))
+      .collect()
 }
 
 fn fixed(hints: &[(&str, &str)]) -> Vec<Hint> {
@@ -105,19 +162,9 @@ fn fixed(hints: &[(&str, &str)]) -> Vec<Hint> {
       .collect()
 }
 
-/// One key that may follow a prefix: the key, what it does (for a key that
-/// starts a longer sequence, what those sequences do, joined by ` / `), and
-/// that sequence's group name, if it starts one.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct NextKey {
-   pub key:   String,
-   pub does:  String,
-   pub group: Option<&'static str>,
-}
-
 /// The name of each group of sequences, by the keys that start it, as the
-/// which-key box marks it (`+voice`). A group missing here shows what its
-/// sequences do instead, which a test forbids.
+/// which-key box marks it (`+voice`). The tests check that [`LABELS`] marks
+/// each group's starting key with this name.
 const GROUPS: &[(&str, &str)] = &[
    ("g", "go"),
    ("y", "copy"),
@@ -134,66 +181,42 @@ fn group_name(keys: &str) -> Option<&'static str> {
    GROUPS.iter().find(|(start, _)| *start == keys).map(|(_, name)| *name)
 }
 
-/// The keys that may follow `prefix` and what each does, in [`BINDINGS`]'
-/// order.
-pub fn next_keys(prefix: Prefix) -> Vec<NextKey> {
+/// The keys that may follow `prefix` as status bar hints, the same rows as
+/// its which-key box.
+fn prefix_hints(prefix: Prefix) -> Vec<Hint> {
    let Some(label) = pending_label(Some(prefix)) else {
       return Vec::new();
    };
-   keys_after(label)
-}
-
-/// The keys that may follow the keys `label` and what each does, in
-/// [`BINDINGS`]' order; with an empty `label`, the keys typed first.
-fn keys_after(label: &str) -> Vec<NextKey> {
-   let start = if label.is_empty() { String::new() } else { format!("{label} ") };
-   let longer_keys = |next: &str| {
-      if label.is_empty() { next.to_owned() } else { format!("{label} {next}") }
-   };
-   let mut keys_out: Vec<NextKey> = Vec::new();
-   for (keys, does) in single_bindings() {
-      let Some(rest) = keys.strip_prefix(&start) else {
-         continue;
-      };
-      let (next, longer) = match rest.split_once(' ') {
-         Some((next, _)) => (next.to_owned(), true),
-         None => (rest.to_owned(), false),
-      };
-      let does = short(&does);
-      match keys_out.iter_mut().find(|known| known.key == next) {
-         Some(known) if !known.does.split(" / ").any(|one| one == does) => {
-            known.does = format!("{} / {does}", known.does);
-         },
-         Some(_) => {},
-         None => {
-            let group = if longer { group_name(&longer_keys(&next)) } else { None };
-            keys_out.push(NextKey { key: next, does, group });
-         },
-      }
-   }
-   keys_out
-}
-
-/// The keys that may follow `prefix` as status bar hints. A key that starts a
-/// longer sequence (`v` after `Space`) does what the sequences it starts do,
-/// joined by ` / `.
-fn prefix_hints(prefix: Prefix) -> Vec<Hint> {
-   next_keys(prefix)
+   rows_after(label)
       .into_iter()
-      .map(|next| Hint {
-         keys: next.key,
-         does: next.does,
+      .map(|row| Hint {
+         keys: row.key,
+         does: row.does,
       })
       .collect()
 }
 
-/// One line of the which-key box: a key and what it does, or `+name` for a
+/// One line of the which-key box: the keys and what they do, or `+name` for a
 /// key that starts a group of sequences.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct KeyRow {
    pub key:   String,
    pub does:  String,
    pub group: bool,
+}
+
+/// The rows of [`LABELS`] after the keys `group`, in order; with an empty
+/// `group`, the top level.
+fn rows_after(group: &str) -> Vec<KeyRow> {
+   LABELS
+      .iter()
+      .filter(|label| label.group == group)
+      .map(|label| KeyRow {
+         key:   label.keys.to_owned(),
+         does:  label.does.to_owned(),
+         group: label.does.starts_with('+'),
+      })
+      .collect()
 }
 
 /// The which-key box while `pending` waits: its title (the keys typed so far
@@ -206,24 +229,7 @@ pub fn which_key(pending: Option<Prefix>) -> Option<(String, Vec<KeyRow>)> {
       Some(name) => format!("{label}  +{name}"),
       None => label.to_owned(),
    };
-   let rows = next_keys(prefix).into_iter().map(key_row).collect();
-   Some((title, rows))
-}
-
-/// The box's row for `next`: what it does, or `+name` for a group.
-fn key_row(next: NextKey) -> KeyRow {
-   match next.group {
-      Some(name) => KeyRow {
-         key:   next.key,
-         does:  format!("+{name}"),
-         group: true,
-      },
-      None => KeyRow {
-         key:   next.key,
-         does:  next.does,
-         group: false,
-      },
-   }
+   Some((title, rows_after(label)))
 }
 
 /// One group in the box `?` opens: its title and a row for each key in it.
@@ -236,43 +242,13 @@ pub struct KeyGroup {
 /// The title of the box's first group, the keys typed with nothing pending.
 pub const NORMAL_TITLE: &str = "NORMAL";
 
-/// What `?` does in the box it opens.
-const QUESTION_DOES: &str = "show / hide these keys";
-
-/// The prefixes the box `?` opens lists after the keys typed first, in its
-/// order: Space, g, the brackets, y and z, then the groups after Space.
-const ALL_PREFIXES: [Prefix; 8] = [
-   Prefix::Space,
-   Prefix::G,
-   Prefix::Next,
-   Prefix::Prev,
-   Prefix::Y,
-   Prefix::Z,
-   Prefix::SpaceS,
-   Prefix::SpaceV,
-];
-
-/// Every NORMAL binding for the box `?` opens, grouped by prefix: first the
-/// keys typed with nothing pending (a prefix among them shows its `+name`),
-/// then a group for each prefix, titled like the box after that prefix.
+/// The box `?` opens: the top level only, single keys and each prefix as its
+/// `+name`. A prefix's own keys show in its box once it is typed.
 pub fn all_keys() -> Vec<KeyGroup> {
-   let rows = keys_after("")
-      .into_iter()
-      .map(key_row)
-      .map(|row| {
-         // [`BINDINGS`] says `this page`, for the page shown where the box
-         // cannot be; `?` again closes the box.
-         if row.key == "?" { KeyRow { does: QUESTION_DOES.to_owned(), ..row } } else { row }
-      })
-      .collect();
-   let first = KeyGroup {
+   vec![KeyGroup {
       title: NORMAL_TITLE.to_owned(),
-      rows,
-   };
-   let prefixed = ALL_PREFIXES.into_iter().filter_map(|prefix| {
-      which_key(Some(prefix)).map(|(title, rows)| KeyGroup { title, rows })
-   });
-   std::iter::once(first).chain(prefixed).collect()
+      rows:  rows_after(""),
+   }]
 }
 
 /// The which-key box's title for a [`which_key`] title: `g +go`, one space
@@ -293,48 +269,6 @@ pub fn sequence(title: &str, key: &str) -> String {
    if keys.chars().count() == 1 { format!("{keys}{key}") } else { format!("{keys} {key}") }
 }
 
-/// [`all_keys`] in columns: groups share a column while their titles and rows
-/// fit in `max_lines` lines; a longer group stands alone (the box goes on
-/// beside a column that is too long). The box lays its own grid now, so only
-/// the tests read every binding through it.
-#[cfg(test)]
-pub fn all_keys_columns(max_lines: usize) -> Vec<Vec<KeyGroup>> {
-   let mut columns: Vec<Vec<KeyGroup>> = Vec::new();
-   let mut used = 0;
-   for group in all_keys() {
-      let lines = group.rows.len() + 1;
-      match columns.last_mut() {
-         Some(column) if used + lines <= max_lines => {
-            column.push(group);
-            used += lines;
-         },
-         _ => {
-            columns.push(vec![group]);
-            used = lines;
-         },
-      }
-   }
-   columns
-}
-
-/// [`all_keys_columns`] as lines, a column's groups one after another and
-/// `|` between columns, `Space  +leader` for a title and `v → +voice` for a
-/// row, for the tests.
-#[cfg(test)]
-pub fn all_keys_text(max_lines: usize) -> Vec<String> {
-   let mut out = Vec::new();
-   for (index, column) in all_keys_columns(max_lines).iter().enumerate() {
-      if index > 0 {
-         out.push("|".to_owned());
-      }
-      for group in column {
-         out.push(group.title.clone());
-         out.extend(group.rows.iter().map(|row| format!("{} → {}", row.key, row.does)));
-      }
-   }
-   out
-}
-
 /// [`which_key`]'s rows, one line each, `v → +voice`, for the tests.
 #[cfg(test)]
 pub fn which_key_text(pending: Option<Prefix>) -> Vec<String> {
@@ -353,13 +287,13 @@ pub fn hints(mode: Mode, pending: Option<Prefix>) -> Vec<Hint> {
 }
 
 impl Hint {
-   /// The hint as its status bar segment shows it: `t next server`.
+   /// The hint as its status bar segment shows it: `t/T server next/prev`.
    pub fn label(&self) -> String {
       format!("{} {}", self.keys, self.does)
    }
 }
 
-/// [`hints`] in one line, `i insert  ·  j/k move  ·  …`, as the status bar
+/// [`hints`] in one line, `i type  ·  j/k down/up  ·  …`, as the status bar
 /// shows them side by side.
 #[cfg(test)]
 pub fn hints_text(mode: Mode, pending: Option<Prefix>) -> String {
@@ -370,12 +304,25 @@ pub fn hints_text(mode: Mode, pending: Option<Prefix>) -> String {
       .join(SEPARATOR)
 }
 
+/// [`BINDINGS`] with each entry's alternatives on their own: `j / k` is `j`
+/// and `k`, `/ or Space s s` is `/` and `Space s s`, each as typed.
+#[cfg(test)]
+pub fn single_bindings() -> Vec<String> {
+   BINDINGS
+      .iter()
+      .flat_map(|(keys, _)| keys.split(" or ").flat_map(|part| part.split(" / ")))
+      .map(|keys| keys.trim().to_owned())
+      .collect()
+}
+
 #[cfg(test)]
 mod tests {
    use super::*;
    use crate::keymap::{
       Key,
+      Pane,
       step,
+      step_in,
    };
 
    /// The key a hint names, as typed after its prefix.
@@ -434,19 +381,31 @@ mod tests {
          "A" => Key::ShiftA,
          "I" => Key::ShiftI,
          "O" => Key::ShiftO,
+         "1" => Key::One,
+         "2" => Key::Two,
+         "3" => Key::Three,
+         "4" => Key::Four,
+         "Tab" => Key::Tab,
+         "Shift-Tab" => Key::ShiftTab,
+         "Escape" => Key::Escape,
+         "Return" => Key::Enter,
          _ => return None,
       })
    }
 
-   /// Whether `key` after `pending` in NORMAL does anything at all.
+   /// Whether `key` after `pending` in NORMAL does anything at all, in the
+   /// messages pane or the servers pane (where `3` picks a pane).
    fn acts(pending: Option<Prefix>, key: Key) -> bool {
-      let after = step(Mode::Normal, pending, false, key);
-      !after.sends.is_empty()
-         || after.cursor.is_some()
-         || after.pending.is_some()
-         || after.help
-         || after.act.is_some()
-         || after.mode != Mode::Normal
+      [Pane::Messages, Pane::Servers].into_iter().any(|pane| {
+         let after = step_in(pane, Mode::Normal, pending, false, false, key);
+         !after.sends.is_empty()
+            || after.cursor.is_some()
+            || after.pending.is_some()
+            || after.help
+            || after.act.is_some()
+            || after.mode != Mode::Normal
+            || after.pane != pane
+      })
    }
 
    const PREFIXES: [Prefix; 8] = [
@@ -460,106 +419,218 @@ mod tests {
       Prefix::Y,
    ];
 
-   #[test]
-   fn normal_shows_the_main_keys() {
-      assert_eq!(
-         hints_text(Mode::Normal, None),
-         "i insert  ·  j/k move  ·  Space keys  ·  ? all keys"
-      );
+   /// The keys typed before a group's rows: none at the top level.
+   fn pending_for(group: &str) -> Option<Prefix> {
+      if group.is_empty() {
+         return None;
+      }
+      let prefix = PREFIXES
+         .into_iter()
+         .find(|prefix| pending_label(Some(*prefix)) == Some(group));
+      Some(prefix.unwrap_or_else(|| panic!("no prefix for the group {group:?}")))
+   }
+
+   /// Each key a group's rows show, as typed after the group.
+   fn typed_in(group: &str) -> Vec<String> {
+      LABELS
+         .iter()
+         .filter(|label| label.group == group)
+         .flat_map(|label| typed_keys(label.keys))
+         .collect()
+   }
+
+   /// Every group of [`LABELS`], the top level first.
+   fn groups() -> Vec<&'static str> {
+      let mut out: Vec<&str> = Vec::new();
+      for label in LABELS {
+         if !out.contains(&label.group) {
+            out.push(label.group);
+         }
+      }
+      out
    }
 
    #[test]
-   fn insert_shows_escape() {
-      assert_eq!(hints_text(Mode::Insert, None), "Esc normal");
-      assert_eq!(hints_text(Mode::Insert, Some(Prefix::G)), "Esc normal");
+   fn typed_keys_spell_out_pairs_ranges_and_the_slash() {
+      assert_eq!(typed_keys("Ctrl-i/o"), ["Ctrl-i", "Ctrl-o"]);
+      assert_eq!(typed_keys("Tab/S-Tab"), ["Tab", "Shift-Tab"]);
+      assert_eq!(typed_keys("H/M/L"), ["H", "M", "L"]);
+      assert_eq!(typed_keys("1-4"), ["1", "2", "3", "4"]);
+      assert_eq!(typed_keys("/"), ["/"]);
+      assert_eq!(typed_keys("Space/f"), ["Space", "f"]);
+      assert_eq!(typed_keys("Return"), ["Return"]);
    }
 
    #[test]
-   fn g_shows_its_next_keys() {
-      assert_eq!(
-         hints_text(Mode::Normal, Some(Prefix::G)),
-         "g oldest message / first row in a list  ·  d go to the message it replies to  ·  i first unread message  ·  \
-          x open the message's first link  ·  t next server  ·  T previous server"
-      );
+   fn every_label_is_one_to_three_words_without_its_group_name_or_an_ellipsis() {
+      for label in LABELS {
+         let words = label.does.split_whitespace().count();
+         assert!((1..=3).contains(&words), "{label:?} has {words} words");
+         assert!(!label.does.contains('…') && !label.does.contains("..."), "{label:?}");
+         if let Some(name) = group_name(label.group) {
+            assert!(
+               !label.does.to_lowercase().contains(name),
+               "{label:?} repeats its group's name {name}"
+            );
+         }
+      }
+      for (keys, does) in NORMAL_HINTS.iter().chain(INSERT_HINTS) {
+         assert!((1..=3).contains(&does.split_whitespace().count()), "{keys} {does}");
+      }
    }
 
    #[test]
-   fn y_shows_what_it_copies() {
-      assert_eq!(
-         hints_text(Mode::Normal, Some(Prefix::Y)),
-         "y copy the message's text  ·  l copy the message's link  ·  i copy the message's ID"
-      );
+   fn pairs_share_one_row_with_their_words_in_the_keys_order() {
+      let shown = which_key_text_for("");
+      for row in [
+         "Ctrl-i/o → forward/back",
+         "j/k → down/up",
+         "Ctrl-e/y → line down/up",
+         "Ctrl-d/u → half page down/up",
+         "Ctrl-f/b → page down/up",
+         "J/K → channel next/prev",
+         "Tab/S-Tab → pane next/prev",
+         "Ctrl-h/l → pane left/right",
+         "r/R → reply/no ping",
+         "i/a → type",
+         "H/M/L → top/mid/bottom",
+         "1-4 → panes",
+      ] {
+         assert!(shown.iter().any(|line| line == row), "{row} not in {shown:?}");
+      }
+      // A row's words split by `/` as its keys do, or one word stands for
+      // all of them (`i/a → type`).
+      for label in LABELS {
+         let keys = typed_keys(label.keys).len();
+         let slashed = label.does.split_whitespace().filter(|word| word.contains('/'));
+         for word in slashed {
+            assert_eq!(word.split('/').count(), keys, "{label:?}");
+         }
+      }
+   }
+
+   /// A group's rows as `keys → does`, the top level for an empty `group`.
+   fn which_key_text_for(group: &str) -> Vec<String> {
+      rows_after(group)
+         .iter()
+         .map(|row| format!("{} → {}", row.key, row.does))
+         .collect()
    }
 
    #[test]
-   fn space_shows_its_next_keys() {
-      assert_eq!(
-         hints_text(Mode::Normal, Some(Prefix::Space)),
-         "Space quick switcher  ·  f quick switcher  ·  s search / search everywhere  ·  i inbox  \
-          ·  n inbox  ·  p pins  ·  m \
-          show / hide members  ·  a attach a file  ·  r mark the server read  ·  v mute / \
-          deafen  ·  , Discord settings  ·  ` between the last server and your DMs"
-      );
+   fn each_box_has_one_row_per_action_and_one_row_per_key() {
+      for group in groups() {
+         let rows = rows_after(group);
+         for (index, row) in rows.iter().enumerate() {
+            assert!(
+               rows[..index].iter().all(|other| other.does != row.does),
+               "{group:?} lists {:?} twice",
+               row.does
+            );
+         }
+         let mut typed = typed_in(group);
+         let count = typed.len();
+         typed.sort();
+         typed.dedup();
+         assert_eq!(typed.len(), count, "{group:?} lists a key twice");
+      }
    }
 
    #[test]
-   fn brackets_and_space_v_show_their_next_keys() {
-      assert_eq!(
-         hints_text(Mode::Normal, Some(Prefix::Next)),
-         "u next unread channel  ·  m next channel with a mention"
-      );
-      assert_eq!(
-         hints_text(Mode::Normal, Some(Prefix::Prev)),
-         "u previous unread channel  ·  m previous channel with a mention"
-      );
-      assert_eq!(hints_text(Mode::Normal, Some(Prefix::SpaceV)), "m mute  ·  d deafen");
-      assert_eq!(
-         hints_text(Mode::Normal, Some(Prefix::SpaceS)),
-         "s search  ·  g search everywhere"
-      );
-      assert_eq!(
-         hints_text(Mode::Normal, Some(Prefix::Z)),
-         "z scroll the cursor's message to the middle  ·  t scroll the cursor's message to the \
-          top  ·  b scroll the cursor's message to the bottom"
-      );
+   fn the_top_level_lists_only_single_keys_and_groups() {
+      for label in LABELS.iter().filter(|label| label.group.is_empty()) {
+         for key in typed_keys(label.keys) {
+            assert!(!key.contains(' '), "{label:?} is a sequence");
+            let after = step(Mode::Normal, None, false, key_named(&key).expect("a key"));
+            assert_eq!(after.pending.is_some(), label.does.starts_with('+'), "{label:?}");
+         }
+      }
+      let all = all_keys();
+      assert_eq!(all.len(), 1);
+      assert_eq!(all[0].rows, rows_after(""));
+      assert!(all[0].rows.iter().all(|row| !row.key.contains(' ')));
    }
 
    #[test]
-   fn every_prefix_hint_names_a_key_that_acts() {
-      for prefix in PREFIXES {
-         for hint in hints(Mode::Normal, Some(prefix)) {
-            let key = key_named(&hint.keys).unwrap_or_else(|| panic!("{prefix:?} {hint:?}"));
-            assert!(acts(Some(prefix), key), "{prefix:?} {hint:?} does nothing");
+   fn every_label_names_keys_that_act_and_groups_by_their_name() {
+      for label in LABELS {
+         let pending = pending_for(label.group);
+         for key in typed_keys(label.keys) {
+            let named = key_named(&key).unwrap_or_else(|| panic!("{label:?} {key}"));
+            assert!(acts(pending, named), "{label:?} {key} does nothing");
+            let after = step(Mode::Normal, pending, false, named);
+            if let Some(longer) = after.pending {
+               let label_now = pending_label(Some(longer)).expect("a label");
+               let name = group_name(label_now).expect("a group name");
+               assert_eq!(label.does, format!("+{name}"), "{label:?}");
+            }
          }
       }
    }
 
    #[test]
-   fn every_key_that_acts_after_a_prefix_has_a_hint() {
-      for prefix in PREFIXES {
-         let hinted = hints(Mode::Normal, Some(prefix));
+   fn every_key_that_acts_has_a_row() {
+      for group in groups() {
+         let pending = pending_for(group);
+         let typed = typed_in(group);
          for key in Key::ALL {
-            if key == Key::Escape || !acts(Some(prefix), key) {
+            if (key == Key::Escape && pending.is_some()) || !acts(pending, key) {
                continue;
             }
             assert!(
-               hinted.iter().any(|hint| key_named(&hint.keys) == Some(key)),
-               "{prefix:?} {key:?} has no hint"
+               typed.iter().any(|name| key_named(name) == Some(key)),
+               "{group:?} {key:?} has no row"
             );
          }
       }
    }
 
    #[test]
-   fn normal_hints_name_keys_that_act() {
-      for hint in hints(Mode::Normal, None) {
-         for name in hint.keys.split('/') {
-            let key = key_named(name).unwrap_or_else(|| panic!("{hint:?}"));
-            assert!(acts(None, key), "{hint:?} does nothing");
+   fn every_binding_has_a_row() {
+      for keys in single_bindings() {
+         let (group, key) = keys.rsplit_once(' ').unwrap_or(("", &keys));
+         // `g g` is in the g box, `Space Space` in the Space box.
+         assert!(typed_in(group).iter().any(|typed| typed == key), "{keys} has no row");
+      }
+   }
+
+   #[test]
+   fn normal_shows_the_main_keys() {
+      assert_eq!(
+         hints_text(Mode::Normal, None),
+         "i type  ·  j/k down/up  ·  Space keys  ·  ? all keys"
+      );
+      for (keys, _) in NORMAL_HINTS {
+         for key in typed_keys(keys) {
+            assert!(typed_in("").contains(&key), "{key}");
          }
       }
-      let after = step(Mode::Normal, None, false, Key::I);
-      assert_eq!(after.mode, Mode::Insert);
+   }
+
+   #[test]
+   fn insert_shows_escape() {
+      assert_eq!(hints_text(Mode::Insert, None), "Esc normal");
+      assert_eq!(hints_text(Mode::Insert, Some(Prefix::G)), "Esc normal");
+      let after = step(Mode::Insert, None, false, Key::Escape);
+      assert_eq!(after.mode, Mode::Normal);
+   }
+
+   #[test]
+   fn status_bar_hints_after_a_prefix_are_its_box_rows() {
+      assert_eq!(
+         hints_text(Mode::Normal, Some(Prefix::G)),
+         "g oldest  ·  d replied message  ·  i first unread  ·  x open link  ·  t/T server next/prev"
+      );
+      assert_eq!(hints_text(Mode::Normal, Some(Prefix::Z)), "z middle  ·  t top  ·  b bottom");
+      for prefix in PREFIXES {
+         let (_, rows) = which_key(Some(prefix)).expect("a box");
+         let hinted = hints(Mode::Normal, Some(prefix));
+         assert_eq!(
+            rows.iter().map(|row| format!("{} {}", row.key, row.does)).collect::<Vec<_>>(),
+            hinted.iter().map(Hint::label).collect::<Vec<_>>(),
+            "{prefix:?}"
+         );
+      }
    }
 
    #[test]
@@ -572,68 +643,45 @@ mod tests {
    }
 
    #[test]
-   fn insert_hint_is_the_key_back_to_normal() {
-      let after = step(Mode::Insert, None, false, Key::Escape);
-      assert_eq!(after.mode, Mode::Normal);
-   }
-
-   #[test]
    fn which_key_after_space_lists_its_keys_and_groups() {
       let (title, _) = which_key(Some(Prefix::Space)).expect("a box after Space");
       assert_eq!(title, "Space  +leader");
       assert_eq!(which_key_text(Some(Prefix::Space)), [
-         "Space → quick switcher",
-         "f → quick switcher",
+         "Space/f → quick switcher",
          "s → +search",
-         "i → inbox",
-         "n → inbox",
+         "i/n → inbox",
          "p → pins",
-         "m → show / hide members",
-         "a → attach a file",
-         "r → mark the server read",
+         "m → members",
+         "a → attach",
+         "r → mark read",
          "v → +voice",
-         ", → Discord settings",
-         "` → between the last server and your DMs",
+         ", → settings",
+         "` → toggle DMs",
       ]);
    }
 
    #[test]
-   fn which_key_after_z_lists_where_it_scrolls_the_message() {
+   fn which_key_after_z_g_y_and_the_brackets() {
       assert_eq!(which_key(Some(Prefix::Z)).expect("a box after z").0, "z  +align");
-      assert_eq!(which_key_text(Some(Prefix::Z)), [
-         "z → scroll the cursor's message to the middle",
-         "t → scroll the cursor's message to the top",
-         "b → scroll the cursor's message to the bottom",
-      ]);
-   }
-
-   #[test]
-   fn which_key_after_g_lists_its_keys() {
-      let (title, _) = which_key(Some(Prefix::G)).expect("a box after g");
-      assert_eq!(title, "g  +go");
+      assert_eq!(which_key_text(Some(Prefix::Z)), ["z → middle", "t → top", "b → bottom"]);
+      assert_eq!(which_key(Some(Prefix::G)).expect("a box after g").0, "g  +go");
       assert_eq!(which_key_text(Some(Prefix::G)), [
-         "g → oldest message / first row in a list",
-         "d → go to the message it replies to",
-         "i → first unread message",
-         "x → open the message's first link",
-         "t → next server",
-         "T → previous server",
+         "g → oldest",
+         "d → replied message",
+         "i → first unread",
+         "x → open link",
+         "t/T → server next/prev",
       ]);
+      assert_eq!(which_key_text(Some(Prefix::Y)), ["y → text", "l → link", "i → ID"]);
+      assert_eq!(which_key_text(Some(Prefix::Next)), ["u → unread", "m → mention"]);
+      assert_eq!(which_key_text(Some(Prefix::Prev)), ["u → unread", "m → mention"]);
    }
 
    #[test]
-   fn which_key_after_space_v_brackets_and_space_s() {
+   fn which_key_after_space_v_and_space_s() {
       assert_eq!(which_key(Some(Prefix::SpaceV)).expect("a box").0, "Space v  +voice");
       assert_eq!(which_key_text(Some(Prefix::SpaceV)), ["m → mute", "d → deafen"]);
-      assert_eq!(which_key_text(Some(Prefix::SpaceS)), ["s → search", "g → search everywhere"]);
-      assert_eq!(which_key_text(Some(Prefix::Next)), [
-         "u → next unread channel",
-         "m → next channel with a mention",
-      ]);
-      assert_eq!(which_key_text(Some(Prefix::Prev)), [
-         "u → previous unread channel",
-         "m → previous channel with a mention",
-      ]);
+      assert_eq!(which_key_text(Some(Prefix::SpaceS)), ["s → this server", "g → everywhere"]);
    }
 
    #[test]
@@ -649,217 +697,59 @@ mod tests {
    }
 
    #[test]
-   fn every_grouped_key_in_all_keys_shows_its_whole_sequence() {
+   fn sequence_runs_one_key_prefixes_together() {
       assert_eq!(sequence(NORMAL_TITLE, "j"), "j");
       assert_eq!(sequence("g  +go", "d"), "gd");
-      assert_eq!(sequence("]  +next", "u"), "]u");
       assert_eq!(sequence("Space  +leader", "m"), "Space m");
       assert_eq!(sequence("Space s  +search", "g"), "Space s g");
-      assert_eq!(sequence("z  +align", "t"), "zt");
-      let keys = all_keys()
-         .iter()
-         .flat_map(|group| group.rows.iter().map(|row| sequence(&group.title, &row.key)))
-         .collect::<Vec<_>>();
-      for whole in ["gg", "gd", "]u", "[m", "yl", "zb", "Space s g", "Space v m", "?"] {
-         assert!(keys.iter().any(|key| key == whole), "{whole} in {keys:?}");
-      }
    }
 
    #[test]
-   fn which_key_rows_match_the_status_bar_hints() {
-      for prefix in PREFIXES {
-         let (_, rows) = which_key(Some(prefix)).expect("a box");
-         let hinted = hints(Mode::Normal, Some(prefix));
-         assert_eq!(
-            rows.iter().map(|row| &row.key).collect::<Vec<_>>(),
-            hinted.iter().map(|hint| &hint.keys).collect::<Vec<_>>(),
-            "{prefix:?}"
-         );
-      }
-   }
-
-   #[test]
-   fn every_prefix_and_group_has_a_name() {
+   fn every_prefix_has_a_name() {
       for prefix in PREFIXES {
          let label = pending_label(Some(prefix)).expect("a label");
          assert!(group_name(label).is_some(), "{prefix:?} has no group name");
-         for next in next_keys(prefix) {
-            let after = step(Mode::Normal, Some(prefix), false, key_named(&next.key).expect("key"));
-            if let Some(longer) = after.pending {
-               assert!(next.group.is_some(), "{prefix:?} {next:?} starts {longer:?}");
-            }
-         }
+         assert!(!rows_after(label).is_empty(), "{prefix:?} has no rows");
       }
    }
 
    #[test]
-   fn single_bindings_split_alternatives_and_their_text() {
-      let single = single_bindings();
-      let find = |keys: &str| {
-         single
-            .iter()
-            .find(|(bound, _)| bound == keys)
-            .map(|(_, does)| does.as_str())
-      };
-      assert_eq!(find("k"), Some("cursor up a message"));
-      assert_eq!(find("u"), Some("scroll the messages up a page"));
-      assert_eq!(find("G"), Some("newest message"));
-      assert_eq!(find("g g"), Some("oldest message"));
-      assert_eq!(find("Ctrl-d"), Some("scroll down half a page"));
-      assert_eq!(find("Space v d"), Some("deafen"));
-      assert_eq!(find("/"), Some("search (then type)"));
-      assert_eq!(find("Space s s"), Some("search (then type)"));
-      assert_eq!(find("Space Space"), Some("quick switcher (then type)"));
-      assert_eq!(find("Ctrl-k"), Some("quick switcher (then type)"));
-   }
-
-   #[test]
-   fn question_mark_box_lists_every_binding_grouped_by_prefix_in_columns() {
-      assert_eq!(all_keys_text(12), [
-         "NORMAL",
-         "i → type; Escape comes back",
-         "a → type as i does",
-         "A → type at the end of the message box",
-         "I → type at the start of the message box",
-         "o → type on a new line below",
-         "O → type on a new line above",
-         "j → cursor down a message",
-         "k → cursor up a message",
-         "G → newest message / last row in a list",
+   fn question_mark_box_lists_the_top_level() {
+      assert_eq!(which_key_text_for(""), [
+         "i/a → type",
+         "A/I → type end/start",
+         "o/O → new line below/above",
+         "j/k → down/up",
+         "G → newest",
          "g → +go",
-         "H → cursor to the top message on screen",
-         "M → cursor to the middle message on screen",
-         "L → cursor to the bottom message on screen",
+         "H/M/L → top/mid/bottom",
          "z → +align",
-         "Ctrl-e → scroll down a line",
-         "Ctrl-y → scroll up a line",
-         "Ctrl-d → scroll down half a page / 8 rows down in a list",
-         "Ctrl-u → scroll up half a page / 8 rows up in a list",
-         "Ctrl-f → scroll down a page",
-         "Ctrl-b → scroll up a page",
-         "d → scroll the messages down a page",
-         "u → scroll the messages up a page",
-         "r → reply with ping",
-         "R → reply without ping",
-         "e → edit your newest message",
-         "x → delete the message",
+         "Ctrl-e/y → line down/up",
+         "Ctrl-d/u → half page down/up",
+         "Ctrl-f/b → page down/up",
+         "d/u → screen down/up",
+         "r/R → reply/no ping",
+         "e → edit last",
+         "x → delete",
          "y → +copy",
          "+ → react",
-         "p → pin or unpin the message",
-         "f → forward the message to a DM",
-         "U → mark unread from the message",
-         "Return → open the message's image or video, else its first link",
-         "J → next channel",
-         "K → previous channel",
+         "p → pin",
+         "f → forward to DM",
+         "U → mark unread",
+         "Return → open",
+         "J/K → channel next/prev",
          "] → +next",
          "[ → +previous",
-         "1 → servers pane",
-         "2 → channels pane",
-         "3 → messages pane",
-         "4 → members pane",
-         "Tab → next pane",
-         "Shift-Tab → previous pane",
-         "Ctrl-h → pane to the left",
-         "Ctrl-l → pane to the right",
-         "l → open the ringed row",
-         "Escape → back out: keys typed, list pane, reply, then mark the channel read",
-         "Ctrl-i → forward",
-         "Ctrl-o → back",
+         "1-4 → panes",
+         "Tab/S-Tab → pane next/prev",
+         "Ctrl-h/l → pane left/right",
+         "l → open row",
+         "Escape → back out",
+         "Ctrl-i/o → forward/back",
          "Space → +leader",
          "Ctrl-k → quick switcher",
          "/ → search",
-         "? → show / hide these keys",
-         "|",
-         "Space  +leader",
-         "Space → quick switcher",
-         "f → quick switcher",
-         "s → +search",
-         "i → inbox",
-         "n → inbox",
-         "p → pins",
-         "m → show / hide members",
-         "a → attach a file",
-         "r → mark the server read",
-         "v → +voice",
-         ", → Discord settings",
-         "` → between the last server and your DMs",
-         "|",
-         "g  +go",
-         "g → oldest message / first row in a list",
-         "d → go to the message it replies to",
-         "i → first unread message",
-         "x → open the message's first link",
-         "t → next server",
-         "T → previous server",
-         "]  +next",
-         "u → next unread channel",
-         "m → next channel with a mention",
-         "|",
-         "[  +previous",
-         "u → previous unread channel",
-         "m → previous channel with a mention",
-         "y  +copy",
-         "y → copy the message's text",
-         "l → copy the message's link",
-         "i → copy the message's ID",
-         "z  +align",
-         "z → scroll the cursor's message to the middle",
-         "t → scroll the cursor's message to the top",
-         "b → scroll the cursor's message to the bottom",
-         "|",
-         "Space s  +search",
-         "s → search",
-         "g → search everywhere",
-         "Space v  +voice",
-         "m → mute",
-         "d → deafen",
+         "? → all keys",
       ]);
-   }
-
-   #[test]
-   fn question_mark_box_has_a_row_for_every_binding() {
-      let groups = all_keys();
-      // Each row as the keys typed: the group's prefix, then the row's key.
-      let mut typed = Vec::new();
-      for group in &groups {
-         let prefix = if group.title == NORMAL_TITLE {
-            String::new()
-         } else {
-            let label = group.title.split("  +").next().expect("a label");
-            format!("{label} ")
-         };
-         for row in group.rows.iter().filter(|row| !row.group) {
-            typed.push(format!("{prefix}{}", row.key));
-         }
-      }
-      for (keys, _) in single_bindings() {
-         assert!(typed.contains(&keys), "{keys} is not in the ? box");
-      }
-      // A key with two rows (G in the messages pane and in a list) has one
-      // row in the box, which says both.
-      let mut keys = single_bindings().into_iter().map(|(keys, _)| keys).collect::<Vec<_>>();
-      keys.sort();
-      keys.dedup();
-      assert_eq!(typed.len(), keys.len(), "{typed:?}");
-      // Every group a row starts has a group of its own.
-      for group in &groups {
-         for row in group.rows.iter().filter(|row| row.group) {
-            let name = &row.does;
-            assert!(
-               groups.iter().any(|other| other.title.ends_with(&format!("  {name}"))),
-               "{name} has no group in the ? box"
-            );
-         }
-      }
-   }
-
-   #[test]
-   fn question_mark_box_columns_fit_or_hold_one_group() {
-      for column in all_keys_columns(12) {
-         let lines = column.iter().map(|group| group.rows.len() + 1).sum::<usize>();
-         assert!(lines <= 12 || column.len() == 1, "{column:?}");
-      }
-      let flat = all_keys_columns(12).into_iter().flatten().collect::<Vec<_>>();
-      assert_eq!(flat, all_keys());
    }
 }

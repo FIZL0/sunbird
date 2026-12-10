@@ -1,6 +1,6 @@
-//! What `?` opens: the which-key box listing every NORMAL binding, each
-//! prefixed one with its whole sequence (`gd`, `Space s g`), or the bindings
-//! page where the host has no box.
+//! What `?` opens: the which-key box listing NORMAL's top level, single keys
+//! and each prefix as its `+name`, or the bindings page where the host has no
+//! box.
 
 use std::cell::RefCell;
 
