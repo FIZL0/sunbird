@@ -21,17 +21,15 @@ R24 missed it. Why R26 missed it is not known. Research only, no product change.
 - For each of the 12, with the ring on Message Requests (106), I wrote 108 (Shop), took a screenshot after 1 s with no
   trigger, then pressed Down and then Up and took another. No word moved the ring with no trigger. After Down+Up exactly
   one word moved it: [heap]+0xA0D22C (address 55ef4196822c, heap base 55ef40c7b000) put the ring on Shop (y 254-297
-  against 174-217), and its value stayed 108. The other 11 did nothing. So the write-then-Down-Up trigger finds a real
-  slot: 1 hit of 12, with the 11 misses being copies. The offsets differ by run: R21 0xe5522c, R24 0xBF58FC, this run
-  0xA0D22C. R21 and this run share the low 12 bits (0x22c), probably by chance.
+  against 174-217), and its value stayed 108. The other 11 did nothing. So the trigger finds a real slot: 1 hit
+  of 12. Offsets differ by run (R21 0xe5522c, R24 0xBF58FC, this run 0xA0D22C).
 - Server channel list, same run: one server, reached with Escape, Ctrl+Alt+Down twice, then key 2. The ring was on the
   open channel row "bin". The slot word was not 1 here. It read 0x91.
 - Walking Up and Down with the key, reading the word after each step (ring y in brackets): Events 0xa9 (141), Server
   Boosts 0xaa (175), category row 0xac (232), first channel 0xad (259), open channel 0x91 (293), next 0x9c (327), then
   0x9f (361), 0xa0 (395), 0xa1 (429), then collapsed categories 0xa2 (476), 0xa4 (516), 0xa6 (556). The value is a
-  per-row id. It rises down the list for most rows but not for the open channel and the next row (0x91 and 0x9c sit
-  below 0xad, which is above them). So it is neither 105 plus index nor the row position. Rows are 34 px apart. The ring
-  stays on the top row at the top of the list and on the bottom row at the bottom.
+  per-row id. It rises down most of the list but not for the open row and the next (0x91 and 0x9c sit below 0xad), so it
+  is neither 105 plus index nor the row position. Rows are 34 px apart.
 - Hand-written values, each word restored or changed afterwards:
   - (a) Ring on the first channel (0xad). I wrote 0x9c with no trigger: nothing changed in 1.5 s. Down put the ring
     on the row after 0x9c (word 0x9f, ring at 361), as if it had moved down from the written row, though the ring had
@@ -40,18 +38,21 @@ R24 missed it. Why R26 missed it is not known. Research only, no product change.
     Up to 0xa1, with the ring at 429, a row the ring had not been next to.
   - (c) I wrote 0xa9 (Events), then Down and Up: the ring went to Events (141).
   - (d) I wrote 0x02, which is not a row's value, then Down and Up. The ring left the rows (a box at y 146-201 in the
-    message pane) and the word read 0x1b8. An unknown value is not a row.
+    message pane) and the word read 0x1b8. So an unknown value did not draw a row ring (why is not checked).
   - (e) After j (opens the next channel, the ring jumps to the composer, slot reads 1) I wrote 0x9c, the open row's
     value. The ring drew on that row at once, with no trigger, and left the composer. This matches the R24 DM result.
-- Picture: `ring-only-channel-list.png` shows only the ring's pixels (chat and channel names blanked). Four panels: ring
-  on the last row before the write of 0xa1; after the write of 0xa1, Down and Up (ring on the .png row); after j (ring on
-  the composer); after j and the write of 0x9c (ring on the open row).
+- Picture: `ring-only-channel-list.png` shows only the ring's pixels (four panels: after the write of 0xa1 and Down+Up;
+  after j; after j and the write of 0x9c).
 
 ## Findings
 
 - The write-then-Down-Up test finds a real slot in the DM list (1 of 12 candidates), so it is a valid trigger.
-- In the server channel list the ring follows a per-row value, and writing a row's value moves the ring to that row.
-  Only one word was tested this way in this run, so the channel list slot is the same word as the DM slot here.
+- In the server channel list the ring follows a per-row value. Only (c) and (e) put the ring on the written row
+  itself (Events, and the open row after j); in (a) and (b) the ring ended on the written row after Down+Up.
+  The same word as the DM slot drives it here. I did not test whether other words do too, nor whether the 11 other
+  DM candidates are copies (they did nothing when written).
+- R24's value 1 matches the composer state (e), where the slot reads 1. R24 probably read the word while the ring was
+  not on a row.
 - R26's miss is unexplained. Guesses only: writes in groups of 40 may have disturbed the slot, and its first tests used
   a pointer-nudge repaint that a client does not see.
 
@@ -61,10 +62,8 @@ R24 missed it. Why R26 missed it is not known. Research only, no product change.
 - Another run's offset. It changes per run, so a product still has no stable way to reach the slot.
 - Windows and macOS.
 - Whether rows keep the same value after the list reloads, or after the server is switched away and back.
-- The 8-byte and large-word diff the brief mentioned. It was not needed once the slot was found, and was not run.
-- Why R26 missed the slot.
-- What writing 0x02 really did to the focus.
-- The group-of-40 write hypothesis.
+- The 8-byte and large-word diff from the brief (not run). Why R26 missed the slot, what writing 0x02 did to the
+  focus, and the group-of-40 write hypothesis.
 
 ## Next ideas
 
@@ -78,5 +77,4 @@ R24 missed it. Why R26 missed it is not known. Research only, no product change.
 - Heap snapshots (8 x 628 MB), full screenshots and the work folder were deleted, since they showed private chats.
   `ring-only-channel-list.png` keeps only the ring's pixels.
 - The probe source line was removed from `vimcord-check.sh`, which matches main.
-- Headless sway and Discord were ended. Another agent's Discord check was running when I started. I waited for it to
-  end and did not touch it.
+- Headless sway and Discord were ended. I waited for another agent's Discord check to end and did not touch it.
