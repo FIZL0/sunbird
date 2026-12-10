@@ -154,6 +154,12 @@ pub async fn walked(tag: u32, number: u64) {
       if WALKS.get() != number {
          return;
       }
+      // The ring keys go only to a list that holds Discord's focus: an Up in
+      // the message box would open the last message to edit.
+      if PANE.get() != Pane::Channels || MODE.get() != Mode::Normal || !LIST_FOCUSED.get() {
+         WALK.set(None);
+         return;
+      }
       let shortcut = Shortcut {
          key:   walk.key().to_owned(),
          ctrl:  false,
@@ -440,10 +446,12 @@ pub fn press(key: Key) -> Option<Act> {
    } else {
       (next.sends, None)
    };
-   if let Some(walk) = walk
-      && ring_keys_go
-   {
-      start_walk(walk);
+   if let Some(walk) = walk {
+      if ring_keys_go {
+         start_walk(walk);
+      } else {
+         write(Level::Warn, &format!("not walking {}: the list has no focus", walk.key()));
+      }
    }
    for press in sends {
       if !ring_keys_go && keymap::list_key(&press) {

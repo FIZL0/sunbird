@@ -56,7 +56,8 @@ fn other_lists_and_keys_keep_what_they_send() {
 fn a_walk_reaches_past_a_long_dm_list_in_about_two_seconds() {
    // Rows: more than a DM list shows in a few screens.
    assert!(STEP_ROWS * STEPS as usize >= 400);
-   // Time: the next key stops it, but a walk left alone ends soon.
+   // Time: the next key stops it, but a walk left alone ends soon: its
+   // waits add up to no more than 2 s (sending the keys adds a little).
    assert!(STEP_MS * STEPS <= 2_000);
    // Each step stays within the rows Discord draws below the ring, as
    // Ctrl-d's do.
