@@ -95,14 +95,10 @@ impl Frames {
    /// Notes that every row draws again from `now`: the list scrolled or the
    /// whole window is being redrawn.
    fn moved(&mut self, now: Instant) {
-      // The frame drawn before the move ends first, so its rows count as
-      // the ones on screen.
-      if self
-         .at
-         .is_some_and(|at| now.saturating_duration_since(at) > FRAME_GAP)
-      {
-         self.finish();
-      }
+      // The frame drawn before the move ends first, however recent, so its
+      // rows count as the ones on screen: a scroll or a redraw is asked for
+      // between frames, never while one draws.
+      self.finish();
       self.settle(now);
       self.whole = Some((now, now + WHOLE));
       self.whole_most = 0;
@@ -432,6 +428,17 @@ mod tests {
       assert_eq!(frames.drawn(at(start, 420)), vec![10, 20, 30, 40, 50]);
       frame(&mut frames, start, 430, &[20, 30, 40, 50, 60]);
       assert_eq!(frames.drawn(at(start, 450)), vec![20, 30, 40, 50, 60]);
+   }
+
+   #[test]
+   fn a_scroll_right_after_a_frame_counts_its_rows() {
+      let start = Instant::now();
+      let mut frames = Frames::new();
+      frame(&mut frames, start, 0, &[10, 20, 30, 40, 50]);
+      // The scroll comes a millisecond after the last row was drawn.
+      frames.moved(at(start, 1));
+      frame(&mut frames, start, 17, &[60]);
+      assert_eq!(frames.drawn(at(start, 40)), vec![10, 20, 30, 40, 50]);
    }
 
    #[test]
