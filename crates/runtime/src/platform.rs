@@ -314,7 +314,7 @@ impl ShortcutSpec {
 }
 
 /// A key a wasm plugin sends to Discord as if pressed: its name as
-/// `ui.send-key` takes it (a letter, a digit, `Escape`, `Enter`, `Space`, `Up`,
+/// `ui.send-key` takes it (a letter, a digit, `Escape`, `Tab`, `Enter`, `Space`, `Up`,
 /// `Down`, `Home`, `End`, `PageUp` or `PageDown`) and the modifiers held.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SentKey {

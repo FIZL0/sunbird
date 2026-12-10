@@ -3,7 +3,8 @@
 # j or k keeps up in the servers pane (the ring stops when the key is let
 # go), how often Discord draws the chat while j or k is held in the
 # channels pane (a measure, task B73), and G, g g, Ctrl-d and Ctrl-u move the ring in both
-# panes. Sourced by vimcord-check.sh; run alone with
+# panes, and in the DM list too, which must scroll to show the ring (tasks
+# B74, B75). Sourced by vimcord-check.sh; run alone with
 # VIMCORD_CHECK_AREAS=list_hold.
 
 # Milliseconds since the epoch.
@@ -299,6 +300,57 @@ check_dm_open() {
    esac
 }
 
+# The DM list below its search button, where the wheel scrolls it.
+CHECK_DM_LIST="82,130 288x590"
+CHECK_DM_LIST_X=225
+CHECK_DM_LIST_Y=450
+
+check_dm_list_sum() {
+   grim -g "$CHECK_DM_LIST" - 2>/dev/null | cksum | cut -d ' ' -f 1
+}
+
+# Fails unless the DM list is at its end: three notches of the wheel ($1:
+# wheel for down, wheelup for up) over it change nothing there. The pointer
+# rests on the list before the first picture, so a row's hover look is in
+# both; it goes back to the window's top right corner after.
+check_dm_list_at_end() {
+   way="$1"
+   what="$2"
+   check_pointer move "$CHECK_DM_LIST_X" "$CHECK_DM_LIST_Y" wait 500 || {
+      check_fail "the virtual pointer could not move for '$what'"
+      return 1
+   }
+   before=$(check_dm_list_sum)
+   check_pointer "$way" 3 wait 800 || {
+      check_fail "the virtual pointer could not scroll for '$what'"
+      return 1
+   }
+   after=$(check_dm_list_sum)
+   check_pointer move $((CHECK_W - 2)) 2 wait 300 >/dev/null 2>&1
+   if [ "$before" != "$after" ]; then
+      check_fail "'$what': the wheel still scrolled the DM list, so the ring is not on its end row"
+      return 1
+   fi
+   echo "   the wheel scrolls the DM list no further: it shows its end"
+}
+
+# G, g g and Ctrl-d in the DM list (tasks B74, B75). Discord's jump lands
+# on the DM list itself, not on a row, and its End and Home ring rows it
+# has not drawn: vimcord rings a row with Tab, then steps the ring with Downs
+# and Ups. G must ring the last DM with the list scrolled to its bottom (the
+# wheel scrolls it no further down) and Return must open it; g g must ring
+# Friends with the list at its top; Ctrl-d must move the ring. Starts in the
+# channels pane on a DM, where the holds left it.
+check_dm_list_jumps() {
+   check_list_ring_moves "G in the DM list: the ring goes to the last DM" -M shift -k g -m shift || return 1
+   check_dm_list_at_end wheel "G in the DM list" || return 1
+   check_title_changes "Return after G in the DM list: the last DM opens" -k Return || return 1
+   check_bar_changes "2: the channels pane (the DM list)" -k 2 || return 1
+   check_list_ring_moves "g g in the DM list: the ring goes to Friends" -k g -k g || return 1
+   check_dm_list_at_end wheelup "g g in the DM list" || return 1
+   check_list_ring_moves "Ctrl-d in the DM list: the ring goes down half the list" -M ctrl -k d -m ctrl || return 1
+}
+
 # In the servers pane a held j moves the ring down and a held k back up,
 # to the top row, Discord's home (the DMs), which Return opens: the DM list
 # is long enough to hold j in, where a server may have three text channels.
@@ -331,11 +383,11 @@ check_list_hold_steps() {
    # title, which changes once per open (task T17).
    check_hold_key j "hold j for 2 s in the channels pane: how often the chat draws" check_chat_header note 0 check_title_sum
    check_hold_key k "hold k for 2 s in the channels pane: how often the chat draws" check_chat_header note 0 check_title_sum
+   check_dm_list_jumps || exit 1
    check_bar_changes "Escape: back to the messages pane" -k Escape || exit 1
    check_open_server || exit 1
-   # A server's channel list fits on screen, where the DM list's ring goes
-   # off it. After j opens a channel the message box has Discord's focus:
-   # G must put it back in the list first.
+   # After j opens a channel the message box has Discord's focus: G must
+   # put it back in the list first.
    check_bar_changes "2: the channels pane (a server's list)" -k 2 || exit 1
    check_title_note "j: the next channel opens, the message box takes the focus" -k j || exit 1
    check_list_jumps "channels"

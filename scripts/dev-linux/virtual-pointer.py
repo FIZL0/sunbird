@@ -11,6 +11,8 @@ default seat and plays the actions given as arguments:
    click         a left press and release
    double        two left clicks 80 ms apart
    wait MS       sleep MS milliseconds
+   wheel N       N notches of the wheel down where the pointer is
+   wheelup N     N notches of the wheel up
 
 e.g. virtual-pointer.py 1280 800 move 600 500 wait 300 double wait 500
 
@@ -38,6 +40,12 @@ MANAGER = "zwlr_virtual_pointer_manager_v1"
 MOTION_ABSOLUTE = 1
 BUTTON = 2
 FRAME = 4
+AXIS_SOURCE = 5
+AXIS_DISCRETE = 7
+AXIS_VERTICAL = 0
+AXIS_SOURCE_WHEEL = 0
+# A wheel notch, as libinput gives it: 15 units of scroll.
+NOTCH = 15
 DESTROY = 8
 
 
@@ -114,7 +122,7 @@ def main(argv):
         fail("usage: virtual-pointer.py WIDTH HEIGHT ACTION...")
     width, height = int(argv[1]), int(argv[2])
     actions = argv[3:]
-    takes = {"move": 2, "wait": 1, "click": 0, "double": 0}
+    takes = {"move": 2, "wait": 1, "click": 0, "double": 0, "wheel": 1, "wheelup": 1}
     i = 0
     while i < len(actions):
         action = actions[i]
@@ -173,6 +181,20 @@ def main(argv):
             time.sleep(0.08)
             click()
             i += 1
+        elif action in ("wheel", "wheelup"):
+            sign = 1 if action == "wheel" else -1
+            for _ in range(int(actions[i + 1])):
+                now = millis()
+                way.send(POINTER_ID, AXIS_SOURCE, struct.pack("<I", AXIS_SOURCE_WHEEL))
+                # axis_discrete(time, axis, value as 24.8 fixed, discrete)
+                way.send(
+                    POINTER_ID,
+                    AXIS_DISCRETE,
+                    struct.pack("<IIii", now, AXIS_VERTICAL, sign * NOTCH * 256, sign),
+                )
+                way.send(POINTER_ID, FRAME)
+                time.sleep(0.05)
+            i += 2
         elif action == "wait":
             way.roundtrip()
             time.sleep(int(actions[i + 1]) / 1000)

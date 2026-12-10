@@ -265,8 +265,8 @@ interface ui {
    /// system's repeat delay and rate. Desktop only.
    add-shortcut: func(tag: u32, shortcut: shortcut) -> result<mounted, ui-error>;
    /// Presses and releases `key` in Discord's focused window, past any held shortcut, so a plugin
-   /// can forward a key it holds. `key` is a letter, a digit, a punctuation key, `Escape`, `Enter`
-   /// (or `Return`), `Space`, `Up`, `Down`, `Left`, `Right`, `Home`, `End`, `PageUp` or `PageDown`,
+   /// can forward a key it holds. `key` is a letter, a digit, a punctuation key, `Escape`, `Tab`,
+   /// `Enter` (or `Return`), `Space`, `Up`, `Down`, `Left`, `Right`, `Home`, `End`, `PageUp` or `PageDown`,
    /// by its place on a US QWERTY keyboard. Linux desktop only: `invalid` on macOS and Windows and
    /// for other keys, `failed` before Discord's window has had a key or pointer event.
    send-key: func(key: shortcut) -> result<_, ui-error>;

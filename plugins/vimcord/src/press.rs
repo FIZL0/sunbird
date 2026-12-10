@@ -31,7 +31,9 @@ use crate::{
          DiscordList,
          Mounted,
          Shortcut,
+         UiError,
          add_shortcut,
+         current_place,
          focus_list,
          send_key,
       },
@@ -75,12 +77,41 @@ fn refocus_list(pane: Pane) -> bool {
    let Some(list) = discord_list(pane) else {
       return false;
    };
-   let focused = focus_list(list);
+   let focused = focus_pane_list(pane, list, false);
    if let Err(err) = &focused {
       write(Level::Warn, &format!("cannot focus the {list:?} list again: {}", err.name()));
    }
    LIST_FOCUSED.set(focused.is_ok());
    focused.is_ok()
+}
+
+/// Gives `list`, behind `pane`, Discord's focus, with a row ringed where the
+/// list rings none itself: the DM list ([`keymap::ring_row_after_focus`]),
+/// which gets a Tab after the focus came in. The focus jump lands on the DM
+/// list itself only when it comes from another list: when the DM list holds
+/// Discord's focus already (Escape leaves it there), the jump does nothing
+/// and the Tab would take the focus off the ringed row, onto the buttons
+/// beside Direct Messages. So the focus goes to the servers list first.
+/// `list_held`: vimcord knows the list holds the focus already.
+fn focus_pane_list(pane: Pane, list: DiscordList, list_held: bool) -> Result<(), UiError> {
+   let in_server = current_place().guild.is_some();
+   let Some(press) = keymap::ring_row_after_focus(pane, in_server, list_held) else {
+      return focus_list(list);
+   };
+   if let Err(err) = focus_list(DiscordList::Servers) {
+      write(Level::Warn, &format!("cannot focus the servers list first: {}", err.name()));
+   }
+   focus_list(list)?;
+   let shortcut = Shortcut {
+      key:   press.key.to_owned(),
+      ctrl:  press.ctrl,
+      shift: press.shift,
+      alt:   press.alt,
+   };
+   if let Err(err) = send_key(&shortcut) {
+      write(Level::Warn, &format!("cannot send {} to ring a row: {}", press.key, err.name()));
+   }
+   Ok(())
 }
 
 /// The keys [`CANCEL`] holds, each with and without Shift. NORMAL holds Tab
@@ -300,6 +331,7 @@ pub fn press(key: Key) -> Option<Act> {
    // A list pane's ring keys reach its list only while it holds Discord's
    // focus; elsewhere (the message box) they would edit or send.
    let mut ring_keys_go = !pane.is_list() || LIST_FOCUSED.get();
+   let list_held = pane.is_list() && LIST_FOCUSED.get();
    let picker = PICKER.get();
    let next = step_at(pane, mode, PENDING.get(), OPENED.get(), FINDER.get(), picker, key);
    if !ring_keys_go && next.sends.iter().any(keymap::list_key) {
@@ -328,7 +360,7 @@ pub fn press(key: Key) -> Option<Act> {
    if next.focus
       && let Some(list) = discord_list(next.pane)
    {
-      let focused = focus_list(list);
+      let focused = focus_pane_list(next.pane, list, list_held && next.pane == pane);
       if let Err(err) = &focused {
          write(Level::Warn, &format!("cannot focus the {list:?} list: {}", err.name()));
       }
@@ -340,7 +372,12 @@ pub fn press(key: Key) -> Option<Act> {
    // A held j or k in the channels pane opens a channel on every key repeat,
    // at once: nothing waits, so nothing opens after the key is let go
    // (task B73; see channel_open.rs).
-   for press in next.sends {
+   let sends = if next.pane == Pane::Channels && next.sends.iter().any(keymap::list_key) {
+      keymap::channels_list_sends(next.pane, current_place().guild.is_some(), next.sends)
+   } else {
+      next.sends
+   };
+   for press in sends {
       if !ring_keys_go && keymap::list_key(&press) {
          write(Level::Warn, &format!("not sending {}: the list has no focus", press.key));
          continue;
