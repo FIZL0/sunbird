@@ -36,7 +36,7 @@ use crate::{
          Mounted,
          Shortcut,
          add_shortcut,
-         current_place,
+         drawn_messages,
          focus_list,
          send_key,
       },
@@ -69,7 +69,7 @@ thread_local! {
    /// reaching Discord.
    static CANCEL: RefCell<Vec<Mounted>> = const { RefCell::new(Vec::new()) };
    /// The last channel open `j`/`k` sent in the channels pane, so a held key
-   /// sends the next only once it landed.
+   /// sends the next only once it drew.
    static OPENS: Cell<OpenGate> = const { Cell::new(OpenGate::new()) };
 }
 
@@ -89,10 +89,12 @@ fn refocus_list(pane: Pane) -> bool {
 }
 
 /// Whether a `j`/`k` open in the channels pane may go now: not while the
-/// last one has not landed yet ([`OpenGate`]).
+/// last one has not drawn yet ([`OpenGate`]). The chat list's rows tell,
+/// not the open channel the host reads from Discord's saved state, which
+/// changes well after the channel shows.
 fn open_may_go() -> bool {
    let mut gate = OPENS.get();
-   let go = gate.admit(current_place().channel, now());
+   let go = gate.admit(drawn_messages().last().copied(), now());
    OPENS.set(gate);
    go
 }
@@ -337,7 +339,7 @@ pub fn press(key: Key) -> Option<Act> {
    }
    for press in next.sends {
       // A held j or k in the channels pane: the open sent last has not
-      // landed yet, and one more would only pile up behind it.
+      // drawn yet, and one more would only pile up behind it.
       if pane == Pane::Channels && opens_channel(&press) && !open_may_go() {
          continue;
       }

@@ -45,13 +45,15 @@ check_channels_strip() {
 
 # Holds key $1 for 2 s (the compositor repeats it) while $3 is watched, and
 # fails when what it watches still changes more than $4 ms after the key is
-# let go. Says how many changes it saw while the key was held.
-# Usage: check_hold_key <key> <what> <probe> <max ms after release>
+# let go, or changes fewer than $5 times while the key is held (it must keep
+# moving, not only stop). Says how many changes it saw while held.
+# Usage: check_hold_key <key> <what> <probe> <max ms after release> <fewest>
 check_hold_key() {
    key="$1"
    what="$2"
    probe="$3"
    most="$4"
+   fewest="$5"
    echo "-- $what"
    changes="$CHECK_DIR/hold-changes"
    check_watch_changes "$probe" >"$changes" &
@@ -85,8 +87,8 @@ check_hold_key() {
    echo "   held $((released - start)) ms: $during changes while held (longest still $longest ms), $after after; the last $late ms after release"
    check_snap "$what"
    check_alive "$what" || return 1
-   if [ "$during" -eq 0 ]; then
-      check_fail "'$what' changed nothing while $key was held"
+   if [ "$during" -lt "$fewest" ]; then
+      check_fail "'$what' changed only $during times while $key was held (at least $fewest)"
    elif [ "$late" -gt "$most" ]; then
       check_fail "'$what' still changed $late ms after $key was let go (at most $most ms)"
    fi
@@ -110,15 +112,17 @@ check_list_jumps() {
 # Space backtick goes back after.
 check_list_hold_steps() {
    check_bar_changes "1: the servers pane, for a held j" -k 1 || exit 1
-   check_hold_key j "hold j for 2 s in the servers pane: the ring keeps up" check_servers_strip 400
-   check_hold_key k "hold k for 2 s in the servers pane: the ring keeps up" check_servers_strip 400
+   # The key repeats from 600 ms on, about 35 times in 2 s here; a list that
+   # keeps up moves at least 10 times.
+   check_hold_key j "hold j for 2 s in the servers pane: the ring keeps up" check_servers_strip 400 10
+   check_hold_key k "hold k for 2 s in the servers pane: the ring keeps up" check_servers_strip 400 10
    check_list_jumps "servers"
    check_title_note "Return: the top row (the DMs) opens" -k Return || exit 1
    check_bar_changes "2: the channels pane (the DM list), for a held j" -k 2 || exit 1
    # Each change is a channel opening: its row is lit in the list. A
    # screenshot takes tens of ms, and the last open may draw a moment
    # later, so 400 ms after release is the bound.
-   check_hold_key j "hold j for 2 s in the channels pane: it keeps up" check_channels_strip 400
+   check_hold_key j "hold j for 2 s in the channels pane: it keeps up" check_channels_strip 400 10
    # After j the message box has Discord's focus: G must put it back in the
    # list first.
    check_list_jumps "channels"

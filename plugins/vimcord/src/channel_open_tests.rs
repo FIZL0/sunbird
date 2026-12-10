@@ -15,19 +15,20 @@ use crate::{
 };
 
 /// The opens a held key sends: a press every `every` ms for `held` ms, where
-/// Discord lands each open `lands` ms after it was sent (`None`: never, as
-/// at the end of the list). Returns when each open went.
+/// Discord draws (lands) each open `lands` ms after it was sent (`None`:
+/// never, as at the end of the list). Returns when each open went.
 fn hold(every: u64, held: u64, lands: Option<u64>) -> Vec<u64> {
    let mut gate = OpenGate::new();
-   let mut channel = 0_u64;
+   // The newest message the chat list shows: one per channel drawn.
+   let mut shown = 0_u64;
    let mut sent: Vec<u64> = Vec::new();
    let mut now = 0;
    while now <= held {
-      // The opens sent so far that have landed by now.
+      // The opens sent so far that have drawn by now.
       if let Some(lands) = lands {
-         channel = sent.iter().filter(|at| **at + lands <= now).count() as u64;
+         shown = sent.iter().filter(|at| **at + lands <= now).count() as u64;
       }
-      if gate.admit(Some(channel), now) {
+      if gate.admit(Some(shown), now) {
          sent.push(now);
       }
       now += every;
