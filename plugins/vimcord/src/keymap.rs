@@ -442,15 +442,20 @@ pub fn list_key(press: &Press) -> bool {
 }
 
 /// What to send once Discord's focus has come into `pane`'s list from
-/// outside it (`list_held`: the list held it already), so a row is ringed.
-/// In the DM list (`in_server` false) the focus lands on the list itself,
-/// not on a row, so Down, End and Home move nothing there and Return opens
-/// nothing: Tab rings its first row (Friends), from which End rings the last
-/// DM and scrolls it into view (task B75). A server's channel list, and the
-/// other lists, ring a row themselves, where a Tab would take the focus off
-/// the row.
-pub fn ring_row_after_focus(pane: Pane, in_server: bool, list_held: bool) -> Option<Press> {
-   (pane == Pane::Channels && !in_server && !list_held).then_some(plain("Tab"))
+/// another list (`list_held`: the list held it already), so a row is
+/// ringed. In the DM list the focus lands on the list itself, not on a row,
+/// so Down, End and Home moved nothing there and Return opened nothing (task
+/// B75). Shift+Tab, then Tab rings the row Discord last ringed in the list
+/// (Friends at first): in the DM list Shift+Tab goes to its search button,
+/// in a server's channel list to the row before the ringed one, and Tab
+/// comes back into the list. A Tab alone moved a server's ringed row on to
+/// its invite button. The servers and members lists ring a row themselves.
+pub fn ring_row_after_focus(pane: Pane, list_held: bool) -> Vec<Press> {
+   if pane == Pane::Channels && !list_held {
+      vec![press("Tab", false, true, false), plain("Tab")]
+   } else {
+      Vec::new()
+   }
 }
 
 /// How many rows Ctrl-d and Ctrl-u move the ring in a list pane: about half
@@ -1347,21 +1352,20 @@ mod tests {
    }
 
    #[test]
-   fn the_dm_list_rings_its_first_row_once_the_focus_comes_into_it() {
+   fn the_channel_list_rings_a_row_once_the_focus_comes_into_it() {
       // B75: the focus jump lands on the DM list itself, not a row, so End
       // (G), Home (g g) and Down (Ctrl-d) moved nothing and Return opened
-      // nothing. Tab rings Friends, its first row.
-      assert_eq!(ring_row_after_focus(Pane::Channels, false, false), Some(plain("Tab")));
-      // The list held the focus already: a row may be ringed, which Tab
-      // would leave.
-      assert_eq!(ring_row_after_focus(Pane::Channels, false, true), None);
-      // A server's channel list rings a row itself.
-      assert_eq!(ring_row_after_focus(Pane::Channels, true, false), None);
+      // nothing. Shift+Tab, Tab rings the row the list last rang.
+      let shift_tab = press("Tab", false, true, false);
+      assert_eq!(ring_row_after_focus(Pane::Channels, false), vec![shift_tab, plain("Tab")]);
+      // The list held the focus already: its ringed row stays.
+      assert_eq!(ring_row_after_focus(Pane::Channels, true), vec![]);
       for pane in [Pane::Servers, Pane::Members, Pane::Messages] {
-         assert_eq!(ring_row_after_focus(pane, false, false), None, "{pane:?}");
+         assert_eq!(ring_row_after_focus(pane, false), vec![], "{pane:?}");
       }
       // Tab is no ring key: the message box holding the focus would take it.
       assert!(!list_key(&plain("Tab")));
+      assert!(!list_key(&shift_tab));
    }
 
    #[test]

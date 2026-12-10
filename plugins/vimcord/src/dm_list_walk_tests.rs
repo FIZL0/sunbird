@@ -26,13 +26,10 @@ fn sends(pending: Option<Prefix>, key: Key) -> Vec<Press> {
 }
 
 #[test]
-fn big_g_and_gg_in_the_dm_list_walk_instead_of_end_and_home() {
+fn big_g_and_gg_in_the_channels_pane_walk_instead_of_end_and_home() {
    // End and Home rang a row Discord had not drawn, and the focus was lost.
-   assert_eq!(take_ends(Pane::Channels, false, sends(None, Key::ShiftG)), (vec![], Some(Walk::Down)));
-   assert_eq!(
-      take_ends(Pane::Channels, false, sends(Some(Prefix::G), Key::G)),
-      (vec![], Some(Walk::Up))
-   );
+   assert_eq!(take_ends(Pane::Channels, sends(None, Key::ShiftG)), (vec![], Some(Walk::Down)));
+   assert_eq!(take_ends(Pane::Channels, sends(Some(Prefix::G), Key::G)), (vec![], Some(Walk::Up)));
    // Each step sends ring keys, which go only while the list has the focus.
    for walk in [Walk::Down, Walk::Up] {
       let press = Press { key: walk.key(), ctrl: false, shift: false, alt: false };
@@ -41,19 +38,18 @@ fn big_g_and_gg_in_the_dm_list_walk_instead_of_end_and_home() {
 }
 
 #[test]
-fn a_server_list_and_other_keys_keep_what_they_send() {
-   // A server's channel list scrolls to End and Home itself.
+fn other_lists_and_keys_keep_what_they_send() {
+   // The servers and members lists scroll to End and Home themselves.
    let end = sends(None, Key::ShiftG);
-   assert_eq!(take_ends(Pane::Channels, true, end.clone()), (end.clone(), None));
-   // The servers and members lists too.
-   assert_eq!(take_ends(Pane::Servers, false, end.clone()), (end, None));
+   assert_eq!(take_ends(Pane::Servers, end.clone()), (end.clone(), None));
+   assert_eq!(take_ends(Pane::Members, end.clone()), (end, None));
    // Ctrl-d's Downs move within the rows Discord draws.
    let down = sends(None, Key::CtrlD);
    assert_eq!(down.len(), LIST_HALF_ROWS);
-   assert_eq!(take_ends(Pane::Channels, false, down.clone()), (down, None));
+   assert_eq!(take_ends(Pane::Channels, down.clone()), (down, None));
    // Ctrl+End, for the message box, is no ring key: it stays.
    let ctrl_end = vec![Press { key: "End", ctrl: true, shift: false, alt: false }];
-   assert_eq!(take_ends(Pane::Channels, false, ctrl_end.clone()), (ctrl_end, None));
+   assert_eq!(take_ends(Pane::Channels, ctrl_end.clone()), (ctrl_end, None));
 }
 
 #[test]

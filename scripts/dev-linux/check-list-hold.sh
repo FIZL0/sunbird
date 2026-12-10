@@ -305,43 +305,62 @@ CHECK_DM_LIST="82,130 288x590"
 CHECK_DM_LIST_X=225
 CHECK_DM_LIST_Y=450
 
-check_dm_list_sum() {
-   grim -g "$CHECK_DM_LIST" - 2>/dev/null | cksum | cut -d ' ' -f 1
-}
-
 # Fails unless the DM list is at its end: three notches of the wheel ($1:
-# wheel for down, wheelup for up) over it change nothing there. The pointer
-# rests on the list before the first picture, so a row's hover look is in
-# both; it goes back to the window's top right corner after.
+# wheel for down, wheelup for up) over it move fewer than
+# $CHECK_RING_PIXELS pixels, leaving out those that change by themselves in
+# the second before (an animated avatar or emoji in the list). A scroll moves
+# every row. The pointer rests on the list before the first picture, so a
+# row's hover look is in all three; it goes to the window's top right corner
+# after.
 check_dm_list_at_end() {
    way="$1"
    what="$2"
+   shots="$CHECK_DIR/dm-end"
    check_pointer move "$CHECK_DM_LIST_X" "$CHECK_DM_LIST_Y" wait 500 || {
       check_fail "the virtual pointer could not move for '$what'"
       return 1
    }
-   before=$(check_dm_list_sum)
+   grim -g "$CHECK_DM_LIST" "$shots-a.png" 2>/dev/null
+   sleep 1
+   grim -g "$CHECK_DM_LIST" "$shots-b.png" 2>/dev/null
    check_pointer "$way" 3 wait 800 || {
       check_fail "the virtual pointer could not scroll for '$what'"
       return 1
    }
-   after=$(check_dm_list_sum)
+   grim -g "$CHECK_DM_LIST" "$shots-c.png" 2>/dev/null
    check_pointer move $((CHECK_W - 2)) 2 wait 300 >/dev/null 2>&1
-   if [ "$before" != "$after" ]; then
-      check_fail "'$what': the wheel still scrolled the DM list, so the ring is not on its end row"
+   pixels=error
+   if check_list_diff "$shots-a.png" "$shots-b.png" "$shots-self.png" \
+      && check_list_diff "$shots-b.png" "$shots-c.png" "$shots-moved.png"; then
+      pixels=$(magick "$shots-self.png" -morphology Dilate Square:6 -negate "$shots-moved.png" \
+         -compose multiply -composite -alpha off -colorspace gray \
+         -format '%[fx:round(mean*w*h)]' info: 2>/dev/null)
+   fi
+   for shot in a b c self moved; do
+      rm -f "$shots-$shot.png"
+   done
+   case "$pixels" in
+      '' | *[!0-9]*)
+         check_fail "could not take or compare the DM list pictures for '$what' (grim, magick)"
+         return 1
+         ;;
+   esac
+   if [ "$pixels" -ge "$CHECK_RING_PIXELS" ]; then
+      check_fail "'$what': the wheel still scrolled the DM list ($pixels pixels moved), so the ring is not on its end row"
       return 1
    fi
-   echo "   the wheel scrolls the DM list no further: it shows its end"
+   echo "   the wheel scrolls the DM list no further ($pixels pixels moved): it shows its end"
 }
 
 # G, g g and Ctrl-d in the DM list (tasks B74, B75). Discord's jump lands
 # on the DM list itself, not on a row, and its End and Home ring rows it
-# has not drawn: vimcord rings a row with Tab, then steps the ring with Downs
-# and Ups. G must ring the last DM with the list scrolled to its bottom (the
-# wheel scrolls it no further down) and Return must open it; g g must ring
+# has not drawn: vimcord rings a row with Shift+Tab and Tab, then steps the
+# ring with Downs and Ups. G must ring the last DM with the list scrolled
+# to its bottom (the wheel scrolls it no further down) and Return must open
+# it; g g must ring
 # Friends with the list at its top; Ctrl-d must move the ring and Return
 # open that DM. Starts in the channels pane just picked, before the holds,
-# and ends there, on the DM Ctrl-d opened. The Tab rings the row Discord last
+# and ends there, on the DM Ctrl-d opened. The Tabs ring the row Discord last
 # ringed in the list, and none when that row is scrolled out of view (after
 # the holds' opens scrolled the list): then these keys move nothing.
 check_dm_list_jumps() {

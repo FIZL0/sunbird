@@ -1,5 +1,5 @@
-//! `G` and `g` `g` in the DM list (task B75): the ring walks to the last or
-//! first row in paced steps of Downs or Ups.
+//! `G` and `g` `g` in the channels pane (task B75): the ring walks to the
+//! list's last or first row in paced steps of Downs or Ups.
 //!
 //! Discord's End and Home in the DM list ring a row it has not drawn (Home
 //! from the list's bottom rang Friends, scrolled out of view): the list does
@@ -8,21 +8,23 @@
 //! row and scrolls it into view, but only as far as the rows Discord has
 //! drawn: 60 Downs at once and 400 at once stopped on the same row. So the
 //! Downs go [`STEP_ROWS`] at a time, [`STEP_MS`] apart, for Discord to draw
-//! the rows below between steps. A server's channel list scrolls to End and
-//! Home itself and keeps them.
+//! the rows below between steps. vimcord cannot tell the DM list from a
+//! server's channel list (the desktop's place names no server), and the walk
+//! reaches a server's last and first rows too, so it walks in both.
 
 use crate::keymap::{
    Pane,
    Press,
 };
 
-/// Rows the ring moves per step: as many as Discord draws below the ring.
+/// Rows the ring moves per step: no more than Ctrl-d's, which stay within
+/// the rows Discord draws below the ring.
 pub const STEP_ROWS: usize = 8;
 
 /// Milliseconds between steps: a few frames, for the list to draw.
 pub const STEP_MS: u32 = 30;
 
-/// Steps per walk: more rows than a DM list holds, about 2 s. The next key
+/// Steps per walk: more rows than a DM list holds, under 2 s. The next key
 /// stops the walk, so Return opens the row the ring is on then.
 pub const STEPS: u32 = 60;
 
@@ -31,7 +33,7 @@ pub const STEPS: u32 = 60;
 pub enum Walk {
    /// To the last row, for `G`.
    Down,
-   /// To the first row (Friends), for `g` `g`.
+   /// To the first row (Friends in the DM list), for `g` `g`.
    Up,
 }
 
@@ -45,10 +47,10 @@ impl Walk {
    }
 }
 
-/// `sends`, as they go to `pane`'s list, without End or Home in the DM list
-/// (`in_server` false), and the walk that takes their place.
-pub fn take_ends(pane: Pane, in_server: bool, sends: Vec<Press>) -> (Vec<Press>, Option<Walk>) {
-   if pane != Pane::Channels || in_server {
+/// `sends`, as they go to `pane`'s list, without End or Home in the
+/// channels pane, and the walk that takes their place.
+pub fn take_ends(pane: Pane, sends: Vec<Press>) -> (Vec<Press>, Option<Walk>) {
+   if pane != Pane::Channels {
       return (sends, None);
    }
    let mut walk = None;

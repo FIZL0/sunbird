@@ -41,18 +41,17 @@ use crate::{
          Shortcut,
          UiError,
          add_shortcut,
-         current_place_names,
          focus_list,
          send_key,
       },
    },
 };
 
-/// The deferred tag of a walk of the DM list's ring ([`dm_list_walk`]).
+/// The deferred tag of a walk of the channel list's ring ([`dm_list_walk`]).
 const WALK_TAG: u32 = 600;
 
 thread_local! {
-   /// The walk of the DM list's ring under way, for `G` or `g` `g`.
+   /// The walk of the channel list's ring under way, for `G` or `g` `g`.
    static WALK: Cell<Option<Walk>> = const { Cell::new(None) };
    /// The latest walk's number; an earlier one that wakes stops.
    static WALKS: Cell<u64> = const { Cell::new(0) };
@@ -100,42 +99,38 @@ fn refocus_list(pane: Pane) -> bool {
    focused.is_ok()
 }
 
-/// Whether a server's channel is open, not a DM or a page of the DMs
-/// (Friends). The desktop's place carries no server; its names do, as the
-/// status bar shows them.
-fn in_server() -> bool {
-   current_place_names().guild.is_some()
-}
-
 /// Gives `list`, behind `pane`, Discord's focus, with a row ringed where the
-/// list rings none itself: the DM list ([`keymap::ring_row_after_focus`]),
-/// which gets a Tab after the focus came in. The focus jump lands on the DM
-/// list itself only when it comes from another list: when the DM list holds
-/// Discord's focus already (Escape leaves it there), the jump does nothing
-/// and the Tab would take the focus off the ringed row, onto the buttons
-/// beside Direct Messages. So the focus goes to the servers list first.
-/// `list_held`: vimcord knows the list holds the focus already.
+/// list rings none itself ([`keymap::ring_row_after_focus`]): the channel
+/// list gets Shift+Tab and Tab once the focus came in. The focus jump lands
+/// on the DM list itself only when it comes from another list: when the
+/// channel list holds Discord's focus already (Escape leaves it there), the
+/// jump does nothing and the keys would take the focus off the ringed row.
+/// So the focus goes to the servers list first. `list_held`: vimcord knows
+/// the list holds the focus already.
 fn focus_pane_list(pane: Pane, list: DiscordList, list_held: bool) -> Result<(), UiError> {
-   let Some(press) = keymap::ring_row_after_focus(pane, in_server(), list_held) else {
+   let ring = keymap::ring_row_after_focus(pane, list_held);
+   if ring.is_empty() {
       return focus_list(list);
-   };
+   }
    if let Err(err) = focus_list(DiscordList::Servers) {
       write(Level::Warn, &format!("cannot focus the servers list first: {}", err.name()));
    }
    focus_list(list)?;
-   let shortcut = Shortcut {
-      key:   press.key.to_owned(),
-      ctrl:  press.ctrl,
-      shift: press.shift,
-      alt:   press.alt,
-   };
-   if let Err(err) = send_key(&shortcut) {
-      write(Level::Warn, &format!("cannot send {} to ring a row: {}", press.key, err.name()));
+   for press in ring {
+      let shortcut = Shortcut {
+         key:   press.key.to_owned(),
+         ctrl:  press.ctrl,
+         shift: press.shift,
+         alt:   press.alt,
+      };
+      if let Err(err) = send_key(&shortcut) {
+         write(Level::Warn, &format!("cannot send {} to ring a row: {}", press.key, err.name()));
+      }
    }
    Ok(())
 }
 
-/// Starts walking the DM list's ring `walk`'s way, replacing a walk under
+/// Starts walking the channel list's ring `walk`'s way, replacing a walk under
 /// way.
 fn start_walk(walk: Walk) {
    WALK.set(Some(walk));
@@ -374,7 +369,7 @@ pub fn insert_after_act() {
 /// keys. What it asks to do to the message under the cursor comes back, for
 /// the caller to run.
 pub fn press(key: Key) -> Option<Act> {
-   // Any key stops a walk of the DM list's ring: Return then opens the row
+   // Any key stops a walk of the channel list's ring: Return then opens the row
    // it is on.
    WALK.set(None);
    let mode = MODE.get();
@@ -441,7 +436,7 @@ pub fn press(key: Key) -> Option<Act> {
    // at once: nothing waits, so nothing opens after the key is let go
    // (task B73; see channel_open.rs).
    let (sends, walk) = if next.pane == Pane::Channels && next.sends.iter().any(keymap::list_key) {
-      dm_list_walk::take_ends(next.pane, in_server(), next.sends)
+      dm_list_walk::take_ends(next.pane, next.sends)
    } else {
       (next.sends, None)
    };
