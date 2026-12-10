@@ -37,10 +37,10 @@ check_servers_strip() {
    grim -g "0,0 72x780" - 2>/dev/null | cksum | cut -d ' ' -f 1
 }
 
-# The channel list (here the DM list), where the open channel's row is lit
-# and the list scrolls to keep it in view.
-check_channels_strip() {
-   grim -g "80,80 290x640" - 2>/dev/null | cksum | cut -d ' ' -f 1
+# The chat's header, which names the open channel. The channel list itself
+# is no fair mark: an animated name in the DM list changes it all the time.
+check_chat_header() {
+   grim -g "382,80 440x26" - 2>/dev/null | cksum | cut -d ' ' -f 1
 }
 
 # Holds key $1 for 2 s (the compositor repeats it) while $3 is watched, and
@@ -111,22 +111,28 @@ check_list_jumps() {
 # is long enough to hold j in, where a server may have three text channels.
 # Space backtick goes back after.
 check_list_hold_steps() {
+   # Keys repeat as Omarchy sets them (40 a second after 250 ms), not at
+   # sway's 25 after 600 ms; set back after.
+   swaymsg -q 'input type:keyboard repeat_rate 40' 2>/dev/null
+   swaymsg -q 'input type:keyboard repeat_delay 250' 2>/dev/null
    check_bar_changes "1: the servers pane, for a held j" -k 1 || exit 1
-   # The key repeats from 600 ms on, about 35 times in 2 s here, and the
-   # screenshots catch about 25 moves of a list that keeps up (23 in the DM
-   # list before B65); fewer than 15 is a list held back.
+   # The key repeats about 70 times in 2 s; the screenshots catch fewer
+   # moves (25 before B65 at 25 a second), and fewer than 15 is a list held
+   # back.
    check_hold_key j "hold j for 2 s in the servers pane: the ring keeps up" check_servers_strip 400 15
    check_hold_key k "hold k for 2 s in the servers pane: the ring keeps up" check_servers_strip 400 15
    check_list_jumps "servers"
    check_title_note "Return: the top row (the DMs) opens" -k Return || exit 1
    check_bar_changes "2: the channels pane (the DM list), for a held j" -k 2 || exit 1
-   # Each change is a channel opening: its row is lit in the list. A
+   # Each change is a channel opening: the chat's header names it. A
    # screenshot takes tens of ms, and the last open may draw a moment
    # later, so 400 ms after release is the bound.
-   check_hold_key j "hold j for 2 s in the channels pane: it keeps up" check_channels_strip 400 15
+   check_hold_key j "hold j for 2 s in the channels pane: it keeps up" check_chat_header 400 15
    # After j the message box has Discord's focus: G must put it back in the
    # list first.
    check_list_jumps "channels"
    check_bar_changes "Escape: back to the messages pane" -k Escape || exit 1
    check_title_note "Space backtick: back to the server before" -k space -k grave || exit 1
+   swaymsg -q 'input type:keyboard repeat_rate 25' 2>/dev/null
+   swaymsg -q 'input type:keyboard repeat_delay 600' 2>/dev/null
 }
