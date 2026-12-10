@@ -33,6 +33,8 @@
 . "$REPO/scripts/dev-linux/check-list-hold.sh"
 # shellcheck source=check-double-click.sh
 . "$REPO/scripts/dev-linux/check-double-click.sh"
+# shellcheck source=check-dm-ring.sh
+. "$REPO/scripts/dev-linux/check-dm-ring.sh"
 
 vimcord_check_usage() {
    cat <<HELP
