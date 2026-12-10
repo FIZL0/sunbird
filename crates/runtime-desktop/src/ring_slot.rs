@@ -99,8 +99,8 @@ fn pointer(value: u64) -> Option<usize> {
 }
 
 /// Puts the ring on the row whose id is `id`, by writing it to the slot.
-/// The ring draws there at Discord's next list update (a Down or Up key in
-/// the list, or a row opening).
+/// In F47a's live check the ring drew there within a second with no key;
+/// R28 saw it wait for the list's next update (a Down or Up key).
 #[cfg(target_os = "linux")]
 pub fn ring_row(id: u32) -> Result<(), UiRefusal> {
    use crate::os::{

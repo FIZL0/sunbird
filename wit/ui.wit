@@ -327,8 +327,9 @@ interface ui {
    open-media-viewer: func(id: snowflake, url: string) -> result<_, ui-error>;
    /// Puts the blue row ring of the DM list or a server's channel list on the row whose id is
    /// `id`, the number Discord keeps for the ringed row (Friends is 105, Message Requests 106,
-   /// Nitro 107; a server's rows and DMs have their own). The ring draws there at the list's next
-   /// update: a Down or Up key in the list, or a row opening. `invalid` for id 0. `failed` when
+   /// Nitro 107; a server's rows and DMs have their own). The ring draws there within a second, or
+   /// at the latest at the list's next update (a Down or Up key in the list, a row opening), and
+   /// the next Down or Up steps from that row. `invalid` for id 0. `failed` when
    /// Discord's ring could not be found, so the caller walks with Down and Up instead. Linux
    /// desktop only, and only on the Discord build it was measured on: `failed` on others.
    ring-row: func(id: u32) -> result<_, ui-error>;
