@@ -1225,7 +1225,9 @@ mod tests {
          (&[Key::CtrlD], "Down"),
          (&[Key::CtrlU], "Up"),
       ];
-      for (pane_key, pane) in [(Key::One, Pane::Servers), (Key::Two, Pane::Channels)] {
+      for (pane_key, pane) in
+         [(Key::One, Pane::Servers), (Key::Two, Pane::Channels), (Key::Four, Pane::Members)]
+      {
          for (keys, sent) in jumps {
             let mut typed = vec![pane_key];
             typed.extend_from_slice(keys);

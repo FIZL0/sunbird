@@ -122,10 +122,11 @@ check_list_hold_steps() {
    swaymsg -q 'input type:keyboard repeat_delay 250' 2>/dev/null
    check_bar_changes "1: the servers pane, for a held j" -k 1 || exit 1
    # The key repeats about 70 times in 2 s; the screenshots, each tens of
-   # ms, catch 18 or 19 moves of the ring, and fewer than 12 is a list held
-   # back.
-   check_hold_key j "hold j for 2 s in the servers pane: the ring keeps up" check_servers_strip 400 12
-   check_hold_key k "hold k for 2 s in the servers pane: the ring keeps up" check_servers_strip 400 12
+   # ms, catch 15 to 19 moves of the ring, and fewer than 12 is a list held
+   # back. The ring stopped at release (0 ms after) in every run; a poll
+   # every 50 ms plus a screenshot gives the 150 ms bound.
+   check_hold_key j "hold j for 2 s in the servers pane: the ring keeps up" check_servers_strip 150 12
+   check_hold_key k "hold k for 2 s in the servers pane: the ring keeps up" check_servers_strip 150 12
    check_list_jumps "servers"
    check_title_note "Return: the top row (the DMs) opens" -k Return || exit 1
    check_bar_changes "2: the channels pane (the DM list), for a held j" -k 2 || exit 1
