@@ -1,4 +1,5 @@
 mod cursor;
+mod cursor_steps;
 mod help;
 mod hints;
 mod keymap;

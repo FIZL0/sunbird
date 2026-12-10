@@ -79,7 +79,8 @@ pub enum Key {
    /// `z`: waits for `z`, `t` or `b`, which scroll the cursor's message to
    /// the middle, top or bottom.
    Z,
-   /// Opens the message's first link, or the ringed row in a list pane.
+   /// Opens a new line below the caret's line in the message box and
+   /// enters INSERT; `O` above it.
    O,
    N,
    /// Held for `z` `b`; alone it does nothing.
@@ -87,6 +88,11 @@ pub enum Key {
    /// The pane to the left or right, stopping at the ends.
    CtrlH,
    CtrlL,
+   /// `A` and `I`: INSERT with the caret at the end or the start of the
+   /// message box's text.
+   ShiftA,
+   ShiftI,
+   ShiftO,
    Escape,
    /// Backspace, held only while a prefix waits, where it takes back the
    /// last key typed. Not in [`Key::ALL`]: its tag is [`BACKSPACE_TAG`].
@@ -102,7 +108,7 @@ pub enum Key {
 
 impl Key {
    /// Every key, its tag being its index here.
-   pub const ALL: [Self; 58] = [
+   pub const ALL: [Self; 61] = [
       Self::I,
       Self::J,
       Self::K,
@@ -159,6 +165,9 @@ impl Key {
       Self::B,
       Self::CtrlH,
       Self::CtrlL,
+      Self::ShiftA,
+      Self::ShiftI,
+      Self::ShiftO,
       Self::Escape,
       Self::Enter,
    ];
@@ -303,6 +312,9 @@ impl Key {
          Self::B => ("B", false),
          Self::CtrlH => ("H", false),
          Self::CtrlL => ("L", false),
+         Self::ShiftA => ("A", true),
+         Self::ShiftI => ("I", true),
+         Self::ShiftO => ("O", true),
          Self::Escape => ("Escape", false),
          Self::Enter => ("Enter", false),
          Self::Backspace => ("Backspace", false),
@@ -650,6 +662,16 @@ impl Step {
       }
    }
 
+   /// Sends `sends` to the message box, which move its caret or open a line,
+   /// then lets the person type there. Nothing was opened, so Escape only
+   /// comes back to NORMAL, as after `i`.
+   fn caret(sends: Vec<Press>) -> Self {
+      Self {
+         opened: false,
+         ..Self::insert(sends)
+      }
+   }
+
    /// Opens the quick switcher or search with `sends` and lets the person
    /// type into it: Escape closes it, Return picks a result, and both come
    /// back to NORMAL.
@@ -736,7 +758,7 @@ pub fn step_with(
 /// the channels pane `j`/`k` send Alt+Down and Alt+Up, which open the next or
 /// previous channel at once; in the servers and members panes they send
 /// Down and Up, which move the ring without opening anything. In any list
-/// pane Return, `l` and `o` send Enter, which opens the ringed row
+/// pane Return, `l` and `g` `x` send Enter, which opens the ringed row
 /// and goes back to the messages pane. Escape goes back too, sending nothing;
 /// every other
 /// key does what it does in the messages pane, and stays in the pane until
@@ -784,11 +806,19 @@ pub fn step_in(
             Key::K => return Step::in_pane(pane, vec![plain("Up")]),
             // Discord gives the message box its focus once a channel opens,
             // so the ring keys would reach it: back to the messages pane.
-            // `l` and `o` open the ringed row too, as in vimcord.
-            Key::Enter | Key::L | Key::O => return Step::normal(vec![plain("Enter")]),
+            // `l` opens the ringed row too, as in vimcord.
+            Key::Enter | Key::L => return Step::normal(vec![plain("Enter")]),
+            // The caret keys would send Home, End and Shift+Enter to the
+            // list, which holds Discord's focus: they type as `i` does.
+            Key::ShiftA | Key::ShiftI | Key::O | Key::ShiftO => return Step::insert(Vec::new()),
             _ => {},
          }
       }
+   }
+   // `g` `x` opens the ringed row in a list pane, as it opens the message's
+   // link in the messages pane.
+   if mode == Mode::Normal && pending == Some(Prefix::G) && key == Key::X && pane.is_list() {
+      return Step::normal(vec![plain("Enter")]);
    }
    let step = step_keys(mode, pending, opened, finder, key);
    match step.mode {
@@ -817,6 +847,7 @@ fn step_keys(mode: Mode, pending: Option<Prefix>, opened: bool, finder: bool, ke
       (Some(Prefix::G), Key::ShiftT) => Step::normal(vec![ctrl_alt("Up")]),
       (Some(Prefix::G), Key::D) => Step::acting(Act::GoToReplied),
       (Some(Prefix::G), Key::I) => Step::normal(vec![press("PageUp", false, true, false)]),
+      (Some(Prefix::G), Key::X) => Step::acting(Act::OpenLink),
       (Some(Prefix::Y), Key::Y) => Step::acting(Act::CopyText),
       (Some(Prefix::Y), Key::L) => Step::acting(Act::CopyLink),
       (Some(Prefix::Y), Key::I) => Step::acting(Act::CopyId),
@@ -850,11 +881,17 @@ fn step_keys(mode: Mode, pending: Option<Prefix>, opened: bool, finder: bool, ke
       // `a` types as `i` does: Phoenix's message box has no place after the
       // cursor to append at.
       (None, Key::I | Key::A) => Step::insert(Vec::new()),
+      // Vim's other INSERT keys place the caret in the message box first.
+      (None, Key::ShiftA) => Step::caret(vec![ctrl("End")]),
+      (None, Key::ShiftI) => Step::caret(vec![ctrl("Home")]),
+      (None, Key::O) => Step::caret(vec![plain("End"), press("Enter", false, true, false)]),
+      (None, Key::ShiftO) => {
+         Step::caret(vec![plain("Home"), press("Enter", false, true, false), plain("Up")])
+      },
       (None, Key::ShiftH) => Step::moving(Move::Screen(Spot::Top)),
       (None, Key::ShiftM) => Step::moving(Move::Screen(Spot::Middle)),
       (None, Key::ShiftL) => Step::moving(Move::Screen(Spot::Bottom)),
       (None, Key::Z) => Step::wait(Prefix::Z),
-      (None, Key::O) => Step::acting(Act::OpenLink),
       (None, Key::BracketRight) => Step::wait(Prefix::Next),
       (None, Key::BracketLeft) => Step::wait(Prefix::Prev),
       (None, Key::CtrlO) => Step::normal(vec![alt("Left")]),
@@ -922,6 +959,8 @@ fn step_keys(mode: Mode, pending: Option<Prefix>, opened: bool, finder: bool, ke
 pub const BINDINGS: &[(&str, &str)] = &[
    ("i", "type (INSERT); Escape comes back"),
    ("a", "type (INSERT) as i does"),
+   ("A / I", "type at the end / start of the message box"),
+   ("o / O", "type on a new line below / above"),
    ("j / k", "cursor down / up a message"),
    ("G / g g", "newest / oldest message"),
    ("H", "cursor to the top message on screen"),
@@ -942,10 +981,10 @@ pub const BINDINGS: &[(&str, &str)] = &[
    ("+", "react"),
    ("p", "pin or unpin the message"),
    ("f", "forward the message to a DM"),
-   ("o", "open the message's first link (in a list pane: the ringed row)"),
    ("U", "mark unread from the message"),
    ("g d", "go to the message it replies to"),
    ("g i", "first unread message"),
+   ("g x", "open the message's first link (in a list pane: the ringed row)"),
    ("J / K", "next / previous channel"),
    ("g t / g T", "next / previous server"),
    ("] u / [ u", "next / previous unread channel"),
@@ -1261,6 +1300,11 @@ mod tests {
             if step.pane.is_list() && step.sends.iter().all(list_key) {
                continue;
             }
+            // A, I, o and O move the caret or open a line on their way to
+            // INSERT: that is what they are for.
+            if step.mode == Mode::Insert && !step.opened {
+               continue;
+            }
             assert!(
                !step.sends.iter().any(edits_text),
                "{first:?} {second:?} sends {:?}",
@@ -1357,7 +1401,7 @@ mod tests {
       // Held with Ctrl, so plain o and i are keys of their own.
       assert!(!unbound(Mode::Normal).contains(&("O", false)));
       assert!(!unbound(Mode::Normal).contains(&("I", false)));
-      assert_eq!(run(&[Key::O]).act, Some(Act::OpenLink));
+      assert_eq!(run(&[Key::G, Key::X]).act, Some(Act::OpenLink));
       // INSERT holds neither.
       assert!(!Key::held(Mode::Insert).contains(&Key::CtrlO));
    }
@@ -1506,7 +1550,7 @@ mod tests {
       assert_eq!(run(&[Key::Y, Key::J]), Step::normal(Vec::new()));
       assert_eq!(run(&[Key::Y, Key::D]), Step::normal(Vec::new()));
       // A prefix eats the message keys too.
-      assert_eq!(run(&[Key::G, Key::X]), Step::normal(Vec::new()));
+      assert_eq!(run(&[Key::Y, Key::X]), Step::normal(Vec::new()));
       assert_eq!(run(&[Key::Space, Key::E]), Step::normal(Vec::new()));
    }
 
@@ -1886,13 +1930,54 @@ mod tests {
    }
 
    #[test]
-   fn o_opens_the_messages_first_link() {
-      assert_eq!(run(&[Key::O]), Step::acting(Act::OpenLink));
-      held_as(Key::O, ("O", false), false);
-      assert_eq!(run(&[Key::G, Key::O]), Step::normal(Vec::new()));
-      assert_eq!(run(&[Key::I, Key::O]).act, None);
+   fn gx_opens_the_messages_first_link() {
+      assert_eq!(run(&[Key::G, Key::X]), Step::acting(Act::OpenLink));
+      assert_eq!(run(&[Key::G]), Step::wait(Prefix::G));
+      // o no longer opens links, nor does x alone (it deletes, as before).
+      assert_eq!(run(&[Key::O]).act, None);
+      assert_ne!(run(&[Key::X]).act, Some(Act::OpenLink));
+      assert_eq!(run(&[Key::I, Key::G, Key::X]).act, None);
       // Ctrl-o still goes back.
       assert_eq!(run(&[Key::CtrlO]), Step::normal(vec![alt("Left")]));
+   }
+
+   /// INSERT after sending `sends` to the message box, with Escape only
+   /// coming back to NORMAL, as after `i`.
+   fn caret(sends: Vec<Press>) -> Step {
+      Step {
+         mode: Mode::Insert,
+         opened: false,
+         ..Step::insert(sends)
+      }
+   }
+
+   #[test]
+   fn a_i_o_big_o_place_the_caret_and_enter_insert() {
+      let shift_enter = press("Enter", false, true, false);
+      assert_eq!(run(&[Key::ShiftA]), caret(vec![ctrl("End")]));
+      assert_eq!(run(&[Key::ShiftI]), caret(vec![ctrl("Home")]));
+      assert_eq!(run(&[Key::O]), caret(vec![plain("End"), shift_enter]));
+      assert_eq!(run(&[Key::ShiftO]), caret(vec![plain("Home"), shift_enter, plain("Up")]));
+      held_as(Key::ShiftA, ("A", true), false);
+      held_as(Key::ShiftI, ("I", true), false);
+      held_as(Key::O, ("O", false), false);
+      held_as(Key::ShiftO, ("O", true), false);
+      for key in [Key::ShiftA, Key::ShiftI, Key::O, Key::ShiftO] {
+         // Escape only comes back to NORMAL: nothing was opened.
+         assert_eq!(run(&[key, Key::Escape]), Step::normal(Vec::new()), "{key:?}");
+         // In INSERT they type.
+         assert_eq!(run(&[Key::I, key]), caret(Vec::new()), "{key:?}");
+         // A prefix eats them.
+         assert_eq!(run(&[Key::G, key]), Step::normal(Vec::new()), "{key:?}");
+         // In a list pane, which holds Discord's focus, they type as i does
+         // and send nothing there.
+         for pane_key in [Key::One, Key::Two, Key::Four] {
+            assert_eq!(run(&[pane_key, key]), run(&[pane_key, Key::I]), "{key:?}");
+         }
+      }
+      // i and a stay as they are.
+      assert_eq!(run(&[Key::I]), Step::insert(Vec::new()));
+      assert_eq!(run(&[Key::A]), Step::insert(Vec::new()));
    }
 
    #[test]
@@ -1918,17 +2003,21 @@ mod tests {
    }
 
    #[test]
-   fn l_and_o_in_a_list_pane_open_the_ringed_row() {
+   fn l_and_gx_in_a_list_pane_open_the_ringed_row() {
       for pane_key in [Key::One, Key::Two, Key::Four] {
-         for key in [Key::L, Key::O] {
-            assert_eq!(run(&[pane_key, key]), Step::normal(vec![plain("Enter")]), "{key:?}");
-            assert!(run(&[pane_key, key]).sends.iter().all(list_key), "{key:?}");
-            assert_eq!(run(&[pane_key, key]).act, None, "{key:?}");
+         for keys in [&[Key::L][..], &[Key::G, Key::X]] {
+            let mut typed = vec![pane_key];
+            typed.extend_from_slice(keys);
+            assert_eq!(run(&typed), Step::normal(vec![plain("Enter")]), "{keys:?}");
+            assert!(run(&typed).sends.iter().all(list_key), "{keys:?}");
+            assert_eq!(run(&typed).act, None, "{keys:?}");
          }
+         // o no longer opens it.
+         assert_ne!(run(&[pane_key, Key::O]).sends, vec![plain("Enter")]);
       }
-      // In the messages pane l does nothing and o opens the message's link.
+      // In the messages pane l does nothing and g x opens the message's link.
       assert_eq!(run(&[Key::L]), Step::normal(Vec::new()));
-      assert_eq!(run(&[Key::Two, Key::Three, Key::O]).act, Some(Act::OpenLink));
+      assert_eq!(run(&[Key::Two, Key::Three, Key::G, Key::X]).act, Some(Act::OpenLink));
    }
 
    #[test]
@@ -1987,7 +2076,9 @@ mod tests {
          "L",
          "z z",
          "z t / z b",
-         "o",
+         "g x",
+         "A / I",
+         "o / O",
          "Ctrl-h / Ctrl-l",
          "l",
          "Space n",

@@ -431,6 +431,9 @@ mod tests {
          "b" => Key::B,
          "Ctrl-h" => Key::CtrlH,
          "Ctrl-l" => Key::CtrlL,
+         "A" => Key::ShiftA,
+         "I" => Key::ShiftI,
+         "O" => Key::ShiftO,
          _ => return None,
       })
    }
@@ -476,7 +479,7 @@ mod tests {
       assert_eq!(
          hints_text(Mode::Normal, Some(Prefix::G)),
          "g oldest message  ·  d go to the message it replies to  ·  i first unread message  ·  \
-          t next server  ·  T previous server"
+          x open the message's first link  ·  t next server  ·  T previous server"
       );
    }
 
@@ -612,6 +615,7 @@ mod tests {
          "g → oldest message",
          "d → go to the message it replies to",
          "i → first unread message",
+         "x → open the message's first link",
          "t → next server",
          "T → previous server",
       ]);
@@ -715,6 +719,10 @@ mod tests {
          "NORMAL",
          "i → type; Escape comes back",
          "a → type as i does",
+         "A → type at the end of the message box",
+         "I → type at the start of the message box",
+         "o → type on a new line below",
+         "O → type on a new line above",
          "j → cursor down a message",
          "k → cursor up a message",
          "G → newest message",
@@ -739,7 +747,6 @@ mod tests {
          "+ → react",
          "p → pin or unpin the message",
          "f → forward the message to a DM",
-         "o → open the message's first link",
          "U → mark unread from the message",
          "J → next channel",
          "K → previous channel",
@@ -780,15 +787,16 @@ mod tests {
          "g → oldest message",
          "d → go to the message it replies to",
          "i → first unread message",
+         "x → open the message's first link",
          "t → next server",
          "T → previous server",
          "]  +next",
          "u → next unread channel",
          "m → next channel with a mention",
+         "|",
          "[  +previous",
          "u → previous unread channel",
          "m → previous channel with a mention",
-         "|",
          "y  +copy",
          "y → copy the message's text",
          "l → copy the message's link",
@@ -797,10 +805,10 @@ mod tests {
          "z → scroll the cursor's message to the middle",
          "t → scroll the cursor's message to the top",
          "b → scroll the cursor's message to the bottom",
+         "|",
          "Space s  +search",
          "s → search",
          "g → search everywhere",
-         "|",
          "Space v  +voice",
          "m → mute",
          "d → deafen",

@@ -11,3 +11,10 @@ pub mod message;
 
 #[path = "../../src/look.rs"]
 pub mod look;
+
+#[path = "../../src/cursor_steps.rs"]
+pub mod cursor_steps;
+
+#[cfg(test)]
+#[path = "../../src/cursor_steps_tests.rs"]
+mod cursor_steps_tests;
