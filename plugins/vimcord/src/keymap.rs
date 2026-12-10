@@ -414,8 +414,15 @@ impl Pane {
 /// edit the last message or send the draft, so they go only once the list
 /// holds Discord's focus.
 pub fn list_key(press: &Press) -> bool {
-   matches!(press.key, "Down" | "Up" | "Enter") && !press.ctrl && !press.shift && !press.alt
+   matches!(press.key, "Down" | "Up" | "Home" | "End" | "Enter")
+      && !press.ctrl
+      && !press.shift
+      && !press.alt
 }
+
+/// How many rows Ctrl-d and Ctrl-u move the ring in a list pane: about half
+/// the channel list on a laptop's screen.
+pub const LIST_HALF_ROWS: usize = 8;
 
 /// The pane as the status bar names it, with the key that picks it.
 pub const fn pane_label(pane: Pane) -> &'static str {
@@ -809,6 +816,13 @@ pub fn step_in(
          match key {
             Key::J => return Step::in_pane(pane, vec![plain("Down")]),
             Key::K => return Step::in_pane(pane, vec![plain("Up")]),
+            // The ring goes to the list's last row, or half the list down or
+            // up. In the channels pane too they only ring a row, which
+            // Return opens: the ring stops on voice channels, which Enter
+            // would join, and on categories, which it would fold.
+            Key::ShiftG => return Step::in_pane(pane, vec![plain("End")]),
+            Key::CtrlD => return Step::in_pane(pane, vec![plain("Down"); LIST_HALF_ROWS]),
+            Key::CtrlU => return Step::in_pane(pane, vec![plain("Up"); LIST_HALF_ROWS]),
             // Discord gives the message box its focus once a channel opens,
             // so the ring keys would reach it: back to the messages pane.
             // `l` opens the ringed row too, as in vimcord.
@@ -824,6 +838,11 @@ pub fn step_in(
    // link in the messages pane.
    if mode == Mode::Normal && pending == Some(Prefix::G) && key == Key::X && pane.is_list() {
       return Step::normal(vec![plain("Enter")]);
+   }
+   // `g` `g` rings the list's first row, as it goes to the oldest message
+   // in the messages pane.
+   if mode == Mode::Normal && pending == Some(Prefix::G) && key == Key::G && pane.is_list() {
+      return Step::in_pane(pane, vec![plain("Home")]);
    }
    let step = step_keys(mode, pending, opened, finder, key);
    match step.mode {
@@ -1192,6 +1211,30 @@ mod tests {
    }
 
    #[test]
+   fn gg_big_g_ctrl_d_and_ctrl_u_in_a_list_pane_move_the_ring_not_the_messages() {
+      // B65: they fell through to the messages pane and scrolled the chat.
+      let jumps: [(&[Key], &str); 4] = [
+         (&[Key::G, Key::G], "Home"),
+         (&[Key::ShiftG], "End"),
+         (&[Key::CtrlD], "Down"),
+         (&[Key::CtrlU], "Up"),
+      ];
+      for (pane_key, pane) in [(Key::One, Pane::Servers), (Key::Two, Pane::Channels)] {
+         for (keys, sent) in jumps {
+            let mut typed = vec![pane_key];
+            typed.extend_from_slice(keys);
+            let step = run(&typed);
+            assert_eq!(step.cursor, None, "{pane:?} {keys:?} scrolled the messages");
+            assert_eq!(step.pane, pane, "{pane:?} {keys:?}");
+            assert_eq!(step.mode, Mode::Normal, "{pane:?} {keys:?}");
+            assert!(!step.sends.is_empty(), "{pane:?} {keys:?} sent nothing");
+            assert!(step.sends.iter().all(|press| press.key == sent), "{pane:?} {keys:?}");
+            assert!(step.sends.iter().all(list_key), "{pane:?} {keys:?}");
+         }
+      }
+   }
+
+   #[test]
    fn j_and_k_in_the_servers_pane_move_the_ring_as_the_keys_page_says() {
       // Down and Up move Discord's ring, so a folder can be ringed and opened
       // with Return; g t / g T open the next or previous server (B63).
@@ -1233,8 +1276,8 @@ mod tests {
       assert_eq!(run(&[Key::Two, Key::ShiftJ]), Step::in_pane(Pane::Channels, vec![alt("Down")]));
       // A prefix waits there and finishes as usual.
       assert_eq!(run(&[Key::One, Key::G]).pane, Pane::Servers);
-      assert_eq!(run(&[Key::One, Key::G, Key::G]).cursor, Some(Move::Oldest));
-      assert_eq!(run(&[Key::One, Key::G, Key::G]).pane, Pane::Servers);
+      assert_eq!(run(&[Key::One, Key::G, Key::T]).sends, vec![ctrl_alt("Down")]);
+      assert_eq!(run(&[Key::One, Key::G, Key::T]).pane, Pane::Servers);
       // INSERT is always in the messages pane, and comes back there.
       assert_eq!(run(&[Key::Two, Key::I]).pane, Pane::Messages);
       assert_eq!(run(&[Key::Two, Key::Slash, Key::Escape]), Step::normal(vec![plain("Escape")]));

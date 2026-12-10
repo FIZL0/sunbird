@@ -7,6 +7,10 @@ use std::cell::{
 };
 
 use crate::{
+   channel_open::{
+      OpenGate,
+      opens_channel,
+   },
    help::{
       self,
       show_help,
@@ -22,6 +26,7 @@ use crate::{
    message::Act,
    status::redraw,
    sunbird::plugin::{
+      host::now,
       log::{
          Level,
          write,
@@ -31,6 +36,7 @@ use crate::{
          Mounted,
          Shortcut,
          add_shortcut,
+         current_place,
          focus_list,
          send_key,
       },
@@ -62,6 +68,33 @@ thread_local! {
    /// prefix waits, so they cancel it as every other key does instead of
    /// reaching Discord.
    static CANCEL: RefCell<Vec<Mounted>> = const { RefCell::new(Vec::new()) };
+   /// The last channel open `j`/`k` sent in the channels pane, so a held key
+   /// sends the next only once it landed.
+   static OPENS: Cell<OpenGate> = const { Cell::new(OpenGate::new()) };
+}
+
+/// Puts Discord's focus back in `pane`'s list before ring keys go there:
+/// an open channel (`j` in the channels pane) gives the message box the
+/// focus. Discord rings the open channel then. Whether the list has it now.
+fn refocus_list(pane: Pane) -> bool {
+   let Some(list) = discord_list(pane) else {
+      return false;
+   };
+   let focused = focus_list(list);
+   if let Err(err) = &focused {
+      write(Level::Warn, &format!("cannot focus the {list:?} list again: {}", err.name()));
+   }
+   LIST_FOCUSED.set(focused.is_ok());
+   focused.is_ok()
+}
+
+/// Whether a `j`/`k` open in the channels pane may go now: not while the
+/// last one has not landed yet ([`OpenGate`]).
+fn open_may_go() -> bool {
+   let mut gate = OPENS.get();
+   let go = gate.admit(current_place().channel, now());
+   OPENS.set(gate);
+   go
 }
 
 /// The keys [`CANCEL`] holds, each with and without Shift. NORMAL holds Tab
@@ -267,8 +300,11 @@ pub fn press(key: Key) -> Option<Act> {
    let pane = PANE.get();
    // A list pane's ring keys reach its list only while it holds Discord's
    // focus; elsewhere (the message box) they would edit or send.
-   let ring_keys_go = !pane.is_list() || LIST_FOCUSED.get();
+   let mut ring_keys_go = !pane.is_list() || LIST_FOCUSED.get();
    let next = step_in(pane, mode, PENDING.get(), OPENED.get(), FINDER.get(), key);
+   if !ring_keys_go && next.sends.iter().any(keymap::list_key) {
+      ring_keys_go = refocus_list(pane);
+   }
    PENDING.set(next.pending);
    OPENED.set(next.opened);
    FINDER.set(next.finder);
@@ -300,6 +336,11 @@ pub fn press(key: Key) -> Option<Act> {
       crate::cursor::go(step);
    }
    for press in next.sends {
+      // A held j or k in the channels pane: the open sent last has not
+      // landed yet, and one more would only pile up behind it.
+      if pane == Pane::Channels && opens_channel(&press) && !open_may_go() {
+         continue;
+      }
       if !ring_keys_go && keymap::list_key(&press) {
          write(Level::Warn, &format!("not sending {}: the list has no focus", press.key));
          continue;

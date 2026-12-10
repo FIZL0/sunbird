@@ -25,6 +25,8 @@
 . "$REPO/scripts/dev-linux/check-insert-keys.sh"
 # shellcheck source=check-look.sh
 . "$REPO/scripts/dev-linux/check-look.sh"
+# shellcheck source=check-list-hold.sh
+. "$REPO/scripts/dev-linux/check-list-hold.sh"
 
 vimcord_check_usage() {
    cat <<HELP
