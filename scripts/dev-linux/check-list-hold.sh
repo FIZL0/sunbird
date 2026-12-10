@@ -45,21 +45,37 @@ check_chat_header() {
    grim -g "382,80 440x26" - 2>/dev/null | cksum | cut -d ' ' -f 1
 }
 
+# A checksum of the window title, which names the open channel and changes
+# once per open, where the header changes several times: its status dot
+# fills over about 5 frames after each open (task T17). Never printed.
+check_title_sum() {
+   check_title | cksum | cut -d ' ' -f 1
+}
+
 # Holds key $1 for 2 s (the compositor repeats it) while $3 is watched, and
 # fails when what it watches still changes more than $4 ms after the key is
 # let go, or changes fewer than $5 times while the key is held (it must keep
-# moving, not only stop). Says how many changes it saw while held.
-# Usage: check_hold_key <key> <what> <probe> <max ms after release> <fewest>
+# moving, not only stop). Says how many changes it saw while held. With $6,
+# a second probe, the after-release bound is on $6's changes instead, and
+# $3's after release are only said.
+# Usage: check_hold_key <key> <what> <probe> <max ms after release> <fewest> [<late probe>]
 check_hold_key() {
    key="$1"
    what="$2"
    probe="$3"
    most="$4"
    fewest="$5"
+   late_probe="${6:-}"
    echo "-- $what"
    changes="$CHECK_DIR/hold-changes"
+   late_changes="$CHECK_DIR/hold-late-changes"
    check_watch_changes "$probe" >"$changes" &
    watch_pid=$!
+   late_pid=""
+   if [ -n "$late_probe" ]; then
+      check_watch_changes "$late_probe" >"$late_changes" &
+      late_pid=$!
+   fi
    start=$(check_now_ms)
    # shellcheck disable=SC2086 # WTYPE_US is a word list on purpose.
    if ! timeout 10 wtype $WTYPE_US -P "$key" -s 2000 -p "$key"; then
@@ -67,6 +83,7 @@ check_hold_key() {
    fi
    released=$(check_now_ms)
    wait "$watch_pid"
+   [ -n "$late_pid" ] && wait "$late_pid"
    during=0
    after=0
    last_change="$released"
@@ -87,6 +104,19 @@ check_hold_key() {
    rm -f "$changes"
    late=$((last_change - released))
    echo "   held $((released - start)) ms: $during changes while held (longest still $longest ms), $after after; the last $late ms after release"
+   if [ -n "$late_probe" ]; then
+      opens_after=0
+      last_open="$released"
+      while read -r at; do
+         if [ "$at" -gt "$released" ]; then
+            opens_after=$((opens_after + 1))
+            last_open="$at"
+         fi
+      done <"$late_changes"
+      late=$((last_open - released))
+      echo "   $late_probe: $opens_after changes after release, the last $late ms after"
+   fi
+   rm -f "$late_changes"
    check_snap "$what"
    check_alive "$what" || return 1
    # A measure only: says what it saw and never fails.
@@ -94,7 +124,7 @@ check_hold_key() {
    if [ "$during" -lt "$fewest" ]; then
       check_fail "'$what' changed only $during times while $key was held (at least $fewest)"
    elif [ "$late" -gt "$most" ]; then
-      check_fail "'$what' still changed $late ms after $key was let go (at most $most ms)"
+      check_fail "'$what' still changed (${late_probe:-$probe}) $late ms after $key was let go (at most $most ms)"
    fi
 }
 
@@ -226,6 +256,33 @@ check_open_server() {
    return 1
 }
 
+# Opens a DM, where the channels-pane holds start, when the title names
+# none (a DM's title starts with @). Return on the DMs row reopens the DM
+# that was open there, or Friends when none was (the check's first channel
+# was a server's): from Friends a held j walked Message Requests, Nitro,
+# Shop and Quests, slow pages, and opened one DM at most, after release
+# (task T17). So j until a DM opens, 6 times at most.
+check_dm_open() {
+   tries=0
+   while [ "$tries" -lt 6 ]; do
+      case "$(check_title)" in
+         "@"*)
+            [ "$tries" -gt 0 ] && echo "   a DM opened after $tries j"
+            return 0
+            ;;
+      esac
+      check_step "j: on to the first DM (the holds start on a DM)" -k j || return 1
+      tries=$((tries + 1))
+   done
+   case "$(check_title)" in
+      "@"*) echo "   a DM opened after $tries j" ;;
+      *)
+         check_fail "6 j in the DM list opened no DM"
+         return 1
+         ;;
+   esac
+}
+
 # In the servers pane a held j moves the ring down and a held k back up,
 # to the top row, Discord's home (the DMs), which Return opens: the DM list
 # is long enough to hold j in, where a server may have three text channels.
@@ -246,15 +303,20 @@ check_list_hold_steps() {
    check_list_jumps "servers"
    check_title_note "Return: the top row (the DMs) opens" -k Return || exit 1
    check_bar_changes "2: the channels pane (the DM list), for a held j" -k 2 || exit 1
+   check_dm_open || exit 1
    # Each change is a channel drawn: the chat's header names it. Discord
    # gives up drawing a channel when the next opens within about 210 ms, so
    # vimcord opens one per 250 ms (task B65a): it drew every 260 ms, 6 to 9
    # times in a hold, where every repeat opening a channel drew it once or
    # not at all, then after the key was let go. The first repeat comes at
-   # 250 ms, so 8 is the most a 2 s hold draws; fewer than 6 is the chat
-   # held back. After release one more open may go, drawn about 500 ms on.
-   check_hold_key j "hold j for 2 s in the channels pane: how often the chat draws" check_chat_header 700 6
-   check_hold_key k "hold k for 2 s in the channels pane: how often the chat draws" check_chat_header 700 6
+   # 250 ms, so 8 opens is the most a 2 s hold makes; fewer than 6 header
+   # changes is the chat held back. The header's status dot then fills over
+   # about 300 ms, so the header changes 12 to 22 times in a hold, and its
+   # changes after release once ran on 1562 ms (task T17): the bound after
+   # release is on the window title, which changes once per open. One more
+   # open may go after release, 250 ms on at most.
+   check_hold_key j "hold j for 2 s in the channels pane: how often the chat draws" check_chat_header 700 6 check_title_sum
+   check_hold_key k "hold k for 2 s in the channels pane: how often the chat draws" check_chat_header 700 6 check_title_sum
    check_bar_changes "Escape: back to the messages pane" -k Escape || exit 1
    check_open_server || exit 1
    # A server's channel list fits on screen, where the DM list's ring goes
