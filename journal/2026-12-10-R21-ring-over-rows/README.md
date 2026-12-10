@@ -44,8 +44,9 @@ diff and hand-written, and the screenshot shows the ring on the written row. Res
   and the 14, 15, 16 and 15, 16, 17 runs) did not redraw the ring when written. They look like copies or downstream
   values. Writing the slot with Discord idle does not repaint until the next pointer move or key. Down after a write
   continues from the written row, so the write changes the real state, not only the drawn copy.
-- Earlier, in the 154-word sweep, a write of 0x1e1 into a heap word (address 561ae7ac9f48) crashed Discord. The sweep
-  stopped there. The roughly 30 words before it in address order were tested, and none redrew the ring.
+- In the sweep of 154 small-integer words (written with their first-position value, one at a time), the write of 0x1e1
+  into 561ae7ac9f48 was followed by Discord being gone (every later poke failed with no such process). I take it as a
+  crash, but did not read the log. The words before it in address order were tested, and only the slot redrew the ring.
 - Correction to R19a1: its 58 positional words were not retested by address here, because heap addresses move per run
   and R19a1 did not keep the list. Its test was also weak, since the ring was on the composer and not on a row, so
   R19a1 did not show that those words are not the ring. This run's slot is a different word. Whether the R19a1 words
@@ -72,7 +73,5 @@ diff and hand-written, and the screenshot shows the ring on the written row. Res
 
 - Heap snapshots (about 5 GB) and screenshots that showed private chats were deleted. The committed screenshot is cropped
   to the five nav rows.
-- The probe area was removed from the scripts. This worktree still lists `scripts/dev-linux/vimcord-check.sh` as
-  modified, by one removed blank line before `vimcord_check_usage`. That change is not the probe and was not touched
-  here.
+- The probe area and its `source` line were removed from the scripts, which match main again.
 - Headless sway and Discord were ended.
