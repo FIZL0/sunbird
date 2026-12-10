@@ -542,16 +542,17 @@ fn a_frame_without_the_cursors_row_after_two_stalls_looks_again() {
 }
 
 #[test]
-fn a_frame_of_fewer_rows_with_the_cursors_does_not_end_a_wait_early() {
-   // Seen in vimcord-check (task B69): after k's nudges the host reported
-   // the rows GPUI drew again, the two the scroll brought in and the
-   // cursor's, without the two between: the row before the cursor's there
-   // was two messages up.
+fn a_frame_of_fewer_rows_ends_a_wait_once_the_row_past_the_cursor_is_drawn() {
+   // A tall row scrolled in, so fewer rows fit: the wait lands as soon as
+   // the row above the cursor's is drawn, not after its full 60 ms (task
+   // B72a). The host no longer reports a frame that drew only some rows
+   // after a scroll (`message_cursor.rs`).
    let drawn = [300, 310, 320, 330];
    let wait = Rows::new(Some(300), -1, &drawn);
-   let partial = [100, 200, 300];
-   assert!(!drew(&partial, wait), "fewer rows than before: wait the full time");
-   let whole = [200, 250, 280, 300];
-   assert!(drew(&whole, wait));
-   assert_eq!(landing(&whole, wait), Some(Landing::Put(280)));
+   let tall = [280, 300, 310];
+   assert!(drew(&tall, wait), "fewer rows, the one above drawn: land now");
+   assert_eq!(landing(&tall, wait), Some(Landing::Put(280)));
+   // With the row above not drawn yet it still waits.
+   let dropped = [300, 310, 320];
+   assert!(!drew(&dropped, wait));
 }

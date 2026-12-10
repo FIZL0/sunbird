@@ -43,18 +43,16 @@ pub struct Rows {
    /// The rows on screen when the wait began ([`view`]): the list has
    /// drawn since once they differ.
    pub view:   u64,
-   /// How many rows were on screen when the wait began.
-   pub count:  usize,
 }
 
 impl Rows {
    /// A new wait `rows` on from `from`, with `drawn` on screen.
    pub fn new(from: Option<u64>, rows: i32, drawn: &[u64]) -> Self {
-      Self { from, rows, stalls: 0, looks: 0, view: view(drawn), count: drawn.len() }
+      Self { from, rows, stalls: 0, looks: 0, view: view(drawn) }
    }
 
-   const fn looked(self, drawn: &[u64], view: u64) -> Self {
-      Self { looks: self.looks.saturating_add(1), view, count: drawn.len(), ..self }
+   const fn looked(self, view: u64) -> Self {
+      Self { looks: self.looks.saturating_add(1), view, ..self }
    }
 }
 
@@ -67,12 +65,11 @@ impl Rows {
 /// some rows then put the cursor past a message (task B69). The wait ends
 /// after its full time then.
 ///
-/// Fewer rows than when the wait began are not enough either: just after a
-/// scroll the host can report a frame of only the rows GPUI drew again (the
-/// rows the scroll brought in and the cursor's), not next to each other, and
-/// the row before the cursor's there was two messages up (vimcord-check, task
-/// B69). A list that really shows fewer rows now (a tall row came in) lands
-/// after the wait's full time, by when the host has every row.
+/// Fewer rows than when the wait began are enough: a tall row came in. Just
+/// after a scroll GPUI can draw a frame of only some rows (the ones the
+/// scroll brought in and the cursor's, not next to each other), but the host
+/// does not report such a frame as the rows on screen (task B72a; it did in
+/// task B69, and a wait then waited its full time on fewer rows).
 pub fn drew(drawn: &[u64], wait: Rows) -> bool {
    if drawn.is_empty() || view(drawn) == wait.view {
       return false;
@@ -81,7 +78,7 @@ pub fn drew(drawn: &[u64], wait: Rows) -> bool {
       return true;
    };
    let to = i64::try_from(here).unwrap_or(i64::MAX) + i64::from(wait.rows);
-   drawn.len() >= wait.count && (0..i64::try_from(drawn.len()).unwrap_or(i64::MAX)).contains(&to)
+   (0..i64::try_from(drawn.len()).unwrap_or(i64::MAX)).contains(&to)
 }
 
 /// A mark of the rows on screen, `drawn`: it changes when the list draws
@@ -208,7 +205,7 @@ pub fn landing(drawn: &[u64], wait: Rows) -> Option<Landing> {
    let now = view(drawn);
    let Some(here) = wait.from.and_then(|id| drawn.iter().position(|&row| row == id)) else {
       if wait.from.is_some() && wait.looks + 1 < RECHECKS {
-         return Some(Landing::Recheck(wait.looked(drawn, now)));
+         return Some(Landing::Recheck(wait.looked(now)));
       }
       return Some(Landing::Put(nearest(drawn, wait.from)));
    };
@@ -223,8 +220,7 @@ pub fn landing(drawn: &[u64], wait: Rows) -> Option<Landing> {
    if stalls >= STALLS {
       return Some(Landing::Put(id));
    }
-   let count = drawn.len();
-   Some(Landing::Further(id, Rows { from: Some(id), rows: left, stalls, looks: 0, view: now, count }))
+   Some(Landing::Further(id, Rows { from: Some(id), rows: left, stalls, looks: 0, view: now }))
 }
 
 /// The row nearest to message `id` by time, or the newest row without one.

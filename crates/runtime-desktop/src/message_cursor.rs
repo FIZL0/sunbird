@@ -11,7 +11,9 @@
 //! or the whole window is redrawn. So a run that only repeats rows on screen
 //! changes nothing, and a run with a row that was not on screen replaces them,
 //! as does the biggest run just after a page scroll or a whole redraw, once it
-//! holds more than half as many rows as were on screen (or the window ends). A
+//! holds more than half as many rows as were on screen (or the window ends)
+//! and misses no row of the list timed between its own: just after a scroll
+//! GPUI can draw only the rows the scroll brought in and the cursor's. A
 //! Discord id grows with time, so sorting the rows by id puts them top to
 //! bottom.
 
@@ -65,6 +67,8 @@ struct Frames {
    /// The biggest frame in the window too small to replace the rows on
    /// screen yet: it does once the window ends with no bigger one.
    whole_pending: Option<Vec<u64>>,
+   /// Every row a frame drew since [`Self::whole`] was set.
+   whole_seen: Vec<u64>,
 }
 
 impl Frames {
@@ -77,6 +81,7 @@ impl Frames {
          whole_most: 0,
          whole_before: 0,
          whole_pending: None,
+         whole_seen: Vec::new(),
       }
    }
 
@@ -104,6 +109,25 @@ impl Frames {
       self.whole_most = 0;
       self.whole_before = self.shown.len();
       self.whole_pending = None;
+      self.whole_seen.clear();
+   }
+
+   /// Whether frame `rows`, drawn just after a scroll or a whole redraw,
+   /// misses a row of this list: one on screen before or drawn since, timed
+   /// between its oldest and newest row. The list is one run of messages,
+   /// so a frame of every row holds each of them; a frame that drew only
+   /// some rows, the ones the scroll brought in and the cursor's, does not
+   /// (task B72a). A frame that shares no row with them is another list (a
+   /// channel switch) and misses none.
+   fn has_gap(&self, rows: &[u64]) -> bool {
+      let (Some(&oldest), Some(&newest)) = (rows.iter().min(), rows.iter().max()) else {
+         return false;
+      };
+      let mut known = self.shown.iter().chain(&self.whole_seen);
+      if !known.clone().any(|id| rows.contains(id)) {
+         return false;
+      }
+      known.any(|id| (oldest..=newest).contains(id) && !rows.contains(id))
    }
 
    /// Takes the biggest frame of a window that ended at or before `now`
@@ -128,6 +152,17 @@ impl Frames {
          .whole
          .is_some_and(|(from, until)| (from..=until).contains(&at));
       if whole {
+         let gap = self.has_gap(&rows);
+         for &id in &rows {
+            if !self.whole_seen.contains(&id) {
+               self.whole_seen.push(id);
+            }
+         }
+         // A frame that misses a row between its own drew only some rows:
+         // it is not the rows on screen (task B72a).
+         if gap {
+            return;
+         }
          // Every row draws now: the biggest frame is the whole list, and
          // smaller ones a hover or an animation in it. A frame of only the
          // row a nudge scroll brought in can come before the whole list, so
@@ -439,6 +474,35 @@ mod tests {
       frames.moved(at(start, 1));
       frame(&mut frames, start, 17, &[60]);
       assert_eq!(frames.drawn(at(start, 40)), vec![10, 20, 30, 40, 50]);
+   }
+
+   #[test]
+   fn a_frame_with_a_gap_after_a_scroll_keeps_the_rows_on_screen() {
+      let start = Instant::now();
+      let mut frames = Frames::new();
+      frame(&mut frames, start, 0, &[300, 310, 320, 330]);
+      // k's nudge up: a frame of two rows the scroll brought in, then one of
+      // the cursor's row and two more brought in, without the two between
+      // (task B72a). The frame is not the rows on screen: the row above the
+      // cursor's there is two messages up.
+      frames.moved(at(start, 400));
+      frame(&mut frames, start, 405, &[250, 280]);
+      frame(&mut frames, start, 421, &[100, 200, 300]);
+      assert_eq!(frames.drawn(at(start, 430)), vec![300, 310, 320, 330]);
+      // The whole list then, fewer rows than before: a tall row came in.
+      frame(&mut frames, start, 437, &[200, 250, 280, 300]);
+      assert_eq!(frames.drawn(at(start, 450)), vec![200, 250, 280, 300]);
+   }
+
+   #[test]
+   fn a_frame_of_another_channel_in_a_redraw_window_is_the_rows_on_screen() {
+      let start = Instant::now();
+      let mut frames = Frames::new();
+      frame(&mut frames, start, 0, &[100, 300, 500]);
+      // Another channel's rows, whose times fall between the old ones.
+      frames.moved(at(start, 400));
+      frame(&mut frames, start, 410, &[200, 400, 600]);
+      assert_eq!(frames.drawn(at(start, 430)), vec![200, 400, 600]);
    }
 
    #[test]

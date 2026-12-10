@@ -86,21 +86,27 @@ check_cursor_walk_steps() {
       echo "   $(echo "$ups" | wc -l) k then as many j: the same messages, in order, both ways"
    fi
    # A fast burst: wtype's 40 ms between keys is inside the cursor's 60 ms
-   # wait after a scroll.
+   # wait after a scroll. A press that comes while the list has not drawn
+   # the next row is dropped, not queued (task B72), so the burst up and the
+   # burst down may move a different number of messages: each must go one
+   # message at a time, and j back over the messages k visited (task B72a).
    before=$(check_walk_at 1)
    from=$(($(wc -l <"$LOG") + 1))
    # shellcheck disable=SC2046 # one -k k per press on purpose.
    check_step "k k k...: a fast burst up" $(printf -- '-k k %.0s' $(seq "$CHECK_WALK_FAST")) || exit 1
-   moved=$(check_walk_at "$from")
+   ks=$(check_walk_ids k "$from")
+   from=$(($(wc -l <"$LOG") + 1))
    # shellcheck disable=SC2046 # one -k j per press on purpose.
    check_step "j j j...: as many j fast" $(printf -- '-k j %.0s' $(seq "$CHECK_WALK_FAST")) || exit 1
-   after=$(check_walk_at 1)
-   if [ -z "$moved" ] || [ "$moved" = "$before" ]; then
+   js=$(check_walk_ids j "$from")
+   if [ -z "$ks" ]; then
       check_fail "k: the fast burst did not move the cursor"
-   elif [ "$after" != "$before" ]; then
-      check_fail "j: as many fast j as k did not come back to where the burst began"
+   elif ! check_walk_in_order k "$ks" || ! check_walk_in_order j "$js"; then
+      check_fail "the fast bursts did not go one message per move"
+   elif ! check_walk_back "$(printf '%s\n%s\n' "$before" "$ks")" "$js"; then
+      check_fail "j: the fast burst down did not walk back over the messages the burst up visited"
    else
-      echo "   $CHECK_WALK_FAST k then $CHECK_WALK_FAST j, fast: back on the same message"
+      echo "   $CHECK_WALK_FAST k then $CHECK_WALK_FAST j, fast: $(echo "$ks" | wc -l) up and $(echo "$js" | wc -l) back, in order"
    fi
    check_step "G: back to the newest message" -M shift -k g -m shift || exit 1
    check_cursor_hold_steps
@@ -114,14 +120,16 @@ check_walk_moves() {
 # Holds key $1 for 2 s, repeating at the system rate set by the caller
 # ($2 a second after $3 ms), and checks that the cursor moved about one
 # message per repeat while held, at most $4 messages, and at most the last
-# repeat's own move once the key was let go (task B72). Sets CHECK_HOLD_MOVED to how many
-# messages it moved.
+# repeat's own move once the key was let go (task B72), one message at a
+# time in order (task B72a). Sets CHECK_HOLD_MOVED to how many messages it
+# moved, and after k CHECK_HOLD_IDS to the messages it visited.
 check_cursor_hold_key() {
    key="$1"
    rate="$2"
    delay="$3"
    most="$4"
    before=$(check_walk_moves)
+   from=$(($(wc -l <"$LOG") + 1))
    start=$(($(date +%s%N) / 1000000))
    # shellcheck disable=SC2086 # WTYPE_US is a word list on purpose.
    if ! timeout 10 wtype $WTYPE_US -P "$key" -s 2000 -p "$key"; then
@@ -144,13 +152,52 @@ check_cursor_hold_key() {
       check_fail "$key held: the cursor moved $after more messages after the key was let go"
    fi
    # Repeats that come while the list has not drawn the next row yet are
-   # dropped, not queued: in the check's channel, whose rows are tall (3 to 7
-   # on screen), a held k moved 49 to 62 messages for 71 repeats and j about
-   # one per repeat. Main's code before B72 moved 26.
-   if [ $((held * 5)) -lt $((repeats * 3)) ]; then
-      check_fail "$key held: the cursor moved $held messages for about $repeats repeats (fewer than 3 in 5)"
+   # dropped, not queued. In the check's channel, whose rows are tall (2 to
+   # 5 on screen), a held k moved 49 to 62 messages for 71 repeats while a
+   # wait on fewer rows took its full 60 ms (task B72a). Main's code before
+   # B72 moved 26.
+   if [ $((held * 4)) -lt $((repeats * 3)) ]; then
+      check_fail "$key held: the cursor moved $held messages for about $repeats repeats (fewer than 3 in 4)"
+   fi
+   # In order: each k one message older, each j one newer, and j back over
+   # the messages k visited (task B72a). The newest message, where k began,
+   # is not in the log, so j's last move may go there.
+   ids=$(check_walk_ids "$key" "$from")
+   check_walk_in_order "$key" "$ids" || check_fail "$key held: the cursor did not go one message per move"
+   if [ "$key" = k ]; then
+      CHECK_HOLD_IDS="$ids"
+   elif ! check_walk_back "$CHECK_HOLD_IDS" "$ids"; then
+      check_fail "j held: the cursor did not walk back over the messages the held k visited"
    fi
    CHECK_HOLD_MOVED="$held"
+}
+
+# The messages the log says key $1 put the cursor on from line $2 on, one id
+# a line.
+check_walk_ids() {
+   tail -n "+$2" "$LOG" | grep -a -o "message cursor: $1 on [0-9]*" | sed 's/.* on //'
+}
+
+# Whether the ids $2 go one way only: older each k ($1), newer each j.
+check_walk_in_order() {
+   if [ "$1" = k ]; then
+      [ "$2" = "$(echo "$2" | sort -n -r -u)" ]
+   else
+      [ "$2" = "$(echo "$2" | sort -n -u)" ]
+   fi
+}
+
+# Whether the j moves $2 walk back over the k moves $1 (one id a line, in
+# the order visited, with the message k began on first where it is known):
+# j's first moves are k's messages in reverse, as many as k visited. j may
+# go on past them (its ids are checked in order apart): the message k began
+# on, when $1 does not hold it, and newer.
+check_walk_back() {
+   n=$(echo "$2" | wc -l)
+   visited=$(echo "$1" | wc -l)
+   [ "$n" -ge "$visited" ] && n=$((visited - 1))
+   [ "$n" -le 0 ] && return 0
+   [ "$(echo "$2" | head -n "$n")" = "$(echo "$1" | tac | sed 1d | head -n "$n")" ]
 }
 
 # A held k from the newest message, then a held j back down, at the
