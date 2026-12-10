@@ -30,6 +30,12 @@ Result: reproduced, and the cause is the probe's keys, not vimcord. No vimcord c
   `WTYPE_US` prefix, after `2`. The status bar went to "3 messages" after a plain `wtype j`, which is the report.
   Then plain `wtype j 2 k` put text in the message box (the box was ringed and held typed characters). The probe then
   emptied the box (`i`, Ctrl+a, BackSpace, Escape), and its screenshot showed the placeholder again.
+- After the spec review, each `j` and `k` step also measures the DM list (`CHECK_DM_LIST`): at least 1000 pixels must
+  change there outside what changes by itself, as `check_list_ring_pixels` counts. The step now fails when the title
+  stays, the bar strip is half the window wide (it follows `VIMCORD_CHECK_W`), and the second `2` checks that the
+  pane stayed.
+- Run 3 (the committed area, main's vimcord): passed. The DM list moved 19092, 9234, 9034 and 19495 pixels on `j`,
+  `j`, `k` and `k`. The larger first and last ones also take the blue ring off Friends.
 
 ## Cause
 
@@ -43,15 +49,20 @@ Result: reproduced, and the cause is the probe's keys, not vimcord. No vimcord c
 
 - The task asked that `j` after `2` move the ring one row. In the channels pane `j` opens the next channel (Alt+Down,
   by design, task B73). What moves one row is the open row. Discord's blue ring goes to the message box.
-- The area checks that a DM opened and that the pane stayed.
+- The area checks that a DM opened, that the DM list's rows moved, and that the pane stayed.
+- Escape after `2` going to pane 3 is vimcord's design (Escape backs out of a list pane), not part of the bug. Down is
+  no vimcord key in NORMAL. The report saw Down typed into the box because Discord's focus was already there. Neither
+  is a step in the area.
+- After `2` the blue ring is on the row Discord rang last in the list (Friends here), not always on the open DM. That
+  is the Shift+Tab, Tab of B75.
 
 ## Not verified
 
 - A real desktop with a real keyboard. Only headless sway with `wtype` was tested. A real keyboard sends evdev codes
   directly, so the plain-`wtype` cause cannot happen there.
 - `dm_ring` inside a full `vimcord-check` run (all areas). It was only run alone, and it is opt-in.
-- The ring moving one row was checked by eye in blurred screenshots of run 1, and by the title change. The area does
-  not measure ring pixels.
+- That the ring moves exactly one row. The area measures that the DM list's rows changed, not by how many rows. One
+  row was seen by eye in run 1's blurred screenshots.
 
 ## Cleanup
 

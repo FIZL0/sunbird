@@ -13,24 +13,55 @@
 # channels") and its key hints. The right end names the open channel, which
 # every j changes.
 check_dm_ring_pane() {
-   grim -g "0,$((CHECK_H - 20)) 640x20" - 2>/dev/null | cksum | cut -d ' ' -f 1
+   grim -g "0,$((CHECK_H - 20)) $((CHECK_W / 2))x20" - 2>/dev/null | cksum | cut -d ' ' -f 1
+}
+
+# Pictures of the DM list ($CHECK_DM_LIST, from check-list-hold.sh):
+# $1-a.png, then $1-b.png a second later, for check_list_ring_pixels.
+check_dm_ring_pair() {
+   grim -g "$CHECK_DM_LIST" "$1-a.png" 2>/dev/null
+   sleep 1
+   grim -g "$CHECK_DM_LIST" "$1-b.png" 2>/dev/null
 }
 
 # Fails unless key $2 (wtype commands after $1, what it is) opens another
-# channel and leaves the status bar's pane and mode as they were, so the
-# pane is still the channels pane and the mode NORMAL: a key that fell to
-# Escape moves the bar to "3 messages", one typed into the message box
-# opens nothing.
+# channel, moves the open row's look in the DM list (at least
+# $CHECK_RING_PIXELS pixels change there outside what changes by itself),
+# and leaves the status bar's pane and mode as they were, so the pane is
+# still the channels pane and the mode NORMAL: a key that fell to Escape
+# moves the bar to "3 messages", one typed into the message box opens
+# nothing and moves no row.
 check_dm_ring_opens() {
    what="$1"
    shift
    bar=$(check_dm_ring_pane)
-   check_title_changes "$what" "$@" || return 1
+   title=$(check_title)
+   check_dm_ring_pair "$CHECK_DIR/dm-ring-before"
+   check_step "$what" "$@" || return 1
+   check_dm_ring_pair "$CHECK_DIR/dm-ring-after"
+   pixels=$(check_list_ring_pixels "$CHECK_DIR/dm-ring-before" "$CHECK_DIR/dm-ring-after")
+   for shot in before-a before-b before-self after-a after-b after-self after-moved; do
+      rm -f "$CHECK_DIR/dm-ring-$shot.png"
+   done
+   if [ "$title" = "$(check_title)" ]; then
+      check_fail "'$what' left the window title as it was: no DM opened"
+      return 1
+   fi
    if [ "$bar" != "$(check_dm_ring_pane)" ]; then
       check_fail "'$what' changed the status bar: vimcord left the channels pane or NORMAL"
       return 1
    fi
-   echo "   status bar unchanged: still the channels pane"
+   case "$pixels" in
+      '' | *[!0-9]*)
+         check_fail "could not take or compare the DM list pictures for '$what' (grim, magick)"
+         return 1
+         ;;
+   esac
+   if [ "$pixels" -lt "$CHECK_RING_PIXELS" ]; then
+      check_fail "'$what' changed $pixels pixels of the DM list (at least $CHECK_RING_PIXELS): no row moved"
+      return 1
+   fi
+   echo "   title changed, still the channels pane, $pixels pixels of the DM list moved"
 }
 
 check_dm_ring_steps() {
@@ -53,8 +84,13 @@ check_dm_ring_steps() {
    check_dm_ring_opens "j after 2: the next DM opens, one row down" -k j || exit 1
    check_dm_ring_opens "j again: the DM after it opens" -k j || exit 1
    check_dm_ring_opens "k: back one DM" -k k || exit 1
-   # Still the channels pane, so the bar stays: unchecked.
+   # Still the channels pane, so the bar's pane must stay.
+   bar=$(check_dm_ring_pane)
    check_step "2: the channels pane again" -k 2 || exit 1
+   if [ "$bar" != "$(check_dm_ring_pane)" ]; then
+      check_fail "'2' in the channels pane changed the bar's pane or mode"
+      exit 1
+   fi
    check_dm_ring_opens "k after 2: back to the DM restored at the start" -k k || exit 1
    check_bar_changes "Escape: back to the messages pane" -k Escape || exit 1
 }
