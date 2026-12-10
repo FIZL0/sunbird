@@ -243,6 +243,15 @@ fn hold(mode: Mode) {
    crate::cursor::show_for(mode);
 }
 
+/// Goes to INSERT after a message key opened a picker to search in (Discord's
+/// reaction picker): Escape goes on to Discord to close it, and Return picks
+/// and comes back to NORMAL, as from the quick switcher.
+pub fn finder_after_act() {
+   insert_after_act();
+   FINDER.set(MODE.get() == Mode::Insert);
+   hold(Mode::Insert);
+}
+
 /// Goes to INSERT after a message key opened something to type into (a reply,
 /// an edit), so Escape goes on to Discord to close it.
 pub fn insert_after_act() {

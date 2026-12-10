@@ -51,11 +51,13 @@ use crate::{
       ui::{
          Choice,
          Shortcut,
+         UiError,
          choose,
          copy,
          current_place,
          drawn_message,
          drawn_messages,
+         open_reaction_picker,
          open_url,
          send_key,
          toast,
@@ -264,8 +266,24 @@ async fn delete(message: &Message, channel: u64, id: u64) {
    said(sent, "Deleted the message", "delete it");
 }
 
-/// Adds the reaction the person picks from [`REACTIONS`].
+/// Opens Discord's own reaction picker on the message, then INSERT to search
+/// it: Return reacts and Escape closes it. Where the host cannot open it
+/// (another platform or build), the person picks from [`REACTIONS`].
 async fn react(channel: u64, id: u64) {
+   match open_reaction_picker(id) {
+      Ok(()) => press::finder_after_act(),
+      Err(UiError::NotOnThisPlatform | UiError::NotFoundInThisBuild) => {
+         react_from_list(channel, id).await;
+      },
+      Err(err) => {
+         write(Level::Warn, &format!("cannot open the reaction picker: {}", err.name()));
+         toast("Discord's reaction picker did not open on that message");
+      },
+   }
+}
+
+/// Adds the reaction the person picks from [`REACTIONS`].
+async fn react_from_list(channel: u64, id: u64) {
    let choices = REACTIONS
       .iter()
       .map(|emoji| choice(emoji, false))

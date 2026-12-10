@@ -1,5 +1,9 @@
 //! How many quick reactions the message hover bar shows, for the
-//! `quick-reactions-<n>` tweak.
+//! `quick-reactions-<n>` tweak, and Discord's own reaction picker opened on
+//! one message, for `ui.open-reaction-picker` ([`picker`]).
+
+#[cfg(target_os = "linux")]
+pub mod picker;
 
 use std::sync::OnceLock;
 

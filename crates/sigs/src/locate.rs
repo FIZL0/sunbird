@@ -59,6 +59,8 @@ pub mod member_list;
 #[cfg(desktop_locators)]
 pub mod rail;
 #[cfg(desktop_locators)]
+pub mod pane_update;
+#[cfg(desktop_locators)]
 pub mod reactions;
 #[cfg(desktop_locators)]
 pub mod ready;
@@ -628,6 +630,19 @@ pub const LOCATORS: &[Locator] = &[
       run:      |ix| {
          if ix.image.format == phoenix_hook::image::Format::Elf {
             reactions::reaction_picker(ix).map(|found| format!("{found:x?}"))
+         } else {
+            Ok(reactions::LINUX_ONLY.to_owned())
+         }
+      },
+   },
+   #[cfg(desktop_locators)]
+   Locator {
+      name:     "pane update",
+      families: DESKTOP,
+      run:      |ix| {
+         if ix.image.format == phoenix_hook::image::Format::Elf {
+            let edit = chat::pane_commands(ix)?.edit;
+            pane_update::pane_update(ix, edit).map(|found| format!("{found:x?}"))
          } else {
             Ok(reactions::LINUX_ONLY.to_owned())
          }

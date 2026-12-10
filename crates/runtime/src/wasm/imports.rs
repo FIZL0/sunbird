@@ -2006,6 +2006,19 @@ pub(crate) const fn refusal(refused: UiRefusal) -> ui::UiError {
    }
 }
 
+/// `ui.open-reaction-picker` with the platform's call `open`: no message has
+/// id 0, so that is refused before `open`, and its refusals become the
+/// import's errors.
+fn open_picker_with(
+   id: u64,
+   open: impl FnOnce(u64) -> Result<(), UiRefusal>,
+) -> Result<(), ui::UiError> {
+   if id == 0 {
+      return Err(ui::UiError::Invalid);
+   }
+   open(id).map_err(refusal)
+}
+
 /// The list `ui.focus-list` names, as platforms take it.
 const fn focus_target(list: ui::DiscordList) -> FocusList {
    match list {
@@ -2402,6 +2415,14 @@ impl ui::Host for Guest {
          .map_err(refusal)
    }
 
+   fn open_reaction_picker(&mut self, id: u64) -> Result<(), ui::UiError> {
+      open_picker_with(id, |id| {
+         crate::platform()
+            .ok_or(UiRefusal::NotOnThisPlatform)?
+            .open_reaction_picker(id)
+      })
+   }
+
    fn insert_composer(&mut self, text: String) -> Result<(), ui::UiError> {
       crate::platform()
          .ok_or(ui::UiError::NotOnThisPlatform)?
@@ -2508,15 +2529,20 @@ mod tests {
       Vouched,
       button_ids,
       focus_target,
+      open_picker_with,
       shortcut_key,
       written,
    };
    use crate::{
+      UiRefusal,
       platform::{
          FocusList,
          ShortcutSpec,
       },
-      wasm::bindings::sunbird::plugin::ui::DiscordList,
+      wasm::bindings::sunbird::plugin::ui::{
+         DiscordList,
+         UiError,
+      },
    };
 
    #[test]
@@ -2524,6 +2550,37 @@ mod tests {
       assert_eq!(focus_target(DiscordList::Servers), FocusList::Servers);
       assert_eq!(focus_target(DiscordList::Channels), FocusList::Channels);
       assert_eq!(focus_target(DiscordList::Members), FocusList::Members);
+   }
+
+   #[test]
+   fn the_reaction_picker_opens_on_the_message_named() {
+      let id = 1_234_567_890_123;
+      let mut asked = None;
+      assert_eq!(
+         open_picker_with(id, |message| {
+            asked = Some(message);
+            Ok(())
+         }),
+         Ok(())
+      );
+      assert_eq!(asked, Some(id));
+   }
+
+   #[test]
+   fn the_reaction_picker_refuses_id_zero_before_the_platform() {
+      let result = open_picker_with(0, |_| panic!("id 0 reached the platform"));
+      assert_eq!(result, Err(UiError::Invalid));
+   }
+
+   #[test]
+   fn the_reaction_pickers_refusals_become_its_errors() {
+      for (refused, error) in [
+         (UiRefusal::NotOnThisPlatform, UiError::NotOnThisPlatform),
+         (UiRefusal::NotFoundInThisBuild, UiError::NotFoundInThisBuild),
+         (UiRefusal::Failed, UiError::Failed),
+      ] {
+         assert_eq!(open_picker_with(7, |_| Err(refused)), Err(error));
+      }
    }
 
    #[test]

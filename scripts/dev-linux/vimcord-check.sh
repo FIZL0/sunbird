@@ -19,6 +19,8 @@
 . "$REPO/scripts/dev-linux/check-keys-page.sh"
 # shellcheck source=check-message.sh
 . "$REPO/scripts/dev-linux/check-message.sh"
+# shellcheck source=check-react.sh
+. "$REPO/scripts/dev-linux/check-react.sh"
 # shellcheck source=check-cursor-walk.sh
 . "$REPO/scripts/dev-linux/check-cursor-walk.sh"
 # shellcheck source=check-insert-keys.sh
@@ -61,7 +63,9 @@ title changes each time). Discord settings show the account's email and phone,
 so their screenshots are deleted as soon as their step ends. Last, on the
 message under the cursor: y i and y l (the clipboard must hold an ID and a
 message link; read with wl-paste, never printed), y y, r (the status bar shows
-INSERT) and Escape (the reply is dropped unsent), and g d.
+INSERT) and Escape (the reply is dropped unsent), and g d. Then + opens
+Discord's own reaction picker on that message (the log says so, the screen and
+status bar change) and Escape closes it; nothing is picked.
 It also checks H, M and L (the cursor's ring moves, the title stays), z b,
 z z and z t (the screen changes), Space n (the inbox), Space s g (search
 everywhere), Ctrl-h and Ctrl-l (the status bar names the pane beside),
@@ -73,8 +77,8 @@ server folder is open, so Return's walk starts on the open server, and goes
 back with Ctrl-o after; with no folder in the first twelve rows it says so
 and skips that setup. It never sends
 mute, deafen, disconnect or mark-read, which change the account, nor the
-message keys x, e, p, f, + and U, which delete, edit, pin, forward, react and
-mark unread.
+message keys x, e, p, f and U, which delete, edit, pin, forward and mark
+unread, nor Return or an arrow while the reaction picker is open.
 
 Needs sway, swaymsg, wtype, grim and jq, and Discord Phoenix logged in. Refuses
 to run while Discord Phoenix or another debug shell is already running. A
@@ -214,7 +218,7 @@ EOF
    # The areas' steps, in this order: each starts where the one before left
    # Discord. VIMCORD_CHECK_AREAS runs only the areas it names (e.g. look).
    # escape_ladder goes last: its final Escape is the ladder's last rung that is sent.
-   for area in ${VIMCORD_CHECK_AREAS:-box insert_keys scroll cursor_walk cursor_keys places switcher panels keys_page message look list_hold escape_ladder}; do
+   for area in ${VIMCORD_CHECK_AREAS:-box insert_keys scroll cursor_walk cursor_keys places switcher panels keys_page message react look list_hold escape_ladder}; do
       "check_${area}_steps"
    done
 

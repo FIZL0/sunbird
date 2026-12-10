@@ -192,7 +192,7 @@ pub mod pane {
 
    /// `WeakEntity<ChatPaneView>`: its id, ref counts and type.
    type Handle = [u8; HANDLE];
-   const HANDLE: usize = 32;
+   pub const HANDLE: usize = 32;
    const TYPE_AT: usize = 16;
    /// How much of the list's frame to search for the pane's handle.
    const FRAME: usize = 0x1000;
@@ -231,19 +231,10 @@ pub mod pane {
       if panes.contains_key(&message) {
          return;
       }
-      let found = |frame: usize| -> Option<Handle> {
-         // A checked read, since how far the frame reaches is not known.
-         let bytes = phoenix_hook::x86::read_memory(frame, FRAME)?;
-         let at = bytes
-            .windows(16)
-            .position(|window| window == commands.pane_type)?
-            .checked_sub(TYPE_AT)?;
-         Handle::try_from(bytes.get(at..at + HANDLE)?).ok()
-      };
       let Some(handle) = frames
          .iter()
          .filter(|&&frame| frame != 0)
-         .find_map(|&frame| found(frame))
+         .find_map(|&frame| handle_in(frame, commands))
       else {
          return;
       };
@@ -252,6 +243,53 @@ pub mod pane {
       }
       panes.insert(message, handle);
    }
+
+   /// [`note`] from the stack above this call: on Linux 2.0.100825 the
+   /// chat list's row renderer calls the row helper with no frame of the
+   /// list's, and the pane's handle lies in a caller's frame a few hundred
+   /// bytes up. Called from Discord's thread inside the helper's detour.
+   pub fn note_from_stack(message: u64) {
+      /// How far up the stack to look, in [`FRAME`]s.
+      const STACK_FRAMES: usize = 16;
+      let probe = 0u8;
+      let here = (&raw const probe).addr();
+      // Overlapping, so a handle across two reads is whole in one.
+      let step = FRAME - 2 * HANDLE;
+      let frames: [usize; STACK_FRAMES] = std::array::from_fn(|frame| here + frame * step);
+      note(message, &frames);
+   }
+
+   /// The pane handle in the [`FRAME`] bytes from `frame`, found by its type.
+   fn handle_in(frame: usize, commands: &PaneCommands) -> Option<Handle> {
+      // A checked read, since how far the frame reaches is not known.
+      let bytes = phoenix_hook::x86::read_memory(frame, FRAME)?;
+      let at = bytes
+         .windows(16)
+         .position(|window| window == commands.pane_type)?
+         .checked_sub(TYPE_AT)?;
+      Handle::try_from(bytes.get(at..at + HANDLE)?).ok()
+   }
+   /// The `WeakEntity<ChatPaneView>` of the pane that drew `message`'s row,
+   /// copied: it holds no count of its own.
+   pub fn handle(message: u64) -> Option<[u8; HANDLE]> {
+      PANES
+         .lock()
+         .unwrap_or_else(PoisonError::into_inner)
+         .get(&message)
+         .copied()
+   }
+
+   /// The pane's type, which [`handle`]s carry and the pane's `dyn Any`
+   /// reports.
+   pub fn pane_type() -> Option<[u8; 16]> {
+      COMMANDS.get().map(|commands| commands.pane_type)
+   }
+
+   /// The Edit item's handler, whose calls run a closure on the pane.
+   pub fn edit_handler() -> Option<usize> {
+      COMMANDS.get().map(|commands| commands.edit)
+   }
+
    /// Runs `item` (`reply` or `edit`) on `message` in its row's pane, with the
    /// click's window and app. Whether it ran.
    pub fn run(item: &str, message: u64, window: *const c_void, app: *mut u8) -> bool {

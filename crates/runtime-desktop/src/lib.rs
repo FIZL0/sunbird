@@ -423,6 +423,8 @@ pub fn prepare(home: &Path) -> Result<(), Error> {
    feature("list_scroll", || list_scroll::install(&image, &ix));
    #[cfg(target_os = "linux")]
    feature("focus_list", || focus::install(&image, &ix));
+   #[cfg(target_os = "linux")]
+   feature("reaction_picker", || reactions::picker::install(&image, &ix));
    feature("call_buttons", || call_buttons::install(&image, &ix));
    feature("call_idle_dm", || call_idle::install_dm(&image, &ix));
    feature("call_idle_afk", || call_idle::install_guild_afk(&image, &ix));
@@ -924,6 +926,14 @@ impl Platform for Desktop {
    #[cfg(target_os = "linux")]
    fn focus_list(&self, list: phoenix_runtime::FocusList) -> Result<(), UiRefusal> {
       focus::focus_list(list)
+   }
+
+   #[cfg(target_os = "linux")]
+   fn open_reaction_picker(&self, message: u64) -> Result<(), UiRefusal> {
+      if !row_place::found() {
+         return Err(UiRefusal::NotFoundInThisBuild);
+      }
+      reactions::picker::open(message)
    }
 
    fn user_panels(&self) -> Result<(), UiRefusal> {
