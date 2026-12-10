@@ -29,6 +29,7 @@ use std::{
    },
 };
 
+use phoenix_hook::image::Image;
 use phoenix_runtime::UiRefusal;
 use phoenix_sigs::locate::{
    pane_update::{
@@ -68,8 +69,10 @@ const BUTTON: f32 = 28.0;
 const RIGHT_INSET: f32 = 44.0;
 
 /// A message whose F6 has not reached the jump by now never will, so it is
-/// dropped rather than taking a later F6 the user presses.
-const STALE: Duration = Duration::from_secs(1);
+/// dropped rather than taking a later F6 the user presses. Past [`WAIT`], so
+/// an F6 that comes after its call gave up is still swallowed and moves no
+/// focus.
+const STALE: Duration = Duration::from_secs(2);
 /// How long a call waits to hear whether the picker opened.
 const WAIT: Duration = Duration::from_millis(1000);
 
@@ -99,7 +102,8 @@ struct Env {
    anchor:  [f32; 4],
    /// The pane's handle, which the context carries.
    weak:    Handle,
-   opened:  bool,
+   /// Whether the closure found the pane and called `at_point`.
+   ran:     bool,
 }
 
 /// `gpui::Context<ChatPaneView>`: the app, then the pane's weak handle.
@@ -135,9 +139,35 @@ static CALLS: AtomicU64 = AtomicU64::new(0);
 static OUTCOME: Mutex<Option<(u64, Outcome)>> = Mutex::new(None);
 static SETTLED: Condvar = Condvar::new();
 
-/// Finds the picker and the pane's update, from [`crate::prepare`], after
+/// `open(chat, message_id, cx)`, forwarded with every argument register.
+type OpenFn = unsafe extern "C" fn(usize, u64, usize, usize, usize, usize) -> usize;
+
+/// `open` past its hook.
+static OPEN: OnceLock<OpenFn> = OnceLock::new();
+
+/// The message the picker's `open` last ran with, 0 for none since the last
+/// call: what tells a call the picker opened.
+static OPENED_ON: AtomicU64 = AtomicU64::new(0);
+
+/// Notes the message the picker opens on, for [`open_now`] to confirm.
+unsafe extern "C" fn open_detour(
+   chat: usize,
+   message: u64,
+   a2: usize,
+   a3: usize,
+   a4: usize,
+   a5: usize,
+) -> usize {
+   OPENED_ON.store(message, Ordering::Relaxed);
+   let open = OPEN.get().expect("the detour only runs once OPEN is set");
+   // SAFETY: the open's own arguments, forwarded as they came.
+   unsafe { open(chat, message, a2, a3, a4, a5) }
+}
+
+/// Finds the picker and the pane's update and hooks the picker's `open`,
+/// from [`crate::prepare`] before Discord's threads run, after
 /// [`crate::double_click::pane::install`].
-pub fn install(ix: &crate::located::LazyIndex<'_>) {
+pub fn install(image: &Image<'static>, ix: &crate::located::LazyIndex<'_>) {
    let picker = match crate::located::get("reactions::reaction_picker", || {
       reactions::reaction_picker(ix)
    }) {
@@ -165,6 +195,18 @@ pub fn install(ix: &crate::located::LazyIndex<'_>) {
       update,
       release,
    } = update;
+   // SAFETY: runs before Discord's threads, and the detour forwards every
+   // argument register `open` could read and its return.
+   let original = unsafe {
+      crate::hook::<OpenFn>(
+         image,
+         picker.open,
+         open_detour as *const () as usize,
+         "reaction picker: open hook failed",
+      )
+   };
+   let Some(open) = original else { return };
+   let _ = OPEN.set(open);
    // SAFETY: functions of these signatures, located by sigs.
    let found = unsafe {
       Found {
@@ -200,11 +242,10 @@ pub fn open(message: u64) -> Result<(), UiRefusal> {
       Some(Outcome::Opened) => Ok(()),
       Some(Outcome::Failed) => Err(UiRefusal::Failed),
       None => {
-         // Its F6 never came: drop it so a later F6 of the user's is theirs.
-         QUEUED
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .take_if(|queued| queued.call == call);
+         // Its F6 has not come: it stays queued until it is stale, so if it
+         // comes late it is swallowed, but opens nothing for a call that
+         // already failed.
+         CALLS.fetch_add(1, Ordering::Relaxed);
          log::info!("reaction picker: Discord did not take the call in {WAIT:?}");
          Err(UiRefusal::Failed)
       },
@@ -256,6 +297,10 @@ pub fn on_jump(window: usize, app: usize) -> bool {
    ) else {
       return false;
    };
+   if CALLS.load(Ordering::Relaxed) != queued.call {
+      log::info!("reaction picker: an F6 came after its call gave up, swallowed");
+      return true;
+   }
    let outcome = std::panic::catch_unwind(|| open_now(found, queued.message, window, app))
       .unwrap_or(Outcome::Failed);
    settle(queued.call, outcome);
@@ -286,8 +331,9 @@ fn open_now(found: &Found, message: u64, window: usize, app: usize) -> Outcome {
       window,
       anchor: anchor(row),
       weak,
-      opened: false,
+      ran: false,
    };
+   OPENED_ON.store(0, Ordering::Relaxed);
    // SAFETY: the update the Edit handler makes: the app the jump got, the
    // upgraded entity, and a closure whose vtable's `call_mut` is
    // `picker_closure`, borrowed for the call. The upgrade is released once,
@@ -303,11 +349,19 @@ fn open_now(found: &Found, message: u64, window: usize, app: usize) -> Outcome {
       );
       (found.release)(&raw mut entity);
    }
-   if env.opened {
-      log::info!("reaction picker: opened on message {message}");
-      Outcome::Opened
-   } else {
-      Outcome::Failed
+   // `at_point` reaches `open` on the same thread before it returns, as the
+   // hover bar's button does: only a picker `open` ran on counts.
+   let opened = OPENED_ON.load(Ordering::Relaxed) == message;
+   match (env.ran, opened) {
+      (_, true) => {
+         log::info!("reaction picker: opened on message {message}");
+         Outcome::Opened
+      },
+      (true, false) => {
+         log::info!("reaction picker: at_point ran, but the picker did not open on {message}");
+         Outcome::Failed
+      },
+      (false, false) => Outcome::Failed,
    }
 }
 
@@ -354,7 +408,7 @@ unsafe extern "C" fn picker_closure(
          &raw mut cx,
       );
    }
-   env.opened = true;
+   env.ran = true;
 }
 
 #[cfg(test)]

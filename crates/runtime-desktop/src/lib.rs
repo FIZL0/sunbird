@@ -424,7 +424,7 @@ pub fn prepare(home: &Path) -> Result<(), Error> {
    #[cfg(target_os = "linux")]
    feature("focus_list", || focus::install(&image, &ix));
    #[cfg(target_os = "linux")]
-   feature("reaction_picker", || reactions::picker::install(&ix));
+   feature("reaction_picker", || reactions::picker::install(&image, &ix));
    feature("call_buttons", || call_buttons::install(&image, &ix));
    feature("call_idle_dm", || call_idle::install_dm(&image, &ix));
    feature("call_idle_afk", || call_idle::install_guild_afk(&image, &ix));
