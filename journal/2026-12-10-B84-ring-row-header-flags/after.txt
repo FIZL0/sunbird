@@ -1,0 +1,17 @@
+    Blocking waiting for file lock on package cache
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 29.10s
+     Running unittests src/lib.rs (target/debug/deps/phoenix_runtime_desktop-108c5f8f8d2939ae)
+
+running 9 tests
+test ring_slot::tests::no_entry_that_passes_is_a_miss ... ok
+test ring_slot::tests::the_check_before_the_write_masks_the_flag_bits_too ... ok
+test ring_slot::tests::an_unreadable_or_odd_array_is_a_miss ... ok
+test ring_slot::tests::entries_naming_the_same_page_twice_pass ... ok
+test ring_slot::tests::a_page_with_another_header_is_no_hit ... ok
+test ring_slot::tests::the_chain_finds_the_slot_through_any_array_entry ... ok
+test ring_slot::tests::reach_says_how_far_each_entry_got ... ok
+test ring_slot::tests::the_page_header_passes_with_its_flag_bits_either_way ... ok
+test ring_slot::tests::two_pages_that_pass_are_refused ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 110 filtered out; finished in 0.01s
+
