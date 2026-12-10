@@ -62,43 +62,6 @@ impl Walk {
    }
 }
 
-/// The number Discord keeps for the DM list's Friends row, its first
-/// (journal/2026-12-10-R27-ring-over-channel-rows-control).
-pub const FRIENDS_ROW: u32 = 105;
-
-/// Whether the open channel, by the names the host gives it, is a DM's: a
-/// channel with no server. With neither name, vimcord cannot tell.
-pub const fn dm_open(channel_named: bool, guild_named: bool) -> bool {
-   channel_named && !guild_named
-}
-
-/// The row the runtime's ring-row call puts the ring on for `walk` (task
-/// F47b), where vimcord knows that row's number: Friends for `g` `g` in the
-/// DM list. The last DM's number is Discord's own, unknown to vimcord, and a
-/// server's rows have numbers of their own (a number that is no row's takes
-/// the ring off the rows), so `G`, and both keys in a server, walk.
-pub const fn named_row(walk: Walk, dm_open: bool) -> Option<u32> {
-   match walk {
-      Walk::Up if dm_open => Some(FRIENDS_ROW),
-      _ => None,
-   }
-}
-
-/// Puts the ring where `walk` goes with `ring_row` (the runtime's call) when
-/// [`named_row`] names a row, and gives back the walk still to run: `walk`
-/// when no row is named or the call errs (Discord's ring was not found),
-/// `None` when the call put the ring on the row.
-pub fn ring_or_walk<E>(
-   walk: Walk,
-   dm_open: bool,
-   ring_row: impl FnOnce(u32) -> Result<(), E>,
-) -> Option<Walk> {
-   match named_row(walk, dm_open) {
-      Some(row) if ring_row(row).is_ok() => None,
-      _ => Some(walk),
-   }
-}
-
 /// `sends`, as they go to `pane`'s list, without End or Home in the
 /// channels pane, and the walk that takes their place.
 pub fn take_ends(pane: Pane, sends: Vec<Press>) -> (Vec<Press>, Option<Walk>) {

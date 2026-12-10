@@ -41,9 +41,7 @@ use crate::{
          Shortcut,
          UiError,
          add_shortcut,
-         current_place_names,
          focus_list,
-         ring_row,
          send_key,
       },
    },
@@ -139,26 +137,6 @@ fn focus_pane_list(pane: Pane, list: DiscordList, list_held: bool) -> Result<(),
       }
    }
    Ok(())
-}
-
-/// Puts the channel list's ring where `walk` goes: on the row itself with the
-/// runtime's ring-row call where vimcord knows the row's number (Friends, for
-/// `g` `g` in the DM list; task F47b), else, or when the call errs, with the
-/// walk of Downs or Ups.
-fn ring_or_walk(walk: Walk) {
-   let names = current_place_names();
-   let dm_open = dm_list_walk::dm_open(names.channel.is_some(), names.guild.is_some());
-   let left = dm_list_walk::ring_or_walk(walk, dm_open, |row| {
-      let rang = ring_row(row);
-      match &rang {
-         Ok(()) => write(Level::Info, &format!("ring put on row {row} by the ring-row call, no {} walk", walk.key())),
-         Err(err) => write(Level::Warn, &format!("cannot put the ring on row {row}: {}; walking {} instead", err.name(), walk.key())),
-      }
-      rang
-   });
-   if let Some(walk) = left {
-      start_walk(walk);
-   }
 }
 
 /// Starts walking the channel list's ring `walk`'s way, replacing a walk under
@@ -479,7 +457,7 @@ pub fn press(key: Key) -> Option<Act> {
    };
    if let Some(walk) = walk {
       if ring_keys_go {
-         ring_or_walk(walk);
+         start_walk(walk);
       } else {
          write(Level::Warn, &format!("not walking {}: the list has no focus", walk.key()));
       }
