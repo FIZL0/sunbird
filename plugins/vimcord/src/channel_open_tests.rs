@@ -1,29 +1,30 @@
-//! Held `j` and `k` in the channels pane (task B65a): opens go at most one
-//! per [`OPEN_GAP_MS`], so Discord draws each channel while the key is
-//! held; a press that comes sooner waits, and only the last one waits.
+//! Held `j` and `k` in the channels pane (task B73): every press, key
+//! repeats included, opens a channel at once; nothing waits, so nothing opens
+//! after the key is let go.
 
 use crate::{
-   channel_open::{
-      OPEN_GAP_MS,
-      Open,
-      OpenGate,
+   channel_open::Open,
+   keymap::{
+      Key,
+      Mode,
+      Pane,
+      Press,
+      step_at,
    },
-   keymap::Press,
 };
 
-/// When the opens of a key went: a press at each of `presses` (in
-/// milliseconds), and the open waiting sent once its gap has passed, as the
-/// plugin's wait does, checked every millisecond until `until`.
-fn opens(presses: &[u64], until: u64) -> Vec<u64> {
-   let mut gate = OpenGate::new();
+/// When the opens of `key` went, and which way: a press at each of `presses`
+/// (in milliseconds) in the channels pane in NORMAL, each sending what the
+/// keymap gives it at once, as the plugin's press loop does, checked every
+/// millisecond until `until`.
+fn opens(key: Key, presses: &[u64], until: u64) -> Vec<(u64, Open)> {
    let mut sent = Vec::new();
    for now in 0..=until {
-      if gate.due(now).is_some() {
-         sent.push(now);
+      if !presses.contains(&now) {
+         continue;
       }
-      if presses.contains(&now) && gate.admit(Open::Next, now).is_ok() {
-         sent.push(now);
-      }
+      let step = step_at(Pane::Channels, Mode::Normal, None, false, false, None, key);
+      sent.extend(step.sends.iter().filter_map(Open::of).map(|open| (now, open)));
    }
    sent
 }
@@ -35,50 +36,31 @@ fn held(held: u64, every: u64) -> Vec<u64> {
 }
 
 #[test]
-fn a_held_j_opens_a_channel_per_gap_while_held_not_all_after_release() {
-   // Before B65a each of the 72 presses opened a channel, 25 ms apart, and
-   // Discord drew none of them until the key was let go.
-   let sent = opens(&held(2000, 25), 4000);
-   for pair in sent.windows(2) {
-      assert!(pair[1] - pair[0] >= OPEN_GAP_MS, "two opens too close: {pair:?}");
-   }
-   let while_held = sent.iter().filter(|at| **at <= 2000).count();
-   assert!(while_held >= 8, "{while_held} opens while held: it should keep going");
-   // At most the one waiting goes after the key is let go.
-   let after = sent.iter().filter(|at| **at > 2000).count();
-   assert!(after <= 1, "{after} opens after release: {sent:?}");
+fn a_press_every_25_ms_opens_a_channel_each_time_and_none_after_release() {
+   // Before B73 an open within 250 ms of the last waited: of these 72
+   // presses 10 opened a channel, 250 ms apart, and one went at 2250 ms,
+   // after the key was let go.
+   let presses = held(2000, 25);
+   assert_eq!(presses.len(), 72);
+   let sent = opens(Key::J, &presses, 4000);
+   let at: Vec<u64> = sent.iter().map(|(at, _)| *at).collect();
+   assert_eq!(at, presses, "one open per press, at the press");
+   assert!(sent.iter().all(|(_, open)| *open == Open::Next));
 }
 
 #[test]
-fn two_quick_taps_open_two_channels() {
-   // The second tap waits for the gap, then goes.
-   assert_eq!(opens(&[0, 100], 1000), vec![0, OPEN_GAP_MS]);
+fn a_held_k_opens_the_previous_channel_each_time() {
+   let presses = held(1000, 25);
+   let sent = opens(Key::K, &presses, 3000);
+   assert_eq!(sent.len(), presses.len());
+   assert!(sent.iter().all(|(_, open)| *open == Open::Previous));
+   assert!(sent.iter().all(|(at, _)| *at <= 1000), "an open after release: {sent:?}");
 }
 
 #[test]
-fn taps_slower_than_the_gap_each_open_at_once() {
-   assert_eq!(opens(&[0, 300, 600], 1000), vec![0, 300, 600]);
-}
-
-#[test]
-fn only_the_last_press_waits() {
-   let mut gate = OpenGate::new();
-   assert_eq!(gate.admit(Open::Next, 0), Ok(()));
-   assert_eq!(gate.admit(Open::Next, 50), Err(OPEN_GAP_MS - 50));
-   assert_eq!(gate.admit(Open::Previous, 100), Err(OPEN_GAP_MS - 100));
-   assert_eq!(gate.due(OPEN_GAP_MS - 1), None);
-   assert_eq!(gate.due(OPEN_GAP_MS), Some(Open::Previous));
-   assert_eq!(gate.due(OPEN_GAP_MS * 3), None);
-}
-
-#[test]
-fn another_key_drops_the_open_waiting() {
-   let mut gate = OpenGate::new();
-   assert_eq!(gate.admit(Open::Next, 0), Ok(()));
-   assert!(gate.admit(Open::Next, 10).is_err());
-   gate.forget();
-   assert_eq!(gate.wait(), None);
-   assert_eq!(gate.due(OPEN_GAP_MS), None);
+fn two_quick_taps_open_two_channels_at_once() {
+   let sent = opens(Key::J, &[0, 100], 1000);
+   assert_eq!(sent, vec![(0, Open::Next), (100, Open::Next)]);
 }
 
 #[test]
