@@ -49,8 +49,9 @@ pub fn first_link(text: &str) -> Option<&str> {
    (link.len() > link.find("://")? + 3).then_some(link)
 }
 
-/// The link Enter opens when the message has no image or video: the first in the message's text, else the first
-/// embed's, else the first attachment's.
+/// The link Enter opens when the message has no image or video: the first
+/// in the message's text, else the first embed's, else the first
+/// attachment's.
 pub fn link_to_open(
    text: Option<&str>,
    embeds: &[Option<String>],
