@@ -1,0 +1,14 @@
+check_r21heap_steps() {
+   echo "READY" >"$R21_DIR/ready"
+   r21n=0
+   while [ ! -e "$R21_DIR/quit" ] && [ "$r21n" -lt 3000 ]; do
+      if [ -e "$R21_DIR/next.sh" ]; then
+         mv "$R21_DIR/next.sh" "$R21_DIR/run.sh"
+         . "$R21_DIR/run.sh" >"$R21_DIR/out.txt" 2>&1
+         touch "$R21_DIR/done.$(cat "$R21_DIR/seq" 2>/dev/null)"
+         rm -f "$R21_DIR/run.sh"
+      fi
+      sleep 1
+      r21n=$((r21n + 1))
+   done
+}

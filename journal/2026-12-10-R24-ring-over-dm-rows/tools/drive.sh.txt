@@ -1,0 +1,6 @@
+#!/bin/sh
+W=/home/ryha/.cache/claude-tmp/claude-1000/s/766170665230/scratchpad/w
+echo $1 > $W/seq
+cp $W/cmd.sh $W/next.sh
+timeout ${2:-120} sh -c "while [ ! -e $W/done.$1 ]; do sleep 1; done"
+cat $W/out.txt
