@@ -357,30 +357,82 @@ CHECK_DM_LIST="82,130 288x590"
 CHECK_DM_LIST_X=225
 CHECK_DM_LIST_Y=450
 
+# How far past its end row the DM list may still scroll: the list's own
+# padding. Under load (task B80) Discord scrolled the ring onto the last DM
+# with the row flush at the list's bottom edge, 16 pixels short of the
+# list's end, and three notches of the wheel then moved every row those 16
+# pixels; without load the list showed its padding too.
+CHECK_DM_END_SLACK=24
+
+# Prints how many pixels, 1 to $CHECK_DM_END_SLACK, the DM list's rows
+# moved from picture $1 to picture $2 ($3: wheel, up; wheelup, down): the
+# shift at which the two match best, when they match there in all but
+# $CHECK_RING_PIXELS pixels. Prints nothing when no shift that small
+# matches (the list scrolled further, or changed otherwise).
+check_dm_list_shift() {
+   size=$(magick identify -format '%w %h' "$1" 2>/dev/null) || return 0
+   w=${size% *}
+   h=${size#* }
+   best=""
+   best_pixels=$CHECK_RING_PIXELS
+   k=1
+   while [ "$k" -le "$CHECK_DM_END_SLACK" ]; do
+      if [ "$3" = wheel ]; then
+         from=$k
+         to=0
+      else
+         from=0
+         to=$k
+      fi
+      rows=$((h - k))
+      magick "$1" -crop "${w}x${rows}+0+$from" +repage "$CHECK_DIR/dm-shift-b.png" 2>/dev/null
+      magick "$2" -crop "${w}x${rows}+0+$to" +repage "$CHECK_DIR/dm-shift-c.png" 2>/dev/null
+      # compare prints the count of differing pixels, then its share.
+      differ=$(magick compare -fuzz 8% -metric AE "$CHECK_DIR/dm-shift-b.png" \
+         "$CHECK_DIR/dm-shift-c.png" null: 2>&1)
+      differ=${differ%% *}
+      case "$differ" in
+         '' | *[!0-9]*) ;;
+         *)
+            if [ "$differ" -lt "$best_pixels" ]; then
+               best=$k
+               best_pixels=$differ
+            fi
+            ;;
+      esac
+      k=$((k + 1))
+   done
+   rm -f "$CHECK_DIR/dm-shift-b.png" "$CHECK_DIR/dm-shift-c.png"
+   [ -n "$best" ] && echo "$best"
+   return 0
+}
+
 # Fails unless the DM list is at its end: three notches of the wheel ($1:
 # wheel for down, wheelup for up) over it move fewer than
 # $CHECK_RING_PIXELS pixels, leaving out those that change by themselves in
-# the second before (an animated avatar or emoji in the list). A scroll moves
-# every row. The pointer rests on the list before the first picture, so a
-# row's hover look is in all three; it goes to the window's top right corner
-# after.
+# the second before (an animated avatar or emoji in the list), or move its
+# rows no more than its padding ($CHECK_DM_END_SLACK pixels), which leaves
+# the end row in full view. A scroll moves every row. The pointer rests in
+# the window's top right corner for the pictures, so no row shows its hover
+# look, and goes over the list only for the wheel.
 check_dm_list_at_end() {
    way="$1"
    what="$2"
    shots="$CHECK_DIR/dm-end"
+   check_pointer move $((CHECK_W - 2)) 2 wait 300 >/dev/null 2>&1
+   grim -g "$CHECK_DM_LIST" "$shots-a.png" 2>/dev/null
+   sleep 1
+   grim -g "$CHECK_DM_LIST" "$shots-b.png" 2>/dev/null
    check_pointer move "$CHECK_DM_LIST_X" "$CHECK_DM_LIST_Y" wait 500 || {
       check_fail "the virtual pointer could not move for '$what'"
       return 1
    }
-   grim -g "$CHECK_DM_LIST" "$shots-a.png" 2>/dev/null
-   sleep 1
-   grim -g "$CHECK_DM_LIST" "$shots-b.png" 2>/dev/null
    check_pointer "$way" 3 wait 800 || {
       check_fail "the virtual pointer could not scroll for '$what'"
       return 1
    }
-   grim -g "$CHECK_DM_LIST" "$shots-c.png" 2>/dev/null
    check_pointer move $((CHECK_W - 2)) 2 wait 300 >/dev/null 2>&1
+   grim -g "$CHECK_DM_LIST" "$shots-c.png" 2>/dev/null
    pixels=error
    if check_list_diff "$shots-a.png" "$shots-b.png" "$shots-self.png" \
       && check_list_diff "$shots-b.png" "$shots-c.png" "$shots-moved.png"; then
@@ -388,6 +440,15 @@ check_dm_list_at_end() {
          -compose multiply -composite -alpha off -colorspace gray \
          -format '%[fx:round(mean*w*h)]' info: 2>/dev/null)
    fi
+   shift_px=""
+   case "$pixels" in
+      '' | *[!0-9]*) ;;
+      *)
+         if [ "$pixels" -ge "$CHECK_RING_PIXELS" ]; then
+            shift_px=$(check_dm_list_shift "$shots-b.png" "$shots-c.png" "$way")
+         fi
+         ;;
+   esac
    for shot in a b c self moved; do
       rm -f "$shots-$shot.png"
    done
@@ -397,8 +458,12 @@ check_dm_list_at_end() {
          return 1
          ;;
    esac
+   if [ -n "$shift_px" ]; then
+      echo "   the wheel moved the DM list's rows only $shift_px pixels ($pixels pixels changed): its padding, the end row shows"
+      return 0
+   fi
    if [ "$pixels" -ge "$CHECK_RING_PIXELS" ]; then
-      check_fail "'$what': the wheel still scrolled the DM list ($pixels pixels moved), so the ring is not on its end row"
+      check_fail "'$what': the wheel still scrolled the DM list ($pixels pixels moved, more than its $CHECK_DM_END_SLACK pixels of padding), so the ring is not on its end row"
       return 1
    fi
    echo "   the wheel scrolls the DM list no further ($pixels pixels moved): it shows its end"
@@ -408,7 +473,7 @@ check_dm_list_at_end() {
 # on the DM list itself, not on a row, and its End and Home ring rows it
 # has not drawn: vimcord rings a row with Shift+Tab and Tab, then steps the
 # ring with Downs and Ups. G must ring the last DM with the list scrolled
-# to its bottom (the wheel scrolls it no further down) and Return must open
+# to its bottom (the wheel scrolls it no further down than its padding) and Return must open
 # it; g g must ring
 # Friends with the list at its top; Ctrl-d must move the ring and Return
 # open that DM. Starts in the channels pane just picked, before the holds,
