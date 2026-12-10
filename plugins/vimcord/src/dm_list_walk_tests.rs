@@ -6,6 +6,7 @@ use crate::{
       STEP_ROWS,
       STEPS,
       Walk,
+      refocus_rounds,
       take_ends,
    },
    keymap::{
@@ -50,6 +51,17 @@ fn other_lists_and_keys_keep_what_they_send() {
    // Ctrl+End, for the message box, is no ring key: it stays.
    let ctrl_end = vec![Press { key: "End", ctrl: true, shift: false, alt: false }];
    assert_eq!(take_ends(Pane::Channels, ctrl_end.clone()), (ctrl_end, None));
+}
+
+#[test]
+fn the_channels_pane_rings_a_row_twice_when_the_focus_comes_back() {
+   // G after j (the message box has the focus) puts the focus back in the
+   // list first: in the channels pane twice, as a first Shift+Tab, Tab now
+   // and then rang the pane divider instead of a row (task B82).
+   assert_eq!(refocus_rounds(Pane::Channels), 2);
+   // The servers and members lists ring a row themselves: one jump.
+   assert_eq!(refocus_rounds(Pane::Servers), 1);
+   assert_eq!(refocus_rounds(Pane::Members), 1);
 }
 
 #[test]
