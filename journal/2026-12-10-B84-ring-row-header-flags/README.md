@@ -27,6 +27,10 @@ three flag bits and compare to 0x4070. A miss now also logs where each array ent
 - On any chain A miss, `ring_row` logs one line per entry: `ring row: entry <i>: Y 0x…, Z 0x…|-, page pointer 0x…|-,
   header 0x…|-`. R30's probe printed only the one entry that reached a page. This shows where the others led.
   Added `reach_says_how_far_each_entry_got`, which checks the values and the line format.
+- Spec review fix: the first version logged by calling `reach` again after the walk missed. That reads memory a
+  second time, and since the header flips, it could show 0x4071 for a read that missed. `ring_row` now runs `reach`
+  once and picks the slot from those values (`slot_of`), so the log shows the reads that missed. `reach` and `Reach`
+  are private to the module, and `find_slot` (reach then `slot_of`) is now test-only.
 - Changed the old `a_page_with_another_header_is_no_hit` test: 0x4070 moved out of its list of misses. 0x4078 and
   0x4060 were added as headers that must still miss, since they are other sizes.
 - `cargo test -p phoenix-runtime-desktop ring_slot` passes with 9 tests (`after.txt`). Clippy on the crate is clean for

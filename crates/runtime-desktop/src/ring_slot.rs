@@ -61,13 +61,18 @@ pub trait Memory {
 /// The slot's address, walking chain A from the binary mapped at `base`.
 /// Every entry of the array is tried, since which one leads to the page
 /// changes per run, and the walk passes only when the entries that pass the
-/// header check all name one page.
-pub fn find_slot(memory: &impl Memory, base: usize) -> Result<usize, Miss> {
+/// header check all name one page. `ring_row` runs the two steps itself, to
+/// log the entries on a miss.
+#[cfg(test)]
+fn find_slot(memory: &impl Memory, base: usize) -> Result<usize, Miss> {
+   slot_of(&reach(memory, base)?)
+}
+
+/// The slot the entries' walks name, from one pass over memory, so the log on
+/// a miss shows the very reads that missed.
+fn slot_of(reached: &[Reach]) -> Result<usize, Miss> {
    let mut found = None;
-   for entry in entries(memory, base)? {
-      let Some(page) = reach_of(memory, entry).page() else {
-         continue;
-      };
+   for page in reached.iter().filter_map(Reach::page) {
       match found {
          Some(seen) if seen != page => return Err(Miss::ManyPages),
          _ => found = Some(page),
@@ -77,7 +82,7 @@ pub fn find_slot(memory: &impl Memory, base: usize) -> Result<usize, Miss> {
 }
 
 /// How far each array entry got along the chain, for the log on a miss.
-pub fn reach(memory: &impl Memory, base: usize) -> Result<Vec<Reach>, Miss> {
+fn reach(memory: &impl Memory, base: usize) -> Result<Vec<Reach>, Miss> {
    Ok(entries(memory, base)?.into_iter().map(|entry| reach_of(memory, entry)).collect())
 }
 
@@ -85,11 +90,11 @@ pub fn reach(memory: &impl Memory, base: usize) -> Result<Vec<Reach>, Miss> {
 /// `Y + 5248`), the page pointer at `Z + 6440` and the page's header. A step
 /// that could not be read, or that is not a pointer, ends it with `None`s.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Reach {
-   pub y: u64,
-   pub z: Option<u64>,
-   pub page_pointer: Option<u64>,
-   pub header: Option<u64>,
+struct Reach {
+   y: u64,
+   z: Option<u64>,
+   page_pointer: Option<u64>,
+   header: Option<u64>,
 }
 
 impl Reach {
@@ -179,14 +184,16 @@ pub fn ring_row(id: u32) -> Result<(), UiRefusal> {
    }
    let image = &phoenix_runtime::state().ok_or(UiRefusal::Failed)?.image;
    let base = Os::image_base(image);
-   let slot = find_slot(&Live, base).map_err(|miss| {
+   let miss = |miss: Miss| {
       log::info!("ring row: chain A missed ({miss:?})");
-      if let Ok(reached) = reach(&Live, base) {
-         for (i, entry) in reached.iter().enumerate() {
-            log::info!("ring row: entry {i}: {entry}");
-         }
-      }
       UiRefusal::Failed
+   };
+   let reached = reach(&Live, base).map_err(miss)?;
+   let slot = slot_of(&reached).map_err(|why| {
+      for (i, entry) in reached.iter().enumerate() {
+         log::info!("ring row: entry {i}: {entry}");
+      }
+      miss(why)
    })?;
    // Discord may have freed the page since the walk: read its header again
    // right before the write, to keep that window as short as it can be.
