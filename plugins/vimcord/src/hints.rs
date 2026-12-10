@@ -305,13 +305,14 @@ pub fn hints_text(mode: Mode, pending: Option<Prefix>) -> String {
 }
 
 /// [`BINDINGS`] with each entry's alternatives on their own: `j / k` is `j`
-/// and `k`, `/ or Space s s` is `/` and `Space s s`, each as typed.
+/// and `k`, `/ or Space s s` is `/` and `Space s s`, `Space Space, Space f or
+/// Ctrl-k` is all three, each as typed.
 #[cfg(test)]
 pub fn single_bindings() -> Vec<String> {
    BINDINGS
       .iter()
-      .flat_map(|(keys, _)| keys.split(" or ").flat_map(|part| part.split(" / ")))
-      .map(|keys| keys.trim().to_owned())
+      .flat_map(|(keys, _)| crate::keymap::binding_keys(keys))
+      .map(str::to_owned)
       .collect()
 }
 

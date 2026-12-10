@@ -1029,12 +1029,10 @@ pub const BINDINGS: &[(&str, &str)] = &[
    ("Ctrl-d / Ctrl-u", "8 rows down / up in a list"),
    ("Escape", "back out: keys typed, list pane, reply, then mark the channel read"),
    ("Ctrl-i / Ctrl-o", "forward / back"),
-   ("Space Space or Ctrl-k", "quick switcher (then type)"),
-   ("Space f", "quick switcher (then type)"),
+   ("Space Space, Space f or Ctrl-k", "quick switcher (then type)"),
    ("/ or Space s s", "search (then type)"),
    ("Space s g", "search everywhere (then type)"),
-   ("Space i", "inbox"),
-   ("Space n", "inbox"),
+   ("Space i or Space n", "inbox"),
    ("Space p", "pins"),
    ("Space m", "show / hide members (in a DM: the profile)"),
    ("Space a", "attach a file"),
@@ -1044,6 +1042,16 @@ pub const BINDINGS: &[(&str, &str)] = &[
    ("Space `", "between the last server and your DMs"),
    ("?", "this page"),
 ];
+
+/// Each key sequence one [`BINDINGS`] entry's keys name, as typed: `j / k` is
+/// `j` and `k`, `Space Space, Space f or Ctrl-k` is all three.
+#[cfg(test)]
+pub fn binding_keys(keys: &str) -> impl Iterator<Item = &str> {
+   keys.split(" or ")
+      .flat_map(|part| part.split(", "))
+      .flat_map(|part| part.split(" / "))
+      .map(str::trim)
+}
 
 /// [`BINDINGS`] as one block of lines, the keys padded to one width so what
 /// each does lines up in a column, for one code block on the page `?` opens.
@@ -1106,6 +1114,27 @@ mod tests {
          state = step_in(state.pane, state.mode, state.pending, state.opened, state.finder, *key);
       }
       state
+   }
+
+   /// Whether some [`BINDINGS`] entry's keys are `keys`, or name it among
+   /// their alternatives.
+   fn has_binding(keys: &str) -> bool {
+      BINDINGS
+         .iter()
+         .any(|(bound, _)| *bound == keys || binding_keys(bound).any(|one| one == keys))
+   }
+
+   #[test]
+   fn the_keys_page_has_one_entry_per_action() {
+      // The quick switcher once (it was three entries) and the inbox once
+      // (it was two), with all their keys.
+      for (i, (_, does)) in BINDINGS.iter().enumerate() {
+         let again = BINDINGS[i + 1..].iter().find(|(_, other)| other == does);
+         assert!(again.is_none(), "{does:?} twice: {again:?}");
+      }
+      for keys in ["Space Space", "Space f", "Ctrl-k", "Space i", "Space n"] {
+         assert!(has_binding(keys), "{keys:?}");
+      }
    }
 
    #[test]
@@ -1530,7 +1559,7 @@ mod tests {
       assert!(!run(&[Key::G, Key::Question]).help);
       assert!(!run(&[Key::Slash]).help);
       for keys in ["] u / [ u", "] m / [ m", "Space i", "Space p", "?"] {
-         assert!(BINDINGS.iter().any(|(bound, _)| *bound == keys), "{keys:?}");
+         assert!(has_binding(keys), "{keys:?}");
       }
    }
 
@@ -1763,7 +1792,7 @@ mod tests {
       assert_eq!(run(&[Key::Space, Key::F, Key::Enter]), Step::normal(vec![plain("Enter")]));
       // Plain f still forwards.
       assert_eq!(run(&[Key::F]), Step::acting(Act::Forward));
-      assert!(BINDINGS.iter().any(|(bound, _)| *bound == "Space f"));
+      assert!(has_binding("Space f"));
    }
 
    #[test]
@@ -2155,7 +2184,7 @@ mod tests {
          "Space s g",
          "Escape",
       ] {
-         assert!(BINDINGS.iter().any(|(bound, _)| *bound == keys), "{keys:?}");
+         assert!(has_binding(keys), "{keys:?}");
       }
    }
 
