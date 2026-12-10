@@ -84,7 +84,7 @@ z z and z t (the screen changes), Space n (the inbox), Space s g (search
 everywhere), Ctrl-h and Ctrl-l (the status bar names the pane beside),
 l in the servers pane (the ringed row opens), a (INSERT) and the Escape
 ladder: a waiting key, then a list pane, then a reply, each backed out by
-one Escape. g x, which opens a link in a browser, is not sent. Before the
+one Escape. Before the
 servers-pane steps it opens servers with 1 j Return until one just below a
 server folder is open, so Return's walk starts on the open server, and goes
 back with Ctrl-o after; with no folder in the first twelve rows it says so

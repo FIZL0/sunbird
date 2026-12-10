@@ -863,11 +863,6 @@ pub fn step_in(
          }
       }
    }
-   // `g` `x` opens the ringed row in a list pane, as it opens the message's
-   // link in the messages pane.
-   if mode == Mode::Normal && pending == Some(Prefix::G) && key == Key::X && pane.is_list() {
-      return Step::normal(vec![plain("Enter")]);
-   }
    // `g` `g` rings the list's first row, as it goes to the oldest message
    // in the messages pane.
    if mode == Mode::Normal && pending == Some(Prefix::G) && key == Key::G && pane.is_list() {
@@ -968,7 +963,6 @@ fn step_keys(mode: Mode, pending: Option<Prefix>, opened: bool, finder: bool, ke
       (Some(Prefix::G), Key::ShiftT) => Step::normal(vec![ctrl_alt("Up")]),
       (Some(Prefix::G), Key::D) => Step::acting(Act::GoToReplied),
       (Some(Prefix::G), Key::I) => Step::normal(vec![press("PageUp", false, true, false)]),
-      (Some(Prefix::G), Key::X) => Step::acting(Act::OpenLink),
       (Some(Prefix::Y), Key::Y) => Step::acting(Act::CopyText),
       (Some(Prefix::Y), Key::L) => Step::acting(Act::CopyLink),
       (Some(Prefix::Y), Key::I) => Step::acting(Act::CopyId),
@@ -1106,7 +1100,6 @@ pub const BINDINGS: &[(&str, &str)] = &[
    ("U", "mark unread from the message"),
    ("g d", "go to the message it replies to"),
    ("g i", "first unread message"),
-   ("g x", "open the message's first link (in a list pane: the ringed row)"),
    ("Return", "open the message's image or video, else its first link"),
    ("J / K", "next / previous channel"),
    ("g t / g T", "next / previous server"),
@@ -1595,7 +1588,6 @@ mod tests {
       // Held with Ctrl, so plain o and i are keys of their own.
       assert!(!unbound(Mode::Normal).contains(&("O", false)));
       assert!(!unbound(Mode::Normal).contains(&("I", false)));
-      assert_eq!(run(&[Key::G, Key::X]).act, Some(Act::OpenLink));
       // INSERT holds neither.
       assert!(!Key::held(Mode::Insert).contains(&Key::CtrlO));
    }
@@ -2125,12 +2117,24 @@ mod tests {
    }
 
    #[test]
-   fn gx_opens_the_messages_first_link() {
-      assert_eq!(run(&[Key::G, Key::X]), Step::acting(Act::OpenLink));
+   fn g_then_x_does_nothing_and_return_opens_the_link() {
+      // g x is no key: the prefix eats x, nothing acts, back to NORMAL.
       assert_eq!(run(&[Key::G]), Step::wait(Prefix::G));
-      // o no longer opens links, nor does x alone (it deletes, as before).
+      assert_eq!(run(&[Key::G, Key::X]), Step::normal(Vec::new()));
+      assert_eq!(run(&[Key::Two, Key::Three, Key::G, Key::X]), Step::normal(Vec::new()));
+      // In a list pane too: Return or l opens the ringed row.
+      for pane_key in [Key::One, Key::Two, Key::Four] {
+         let step = run(&[pane_key, Key::G, Key::X]);
+         assert_eq!(step.mode, Mode::Normal, "{pane_key:?}");
+         assert_eq!(step.act, None, "{pane_key:?}");
+         assert!(step.sends.is_empty(), "{pane_key:?}");
+      }
+      assert!(!has_binding("g x"));
+      // Return opens the message's image, video or link.
+      assert_eq!(run(&[Key::Enter]), Step::acting(Act::Open));
+      // o opens no link, and x alone still deletes.
       assert_eq!(run(&[Key::O]).act, None);
-      assert_ne!(run(&[Key::X]).act, Some(Act::OpenLink));
+      assert_eq!(run(&[Key::X]).act, Some(Act::Delete));
       assert_eq!(run(&[Key::I, Key::G, Key::X]).act, None);
       // Ctrl-o still goes back.
       assert_eq!(run(&[Key::CtrlO]), Step::normal(vec![alt("Left")]));
@@ -2198,9 +2202,9 @@ mod tests {
    }
 
    #[test]
-   fn l_and_gx_in_a_list_pane_open_the_ringed_row() {
+   fn l_in_a_list_pane_opens_the_ringed_row() {
       for pane_key in [Key::One, Key::Two, Key::Four] {
-         for keys in [&[Key::L][..], &[Key::G, Key::X]] {
+         for keys in [&[Key::L][..], &[Key::Enter]] {
             let mut typed = vec![pane_key];
             typed.extend_from_slice(keys);
             assert_eq!(run(&typed), Step::normal(vec![plain("Enter")]), "{keys:?}");
@@ -2210,9 +2214,8 @@ mod tests {
          // o no longer opens it.
          assert_ne!(run(&[pane_key, Key::O]).sends, vec![plain("Enter")]);
       }
-      // In the messages pane l does nothing and g x opens the message's link.
+      // In the messages pane l does nothing.
       assert_eq!(run(&[Key::L]), Step::normal(Vec::new()));
-      assert_eq!(run(&[Key::Two, Key::Three, Key::G, Key::X]).act, Some(Act::OpenLink));
    }
 
    #[test]
@@ -2271,7 +2274,6 @@ mod tests {
          "L",
          "z z",
          "z t / z b",
-         "g x",
          "A / I",
          "o / O",
          "Ctrl-h / Ctrl-l",

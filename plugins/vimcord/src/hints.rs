@@ -108,7 +108,6 @@ pub const LABELS: &[Label] = &[
    label("g", "g", "oldest"),
    label("g", "d", "replied message"),
    label("g", "i", "first unread"),
-   label("g", "x", "open link"),
    label("g", "t/T", "server next/prev"),
    label("]", "u", "unread"),
    label("]", "m", "mention"),
@@ -620,7 +619,7 @@ mod tests {
    fn status_bar_hints_after_a_prefix_are_its_box_rows() {
       assert_eq!(
          hints_text(Mode::Normal, Some(Prefix::G)),
-         "g oldest  ·  d replied message  ·  i first unread  ·  x open link  ·  t/T server next/prev"
+         "g oldest  ·  d replied message  ·  i first unread  ·  t/T server next/prev"
       );
       assert_eq!(hints_text(Mode::Normal, Some(Prefix::Z)), "z middle  ·  t top  ·  b bottom");
       for prefix in PREFIXES {
@@ -670,7 +669,6 @@ mod tests {
          "g → oldest",
          "d → replied message",
          "i → first unread",
-         "x → open link",
          "t/T → server next/prev",
       ]);
       assert_eq!(which_key_text(Some(Prefix::Y)), ["y → text", "l → link", "i → ID"]);

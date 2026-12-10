@@ -162,7 +162,7 @@ lists (servers, channels, members).
 | `Ctrl+d` in a list pane | Down, 8 times | moves the ring 8 rows down (about half the channel list on a laptop screen); nothing opens |
 | `Ctrl+u` in a list pane | Up, 8 times | moves the ring 8 rows up (about half the channel list on a laptop screen); nothing opens |
 | `Return` in a list pane | Enter | opens the ringed row (a channel, a server) and goes back to the messages pane, since Discord moves its focus to the message box when a channel opens |
-| `l` or `g` `x` in a list pane | Enter | opens the ringed row, same as Return (goes back to the messages pane) |
+| `l` in a list pane | Enter | opens the ringed row, same as Return (goes back to the messages pane) |
 | `Escape` or `3` in a list pane | nothing | back to the messages pane; Escape is not sent to Discord |
 
 In the channels pane `j` and `k` open the next and previous channel at once, as `J` and `K` do.
@@ -275,13 +275,12 @@ on screen, each one only shows a toast: "Put the cursor on a message first (j or
 | `f` | Discord API request (forward) | forwards it to one of your 8 latest DMs or group DMs, picked from a list |
 | `U` (Shift+u) | Discord API request (mark unread) | marks the channel unread from this message on |
 | `g` `d` | nothing | moves the cursor to the message this one replies to |
-| `g` `x` (vim's open-link key) | nothing | opens the message's first link in the browser: the first http/https link in its text, else its first embed's link, else its first attachment; a toast "The message has no link" when there is none |
-| `Return` | Phoenix's own media viewer (ui.open-media-viewer) | opens the message's first image or video in the viewer, full size: Escape closes it. Else its first link opens in the browser, as `g` `x` does; a toast "The message has no image, video or link" when there is none. Discord never gets Return in NORMAL, so it does not send a draft from here |
+| `Return` | Phoenix's own media viewer (ui.open-media-viewer) | opens the message's first image or video in the viewer, full size: Escape closes it. Else its first link opens in the browser: the first http/https link in its text, else its first embed's link, else its first attachment; a toast "The message has no image, video or link" when there is none. Discord never gets Return in NORMAL, so it does not send a draft from here |
 
 Where the viewer cannot be opened (another platform or build), Return opens the image or video in the browser at full size instead. A forwarded message's attachment may not open in the viewer (not tried), since the viewer finds the message by the channel in the attachment's URL.
 
 Links outside Discord (any site but Discord's own) need Sunbird's `http` grant, which vimcord holds
-so that Return and `g` `x` can hand a link to the browser; vimcord makes no web requests of its own
+so that Return can hand a link to the browser; vimcord makes no web requests of its own
 with it. Without the grant Sunbird refused such links and vimcord showed "vimcord cannot open links
 on this build".
 

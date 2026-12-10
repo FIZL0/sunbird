@@ -73,9 +73,6 @@ check_pane_steps() {
 # pane (the status bar names it, as for 1 to 4), and l in the servers pane
 # opens the ringed row as Return does (task T13). l is checked in the servers
 # pane for the reason Return is: a ringed voice channel would be joined.
-# g x in a list pane does what l does and is not sent here; g x in the
-# messages pane opens the message's first link in a browser, outside the
-# headless sway, so it is never sent either (not checked).
 check_side_pane_steps() {
    # The bar before Ctrl-h is no fair mark: the server list's name tooltip
    # from the walk above stays over the bar's left end until Discord's

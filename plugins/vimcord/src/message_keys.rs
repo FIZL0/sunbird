@@ -21,7 +21,6 @@ use crate::{
       is_newest_mine,
       latest_dms,
       link,
-      link_to_open,
       message_path,
       messages_path,
       pin_path,
@@ -118,7 +117,6 @@ pub async fn run(act: Act) {
          let sent = request(WriteMethod::Post, unread_path(channel, id), Some(UNREAD_BODY)).await;
          said(sent, "Marked unread from this message", "mark it unread");
       },
-      Act::OpenLink => open_link(&message),
       Act::Open => open(&message, id),
       Act::GoToReplied => {
          match message.reply_to() {
@@ -126,21 +124,6 @@ pub async fn run(act: Act) {
             None => toast("This message is no reply"),
          }
       },
-   }
-}
-
-/// Opens the message's first link in the browser: from its text, else an
-/// embed's, else an attachment's.
-fn open_link(message: &Message) {
-   let embeds = message.embeds().iter().map(|embed| embed.url()).collect::<Vec<_>>();
-   let files = message.attachments().iter().map(|file| file.url()).collect::<Vec<_>>();
-   let Some(url) = link_to_open(message.content().as_deref(), &embeds, &files) else {
-      toast("The message has no link");
-      return;
-   };
-   if let Err(err) = open_url(&url) {
-      write(Level::Warn, &format!("cannot open the link: {}", err.name()));
-      toast("vimcord cannot open links on this build");
    }
 }
 

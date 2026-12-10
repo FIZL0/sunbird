@@ -28,8 +28,6 @@ pub enum Act {
    MarkUnread,
    /// `gd`: the cursor goes to the message this one replies to.
    GoToReplied,
-   /// `gx`: opens the message's first link in the browser.
-   OpenLink,
    /// Enter: opens the message's image or video, else its first link.
    Open,
 }
@@ -51,7 +49,7 @@ pub fn first_link(text: &str) -> Option<&str> {
    (link.len() > link.find("://")? + 3).then_some(link)
 }
 
-/// The link `gx` opens: the first in the message's text, else the first
+/// The link Enter opens when the message has no image or video: the first in the message's text, else the first
 /// embed's, else the first attachment's.
 pub fn link_to_open(
    text: Option<&str>,
