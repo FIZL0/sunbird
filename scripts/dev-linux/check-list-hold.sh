@@ -15,17 +15,14 @@ check_now_ms() {
 # Prints, one per line, the milliseconds at which $1 (a command printing a
 # checksum or a title) changed, polling every 50 ms until it has stayed the
 # same for 3 s or 20 s have passed. Run in the background beside a hold.
-# With $2, a file, writes there the milliseconds of every poll too.
 check_watch_changes() {
    probe="$1"
-   polls="${2:-/dev/null}"
    last=$($probe)
    still_since=$(check_now_ms)
    end=$((still_since + 20000))
    while :; do
       sleep 0.05
       now=$(check_now_ms)
-      echo "$now" >>"$polls"
       seen=$($probe)
       if [ "$seen" != "$last" ]; then
          echo "$now"
@@ -56,9 +53,10 @@ check_servers_strip() {
    fi
 }
 
-# Watches the server list for 3 s with no key down (12 pictures, 250 ms
-# apart) and adds what changed, and 6 pixels round it, to the pixels
-# check_servers_strip leaves out. Says how many it leaves out.
+# Watches the server list for 5 s with no key down (20 pictures, 250 ms
+# apart), past the 2123 ms the icon seen in task T19 stood still, and adds
+# what changed, and 6 pixels round it, to the pixels check_servers_strip
+# leaves out. Says how many it leaves out.
 check_strip_learn() {
    self="$CHECK_DIR/strip-self.png"
    keep="$CHECK_DIR/strip-keep.png"
@@ -68,7 +66,7 @@ check_strip_learn() {
    [ -s "$self" ] || magick -size 72x780 xc:black "$self" 2>/dev/null
    grim -g "$CHECK_STRIP" "$prev" 2>/dev/null
    n=0
-   while [ "$n" -lt 12 ]; do
+   while [ "$n" -lt 20 ]; do
       sleep 0.25
       grim -g "$CHECK_STRIP" "$now" 2>/dev/null
       if check_list_diff "$prev" "$now" "$diff"; then
@@ -126,9 +124,7 @@ check_hold_key() {
    echo "-- $what"
    changes="$CHECK_DIR/hold-changes"
    late_changes="$CHECK_DIR/hold-late-changes"
-   polls="$CHECK_DIR/hold-polls"
-   : >"$polls"
-   check_watch_changes "$probe" "$polls" >"$changes" &
+   check_watch_changes "$probe" >"$changes" &
    watch_pid=$!
    late_pid=""
    if [ -n "$late_probe" ]; then
@@ -161,10 +157,7 @@ check_hold_key() {
       fi
    done <"$changes"
    late=$((last_change - released))
-   # The polls while the key was held, past its first 250 ms (the repeat
-   # delay): under load each takes longer, so fewer moves are seen.
-   polled=$(awk -v from=$((start + 250)) -v to="$released" '$1 > from && $1 <= to { n++ } END { print n + 0 }' "$polls")
-   echo "   held $((released - start)) ms: $during changes while held (longest still $longest ms, $polled polls), $after after; the last $late ms after release; $(check_load)"
+   echo "   held $((released - start)) ms: $during changes while held (longest still $longest ms), $after after; the last $late ms after release; $(check_load)"
    if [ -n "$late_probe" ]; then
       # Draws while held: changes of $3 with a change of $6 since the last
       # draw counted, so the dot's frames after one open count once. The
@@ -192,19 +185,11 @@ check_hold_key() {
       echo "   $draws draws while held; $late_probe: $opens_after changes after release, the last $late ms after"
       during="$draws"
    fi
-   rm -f "$changes" "$late_changes" "$polls"
+   rm -f "$changes" "$late_changes"
    check_snap "$what"
    check_alive "$what" || return 1
    # A measure only: says what it saw and never fails.
    [ "$most" = note ] && return 0
-   # The ring moves about 40 times a second, faster than the polls, so each
-   # poll sees it moved; a list held back leaves polls with no move. At load
-   # 13 to 18 the polls came so slow that 9 and 11 moves were seen in a run
-   # that kept up (task T19), so the bound is at most 3 in 4 of the polls.
-   if [ $((polled * 3 / 4)) -lt "$fewest" ]; then
-      echo "   only $polled polls while held: at least $((polled * 3 / 4)) changes, not $fewest"
-      fewest=$((polled * 3 / 4))
-   fi
    if [ "$during" -lt "$fewest" ]; then
       check_fail "'$what' changed only $during times${late_probe:+ (draws)} while $key was held (at least $fewest)"
    elif [ "$late" -gt "$most" ]; then
