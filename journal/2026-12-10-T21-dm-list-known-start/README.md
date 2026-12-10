@@ -38,4 +38,4 @@ Task T21 (vimcord, Vim keys for Discord Phoenix): `list_hold`'s DM list step `G`
 - Runs at low load. Other slots kept the load between 26 and 50 all session.
 - The `Friends` guard on a run that starts with the last DM open: run 6 started elsewhere. Run 5 (the old `@` guard) did start there and reached Friends.
 - Whether the new `g g` from the last DM makes R22's panic likelier. It walks the same long way up that the existing `g g` step does. One panic came in the 3 runs that reached it.
-- The start where the check's first channel is a server's (Friends already open). It was only read, not run, since Ctrl+K Return opened a DM in every run.
+- Whether run 6's first channel was a server's (Friends already open): its servers-pane Return changed the title, which fits, but titles are never printed, so that start is likely but not shown to have run.
