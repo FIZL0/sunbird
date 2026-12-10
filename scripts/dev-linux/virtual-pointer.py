@@ -64,7 +64,10 @@ class Wayland:
             name = os.path.join(runtime, name)
         self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         self.sock.settimeout(5)
-        self.sock.connect(name)
+        try:
+            self.sock.connect(name)
+        except OSError as err:
+            fail(f"cannot reach the compositor at {name}: {err}")
         self.buf = b""
 
     def send(self, obj, opcode, payload=b""):
@@ -111,6 +114,16 @@ def main(argv):
         fail("usage: virtual-pointer.py WIDTH HEIGHT ACTION...")
     width, height = int(argv[1]), int(argv[2])
     actions = argv[3:]
+    takes = {"move": 2, "wait": 1, "click": 0, "double": 0}
+    i = 0
+    while i < len(actions):
+        action = actions[i]
+        if action not in takes:
+            fail(f"unknown action {action}")
+        numbers = actions[i + 1 : i + 1 + takes[action]]
+        if len(numbers) < takes[action] or not all(n.isdigit() for n in numbers):
+            fail(f"{action} needs {takes[action]} number(s)")
+        i += 1 + takes[action]
 
     way = Wayland()
     way.send(DISPLAY_ID, 1, struct.pack("<I", REGISTRY_ID))  # get_registry

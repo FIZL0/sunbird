@@ -22,8 +22,16 @@ CHECK_DOUBLE_CLICK_AT="${VIMCORD_CHECK_DOUBLE_CLICK_AT:-393 400}"
 # at the right.
 CHECK_REPLY_BAR="400,676 400x26"
 
+# A checksum of the strip, or "no-grab" when grim could not take it (two
+# failed grabs must not read as an unchanged strip).
 check_reply_bar() {
-   grim -g "$CHECK_REPLY_BAR" - 2>/dev/null | cksum | cut -d ' ' -f 1
+   grab=$(grim -g "$CHECK_REPLY_BAR" - 2>/dev/null | cksum | cut -d ' ' -f 1)
+   # cksum of nothing: grim wrote no picture.
+   if [ "$grab" = 4294967295 ]; then
+      echo no-grab
+   else
+      echo "$grab"
+   fi
 }
 
 # Plays virtual-pointer.py's actions on the headless output.
@@ -40,11 +48,17 @@ check_double_click_api() {
    curl -fsS -X "$method" -H "X-Sunbird-Token: $tok" "$@" "http://127.0.0.1:4242$path"
 }
 
+# Removes the plugin through the debug shell, or, with Discord gone, its file
+# (plugins/<name>.js). vimcord_check_cleanup calls this too while
+# CHECK_DOUBLE_CLICK_INSTALLED is 1, so an interrupted check leaves no plugin.
 check_double_click_uninstall() {
+   CHECK_DOUBLE_CLICK_INSTALLED=0
    if check_double_click_api DELETE "/plugins/$CHECK_DOUBLE_CLICK_PLUGIN" >/dev/null 2>&1; then
       echo "   the double click plugin was removed"
+   elif rm -f "$DATA/plugins/$CHECK_DOUBLE_CLICK_PLUGIN.js"; then
+      echo "   the debug shell did not answer; removed plugins/$CHECK_DOUBLE_CLICK_PLUGIN.js"
    else
-      check_fail "could not remove the $CHECK_DOUBLE_CLICK_PLUGIN plugin (debug shell DELETE /plugins/$CHECK_DOUBLE_CLICK_PLUGIN)"
+      check_fail "could not remove the $CHECK_DOUBLE_CLICK_PLUGIN plugin"
    fi
 }
 
@@ -62,6 +76,12 @@ check_double_click_steps() {
       check_fail "the double click area needs python3 (the virtual pointer) and curl (the debug shell)"
       return 0
    fi
+   # The click point and the strip are measured at 1280x800: elsewhere the
+   # click could land on a hover bar's reaction, so it refuses.
+   if [ "$CHECK_W" != 1280 ] && [ -z "${VIMCORD_CHECK_DOUBLE_CLICK_AT:-}" ]; then
+      check_fail "the double click area runs at 1280x800 only (VIMCORD_CHECK_W=$CHECK_W); set VIMCORD_CHECK_DOUBLE_CLICK_AT to a row's left padding to run it anyway"
+      return 0
+   fi
    source='// @description vimcord-check: a double click on a message answers reply.
 phoenix.ui.onEvent("rowDoubleTap", (ev) => {
    console.log("double click: reply on " + ev.messageId);
@@ -74,7 +94,12 @@ phoenix.ui.onEvent("rowDoubleTap", (ev) => {
       check_fail "could not install the $CHECK_DOUBLE_CLICK_PLUGIN plugin through the debug shell"
       return 0
    fi
-   check_double_click_api POST "/plugins/$CHECK_DOUBLE_CLICK_PLUGIN/enable" >/dev/null 2>&1 || true
+   CHECK_DOUBLE_CLICK_INSTALLED=1
+   if ! check_double_click_api POST "/plugins/$CHECK_DOUBLE_CLICK_PLUGIN/enable" >/dev/null; then
+      check_fail "could not turn the $CHECK_DOUBLE_CLICK_PLUGIN plugin on"
+      check_double_click_uninstall
+      return 0
+   fi
    sleep 1
    # The reply bar needs a message box: an announcements channel has a
    # Follow bar instead.
@@ -111,20 +136,29 @@ phoenix.ui.onEvent("rowDoubleTap", (ev) => {
    else
       check_fail "the double click did not reach the rowDoubleTap handler (log: $LOG)"
    fi
-   if [ "$bar" = "$(check_reply_bar)" ]; then
+   shown=0
+   after=$(check_reply_bar)
+   if [ "$bar" = no-grab ] || [ "$after" = no-grab ]; then
+      check_fail "grim could not take the strip above the message box"
+   elif [ "$bar" = "$after" ]; then
       check_fail "the double click left the strip above the message box as it was (no reply bar)"
    else
+      shown=1
       echo "   the reply bar shows above the message box"
    fi
-   if check_double_click_logged "$lines" 'commands: '; then
+   # client_commands::reply's warning when set_pending_reply fails.
+   if check_double_click_logged "$lines" 'WARN.*commands: '; then
       check_fail "the reply command failed:"
-      tail -n "+$((lines + 1))" "$LOG" | grep 'commands: ' | head -n 3 | cut -c 1-300 >&2
+      tail -n "+$((lines + 1))" "$LOG" | grep 'WARN.*commands: ' | head -n 3 | cut -c 1-300 >&2
    fi
    check_step "Escape: the reply dropped, nothing sent" -k Escape || {
       check_double_click_uninstall
       exit 1
    }
-   if [ "$bar" = "$(check_reply_bar)" ]; then
+   # Only a reply bar that showed can be seen to go.
+   if [ "$shown" -eq 0 ]; then
+      echo "   no reply bar showed, so its drop on Escape is not checked"
+   elif [ "$bar" = "$(check_reply_bar)" ]; then
       echo "   the reply bar is gone: the strip above the message box is as before"
    else
       check_fail "after Escape the strip above the message box is not as before the double click (reply bar still there?)"

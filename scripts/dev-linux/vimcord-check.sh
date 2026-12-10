@@ -108,6 +108,8 @@ HELP
 }
 
 vimcord_check_cleanup() {
+   # An area stopped between installing its plugin and removing it.
+   [ "${CHECK_DOUBLE_CLICK_INSTALLED:-0}" = 1 ] && check_double_click_uninstall
    if [ -n "${DISCORD_PID:-}" ]; then
       kill "$DISCORD_PID" 2>/dev/null || true
       sleep 2
