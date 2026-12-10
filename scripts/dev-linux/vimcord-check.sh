@@ -93,6 +93,11 @@ mute, deafen, disconnect or mark-read, which change the account, nor the
 message keys x, e, p, f and U, which delete, edit, pin, forward and mark
 unread, nor Return while the reaction picker is open (but with
 VIMCORD_CHECK_REACT_ENTER=1).
+VIMCORD_CHECK_AREAS=double_click (not in the default list yet) installs a
+small plugin through the debug shell whose double-click handler answers
+reply, double-clicks a message with a virtual pointer (virtual-pointer.py,
+needs python3), checks the reply bar shows above the message box and that
+Escape drops it, and removes the plugin; Return is never pressed.
 
 Needs sway, swaymsg, wtype, grim and jq, and Discord Phoenix logged in. Refuses
 to run while Discord Phoenix or another debug shell is already running. A
