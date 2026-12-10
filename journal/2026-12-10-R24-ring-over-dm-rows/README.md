@@ -35,7 +35,9 @@ product change.
   (`after-j-hand-written-0x74-row-not-composer.png` against `after-j-ring-on-composer.png`). Down then went to 0x76.
   So the ring can be drawn on the row after `j` by writing the slot. That is a hack on one binary's heap, not a plan.
 - The value 1 means no row ring. It was the slot when the ring was on the composer, after Return on a DM row, after a
-  mouse click on a row, and after Ctrl+K then Return. Once a stale value (0x9a or 0x41) appeared after `2`.
+  mouse click on a row, and after Ctrl+K then Return. Other values seen with no ring drawn: 0x9a (after `2` from the Home page, where the Friends page opened and no ring drew) and 0x41 (after Up following a mouse click).
+- The brief's "105 + row index" holds for the five nav rows only; DM rows go 0x70, 0x72, 0x74, 0x76 as above.
+- Ctrl+K then Down: Down inside the switcher moved to the second result and Return opened it (what was judged); Down after it closed moved no row ring.
 - Server channel list (one server, reached by Ctrl+Alt+Down from Favorites): `2` rings the open channel row, and Down
   moves the ring one row (34 px). The DM slot stayed at 1 there, and writing 0x69 to 0x70 into it moved nothing. A
   second diff found 11 consecutive-step words and 51 small rising integers. Writing the next-row value to each of the 51

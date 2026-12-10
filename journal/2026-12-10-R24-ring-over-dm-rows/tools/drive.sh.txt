@@ -1,5 +1,8 @@
 #!/bin/sh
-W=/home/ryha/.cache/claude-tmp/claude-1000/s/766170665230/scratchpad/w
+# R24: runs the steps in $W/cmd.sh inside the probe area (area.sh.txt) and prints their output.
+# $W is the launcher's work folder (launcher.py's first argument, the same folder as R21_DIR). Usage: drive.sh N [SECONDS]
+# cmd.sh was a different small file each time (check_keys, ctl.py peek/poke/snap, grim); it is not kept.
+W=${W:-$R21_DIR}
 echo $1 > $W/seq
 cp $W/cmd.sh $W/next.sh
 timeout ${2:-120} sh -c "while [ ! -e $W/done.$1 ]; do sleep 1; done"
