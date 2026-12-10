@@ -4,7 +4,6 @@ Goal: Fork of Sunbird for vimcord: a slim, upstreamable key-binding API in the d
 
 ### Next
 
-- [ ] **R12** Watcher W1: New 'Check skipped' outcomes in sunbird: run agent-runner plan waiting --all; for each OUTCOME item whose text says 'Check skipped' and that no open task already names (grep agent-runner plan for its outcome id), queue one T task that adds a live step to scripts/dev-linux.sh vimcord-check (or the matching headless check) so that check runs unattended, ending its brief with 'then plan confirm <outcome id> with the run's result'. Queue nothing when there is none; never confirm an outcome yourself.. Look now, act on what needs it (queue tasks, notify), and say what you saw
 - [ ] **F39** vimcord Enter on the cursor's message in the messages pane: if it has an image or video, open it in Phoenix's media viewer (full size); otherwise open its first link, like o. No link or media: a short toast. Opening the viewer may need a host call (crates/sigs locate/media_viewer.rs). Check: host test that Enter maps to the new act in the messages pane only (Enter in lists and the finder unchanged); Linux vimcord-check presses Enter on an image message and screenshots the viewer. | files: plugins/vimcord/src/keymap.rs, plugins/vimcord/src/message_keys.rs, crates/sigs/src/locate/media_viewer.rs, plugins/vimcord/host-tests/src/lib.rs | ui: yes
 ### Follow-ups
 
