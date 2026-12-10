@@ -199,8 +199,6 @@ pub struct ReactionPicker {
 /// `toggle` the other caller of the picker-opened analytics both reach, and
 /// `at_point` the one caller of `toggle` that passes [`REACTION_KIND`].
 pub fn reaction_picker(ix: &Index<'_>) -> Found<ReactionPicker> {
-   // Both also call the panic and unwind helpers, which most code calls.
-   const FEW_CALLERS: usize = 8;
    if ix.image.format != phoenix_hook::image::Format::Elf {
       return Err(LINUX_ONLY.to_owned());
    }
@@ -209,19 +207,9 @@ pub fn reaction_picker(ix: &Index<'_>) -> Found<ReactionPicker> {
       .and(&ix.literal(REACTION_PICKER))
       .one("reaction picker analytics")?;
    let open = telemetry.callers().one("reaction picker opener")?;
-   let opened = telemetry.calls();
-   let mut shared = open
-      .calls()
-      .into_iter()
-      .filter(|callee| opened.contains(callee))
-      .filter(|&callee| {
-         ix.function(callee)
-            .is_some_and(|func| func.callers().len() <= FEW_CALLERS)
-      })
-      .collect::<Vec<_>>();
-   shared.sort_unstable();
-   shared.dedup();
-   let opened = crate::one("picker opened analytics", &shared)?;
+   let opened = picker_opened(&open.calls(), &telemetry.calls(), |callee| {
+      ix.function(callee).map(|func| func.callers().len())
+   })?;
    let toggle = ix
       .function(opened)
       .ok_or("picker opened analytics is no function")?
@@ -237,6 +225,27 @@ pub fn reaction_picker(ix: &Index<'_>) -> Found<ReactionPicker> {
       toggle: toggle.start,
       at_point: at_point.start,
    })
+}
+
+/// The picker-opened analytics: the one function both `open` and the
+/// reaction picker's telemetry call that few others call. Both also call the
+/// panic and unwind helpers, which most code calls. `callers` counts a
+/// function's callers.
+fn picker_opened(
+   open_calls: &[usize],
+   telemetry_calls: &[usize],
+   callers: impl Fn(usize) -> Option<usize>,
+) -> Found<usize> {
+   const FEW_CALLERS: usize = 8;
+   let mut shared = open_calls
+      .iter()
+      .copied()
+      .filter(|callee| telemetry_calls.contains(callee))
+      .filter(|&callee| callers(callee).is_some_and(|count| count <= FEW_CALLERS))
+      .collect::<Vec<_>>();
+   shared.sort_unstable();
+   shared.dedup();
+   crate::one("picker opened analytics", &shared)
 }
 
 /// The constant `steps` pass as the second argument of their first call to
@@ -441,6 +450,7 @@ mod tests {
       REACTION_KIND,
       ReactShortcut,
       kind_passed,
+      picker_opened,
       shortcut_entry,
    };
    use crate::index::{
@@ -590,6 +600,57 @@ mod tests {
          0x48, 0x89, 0xDE, // mov rsi, rbx
       ]);
       assert_eq!(kind_passed(X86, &steps_of(&code), TOGGLE), None);
+   }
+
+   /// The callees of `open` and of the reaction telemetry on Linux
+   /// 2.0.100825, and how many callers each shared one has.
+   const OPEN_CALLS: [usize; 9] = [
+      0xcef_6243,
+      0xfbf_398e,
+      0xf9f_a56d,
+      0x1526_22c0,
+      0x151f_2ea0,
+      0xa8f_4380,
+      0xcce_ede0,
+      0x17d2_6dd0,
+      0x17d1_8b7b,
+   ];
+   const TELEMETRY_CALLS: [usize; 6] = [
+      0x151f_2ea0,
+      0x153c_3b50,
+      0x1738_0cf0,
+      0x1526_0f70,
+      0x17d2_6dd0,
+      0x17d1_8b7b,
+   ];
+
+   fn linux_callers(callee: usize) -> Option<usize> {
+      let count = match callee {
+         0x151f_2ea0 => 3,
+         // The unwind and panic helpers.
+         0x17d2_6dd0 | 0x17d1_8b7b => 40_000,
+         // A function the index does not know.
+         0xcce_ede0 => return None,
+         _ => 1,
+      };
+      Some(count)
+   }
+
+   #[test]
+   fn the_picker_opened_analytics_is_the_shared_callee_few_call() {
+      assert_eq!(
+         picker_opened(&OPEN_CALLS, &TELEMETRY_CALLS, linux_callers),
+         Ok(0x151f_2ea0)
+      );
+   }
+
+   #[test]
+   fn shared_helpers_alone_are_no_analytics() {
+      let telemetry = [0x17d2_6dd0, 0x17d1_8b7b];
+      assert!(picker_opened(&OPEN_CALLS, &telemetry, linux_callers).is_err());
+      // Two shared callees with few callers are refused, not guessed.
+      let telemetry = [0x151f_2ea0, 0xcef_6243];
+      assert!(picker_opened(&OPEN_CALLS, &telemetry, linux_callers).is_err());
    }
 
    #[test]
