@@ -57,7 +57,7 @@ fn hold(every: u64, held: u64, draws: Option<u64>) -> Held {
 }
 
 #[test]
-fn a_held_j_on_a_slow_discord_opens_no_channel_after_it_is_let_go_but_two() {
+fn a_held_j_on_a_slow_discord_opens_at_most_max_waiting_channels_after_it_is_let_go() {
    // 25 repeats a second for 2 s, each channel taking Discord 150 ms to
    // draw: before B65 all 51 opens went, and drew until 7.6 s.
    let held = hold(40, 2000, Some(150));
@@ -65,7 +65,7 @@ fn a_held_j_on_a_slow_discord_opens_no_channel_after_it_is_let_go_but_two() {
       assert!(held.waiting_at(now) <= usize::from(MAX_WAITING), "at {now} ms");
    }
    let last = held.drawn.last().copied().unwrap_or(0);
-   assert!(last <= 2000 + 2 * 150, "the last channel drew at {last} ms");
+   assert!(last <= 2000 + u64::from(MAX_WAITING) * 150, "the last channel drew at {last} ms");
    assert!(held.sent.len() >= 2000 / 150, "{} opens: it should keep going", held.sent.len());
 }
 
@@ -76,7 +76,7 @@ fn a_held_j_on_a_quick_discord_opens_a_channel_per_repeat() {
 }
 
 #[test]
-fn a_held_j_at_the_end_of_the_list_sends_two_opens_per_wait() {
+fn a_held_j_at_the_end_of_the_list_sends_max_waiting_opens_per_wait() {
    let sent = hold(40, 2000, None).sent.len() as u64;
    assert!(sent <= (2000 / OPEN_WAIT_MS + 1) * u64::from(MAX_WAITING), "{sent} opens");
 }

@@ -6,10 +6,11 @@
 //! went); a press past them sends nothing, and the opens keep Discord's
 //! pace.
 
-/// How many opens may wait to draw at once. One would halve how fast a held
-/// key goes where Discord keeps up, as it draws a frame or two after each
-/// open; more would let more channels open after the key is let go.
-pub const MAX_WAITING: u8 = 2;
+/// How many opens may wait to draw at once. Fewer slow a held key where
+/// Discord keeps up, as the chat list draws a few frames after each open
+/// (one let 11 channels open in 2 s where 23 did before, two 13); more
+/// would let more channels open after the key is let go.
+pub const MAX_WAITING: u8 = 3;
 
 /// How long the opens may take to draw before the next press sends anyway:
 /// at the end of the list, or between two empty channels, the chat list
