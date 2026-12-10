@@ -990,7 +990,7 @@ pub mod linux {
          assert_eq!(evdev("/"), Some(53));
          assert_eq!(evdev("`"), Some(41));
          assert_eq!(evdev("-"), Some(12));
-         for name in ["", "up", "left", "F1", "Tab", "JJ", " ", "\u{1b}"] {
+         for name in ["", "up", "left", "F1", "tab", "JJ", " ", "\u{1b}"] {
             assert_eq!(evdev(name), None, "{name:?}");
          }
       }
@@ -1386,7 +1386,7 @@ pub mod linux {
             "only this test sets the hooks"
          );
 
-         assert_eq!(sent("Tab", false, false, false), "Err(Invalid)");
+         assert_eq!(sent("F1", false, false, false), "Err(Invalid)");
          assert_eq!(
             sent("j", false, false, false),
             "Err(Failed)",
