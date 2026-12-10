@@ -84,7 +84,7 @@ check_double_click_steps() {
    fi
    source='// @description vimcord-check: a double click on a message answers reply.
 phoenix.ui.onEvent("rowDoubleTap", (ev) => {
-   console.log("double click: reply on " + ev.messageId);
+   phoenix.log.info("double click: reply on " + ev.messageId);
    ev.press("reply");
 });
 '

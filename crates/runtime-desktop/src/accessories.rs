@@ -689,7 +689,8 @@ unsafe extern "C" fn build_body_detour(
 
 /// Adds the component that notes where the cursor's row is drawn to the
 /// node the body builder returned for `msg`, when `msg` is the cursor's
-/// message on a row drawn without the render ([`crate::node_row_place`]).
+/// message on a row drawn without the render ([`crate::node_row_place`]), or
+/// to every such row while a plugin listens for double clicks.
 ///
 /// # Safety
 ///
@@ -709,11 +710,13 @@ unsafe fn placing_body(msg: *const c_void, node: *mut c_void) -> *mut c_void {
       // SAFETY: the caller's guarantee; `offset` was decoded from the
       // builder's own `message_id` read.
       let message_id = unsafe { ptr::read_unaligned(msg.cast::<u8>().add(offset).cast::<u64>()) };
-      if crate::message_cursor::look_on(message_id).is_none() {
+      // Double clicks listen on every row, the place only on the cursor's.
+      let place = crate::message_cursor::look_on(message_id).is_some();
+      if !place && !double_click::active() {
          return node;
       }
       // SAFETY: the caller's guarantee.
-      let placed = unsafe { crate::node_row_place::add(node as usize, message_id) };
+      let placed = unsafe { crate::node_row_place::add(node as usize, message_id, place) };
       std::ptr::with_exposed_provenance_mut(placed)
    }
    #[cfg(not(x86_desktop))]

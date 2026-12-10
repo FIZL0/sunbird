@@ -90,7 +90,8 @@ pub fn set_wasm_active(active: bool) {
    WASM_ACTIVE.store(active, Ordering::Release);
 }
 
-fn active() -> bool {
+/// Whether any plugin listens for double clicks.
+pub fn active() -> bool {
    ACTIVE.load(Ordering::Acquire) || WASM_ACTIVE.load(Ordering::Acquire)
 }
 
@@ -127,6 +128,15 @@ pub fn wrap_row(sret: *mut RawAnyElement, message: u64) {
    }
    modal::listen_mouse_down(&mut div, message as *mut u8, &ROW_PRESS_VTBL);
    gpui::write_any(div, sret);
+}
+
+/// Listens for presses on message `message` in `div`, a div laid over the
+/// whole of its row, for rows drawn without `MessageRow::render`, which
+/// [`wrap_row`] never sees (Linux 2.0.100825, [`crate::node_row_place`]).
+/// The listener is the one [`wrap_row`] adds, and stops nothing, so the row
+/// under the div still gets its own presses.
+pub fn listen(div: &mut gpui::RawDiv, message: u64) -> bool {
+   active() && message != 0 && modal::listen_mouse_down(div, message as *mut u8, &ROW_PRESS_VTBL)
 }
 
 /// The menu item to press on `message`'s menu, when a double click asked for
