@@ -23,8 +23,11 @@ CHECK_DOUBLE_CLICK_AT="${VIMCORD_CHECK_DOUBLE_CLICK_AT:-393 400}"
 CHECK_REPLY_BAR="400,676 400x26"
 
 # A checksum of the strip, or "no-grab" when grim could not take it (two
-# failed grabs must not read as an unchanged strip).
+# failed grabs must not read as an unchanged strip). The first grab after the
+# clicks got the frame from before them (no reply bar in it, while one taken
+# right after had the bar), so a first grab is thrown away.
 check_reply_bar() {
+   grim -g "$CHECK_REPLY_BAR" - >/dev/null 2>&1 || true
    grab=$(grim -g "$CHECK_REPLY_BAR" - 2>/dev/null | cksum | cut -d ' ' -f 1)
    # cksum of nothing: grim wrote no picture.
    if [ "$grab" = 4294967295 ]; then
@@ -84,7 +87,7 @@ check_double_click_steps() {
    fi
    source='// @description vimcord-check: a double click on a message answers reply.
 phoenix.ui.onEvent("rowDoubleTap", (ev) => {
-   console.log("double click: reply on " + ev.messageId);
+   phoenix.log.info("double click: reply on " + ev.messageId);
    ev.press("reply");
 });
 '
@@ -126,7 +129,6 @@ phoenix.ui.onEvent("rowDoubleTap", (ev) => {
    if ! check_pointer move $CHECK_DOUBLE_CLICK_AT wait 400 double wait 300 move $park wait 1200; then
       check_fail "the virtual pointer could not double-click"
    fi
-   check_snap "double click a message"
    check_alive "double click" || {
       check_double_click_uninstall
       exit 1
@@ -138,6 +140,8 @@ phoenix.ui.onEvent("rowDoubleTap", (ev) => {
    fi
    shown=0
    after=$(check_reply_bar)
+   # After the strip, so the picture shows the frame the strip was read from.
+   check_snap "double click a message"
    if [ "$bar" = no-grab ] || [ "$after" = no-grab ]; then
       check_fail "grim could not take the strip above the message box"
    elif [ "$bar" = "$after" ]; then
