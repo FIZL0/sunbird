@@ -110,10 +110,47 @@ check_list_jumps() {
    check_ring_moves "g g in the $1 pane: back to the first row" -k g -k g || exit 1
 }
 
+# Opens a server, whose channel list the channels-pane jumps are checked in:
+# 1 rings the open row (the DMs, Discord's home), n j's ring the n-th row
+# below it and Return opens that, for n = 1 to 8, until the window title
+# names a server's channel ("#channel | server"). A DM's starts with @, and
+# Favorites, the row under the DMs when Discord shows it, left "Friends". A
+# row whose Return leaves the title is a server folder (it opens, so the
+# next n reaches its first server). "Space backtick, back to the server
+# before" did this until the check's first channel (Ctrl+K Return, the quick
+# switcher's top row) was a DM: there was no server before, and the jumps ran
+# in the DM list, whose ring goes off screen, so they "changed nothing on
+# screen" (task B70). Titles name the person's chats, so they are never
+# printed.
+check_open_server() {
+   echo "-- 1, j's, Return: open the first server below the DMs"
+   rows=1
+   while [ "$rows" -le 8 ]; do
+      js=""
+      n=0
+      while [ "$n" -lt "$rows" ]; do
+         js="$js -k j"
+         n=$((n + 1))
+      done
+      # shellcheck disable=SC2086 # js is a word list on purpose.
+      check_step "1, $rows j, Return" -k 1 $js -k Return || return 1
+      now_title=$(check_title)
+      case "$now_title" in
+         "#"*)
+            echo "   a server's channel opened on row $rows"
+            return 0
+            ;;
+      esac
+      rows=$((rows + 1))
+   done
+   check_fail "no server opened on the 8 rows below the DMs"
+   return 1
+}
+
 # In the servers pane a held j moves the ring down and a held k back up,
 # to the top row, Discord's home (the DMs), which Return opens: the DM list
 # is long enough to hold j in, where a server may have three text channels.
-# Space backtick goes back to the server, whose channel list the jumps are
+# check_open_server then opens a server, whose channel list the jumps are
 # checked in.
 check_list_hold_steps() {
    # Keys repeat as Omarchy sets them (40 a second after 250 ms), not at
@@ -140,7 +177,7 @@ check_list_hold_steps() {
    check_hold_key j "hold j for 2 s in the channels pane: how often the chat draws" check_chat_header 700 6
    check_hold_key k "hold k for 2 s in the channels pane: how often the chat draws" check_chat_header 700 6
    check_bar_changes "Escape: back to the messages pane" -k Escape || exit 1
-   check_title_note "Space backtick: back to the server before" -k space -k grave || exit 1
+   check_open_server || exit 1
    # A server's channel list fits on screen, where the DM list's ring goes
    # off it. After j opens a channel the message box has Discord's focus:
    # G must put it back in the list first.
