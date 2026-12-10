@@ -282,6 +282,11 @@ on screen, each one only shows a toast: "Put the cursor on a message first (j or
 
 Where the viewer cannot be opened (another platform or build), Return opens the image or video in the browser at full size instead. A forwarded message's attachment may not open in the viewer (not tried), since the viewer finds the message by the channel in the attachment's URL.
 
+Links outside Discord (any site but Discord's own) need Sunbird's `http` grant, which vimcord holds
+so that Return and `g` `x` can hand a link to the browser; vimcord makes no web requests of its own
+with it. Without the grant Sunbird refused such links and vimcord showed "vimcord cannot open links
+on this build".
+
 `y` waits for the next key, as `g` does, and the status bar shows it. A toast says what was
 copied. Pin, unpin, delete, react, forward and mark unread are sent as Discord API requests
 through Sunbird's own session: vimcord holds Sunbird's `discord_write` grant for them. The

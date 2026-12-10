@@ -26,20 +26,51 @@ check_open_since() {
 # leaves it as it was. grim takes a region or an output, not both; the
 # headless sway has one output.
 check_open_side() {
+   rm -f "$1"
    grim -g "80,130 280x540" "$1" 2>/dev/null
 }
 
-# Whether the pictures $1 and $2 of the channel list differ: more than 1 in
-# 20 of their pixels, past a small fuzz. An animated avatar or status dot
-# changes a few hundred pixels, the viewer's dimming over 1 in 7 (a checksum
-# failed on those animations). Without ImageMagick, any change counts.
+# Whether the pictures $1 and $2 of the channel list differ: prints yes when
+# more than 1 in 20 of their pixels do, past a small fuzz, no when not, and
+# error when a picture is missing or cannot be compared. An animated avatar
+# or status dot changes a few hundred pixels, the viewer's dimming over 1 in
+# 7 (a checksum failed on those animations). Without ImageMagick, any change
+# counts.
 check_open_differs() {
-   if ! command -v magick >/dev/null 2>&1; then
-      [ "$(cksum <"$1" | cut -d ' ' -f 1)" != "$(cksum <"$2" | cut -d ' ' -f 1)" ]
-      return
+   if [ ! -s "$1" ] || [ ! -s "$2" ]; then
+      echo error
+   elif ! command -v magick >/dev/null 2>&1; then
+      if [ "$(cksum <"$1" | cut -d ' ' -f 1)" != "$(cksum <"$2" | cut -d ' ' -f 1)" ]; then
+         echo yes
+      else
+         echo no
+      fi
+   else
+      pixels=$(magick compare -metric AE -fuzz 8% "$1" "$2" null: 2>&1 | cut -d ' ' -f 1)
+      pixels="${pixels%.*}"
+      case "$pixels" in
+         '' | *[!0-9]*) echo error ;;
+         *) if [ "$pixels" -gt 7560 ]; then echo yes; else echo no; fi ;;
+      esac
    fi
-   pixels=$(magick compare -metric AE -fuzz 8% "$1" "$2" null: 2>&1 | cut -d ' ' -f 1)
-   [ "${pixels%.*}" -gt 7560 ] 2>/dev/null
+}
+
+# Presses Escape on the media viewer and fails when the channel list does
+# not look as it did before Return. $1 names the step.
+check_open_close() {
+   check_step "$1" -k Escape || exit 1
+   check_open_side "$CHECK_DIR/open-after.png"
+   case "$(check_open_differs "$CHECK_DIR/open-before.png" "$CHECK_DIR/open-after.png")" in
+      no) echo "   the channel list shows again" ;;
+      yes)
+         check_fail "Escape left the channel list covered: the media viewer did not close"
+         return 1
+         ;;
+      *)
+         check_fail "could not take or compare the pictures of the channel list (grim, magick)"
+         return 1
+         ;;
+   esac
 }
 
 # How many links the stand-in xdg-open has opened.
@@ -82,22 +113,16 @@ check_open_steps() {
          echo "   the log says the media viewer opened"
          if [ -n "$viewer" ]; then
             # Seen once already: only close it and walk on to a link.
-            check_step "Escape: close the media viewer again" -k Escape || exit 1
+            check_open_close "Escape: close the media viewer again" || break
          else
             viewer=opened
             check_open_side "$CHECK_DIR/open-viewer.png"
-            if check_open_differs "$CHECK_DIR/open-before.png" "$CHECK_DIR/open-viewer.png"; then
-               echo "   the media viewer covers the window"
-            else
-               check_fail "Return left the channel list as it was: no media viewer over the window"
-            fi
-            check_step "Escape: the media viewer closed" -k Escape || exit 1
-            check_open_side "$CHECK_DIR/open-after.png"
-            if check_open_differs "$CHECK_DIR/open-before.png" "$CHECK_DIR/open-after.png"; then
-               check_fail "Escape left the channel list covered: the media viewer did not close"
-               break
-            fi
-            echo "   the channel list shows again"
+            case "$(check_open_differs "$CHECK_DIR/open-before.png" "$CHECK_DIR/open-viewer.png")" in
+               yes) echo "   the media viewer covers the window" ;;
+               no) check_fail "Return left the channel list as it was: no media viewer over the window" ;;
+               *) check_fail "could not take or compare the pictures of the channel list (grim, magick)" ;;
+            esac
+            check_open_close "Escape: the media viewer closed" || break
          fi
       fi
       if [ -n "$viewer" ] && [ -n "$link" ]; then
