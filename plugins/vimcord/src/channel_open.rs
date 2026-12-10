@@ -1,58 +1,38 @@
 //! Held `j` and `k` in the channels pane (task B65). Each press opens the
-//! next or previous channel, and Discord draws each channel it opens. When
-//! that takes longer than the key repeats, sent keys pile up and channels go
-//! on opening after the key is let go. So at most [`MAX_WAITING`] opens wait
-//! to draw at once (the chat list still shows what it showed when they
-//! went); a press past them sends nothing, and the opens keep Discord's
-//! pace.
+//! next or previous channel. At Omarchy's key repeat (40 a second) the opens
+//! came faster than Discord opens and draws a channel: it worked through
+//! them back to back and drew nothing until the key was let go, so the
+//! list looked stuck while held and jumped after. So a press that comes
+//! within [`OPEN_GAP_MS`] of the last open sends nothing, which leaves
+//! Discord time to draw each channel it opens.
+//!
+//! The host gives no sign of when Discord has drawn a channel: the open
+//! channel it reads comes from Discord's saved state, which changes well
+//! after the channel shows, and the chat list's drawn rows keep rows from
+//! frames before. Both held the key back to a few channels in 2 s.
 
-/// How many opens may wait to draw at once. Fewer slow a held key where
-/// Discord keeps up, as the chat list draws a few frames after each open
-/// (one let 11 channels open in 2 s where 23 did before, two 13); more
-/// would let more channels open after the key is let go.
-pub const MAX_WAITING: u8 = 3;
+/// The least time between two opens: a held key opens 12 channels a second
+/// at 40 repeats a second, and taps faster than that are rare.
+pub const OPEN_GAP_MS: u64 = 80;
 
-/// How long the opens may take to draw before the next press sends anyway:
-/// at the end of the list, or between two empty channels, the chat list
-/// never changes.
-pub const OPEN_WAIT_MS: u64 = 600;
-
-/// The opens waiting to draw: what the chat list showed (its newest message
-/// drawn) when the first went, when the last went, and how many.
+/// When the last open went, in milliseconds.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct OpenGate {
-   shown:   Option<u64>,
-   last:    u64,
-   waiting: u8,
+   last: Option<u64>,
 }
 
 impl OpenGate {
    pub const fn new() -> Self {
-      Self {
-         shown:   None,
-         last:    0,
-         waiting: 0,
-      }
+      Self { last: None }
    }
 
-   /// Whether an open may go now, with `shown` the newest message the chat
-   /// list drew last and `now` in milliseconds; when it may, it counts as
-   /// waiting. A change of `shown` is one open drawn (the chat list may
-   /// draw two at once, which only holds the next press back once more),
-   /// and the opens waiting are given up on [`OPEN_WAIT_MS`] after the last
-   /// went.
-   pub fn admit(&mut self, shown: Option<u64>, now: u64) -> bool {
-      if now.saturating_sub(self.last) >= OPEN_WAIT_MS {
-         self.waiting = 0;
-      } else if shown != self.shown {
-         self.waiting = self.waiting.saturating_sub(1);
-      }
-      self.shown = shown;
-      if self.waiting >= MAX_WAITING {
+   /// Whether an open may go `now`, in milliseconds: not within
+   /// [`OPEN_GAP_MS`] of the last. When it may, it counts as the last.
+   pub fn admit(&mut self, now: u64) -> bool {
+      if self.last.is_some_and(|last| now.saturating_sub(last) < OPEN_GAP_MS) {
          return false;
       }
-      self.waiting += 1;
-      self.last = now;
+      self.last = Some(now);
       true
    }
 }

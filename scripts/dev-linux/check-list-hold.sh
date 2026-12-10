@@ -116,18 +116,21 @@ check_list_hold_steps() {
    swaymsg -q 'input type:keyboard repeat_rate 40' 2>/dev/null
    swaymsg -q 'input type:keyboard repeat_delay 250' 2>/dev/null
    check_bar_changes "1: the servers pane, for a held j" -k 1 || exit 1
-   # The key repeats about 70 times in 2 s; the screenshots catch fewer
-   # moves (25 before B65 at 25 a second), and fewer than 15 is a list held
+   # The key repeats about 70 times in 2 s; the screenshots, each tens of
+   # ms, catch 18 or 19 moves of the ring, and fewer than 12 is a list held
    # back.
-   check_hold_key j "hold j for 2 s in the servers pane: the ring keeps up" check_servers_strip 400 15
-   check_hold_key k "hold k for 2 s in the servers pane: the ring keeps up" check_servers_strip 400 15
+   check_hold_key j "hold j for 2 s in the servers pane: the ring keeps up" check_servers_strip 400 12
+   check_hold_key k "hold k for 2 s in the servers pane: the ring keeps up" check_servers_strip 400 12
    check_list_jumps "servers"
    check_title_note "Return: the top row (the DMs) opens" -k Return || exit 1
    check_bar_changes "2: the channels pane (the DM list), for a held j" -k 2 || exit 1
-   # Each change is a channel opening: the chat's header names it. A
-   # screenshot takes tens of ms, and the last open may draw a moment
-   # later, so 400 ms after release is the bound.
-   check_hold_key j "hold j for 2 s in the channels pane: it keeps up" check_chat_header 400 15
+   # Each change is a channel opening: the chat's header names it. Before
+   # B65 Discord drew it once while j was held, as it opened channel after
+   # channel without drawing, and again after; vimcord opens at most 12 a
+   # second now, so Discord draws each, and fewer than 8 is a list that
+   # still sticks. A screenshot takes tens of ms, and the last open may draw
+   # a moment later, so 400 ms after release is the bound.
+   check_hold_key j "hold j for 2 s in the channels pane: it keeps up" check_chat_header 400 8
    # After j the message box has Discord's focus: G must put it back in the
    # list first.
    check_list_jumps "channels"
