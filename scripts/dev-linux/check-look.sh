@@ -229,6 +229,26 @@ check_look_side_state() {
    esac
 }
 
+# check_look_side_state once Space m has had its effect: while the state is
+# still the one before it, or "partly", it reads again every half second for
+# up to 6 s more, as a DM's profile can draw late (it loads the person's
+# profile) or be caught mid-draw. Says on stderr how long it took when it
+# read again, so a slow panel shows in the log.
+# Usage: check_look_side_state_after <the panel's width> <the state before>
+check_look_side_state_after() {
+   state=$(check_look_side_state "$1")
+   reads=0
+   while [ "$reads" -lt 12 ] && { [ "$state" = "$2" ] || [ "$state" = partly ]; }; do
+      sleep 0.5
+      state=$(check_look_side_state "$1")
+      reads=$((reads + 1))
+   done
+   if [ "$reads" -gt 0 ]; then
+      echo "   members frame: $state after $reads more reads, half a second apart" >&2
+   fi
+   echo "$state"
+}
+
 # Space m shows or hides the side panel: the member list in a server
 # channel, the profile in a DM. Of the two states, one must have the frames'
 # border on the panel's left edge, and the other none there: so the members
@@ -240,9 +260,12 @@ check_look_side() {
    first=$(check_look_side_state "$2")
    check_snap "members frame on the $1: $first"
    check_step "Space m: the $1 shows or hides" -k space -k m || return 1
-   second=$(check_look_side_state "$2")
+   second=$(check_look_side_state_after "$2" "$first")
    check_snap "members frame on the $1 after Space m: $second"
    check_step "Space m: the $1 back as it was" -k space -k m || return 1
+   if [ "$second" != "$first" ]; then
+      check_look_side_state_after "$2" "$second" >/dev/null
+   fi
    echo "   members frame: $first, then $second after Space m"
    case "$first $second" in
       "shown hidden"|"hidden shown")
