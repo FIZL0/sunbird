@@ -623,6 +623,18 @@ pub const LOCATORS: &[Locator] = &[
    },
    #[cfg(desktop_locators)]
    Locator {
+      name:     "reaction picker",
+      families: DESKTOP,
+      run:      |ix| {
+         if ix.image.format == phoenix_hook::image::Format::Elf {
+            reactions::reaction_picker(ix).map(|found| format!("{found:x?}"))
+         } else {
+            Ok(reactions::LINUX_ONLY.to_owned())
+         }
+      },
+   },
+   #[cfg(desktop_locators)]
+   Locator {
       name:     "call buttons",
       families: DESKTOP,
       run:      |ix| calls::call_buttons(ix).map(|found| format!("{found:x?}")),
