@@ -339,8 +339,11 @@ check_dm_list_at_end() {
 # has not drawn: vimcord rings a row with Tab, then steps the ring with Downs
 # and Ups. G must ring the last DM with the list scrolled to its bottom (the
 # wheel scrolls it no further down) and Return must open it; g g must ring
-# Friends with the list at its top; Ctrl-d must move the ring. Starts in the
-# channels pane on a DM, where the holds left it.
+# Friends with the list at its top; Ctrl-d must move the ring and Return
+# open that DM. Starts in the channels pane just picked, before the holds,
+# and ends there, on the DM Ctrl-d opened. The Tab rings the row Discord last
+# ringed in the list, and none when that row is scrolled out of view (after
+# the holds' opens scrolled the list): then these keys move nothing.
 check_dm_list_jumps() {
    check_list_ring_moves "G in the DM list: the ring goes to the last DM" -M shift -k g -m shift || return 1
    check_dm_list_at_end wheel "G in the DM list" || return 1
@@ -349,6 +352,8 @@ check_dm_list_jumps() {
    check_list_ring_moves "g g in the DM list: the ring goes to Friends" -k g -k g || return 1
    check_dm_list_at_end wheelup "g g in the DM list" || return 1
    check_list_ring_moves "Ctrl-d in the DM list: the ring goes down half the list" -M ctrl -k d -m ctrl || return 1
+   check_title_changes "Return after Ctrl-d in the DM list: that DM opens" -k Return || return 1
+   check_bar_changes "2: the channels pane (the DM list), for the holds" -k 2 || return 1
 }
 
 # In the servers pane a held j moves the ring down and a held k back up,
@@ -371,6 +376,11 @@ check_list_hold_steps() {
    check_list_jumps "servers"
    check_title_note "Return: the top row (the DMs) opens" -k Return || exit 1
    check_bar_changes "2: the channels pane (the DM list), for a held j" -k 2 || exit 1
+   # Before the holds: their opens scroll the DM list, which can take the
+   # row Discord keeps for its Tab out of view (see check_dm_list_jumps).
+   # And before check_dm_open: G's Return opens the last DM, often a group
+   # DM, whose title names no @; Ctrl-d's Return opens one near the top.
+   check_dm_list_jumps || exit 1
    check_dm_open || exit 1
    # Each change is a channel drawn: the chat's header names it. Discord
    # gives up drawing a channel when the next opens within about 210 ms, and
@@ -383,7 +393,6 @@ check_list_hold_steps() {
    # title, which changes once per open (task T17).
    check_hold_key j "hold j for 2 s in the channels pane: how often the chat draws" check_chat_header note 0 check_title_sum
    check_hold_key k "hold k for 2 s in the channels pane: how often the chat draws" check_chat_header note 0 check_title_sum
-   check_dm_list_jumps || exit 1
    check_bar_changes "Escape: back to the messages pane" -k Escape || exit 1
    check_open_server || exit 1
    # After j opens a channel the message box has Discord's focus: G must

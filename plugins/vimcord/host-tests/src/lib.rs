@@ -28,3 +28,10 @@ pub mod channel_open;
 #[cfg(test)]
 #[path = "../../src/channel_open_tests.rs"]
 mod channel_open_tests;
+
+#[path = "../../src/dm_list_walk.rs"]
+pub mod dm_list_walk;
+
+#[cfg(test)]
+#[path = "../../src/dm_list_walk_tests.rs"]
+mod dm_list_walk_tests;

@@ -7,6 +7,10 @@ use std::cell::{
 };
 
 use crate::{
+   dm_list_walk::{
+      self,
+      Walk,
+   },
    help::{
       self,
       show_help,
@@ -23,6 +27,10 @@ use crate::{
    message::Act,
    status::redraw,
    sunbird::plugin::{
+      host::{
+         defer,
+         sleep,
+      },
       log::{
          Level,
          write,
@@ -33,14 +41,21 @@ use crate::{
          Shortcut,
          UiError,
          add_shortcut,
-         current_place,
+         current_place_names,
          focus_list,
          send_key,
       },
    },
 };
 
+/// The deferred tag of a walk of the DM list's ring ([`dm_list_walk`]).
+const WALK_TAG: u32 = 600;
+
 thread_local! {
+   /// The walk of the DM list's ring under way, for `G` or `g` `g`.
+   static WALK: Cell<Option<Walk>> = const { Cell::new(None) };
+   /// The latest walk's number; an earlier one that wakes stops.
+   static WALKS: Cell<u64> = const { Cell::new(0) };
    static MODE: Cell<Mode> = const { Cell::new(Mode::Normal) };
    static PANE: Cell<Pane> = const { Cell::new(Pane::Messages) };
    /// Whether the list pane's list took Discord's focus when it was picked,
@@ -85,6 +100,13 @@ fn refocus_list(pane: Pane) -> bool {
    focused.is_ok()
 }
 
+/// Whether a server's channel is open, not a DM or a page of the DMs
+/// (Friends). The desktop's place carries no server; its names do, as the
+/// status bar shows them.
+fn in_server() -> bool {
+   current_place_names().guild.is_some()
+}
+
 /// Gives `list`, behind `pane`, Discord's focus, with a row ringed where the
 /// list rings none itself: the DM list ([`keymap::ring_row_after_focus`]),
 /// which gets a Tab after the focus came in. The focus jump lands on the DM
@@ -94,8 +116,7 @@ fn refocus_list(pane: Pane) -> bool {
 /// beside Direct Messages. So the focus goes to the servers list first.
 /// `list_held`: vimcord knows the list holds the focus already.
 fn focus_pane_list(pane: Pane, list: DiscordList, list_held: bool) -> Result<(), UiError> {
-   let in_server = current_place().guild.is_some();
-   let Some(press) = keymap::ring_row_after_focus(pane, in_server, list_held) else {
+   let Some(press) = keymap::ring_row_after_focus(pane, in_server(), list_held) else {
       return focus_list(list);
    };
    if let Err(err) = focus_list(DiscordList::Servers) {
@@ -112,6 +133,50 @@ fn focus_pane_list(pane: Pane, list: DiscordList, list_held: bool) -> Result<(),
       write(Level::Warn, &format!("cannot send {} to ring a row: {}", press.key, err.name()));
    }
    Ok(())
+}
+
+/// Starts walking the DM list's ring `walk`'s way, replacing a walk under
+/// way.
+fn start_walk(walk: Walk) {
+   WALK.set(Some(walk));
+   let number = WALKS.get().wrapping_add(1);
+   WALKS.set(number);
+   defer(WALK_TAG, number);
+}
+
+/// The deferred side of [`start_walk`], when `tag` is its tag; `number` is
+/// the walk's. Sends [`dm_list_walk::STEP_ROWS`] Downs or Ups every
+/// [`dm_list_walk::STEP_MS`], [`dm_list_walk::STEPS`] times, until a key
+/// or a newer walk stops it.
+pub async fn walked(tag: u32, number: u64) {
+   if tag != WALK_TAG {
+      return;
+   }
+   for _ in 0..dm_list_walk::STEPS {
+      let Some(walk) = WALK.get() else {
+         return;
+      };
+      if WALKS.get() != number {
+         return;
+      }
+      let shortcut = Shortcut {
+         key:   walk.key().to_owned(),
+         ctrl:  false,
+         shift: false,
+         alt:   false,
+      };
+      for _ in 0..dm_list_walk::STEP_ROWS {
+         if let Err(err) = send_key(&shortcut) {
+            write(Level::Warn, &format!("cannot send {}: {}", shortcut.key, err.name()));
+            WALK.set(None);
+            return;
+         }
+      }
+      sleep(dm_list_walk::STEP_MS).await;
+   }
+   if WALKS.get() == number {
+      WALK.set(None);
+   }
 }
 
 /// The keys [`CANCEL`] holds, each with and without Shift. NORMAL holds Tab
@@ -309,6 +374,9 @@ pub fn insert_after_act() {
 /// keys. What it asks to do to the message under the cursor comes back, for
 /// the caller to run.
 pub fn press(key: Key) -> Option<Act> {
+   // Any key stops a walk of the DM list's ring: Return then opens the row
+   // it is on.
+   WALK.set(None);
    let mode = MODE.get();
    // Escape is held only while what ? opened (the which-key box with every
    // binding, or the keys page) is open: it, or ? again, closes it and goes
@@ -372,11 +440,16 @@ pub fn press(key: Key) -> Option<Act> {
    // A held j or k in the channels pane opens a channel on every key repeat,
    // at once: nothing waits, so nothing opens after the key is let go
    // (task B73; see channel_open.rs).
-   let sends = if next.pane == Pane::Channels && next.sends.iter().any(keymap::list_key) {
-      keymap::channels_list_sends(next.pane, current_place().guild.is_some(), next.sends)
+   let (sends, walk) = if next.pane == Pane::Channels && next.sends.iter().any(keymap::list_key) {
+      dm_list_walk::take_ends(next.pane, in_server(), next.sends)
    } else {
-      next.sends
+      (next.sends, None)
    };
+   if let Some(walk) = walk
+      && ring_keys_go
+   {
+      start_walk(walk);
+   }
    for press in sends {
       if !ring_keys_go && keymap::list_key(&press) {
          write(Level::Warn, &format!("not sending {}: the list has no focus", press.key));

@@ -453,36 +453,6 @@ pub fn ring_row_after_focus(pane: Pane, in_server: bool, list_held: bool) -> Opt
    (pane == Pane::Channels && !in_server && !list_held).then_some(plain("Tab"))
 }
 
-/// How many Downs or Ups `G` and `g` `g` send in the DM list: more rows than
-/// a DM list holds, so the ring reaches its last or first row.
-pub const DM_LIST_END_ROWS: usize = 400;
-
-/// `sends`, as they go to the channels pane's list: in the DM list
-/// (`in_server` false) End and Home become [`DM_LIST_END_ROWS`] Downs or Ups.
-/// Discord's End and Home there ring a row it has not drawn (Home from the
-/// list's bottom rang Friends, scrolled out of view): the list does not
-/// scroll to it, the ring shows nowhere, and the keys after it, and the
-/// focus jump that picks a pane, reach nothing. A Down or Up rings the next
-/// row, which is drawn, and scrolls it into view, even many at once (task
-/// B75). A server's channel list scrolls to End and Home itself.
-pub fn channels_list_sends(pane: Pane, in_server: bool, sends: Vec<Press>) -> Vec<Press> {
-   if pane != Pane::Channels || in_server {
-      return sends;
-   }
-   sends
-      .into_iter()
-      .flat_map(|press| match press {
-         Press { key: "End", ctrl: false, shift: false, alt: false } => {
-            vec![plain("Down"); DM_LIST_END_ROWS]
-         },
-         Press { key: "Home", ctrl: false, shift: false, alt: false } => {
-            vec![plain("Up"); DM_LIST_END_ROWS]
-         },
-         other => vec![other],
-      })
-      .collect()
-}
-
 /// How many rows Ctrl-d and Ctrl-u move the ring in a list pane: about half
 /// the channel list on a laptop's screen.
 pub const LIST_HALF_ROWS: usize = 8;
@@ -1392,31 +1362,6 @@ mod tests {
       }
       // Tab is no ring key: the message box holding the focus would take it.
       assert!(!list_key(&plain("Tab")));
-   }
-
-   #[test]
-   fn big_g_and_gg_in_the_dm_list_step_the_ring_row_by_row() {
-      // B75: End and Home rang a row Discord had not drawn, and the focus
-      // was lost; Downs and Ups scroll each row into view.
-      let g = run(&[Key::Two, Key::ShiftG]);
-      let sent = channels_list_sends(g.pane, false, g.sends);
-      assert_eq!(sent, vec![plain("Down"); DM_LIST_END_ROWS]);
-      assert!(sent.iter().all(list_key));
-      let gg = run(&[Key::Two, Key::G, Key::G]);
-      assert_eq!(channels_list_sends(gg.pane, false, gg.sends), vec![plain("Up"); DM_LIST_END_ROWS]);
-      // A server's channel list keeps End and Home, which it scrolls to.
-      let g = run(&[Key::Two, Key::ShiftG]);
-      assert_eq!(channels_list_sends(g.pane, true, g.sends), vec![plain("End")]);
-      // Other panes and keys are left alone.
-      let g = run(&[Key::One, Key::ShiftG]);
-      assert_eq!(channels_list_sends(g.pane, false, g.sends), vec![plain("End")]);
-      let d = run(&[Key::Two, Key::CtrlD]);
-      assert_eq!(channels_list_sends(d.pane, false, d.sends), vec![plain("Down"); LIST_HALF_ROWS]);
-      // Ctrl+End in the message box is no list key: it stays.
-      assert_eq!(
-         channels_list_sends(Pane::Channels, false, vec![ctrl("End")]),
-         vec![ctrl("End")]
-      );
    }
 
    #[test]
