@@ -57,7 +57,9 @@ check_title_sum() {
 # let go, or changes fewer than $5 times while the key is held (it must keep
 # moving, not only stop). Says how many changes it saw while held. With $6,
 # a second probe, the after-release bound is on $6's changes instead, and
-# $3's after release are only said.
+# $3's after release are only said; and the fewest bound is on draws: $3's
+# changes with a change of $6 before them since the last draw, as the
+# header's status dot fills in frames after each open.
 # Usage: check_hold_key <key> <what> <probe> <max ms after release> <fewest> [<late probe>]
 check_hold_key() {
    key="$1"
@@ -101,10 +103,23 @@ check_hold_key() {
          last_change="$at"
       fi
    done <"$changes"
-   rm -f "$changes"
    late=$((last_change - released))
    echo "   held $((released - start)) ms: $during changes while held (longest still $longest ms), $after after; the last $late ms after release"
    if [ -n "$late_probe" ]; then
+      # Draws while held: changes of $3 with a change of $6 since the last
+      # draw counted, so the dot's frames after one open count once. The
+      # two are polled apart, so a change of $3 up to 70 ms (a poll) before
+      # one of $6 counts too.
+      draws=$({
+         sed 's/$/ probe/' "$changes"
+         sed 's/$/ late/' "$late_changes"
+      } | sort -n | awk -v released="$released" '
+         $1 > released { next }
+         $2 == "late" && seen != "" && $1 - seen <= 70 { draws++; seen = ""; next }
+         $2 == "late" { since = 1 }
+         $2 == "probe" && since { draws++; since = 0; seen = ""; next }
+         $2 == "probe" { seen = $1 }
+         END { print draws + 0 }')
       opens_after=0
       last_open="$released"
       while read -r at; do
@@ -114,15 +129,16 @@ check_hold_key() {
          fi
       done <"$late_changes"
       late=$((last_open - released))
-      echo "   $late_probe: $opens_after changes after release, the last $late ms after"
+      echo "   $draws draws while held; $late_probe: $opens_after changes after release, the last $late ms after"
+      during="$draws"
    fi
-   rm -f "$late_changes"
+   rm -f "$changes" "$late_changes"
    check_snap "$what"
    check_alive "$what" || return 1
    # A measure only: says what it saw and never fails.
    [ "$most" = note ] && return 0
    if [ "$during" -lt "$fewest" ]; then
-      check_fail "'$what' changed only $during times while $key was held (at least $fewest)"
+      check_fail "'$what' changed only $during times${late_probe:+ (draws)} while $key was held (at least $fewest)"
    elif [ "$late" -gt "$most" ]; then
       check_fail "'$what' still changed (${late_probe:-$probe}) $late ms after $key was let go (at most $most ms)"
    fi
@@ -309,12 +325,12 @@ check_list_hold_steps() {
    # vimcord opens one per 250 ms (task B65a): it drew every 260 ms, 6 to 9
    # times in a hold, where every repeat opening a channel drew it once or
    # not at all, then after the key was let go. The first repeat comes at
-   # 250 ms, so 8 opens is the most a 2 s hold makes; fewer than 6 header
-   # changes is the chat held back. The header's status dot then fills over
-   # about 300 ms, so the header changes 12 to 22 times in a hold, and its
-   # changes after release once ran on 1562 ms (task T17): the bound after
-   # release is on the window title, which changes once per open. One more
-   # open may go after release, 250 ms on at most.
+   # 250 ms, so 8 opens is the most a 2 s hold makes. The header's status
+   # dot then fills over about 300 ms, so the header changes 12 to 22 times
+   # in a hold: fewer than 6 draws (a header change after a title change) is
+   # the chat held back. Its changes after release once ran on 1562 ms
+   # (task T17), so the bound after release is on the window title, which
+   # changes once per open: the opens stopped 290 to 520 ms after release.
    check_hold_key j "hold j for 2 s in the channels pane: how often the chat draws" check_chat_header 700 6 check_title_sum
    check_hold_key k "hold k for 2 s in the channels pane: how often the chat draws" check_chat_header 700 6 check_title_sum
    check_bar_changes "Escape: back to the messages pane" -k Escape || exit 1
