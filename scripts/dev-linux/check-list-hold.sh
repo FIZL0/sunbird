@@ -45,21 +45,39 @@ check_chat_header() {
    grim -g "382,80 440x26" - 2>/dev/null | cksum | cut -d ' ' -f 1
 }
 
+# A checksum of the window title, which names the open channel and changes
+# once per open, where the header changes several times: its status dot
+# fills over about 5 frames after each open (task T17). Never printed.
+check_title_sum() {
+   check_title | cksum | cut -d ' ' -f 1
+}
+
 # Holds key $1 for 2 s (the compositor repeats it) while $3 is watched, and
 # fails when what it watches still changes more than $4 ms after the key is
 # let go, or changes fewer than $5 times while the key is held (it must keep
-# moving, not only stop). Says how many changes it saw while held.
-# Usage: check_hold_key <key> <what> <probe> <max ms after release> <fewest>
+# moving, not only stop). Says how many changes it saw while held. With $6,
+# a second probe, the after-release bound is on $6's changes instead, and
+# $3's after release are only said; and the fewest bound is on draws: $3's
+# changes with a change of $6 before them since the last draw, as the
+# header's status dot fills in frames after each open.
+# Usage: check_hold_key <key> <what> <probe> <max ms after release> <fewest> [<late probe>]
 check_hold_key() {
    key="$1"
    what="$2"
    probe="$3"
    most="$4"
    fewest="$5"
+   late_probe="${6:-}"
    echo "-- $what"
    changes="$CHECK_DIR/hold-changes"
+   late_changes="$CHECK_DIR/hold-late-changes"
    check_watch_changes "$probe" >"$changes" &
    watch_pid=$!
+   late_pid=""
+   if [ -n "$late_probe" ]; then
+      check_watch_changes "$late_probe" >"$late_changes" &
+      late_pid=$!
+   fi
    start=$(check_now_ms)
    # shellcheck disable=SC2086 # WTYPE_US is a word list on purpose.
    if ! timeout 10 wtype $WTYPE_US -P "$key" -s 2000 -p "$key"; then
@@ -67,6 +85,7 @@ check_hold_key() {
    fi
    released=$(check_now_ms)
    wait "$watch_pid"
+   [ -n "$late_pid" ] && wait "$late_pid"
    during=0
    after=0
    last_change="$released"
@@ -84,30 +103,136 @@ check_hold_key() {
          last_change="$at"
       fi
    done <"$changes"
-   rm -f "$changes"
    late=$((last_change - released))
    echo "   held $((released - start)) ms: $during changes while held (longest still $longest ms), $after after; the last $late ms after release"
+   if [ -n "$late_probe" ]; then
+      # Draws while held: changes of $3 with a change of $6 since the last
+      # draw counted, so the dot's frames after one open count once. The
+      # two are polled apart, so a change of $3 up to 70 ms (a poll) before
+      # one of $6 counts too.
+      draws=$({
+         sed 's/$/ probe/' "$changes"
+         sed 's/$/ late/' "$late_changes"
+      } | sort -n | awk -v released="$released" '
+         $1 > released { next }
+         $2 == "late" && seen != "" && $1 - seen <= 70 { draws++; seen = ""; next }
+         $2 == "late" { since = 1 }
+         $2 == "probe" && since { draws++; since = 0; seen = ""; next }
+         $2 == "probe" { seen = $1 }
+         END { print draws + 0 }')
+      opens_after=0
+      last_open="$released"
+      while read -r at; do
+         if [ "$at" -gt "$released" ]; then
+            opens_after=$((opens_after + 1))
+            last_open="$at"
+         fi
+      done <"$late_changes"
+      late=$((last_open - released))
+      echo "   $draws draws while held; $late_probe: $opens_after changes after release, the last $late ms after"
+      during="$draws"
+   fi
+   rm -f "$changes" "$late_changes"
    check_snap "$what"
    check_alive "$what" || return 1
    # A measure only: says what it saw and never fails.
    [ "$most" = note ] && return 0
    if [ "$during" -lt "$fewest" ]; then
-      check_fail "'$what' changed only $during times while $key was held (at least $fewest)"
+      check_fail "'$what' changed only $during times${late_probe:+ (draws)} while $key was held (at least $fewest)"
    elif [ "$late" -gt "$most" ]; then
-      check_fail "'$what' still changed $late ms after $key was let go (at most $most ms)"
+      check_fail "'$what' still changed (${late_probe:-$probe}) $late ms after $key was let go (at most $most ms)"
+   fi
+}
+
+# Pictures of the window left of the member list ($CHECK_MAIN): $1-a.png,
+# then $1-b.png a second later.
+check_list_pair() {
+   grim -g "$CHECK_MAIN" "$1-a.png" 2>/dev/null
+   sleep 1
+   grim -g "$CHECK_MAIN" "$1-b.png" 2>/dev/null
+}
+
+# Writes to $3 a mask of the pixels that differ between pictures $1 and $2,
+# past a small fuzz: white where they differ, black elsewhere.
+check_list_diff() {
+   magick compare -fuzz 8% "$1" "$2" -compose src -highlight-color white \
+      -lowlight-color black "$3" 2>/dev/null
+   [ -s "$3" ]
+}
+
+# How many pixels of the ring moved between the pairs $1 and $2 (from
+# check_list_pair, before and after a key): the pixels that differ between
+# $1-b.png and $2-a.png, leaving out those that change by themselves (they
+# differ within a pair), and 6 pixels around them, which covers a timer's
+# other digits. Prints error when a picture is missing or magick fails.
+check_list_ring_pixels() {
+   for shot in "$1-a" "$1-b" "$2-a" "$2-b"; do
+      [ -s "$shot.png" ] || { echo error; return; }
+   done
+   if ! check_list_diff "$1-a.png" "$1-b.png" "$1-self.png" \
+      || ! check_list_diff "$2-a.png" "$2-b.png" "$2-self.png" \
+      || ! check_list_diff "$1-b.png" "$2-a.png" "$2-moved.png"; then
+      echo error
+      return
+   fi
+   pixels=$(magick "$1-self.png" "$2-self.png" -compose lighten -composite \
+      -morphology Dilate Square:6 -negate "$2-moved.png" -compose multiply \
+      -composite -alpha off -colorspace gray -format '%[fx:round(mean*w*h)]' info: 2>/dev/null)
+   case "$pixels" in
+      '' | *[!0-9]*) echo error ;;
+      *) echo "$pixels" ;;
+   esac
+}
+
+# The ring of a list (2 or 3 pixels round a row 280 wide, off one row and
+# onto another) changes about 5000 pixels; a timer's digit changing on the
+# minute about 100.
+CHECK_RING_PIXELS=1000
+
+# For a key that moves Discord's ring in a list, as check_ring_moves, but
+# the screen must change where nothing changes by itself: a voice channel's
+# call timer in the channel list ticks every second, an animated avatar or
+# LIVE badge more often, so a whole-screen checksum changed with no ring
+# moved (task T18). Fails when the title changes (something opened) or
+# fewer than $CHECK_RING_PIXELS pixels change outside what moved by itself in
+# the second before and after the key.
+check_list_ring_moves() {
+   what="$1"
+   shift
+   before=$(check_title)
+   check_list_pair "$CHECK_DIR/ring-before"
+   check_step "$what" "$@" || return 1
+   check_list_pair "$CHECK_DIR/ring-after"
+   pixels=$(check_list_ring_pixels "$CHECK_DIR/ring-before" "$CHECK_DIR/ring-after")
+   for shot in before-a before-b before-self after-a after-b after-self after-moved; do
+      rm -f "$CHECK_DIR/ring-$shot.png"
+   done
+   if [ "$before" != "$(check_title)" ]; then
+      check_fail "'$what' changed the window title: it opened something"
+   elif [ "$pixels" = error ]; then
+      check_fail "could not take or compare the pictures for '$what' (grim, magick)"
+   elif [ "$pixels" -lt "$CHECK_RING_PIXELS" ]; then
+      check_fail "'$what' changed $pixels pixels outside what changes by itself (at least $CHECK_RING_PIXELS): no ring moved"
+   else
+      echo "   title unchanged, $pixels pixels changed where nothing changes by itself"
    fi
 }
 
 # G, g g, Ctrl-d and Ctrl-u in the list pane named $1 (task B65): each moves
 # Discord's ring (the screen changes) and opens nothing (the title stays),
-# where they used to scroll the messages. g g goes last, so the ring ends on
-# the list's first row.
+# where they used to scroll the messages. Each starts where it must move the
+# ring, even in a list shorter than half a page (Ctrl-u after G reached the
+# first row of a five-row server, so g g after it moved nothing, task T18):
+# G from the first row, g g from the last, then Ctrl-d and Ctrl-u, which
+# ends the ring back on the first row.
 check_list_jumps() {
-   check_ring_moves "G in the $1 pane: the ring goes to the last row" -M shift -k g -m shift || exit 1
-   check_ring_moves "Ctrl-u in the $1 pane: the ring goes up half the list" -M ctrl -k u -m ctrl || exit 1
-   check_ring_moves "g g in the $1 pane: the ring goes to the first row" -k g -k g || exit 1
-   check_ring_moves "Ctrl-d in the $1 pane: the ring goes down half the list" -M ctrl -k d -m ctrl || exit 1
-   check_ring_moves "g g in the $1 pane: back to the first row" -k g -k g || exit 1
+   check_list_ring_moves "G in the $1 pane: the ring goes to the last row" -M shift -k g -m shift || exit 1
+   check_list_ring_moves "g g in the $1 pane: the ring goes to the first row" -k g -k g || exit 1
+   check_list_ring_moves "Ctrl-d in the $1 pane: the ring goes down half the list" -M ctrl -k d -m ctrl || exit 1
+   check_list_ring_moves "Ctrl-u in the $1 pane: the ring goes back up to the first row" -M ctrl -k u -m ctrl || exit 1
+   # Unchecked (the ring is on the first row already, so nothing moves): the
+   # steps after count on the first row, whatever Ctrl-u did.
+   check_step "g g in the $1 pane: the ring stays on the first row" -k g -k g || exit 1
 }
 
 # Opens a server, whose channel list the channels-pane jumps are checked in:
@@ -147,6 +272,33 @@ check_open_server() {
    return 1
 }
 
+# Opens a DM, where the channels-pane holds start, when the title names
+# none (a DM's title starts with @). Return on the DMs row reopens the DM
+# that was open there, or Friends when none was (the check's first channel
+# was a server's): from Friends a held j walked Message Requests, Nitro,
+# Shop and Quests, slow pages, and opened one DM at most, after release
+# (task T17). So j until a DM opens, 6 times at most.
+check_dm_open() {
+   tries=0
+   while [ "$tries" -lt 6 ]; do
+      case "$(check_title)" in
+         "@"*)
+            [ "$tries" -gt 0 ] && echo "   a DM opened after $tries j"
+            return 0
+            ;;
+      esac
+      check_step "j: on to the first DM (the holds start on a DM)" -k j || return 1
+      tries=$((tries + 1))
+   done
+   case "$(check_title)" in
+      "@"*) echo "   a DM opened after $tries j" ;;
+      *)
+         check_fail "6 j in the DM list opened no DM"
+         return 1
+         ;;
+   esac
+}
+
 # In the servers pane a held j moves the ring down and a held k back up,
 # to the top row, Discord's home (the DMs), which Return opens: the DM list
 # is long enough to hold j in, where a server may have three text channels.
@@ -167,14 +319,18 @@ check_list_hold_steps() {
    check_list_jumps "servers"
    check_title_note "Return: the top row (the DMs) opens" -k Return || exit 1
    check_bar_changes "2: the channels pane (the DM list), for a held j" -k 2 || exit 1
+   check_dm_open || exit 1
    # Each change is a channel drawn: the chat's header names it. Discord
    # gives up drawing a channel when the next opens within about 210 ms, and
    # vimcord opens one per key repeat (task B73, which dropped B65a's 250 ms
    # pacing): Discord may draw the chat once or not at all while the key is
    # held, then after it is let go. The person accepted that, so this is a
-   # measure and never fails.
-   check_hold_key j "hold j for 2 s in the channels pane: how often the chat draws" check_chat_header note 0
-   check_hold_key k "hold k for 2 s in the channels pane: how often the chat draws" check_chat_header note 0
+   # measure and never fails. The header's status dot fills over about
+   # 300 ms after each open, so what it says is draws (a header change after
+   # a window title change), and the opens after release by the window
+   # title, which changes once per open (task T17).
+   check_hold_key j "hold j for 2 s in the channels pane: how often the chat draws" check_chat_header note 0 check_title_sum
+   check_hold_key k "hold k for 2 s in the channels pane: how often the chat draws" check_chat_header note 0 check_title_sum
    check_bar_changes "Escape: back to the messages pane" -k Escape || exit 1
    check_open_server || exit 1
    # A server's channel list fits on screen, where the DM list's ring goes
