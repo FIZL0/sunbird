@@ -190,6 +190,9 @@ pub mod linux {
    type DiscardReply = unsafe extern "C" fn(*mut c_void, c_uint);
    type XcbFlush = unsafe extern "C" fn(*mut c_void) -> c_int;
 
+   type CreateWrapper = unsafe extern "C" fn(*mut c_void) -> *mut c_void;
+   type SetQueue = unsafe extern "C" fn(*mut c_void, *mut c_void);
+
    /// What wakes GPUI's Wayland loop from another thread: a `wl_display.sync`
    /// whose answer makes the socket readable.
    struct WaylandWake {
@@ -198,6 +201,10 @@ pub mod linux {
       version:  ProxyVersion,
       destroy:  ProxyDestroy,
       flush:    DisplayFlush,
+      /// `wl_proxy_create_wrapper`, `wl_proxy_set_queue` and
+      /// `wl_proxy_wrapper_destroy`, which put the answer on GPUI's own
+      /// queue ([`queue_wake`]).
+      queued:   Option<(CreateWrapper, SetQueue, ProxyDestroy)>,
    }
 
    // SAFETY: `callback` is libwayland's static `wl_callback_interface`.
@@ -217,7 +224,11 @@ pub mod linux {
    static DISPATCH_PENDING: AtomicPtr<c_void> = AtomicPtr::new(ptr::null_mut());
    static WAYLAND_WAKE: OnceLock<WaylandWake> = OnceLock::new();
    static X11_WAKE: OnceLock<X11Wake> = OnceLock::new();
-   /// The `wl_display` GPUI dispatches on its thread.
+   /// The `wl_display` GPUI's `wl_keyboard` events last came in on. Not
+   /// that of any hooked dispatch: Discord holds more than one connection,
+   /// and a wake on another one's display woke nothing, or with the queue
+   /// of GPUI's aborted libwayland ("Proxy and queue point to different
+   /// wl_displays", task B85).
    static DISPLAY: AtomicPtr<c_void> = AtomicPtr::new(ptr::null_mut());
    /// The `wl_keyboard` and its implementation, as [`KEYBOARD`] last got them.
    static KEYBOARD_PROXY: AtomicPtr<c_void> = AtomicPtr::new(ptr::null_mut());
@@ -234,6 +245,9 @@ pub mod linux {
    /// modifier mask.
    static WAYLAND_SENT: Mutex<VecDeque<(u32, u32)>> = Mutex::new(VecDeque::new());
    static WAYLAND_PENDING: AtomicBool = AtomicBool::new(false);
+   /// The `wl_callback`s [`queue_wake`] made that GPUI's thread has not
+   /// destroyed yet.
+   static WAKES: Mutex<Vec<usize>> = Mutex::new(Vec::new());
    /// The `xcb_connection_t` GPUI reads events from.
    static CONNECTION: AtomicPtr<c_void> = AtomicPtr::new(ptr::null_mut());
    /// The last `X11` key, button or motion event, whose windows, time and
@@ -252,13 +266,18 @@ pub mod linux {
       /// `wl_display_dispatch_pending` its display's address with the low
       /// bit set.
       static DISPATCHING: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+      /// The `wl_display` of the innermost dispatch detour on this thread.
+      static DISPATCH_DISPLAY: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
    }
 
-   /// Runs `dispatch` with [`DISPATCHING`] naming `queue`.
-   fn dispatching(queue: usize, dispatch: impl FnOnce() -> c_int) -> c_int {
+   /// Runs `dispatch` with [`DISPATCHING`] naming `queue` and
+   /// [`DISPATCH_DISPLAY`] `display`.
+   fn dispatching(display: *mut c_void, queue: usize, dispatch: impl FnOnce() -> c_int) -> c_int {
       let outer = DISPATCHING.replace(queue);
+      let outer_display = DISPATCH_DISPLAY.replace(display as usize);
       let dispatched = dispatch();
       DISPATCHING.set(outer);
+      DISPATCH_DISPLAY.set(outer_display);
       dispatched
    }
 
@@ -330,6 +349,21 @@ pub mod linux {
          sym(wayland, c"wl_proxy_destroy"),
          sym(wayland, c"wl_display_flush"),
       ) {
+         let queued = match (
+            sym(wayland, c"wl_proxy_create_wrapper"),
+            sym(wayland, c"wl_proxy_set_queue"),
+            sym(wayland, c"wl_proxy_wrapper_destroy"),
+         ) {
+            // SAFETY: libwayland-client's functions with these signatures.
+            (Some(wrap), Some(set_queue), Some(unwrap)) => Some(unsafe {
+               (
+                  std::mem::transmute::<*mut c_void, CreateWrapper>(wrap),
+                  std::mem::transmute::<*mut c_void, SetQueue>(set_queue),
+                  std::mem::transmute::<*mut c_void, ProxyDestroy>(unwrap),
+               )
+            }),
+            _ => None,
+         };
          // SAFETY: libwayland-client's functions with these signatures, and
          // its static interface.
          let _ = WAYLAND_WAKE.set(unsafe {
@@ -339,6 +373,7 @@ pub mod linux {
                version: std::mem::transmute::<*mut c_void, ProxyVersion>(version),
                destroy: std::mem::transmute::<*mut c_void, ProxyDestroy>(destroy),
                flush: std::mem::transmute::<*mut c_void, DisplayFlush>(flush),
+               queued,
             }
          });
       }
@@ -415,6 +450,9 @@ pub mod linux {
             .unwrap_or_else(PoisonError::into_inner)
             .push_back((code, mods));
          WAYLAND_PENDING.store(true, Ordering::Release);
+         if queue_wake(wake, display) {
+            return Ok(());
+         }
          // SAFETY: `display` is GPUI's live `wl_display`; libwayland locks
          // it, so another thread may send. The callback is destroyed at
          // once, and libwayland drops its answer.
@@ -456,6 +494,63 @@ pub mod linux {
       Ok(())
    }
 
+   /// Wakes GPUI's thread with a `wl_display.sync` whose answer goes on the
+   /// queue its `wl_keyboard` events come in on, kept until that thread
+   /// takes the sent keys ([`drop_wakes`]). A wake whose callback is
+   /// destroyed at once has its answer dropped, which leaves GPUI's queue
+   /// empty: under load the sent keys then waited up to 7 s for some other
+   /// event on it, and went to Discord in one dispatch of up to 320 keys
+   /// (task B85). False when GPUI's keyboard is on the default queue or
+   /// libwayland lacks the wrapper calls: the caller wakes as before.
+   fn queue_wake(wake: &WaylandWake, display: *mut c_void) -> bool {
+      let queue = KEYBOARD_QUEUE.load(Ordering::Acquire);
+      let Some((wrap, set_queue, unwrap)) = wake.queued else {
+         return false;
+      };
+      if queue == 0 || queue & 1 == 1 {
+         return false;
+      }
+      // SAFETY: `display` is GPUI's live `wl_display` and `queue` its live
+      // `wl_event_queue`, which GPUI keeps for its connection's life;
+      // libwayland locks the display for each call, so another thread may
+      // make them. The wrapper only carries the queue to the new callback.
+      unsafe {
+         let wrapper = wrap(display);
+         if wrapper.is_null() {
+            return false;
+         }
+         set_queue(wrapper, queue as *mut c_void);
+         let callback = (wake.marshal)(
+            wrapper,
+            0,
+            wake.callback,
+            (wake.version)(wrapper),
+            0,
+            ptr::null_mut::<c_void>(),
+         );
+         unwrap(wrapper);
+         if callback.is_null() {
+            return false;
+         }
+         WAKES.lock().unwrap_or_else(PoisonError::into_inner).push(callback as usize);
+         (wake.flush)(display);
+      }
+      true
+   }
+
+   /// Destroys the callbacks [`queue_wake`] made, on GPUI's thread once it
+   /// took the sent keys: an answer still on its way is dropped.
+   fn drop_wakes() {
+      let wakes = std::mem::take(&mut *WAKES.lock().unwrap_or_else(PoisonError::into_inner));
+      let Some(wake) = WAYLAND_WAKE.get() else {
+         return;
+      };
+      for callback in wakes {
+         // SAFETY: a `wl_callback` queue_wake made and nothing else holds.
+         unsafe { (wake.destroy)(callback as *mut c_void) };
+      }
+   }
+
    /// An `X11` key press or release of evdev `code` with modifier mask
    /// `mods`, copying the windows, time and place of `template`.
    fn x11_key(template: [u8; 32], code: u32, mods: u32, pressed: bool) -> [u8; 32] {
@@ -487,6 +582,8 @@ pub mod linux {
       if queue == 0 || queue != KEYBOARD_QUEUE.load(Ordering::Acquire) {
          return 0;
       }
+      // Before the keys are taken: a key sent after keeps its wake.
+      drop_wakes();
       if !WAYLAND_PENDING.swap(false, Ordering::AcqRel) {
          return 0;
       }
@@ -536,8 +633,7 @@ pub mod linux {
    }
 
    unsafe extern "C" fn dispatch_queue_detour(display: *mut c_void, queue: *mut c_void) -> c_int {
-      DISPLAY.store(display, Ordering::Release);
-      dispatching(queue as usize, || {
+      dispatching(display, queue as usize, || {
          let sent = dispatch_sent();
          // SAFETY: sunhook filled the slot with the original before hooking.
          let original = unsafe {
@@ -552,12 +648,11 @@ pub mod linux {
    }
 
    unsafe extern "C" fn dispatch_pending_detour(display: *mut c_void) -> c_int {
-      DISPLAY.store(display, Ordering::Release);
       // Should libwayland go through the hooked
       // `wl_display_dispatch_queue_pending` inside, that detour names the
       // default queue by its address instead; the innermost name is the one
       // `keyboard_detour` records, so the gate matches either way.
-      dispatching(display as usize | 1, || {
+      dispatching(display, display as usize | 1, || {
          let sent = dispatch_sent();
          // SAFETY: sunhook filled the slot with the original before hooking.
          let original = unsafe {
@@ -869,6 +964,7 @@ pub mod linux {
       let queue = DISPATCHING.get();
       if queue != 0 {
          KEYBOARD_QUEUE.store(queue, Ordering::Release);
+         DISPLAY.store(DISPATCH_DISPLAY.get() as *mut c_void, Ordering::Release);
       }
       // SAFETY: libwayland passes the event's arguments, `enter(serial, ..)`,
       // `key(serial, time, key, state)`, `modifiers(serial, depressed,
@@ -1186,6 +1282,12 @@ pub mod linux {
       static X11_WAKES: AtomicU32 = AtomicU32::new(0);
       static WAYLAND_WAKES: AtomicU32 = AtomicU32::new(0);
       static WAYLAND_FLUSHES: AtomicU32 = AtomicU32::new(0);
+      /// How many wake callbacks GPUI's thread destroyed.
+      static WAKES_DESTROYED: AtomicU32 = AtomicU32::new(0);
+      /// The display wrapper a wake is made on, and the display of Discord's
+      /// other connection, which Mesa may dispatch through the same hooks.
+      static WRAPPER_OBJ: u8 = 0;
+      static OTHER_DISPLAY: u8 = 0;
       /// Stand-ins for libwayland's `wl_message`s and objects, by address.
       static KEY_MSG: u8 = 0;
       static MODIFIERS_MSG: u8 = 0;
@@ -1197,8 +1299,10 @@ pub mod linux {
       static IMPL_OBJ: u8 = 0;
       /// wayland-backend's event queue, which GPUI's `wl_keyboard` is on,
       /// and the one Mesa's Vulkan WSI dispatches by itself.
-      static GPUI_QUEUE: u8 = 0;
-      static MESA_QUEUE: u8 = 0;
+      /// Aligned, as a `wl_event_queue` is: a queue name with the low bit
+      /// set is the default queue's.
+      static GPUI_QUEUE: u64 = 0;
+      static MESA_QUEUE: u64 = 0;
       /// Real `wl_keyboard` events waiting on [`GPUI_QUEUE`]: opcode,
       /// `wl_message` and words.
       static GPUI_EVENTS: Mutex<VecDeque<(u32, usize, Vec<u32>)>> = Mutex::new(VecDeque::new());
@@ -1213,7 +1317,7 @@ pub mod linux {
          static IN_SCOPE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
       }
 
-      fn addr(at: &'static u8) -> *mut c_void {
+      fn addr<T>(at: &'static T) -> *mut c_void {
          ptr::from_ref(at).cast_mut().cast()
       }
 
@@ -1316,14 +1420,14 @@ pub mod linux {
       /// `wl_proxy_marshal_flags` without its variadic tail, which the
       /// test's one call fills with a single null pointer.
       unsafe extern "C" fn fake_marshal(
-         display: *mut c_void,
+         proxy: *mut c_void,
          opcode: u32,
          interface: *const c_void,
          version: u32,
          flags: u32,
          _arg: *mut c_void,
       ) -> *mut c_void {
-         assert!(!display.is_null());
+         assert_eq!(proxy, addr(&WRAPPER_OBJ), "a sync on GPUI's queue");
          assert_eq!((opcode, version, flags), (0, 4, 0), "wl_display.sync");
          assert_eq!(interface, addr(&CALLBACK).cast_const());
          WAYLAND_WAKES.fetch_add(1, Ordering::Relaxed);
@@ -1336,11 +1440,29 @@ pub mod linux {
 
       unsafe extern "C" fn fake_destroy(proxy: *mut c_void) {
          assert_eq!(proxy, addr(&CALLBACK));
+         WAKES_DESTROYED.fetch_add(1, Ordering::Relaxed);
       }
 
-      unsafe extern "C" fn fake_display_flush(_display: *mut c_void) -> c_int {
+      unsafe extern "C" fn fake_display_flush(display: *mut c_void) -> c_int {
+         assert_eq!(display, addr(&DISPLAY_OBJ), "the keyboard's display, not Mesa's");
          WAYLAND_FLUSHES.fetch_add(1, Ordering::Relaxed);
          0
+      }
+
+      /// `wl_proxy_create_wrapper`, of the display GPUI's keyboard is on.
+      unsafe extern "C" fn fake_wrap(display: *mut c_void) -> *mut c_void {
+         assert_eq!(display, addr(&DISPLAY_OBJ), "the keyboard's display, not Mesa's");
+         addr(&WRAPPER_OBJ)
+      }
+
+      /// `wl_proxy_set_queue`: the wake's answer goes on GPUI's queue.
+      unsafe extern "C" fn fake_set_queue(proxy: *mut c_void, queue: *mut c_void) {
+         assert_eq!(proxy, addr(&WRAPPER_OBJ));
+         assert_eq!(queue, addr(&GPUI_QUEUE));
+      }
+
+      unsafe extern "C" fn fake_unwrap(proxy: *mut c_void) {
+         assert_eq!(proxy, addr(&WRAPPER_OBJ));
       }
 
       /// `send_key`'s answer as text, as [`UiRefusal`] has no `PartialEq`.
@@ -1470,6 +1592,7 @@ pub mod linux {
             version:  fake_version,
             destroy:  fake_destroy,
             flush:    fake_display_flush,
+            queued:   Some((fake_wrap, fake_set_queue, fake_unwrap)),
          });
          assert!(wake.is_ok(), "only this test sets the hooks");
          // Each real event comes in on GPUI's queue, in wayland-backend's
@@ -1497,6 +1620,9 @@ pub mod linux {
          event(3, &KEY_MSG, &[7, 1010, A, 0]);
          assert_eq!(DISPATCHED.lock().unwrap().len(), 4, "real events pass through");
          DISPATCHED.lock().unwrap().clear();
+         // Discord's other connection dispatches through the same hooks:
+         // the wakes still go to the keyboard's display (task B85).
+         assert_eq!(mesa_dispatch(addr(&OTHER_DISPLAY)), 0);
 
          assert_eq!(sent("Down", false, false, false), "Ok(())");
          assert_eq!(sent("k", true, false, true), "Ok(())");
@@ -1515,7 +1641,9 @@ pub mod linux {
          assert_eq!(unsafe { dispatch_pending_detour(display) }, 0, "nor the default one");
          assert_eq!(OUT_OF_SCOPE.load(Ordering::Relaxed), 0, "no dispatch outside its scope");
          assert!(DISPATCHED.lock().unwrap().is_empty());
+         assert_eq!(WAKES_DESTROYED.load(Ordering::Relaxed), 0, "kept until GPUI's queue runs");
          assert_eq!(backend_dispatch(display), 6);
+         assert_eq!(WAKES_DESTROYED.load(Ordering::Relaxed), 2, "each wake, once the keys went");
          assert_eq!(OUT_OF_SCOPE.load(Ordering::Relaxed), 0);
          let key = ptr::from_ref(&KEY_MSG) as usize;
          let modifiers = ptr::from_ref(&MODIFIERS_MSG) as usize;

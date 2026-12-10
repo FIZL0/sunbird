@@ -2,6 +2,7 @@
 
 use crate::{
    dm_list_walk::{
+      Pace,
       STEP_MS,
       STEP_ROWS,
       STEPS,
@@ -74,4 +75,22 @@ fn a_walk_reaches_past_a_long_dm_list_in_about_two_seconds() {
    // Each step stays within the rows Discord draws below the ring, as
    // Ctrl-d's do.
    assert!(STEP_ROWS <= LIST_HALF_ROWS);
+}
+
+#[test]
+fn gg_sends_its_ups_in_batches_with_a_wait_between() {
+   // Ups 1 to 8 at a time, 10 to 30 ms apart, made Discord panic while the
+   // list scrolled up; Ups that went together, then waited, never did
+   // (task B85).
+   let up = Walk::Up.pace();
+   assert!(up.ms >= 200, "{up:?}");
+   // A batch moves the ring through the rows Discord draws above it (about
+   // 15 in the DM list), so it holds more Ups than those.
+   assert!(up.rows >= 2 * LIST_HALF_ROWS, "{up:?}");
+   // Rows: at 15 a batch, past a DM list longer than G's walk reaches.
+   assert!(up.steps as usize * 15 >= STEP_ROWS * STEPS as usize, "{up:?}");
+   // Time: a walk left alone ends within vimcord-check's 15 s wait for it.
+   assert!(up.ms * up.steps <= 10_000, "{up:?}");
+   // G's Downs, which never made Discord panic, keep their fast steps.
+   assert_eq!(Walk::Down.pace(), Pace { rows: STEP_ROWS, ms: STEP_MS, steps: STEPS });
 }

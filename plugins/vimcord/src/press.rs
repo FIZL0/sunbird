@@ -150,8 +150,7 @@ fn start_walk(walk: Walk) {
 }
 
 /// The deferred side of [`start_walk`], when `tag` is its tag; `number` is
-/// the walk's. Sends [`dm_list_walk::STEP_ROWS`] Downs or Ups every
-/// [`dm_list_walk::STEP_MS`], [`dm_list_walk::STEPS`] times, until a key
+/// the walk's. Sends Downs or Ups at the walk's [`Walk::pace`], until a key
 /// or a newer walk stops it.
 pub async fn walked(tag: u32, number: u64) {
    if tag != WALK_TAG {
@@ -161,7 +160,8 @@ pub async fn walked(tag: u32, number: u64) {
       return;
    };
    let started = now();
-   for _ in 0..dm_list_walk::STEPS {
+   let pace = walk.pace();
+   for _ in 0..pace.steps {
       if WALK.get().is_none() || WALKS.get() != number {
          return;
       }
@@ -177,20 +177,20 @@ pub async fn walked(tag: u32, number: u64) {
          shift: false,
          alt:   false,
       };
-      for _ in 0..dm_list_walk::STEP_ROWS {
+      for _ in 0..pace.rows {
          if let Err(err) = send_key(&shortcut) {
             write(Level::Warn, &format!("cannot send {}: {}", shortcut.key, err.name()));
             WALK.set(None);
             return;
          }
       }
-      sleep(dm_list_walk::STEP_MS).await;
+      sleep(pace.ms).await;
    }
    if WALKS.get() == number && WALK.get().is_some() {
       // When a walk left alone ended: vimcord-check waits for this line
       // before it looks at the list (task B83).
       let took = now().saturating_sub(started);
-      write(Level::Info, &format!("walked {}: {} steps in {took} ms", walk.key(), dm_list_walk::STEPS));
+      write(Level::Info, &format!("walked {}: {} steps in {took} ms", walk.key(), pace.steps));
       WALK.set(None);
    }
 }
