@@ -10,7 +10,9 @@ The plugin ships disabled and unlisted. Enable it in the plugin settings.
 - **NORMAL** (the start): vimcord holds the keys below, so Discord never sees them,
   and turns them into Discord's own shortcuts. It also holds every other printable key and
   drops it, so nothing typed in NORMAL reaches the message box. Escape is not held, so it
-  still closes popups. Enter, the arrows and Ctrl or Alt chords still pass through,
+  still closes popups. Enter is held too: in the messages pane it opens the message under the
+  cursor (see the message keys), in a list pane the ringed row. The arrows and Ctrl or Alt
+  chords still pass through,
   except Ctrl+o, Ctrl+i, Ctrl+e, Ctrl+y, Ctrl+d, Ctrl+u, Ctrl+f, Ctrl+b, Ctrl+h, Ctrl+l and Ctrl+k,
   which NORMAL holds. Tab and Shift+Tab are always held in NORMAL, to move between panes
   (see Panes). The message cursor (below) shows only in NORMAL.
@@ -257,6 +259,9 @@ on screen, each one only shows a toast: "Put the cursor on a message first (j or
 | `U` (Shift+u) | Discord API request (mark unread) | marks the channel unread from this message on |
 | `g` `d` | nothing | moves the cursor to the message this one replies to |
 | `g` `x` (vim's open-link key) | nothing | opens the message's first link in the browser: the first http/https link in its text, else its first embed's link, else its first attachment; a toast "The message has no link" when there is none |
+| `Return` | nothing | opens the message's first image or video, else its first link, as `g` `x` does; a toast "The message has no image, video or link" when there is none. Discord never gets Return in NORMAL, so it does not send a draft from here |
+
+Until Phoenix's media viewer can be opened from a plugin, Return opens an image or video in the browser at full size, not in Phoenix.
 
 `y` waits for the next key, as `g` does, and the status bar shows it. A toast says what was
 copied. Pin, unpin, delete, react, forward and mark unread are sent as Discord API requests
@@ -279,7 +284,7 @@ entry, so if `Space` `v` `d` opens something else, report it.
 
 Every other printable key is held and dropped too: letters, digits, the US punctuation keys
 (`-`, `=`, `[`, `]`, `;`, `'`, ``` ` ```, `\`, `,`, `.`, `/`), each plain and with Shift, and
-Shift+Space. Nothing typed in NORMAL reaches the message box. Escape, Enter, Tab, the arrows
+Shift+Space. Nothing typed in NORMAL reaches the message box. Escape, Tab, the arrows
 (while no prefix waits) and Ctrl or Alt chords still pass through to Discord, except Ctrl+o,
 Ctrl+i, Ctrl+e, Ctrl+y, Ctrl+d, Ctrl+u, Ctrl+f, Ctrl+b, Ctrl+h, Ctrl+l and Ctrl+k, which are held. Ctrl+k goes on
 to Discord once vimcord is in INSERT; the other ten never reach it in NORMAL, so its Ctrl+F search
