@@ -1,0 +1,22 @@
+test ring_slot::tests::two_pages_that_pass_are_refused ... ok
+test ring_slot::tests::an_unreadable_or_odd_array_is_a_miss ... ok
+test ring_slot::tests::a_page_with_another_header_is_no_hit ... ok
+test ring_slot::tests::the_chain_finds_the_slot_through_any_array_entry ... ok
+
+failures:
+
+---- ring_slot::tests::the_page_header_passes_with_its_flag_bits_either_way stdout ----
+
+thread 'ring_slot::tests::the_page_header_passes_with_its_flag_bits_either_way' (3577100) panicked at crates/runtime-desktop/src/ring_slot_tests.rs:72:7:
+assertion `left == right` failed: 0x4070
+  left: Err(NoPage)
+ right: Ok(94558001053660)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    ring_slot::tests::the_page_header_passes_with_its_flag_bits_either_way
+
+test result: FAILED. 6 passed; 1 failed; 0 ignored; 0 measured; 110 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p phoenix-runtime-desktop --lib`
