@@ -98,16 +98,95 @@ check_hold_key() {
    fi
 }
 
+# Pictures of the window left of the member list ($CHECK_MAIN): $1-a.png,
+# then $1-b.png a second later.
+check_list_pair() {
+   grim -g "$CHECK_MAIN" "$1-a.png" 2>/dev/null
+   sleep 1
+   grim -g "$CHECK_MAIN" "$1-b.png" 2>/dev/null
+}
+
+# Writes to $3 a mask of the pixels that differ between pictures $1 and $2,
+# past a small fuzz: white where they differ, black elsewhere.
+check_list_diff() {
+   magick compare -fuzz 8% "$1" "$2" -compose src -highlight-color white \
+      -lowlight-color black "$3" 2>/dev/null
+   [ -s "$3" ]
+}
+
+# How many pixels of the ring moved between the pairs $1 and $2 (from
+# check_list_pair, before and after a key): the pixels that differ between
+# $1-b.png and $2-a.png, leaving out those that change by themselves (they
+# differ within a pair), and 6 pixels around them, which covers a timer's
+# other digits. Prints error when a picture is missing or magick fails.
+check_list_ring_pixels() {
+   for shot in "$1-a" "$1-b" "$2-a" "$2-b"; do
+      [ -s "$shot.png" ] || { echo error; return; }
+   done
+   if ! check_list_diff "$1-a.png" "$1-b.png" "$1-self.png" \
+      || ! check_list_diff "$2-a.png" "$2-b.png" "$2-self.png" \
+      || ! check_list_diff "$1-b.png" "$2-a.png" "$2-moved.png"; then
+      echo error
+      return
+   fi
+   pixels=$(magick "$1-self.png" "$2-self.png" -compose lighten -composite \
+      -morphology Dilate Square:6 -negate "$2-moved.png" -compose multiply \
+      -composite -alpha off -colorspace gray -format '%[fx:round(mean*w*h)]' info: 2>/dev/null)
+   case "$pixels" in
+      '' | *[!0-9]*) echo error ;;
+      *) echo "$pixels" ;;
+   esac
+}
+
+# The ring of a list (2 or 3 pixels round a row 280 wide, off one row and
+# onto another) changes about 5000 pixels; a timer's digit changing on the
+# minute about 100.
+CHECK_RING_PIXELS=1000
+
+# For a key that moves Discord's ring in a list, as check_ring_moves, but
+# the screen must change where nothing changes by itself: a voice channel's
+# call timer in the channel list ticks every second, an animated avatar or
+# LIVE badge more often, so a whole-screen checksum changed with no ring
+# moved (task T18). Fails when the title changes (something opened) or
+# fewer than $CHECK_RING_PIXELS pixels change outside what moved by itself in
+# the second before and after the key.
+check_list_ring_moves() {
+   what="$1"
+   shift
+   before=$(check_title)
+   check_list_pair "$CHECK_DIR/ring-before"
+   check_step "$what" "$@" || return 1
+   check_list_pair "$CHECK_DIR/ring-after"
+   pixels=$(check_list_ring_pixels "$CHECK_DIR/ring-before" "$CHECK_DIR/ring-after")
+   for shot in before-a before-b before-self after-a after-b after-self after-moved; do
+      rm -f "$CHECK_DIR/ring-$shot.png"
+   done
+   if [ "$before" != "$(check_title)" ]; then
+      check_fail "'$what' changed the window title: it opened something"
+   elif [ "$pixels" = error ]; then
+      check_fail "could not take or compare the pictures for '$what' (grim, magick)"
+   elif [ "$pixels" -lt "$CHECK_RING_PIXELS" ]; then
+      check_fail "'$what' changed $pixels pixels outside what changes by itself (at least $CHECK_RING_PIXELS): no ring moved"
+   else
+      echo "   title unchanged, $pixels pixels changed where nothing changes by itself"
+   fi
+}
+
 # G, g g, Ctrl-d and Ctrl-u in the list pane named $1 (task B65): each moves
 # Discord's ring (the screen changes) and opens nothing (the title stays),
-# where they used to scroll the messages. g g goes last, so the ring ends on
-# the list's first row.
+# where they used to scroll the messages. Each starts where it must move the
+# ring, even in a list shorter than half a page (Ctrl-u after G reached the
+# first row of a five-row server, so g g after it moved nothing, task T18):
+# G from the first row, g g from the last, then Ctrl-d and Ctrl-u, which
+# ends the ring back on the first row.
 check_list_jumps() {
-   check_ring_moves "G in the $1 pane: the ring goes to the last row" -M shift -k g -m shift || exit 1
-   check_ring_moves "Ctrl-u in the $1 pane: the ring goes up half the list" -M ctrl -k u -m ctrl || exit 1
-   check_ring_moves "g g in the $1 pane: the ring goes to the first row" -k g -k g || exit 1
-   check_ring_moves "Ctrl-d in the $1 pane: the ring goes down half the list" -M ctrl -k d -m ctrl || exit 1
-   check_ring_moves "g g in the $1 pane: back to the first row" -k g -k g || exit 1
+   check_list_ring_moves "G in the $1 pane: the ring goes to the last row" -M shift -k g -m shift || exit 1
+   check_list_ring_moves "g g in the $1 pane: the ring goes to the first row" -k g -k g || exit 1
+   check_list_ring_moves "Ctrl-d in the $1 pane: the ring goes down half the list" -M ctrl -k d -m ctrl || exit 1
+   check_list_ring_moves "Ctrl-u in the $1 pane: the ring goes back up to the first row" -M ctrl -k u -m ctrl || exit 1
+   # Unchecked (the ring is on the first row already, so nothing moves): the
+   # steps after count on the first row, whatever Ctrl-u did.
+   check_step "g g in the $1 pane: the ring stays on the first row" -k g -k g || exit 1
 }
 
 # Opens a server, whose channel list the channels-pane jumps are checked in:
