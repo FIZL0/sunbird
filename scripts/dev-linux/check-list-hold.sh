@@ -236,15 +236,14 @@ check_hold_key() {
    # repeats sent meanwhile move the ring after the key is let go (task T22,
    # which saw none in 12 holds at load 20-28, and B83's run 3 one ending
    # 436 ms after). So the ring may change after release for as long as it
-   # was seen behind while held: its first change after the press, its
-   # longest stand-still between moves, or, when it moves again after
-   # release, its stand-still before it. At most 600 ms (the longest seen
-   # was 512 ms): more is a list held back, whatever holds it. A ring that
-   # runs on moves steadily up to the release and goes on, so it is behind
-   # by about a poll and still fails.
+   # was seen behind while held: its first change after the press, or its
+   # longest stand-still between moves. Not its stand-still before release,
+   # which is mostly the ring waiting at the list's end. At most 600 ms (the
+   # longest seen was 512 ms): more is a list held back, whatever holds it.
+   # A ring that runs on moves steadily up to the release and goes on, so it
+   # is behind by about a poll and still fails.
    slack="$lag"
    [ "$longest" -gt "$slack" ] && slack="$longest"
-   [ "$after" -gt 0 ] && [ "$still" -gt "$slack" ] && slack="$still"
    [ "$slack" -gt 600 ] && slack=600
    if [ "$during" -lt "$need" ]; then
       if [ "$need" -lt "$fewest" ]; then
