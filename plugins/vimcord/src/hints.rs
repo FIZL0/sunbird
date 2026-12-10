@@ -748,6 +748,7 @@ mod tests {
          "p → pin or unpin the message",
          "f → forward the message to a DM",
          "U → mark unread from the message",
+         "Return → open the message's image or video, else its first link",
          "J → next channel",
          "K → previous channel",
          "] → +next",

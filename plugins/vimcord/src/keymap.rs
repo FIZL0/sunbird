@@ -97,8 +97,10 @@ pub enum Key {
    /// Backspace, held only while a prefix waits, where it takes back the
    /// last key typed. Not in [`Key::ALL`]: its tag is [`BACKSPACE_TAG`].
    Backspace,
-   /// Return, held only in INSERT that came from the quick switcher or
-   /// search, where it picks a result and comes back to NORMAL.
+   /// Return, held in NORMAL, where in the messages pane it opens the
+   /// message's image or video, else its first link, and in a list pane the
+   /// ringed row; and in INSERT that came from the quick switcher or search,
+   /// where it picks a result and comes back to NORMAL.
    Enter,
    /// Any other printable key, held in NORMAL only so it does not type into
    /// the message box. Not in [`Key::ALL`]: its shortcuts are
@@ -168,13 +170,16 @@ impl Key {
       Self::ShiftA,
       Self::ShiftI,
       Self::ShiftO,
-      Self::Escape,
       Self::Enter,
+      Self::Escape,
    ];
 
-   /// Where Escape is in [`Key::ALL`]: after every key NORMAL holds, before
-   /// Enter.
-   const ESCAPE_AT: usize = Self::ALL.len() - 2;
+   /// Where Enter is in [`Key::ALL`]: the last key NORMAL holds, before
+   /// Escape, so INSERT from a finder holds the two of them.
+   const ENTER_AT: usize = Self::ALL.len() - 2;
+
+   /// Where Escape is in [`Key::ALL`]: last, after every key NORMAL holds.
+   const ESCAPE_AT: usize = Self::ALL.len() - 1;
 
    /// The keys held in `mode`. Escape is not held in NORMAL, so it still
    /// closes popups.
@@ -191,7 +196,7 @@ impl Key {
    /// after `i` it is not held, so Return types or sends as usual.
    pub fn held_for(mode: Mode, keys_page: bool, finder: bool) -> &'static [Self] {
       match mode {
-         Mode::Insert if finder => &Self::ALL[Self::ESCAPE_AT..],
+         Mode::Insert if finder => &Self::ALL[Self::ENTER_AT..],
          _ => Self::held_with_keys_page(mode, keys_page),
       }
    }
@@ -208,7 +213,7 @@ impl Key {
    }
 
    /// As [`Key::held_for`], in `pane`. A list pane in NORMAL holds Escape
-   /// and Return too: both go back to the messages pane.
+   /// too, which goes back to the messages pane.
    pub fn held_in(mode: Mode, pane: Pane, keys_page: bool, finder: bool) -> &'static [Self] {
       match mode {
          Mode::Normal if pane.is_list() => &Self::ALL,
@@ -926,6 +931,7 @@ fn step_keys(mode: Mode, pending: Option<Prefix>, opened: bool, finder: bool, ke
       (None, Key::P) => Step::acting(Act::Pin),
       (None, Key::F) => Step::acting(Act::Forward),
       (None, Key::ShiftU) => Step::acting(Act::MarkUnread),
+      (None, Key::Enter) => Step::acting(Act::Open),
       (
          None,
          Key::T
@@ -941,7 +947,6 @@ fn step_keys(mode: Mode, pending: Option<Prefix>, opened: bool, finder: bool, ke
          | Key::Comma
          | Key::Backtick
          | Key::Escape
-         | Key::Enter
          | Key::One
          | Key::Two
          | Key::Three
@@ -985,6 +990,7 @@ pub const BINDINGS: &[(&str, &str)] = &[
    ("g d", "go to the message it replies to"),
    ("g i", "first unread message"),
    ("g x", "open the message's first link (in a list pane: the ringed row)"),
+   ("Return", "open the message's image or video, else its first link"),
    ("J / K", "next / previous channel"),
    ("g t / g T", "next / previous server"),
    ("] u / [ u", "next / previous unread channel"),
@@ -1204,12 +1210,14 @@ mod tests {
          for back in [Key::Escape, Key::Three] {
             assert_eq!(run(&[pane_key, back]), Step::normal(Vec::new()), "{pane_key:?} {back:?}");
          }
-         // A list pane holds both, the messages pane neither.
+         // A list pane holds both, the messages pane only Return (which
+         // opens the message there).
          let pane = run(&[pane_key]).pane;
          for held in [Key::Escape, Key::Enter] {
             assert!(Key::held_in(Mode::Normal, pane, false, false).contains(&held), "{pane:?}");
-            assert!(!Key::held_in(Mode::Normal, Pane::Messages, false, false).contains(&held));
          }
+         assert!(!Key::held_in(Mode::Normal, Pane::Messages, false, false).contains(&Key::Escape));
+         assert!(Key::held_in(Mode::Normal, Pane::Messages, false, false).contains(&Key::Enter));
          // INSERT holds as it did.
          assert_eq!(Key::held_in(Mode::Insert, pane, false, false), Key::held(Mode::Insert));
       }
@@ -1653,10 +1661,9 @@ mod tests {
       assert!(!Key::held_for(Mode::Insert, false, insert.finder).contains(&Key::Enter));
       assert_eq!(run(&[Key::I, Key::Enter]).mode, Mode::Insert);
       assert!(run(&[Key::I, Key::Enter]).sends.is_empty());
-      // NORMAL never holds it, keys page or not; a waiting prefix holds it
-      // apart (press.rs), to cancel.
-      assert!(!Key::held_for(Mode::Normal, true, true).contains(&Key::Enter));
-      assert!(!Key::held_for(Mode::Normal, false, false).contains(&Key::Enter));
+      // NORMAL holds it, keys page or not, to open the message (F39).
+      assert!(Key::held_for(Mode::Normal, true, true).contains(&Key::Enter));
+      assert!(Key::held_for(Mode::Normal, false, false).contains(&Key::Enter));
       // What was opened is forgotten once back in NORMAL.
       assert!(!run(&[Key::Slash, Key::Escape, Key::I]).finder);
    }
@@ -1824,10 +1831,12 @@ mod tests {
       assert!(!unbound.contains(&("J", false)));
       assert!(!unbound.contains(&("G", true)));
       assert!(!unbound.contains(&("Space", false)));
-      // Escape, Enter and arrows pass through; Tab picks the next pane
-      for name in ["Escape", "Enter", "Return", "Up", "Down", "Left", "Right"] {
+      // Escape and arrows pass through; Tab picks the next pane, Enter opens
+      // the message under the cursor, both as keys of their own
+      for name in ["Escape", "Return", "Up", "Down", "Left", "Right"] {
          assert!(!held.iter().any(|(held, _)| *held == name), "{name:?}");
       }
+      assert!(!unbound.iter().any(|(held, _)| *held == "Enter"));
       assert_eq!(Key::from_tag(UNBOUND_TAG), Some(Key::Unbound));
       assert_eq!(Key::Unbound.tag(), UNBOUND_TAG);
       assert_eq!(run(&[Key::Unbound]), Step::normal(Vec::new()));
@@ -2092,11 +2101,39 @@ mod tests {
    #[test]
    fn held_keys_match_the_mode() {
       assert!(!Key::held(Mode::Normal).contains(&Key::Escape));
-      assert!(!Key::held(Mode::Normal).contains(&Key::Enter));
-      assert_eq!(Key::held(Mode::Normal).len(), Key::ALL.len() - 2);
+      assert!(Key::held(Mode::Normal).contains(&Key::Enter));
+      assert_eq!(Key::held(Mode::Normal).len(), Key::ALL.len() - 1);
       assert_eq!(Key::held(Mode::Insert), &[Key::Escape]);
+      assert_eq!(Key::held_for(Mode::Insert, false, true), &[Key::Enter, Key::Escape]);
       for key in Key::ALL {
          assert_eq!(Key::from_tag(key.tag()), Some(key));
       }
+   }
+
+   #[test]
+   fn return_opens_the_message_in_the_messages_pane_only() {
+      // In the messages pane, Return opens the cursor's message's image,
+      // video or link, and sends Discord nothing.
+      assert_eq!(run(&[Key::Enter]), Step::acting(Act::Open));
+      assert_eq!(run(&[Key::Two, Key::Three, Key::Enter]), Step::acting(Act::Open));
+      assert!(run(&[Key::Enter]).sends.is_empty());
+      // In a list pane it still opens the ringed row.
+      for pane_key in [Key::One, Key::Two, Key::Four] {
+         let step = run(&[pane_key, Key::Enter]);
+         assert_eq!(step, Step::normal(vec![plain("Enter")]), "{pane_key:?}");
+         assert_eq!(step.act, None, "{pane_key:?}");
+      }
+      // In a finder it still picks the result, and after i it types.
+      for finder in [Key::Slash, Key::CtrlK] {
+         let step = run(&[finder, Key::Enter]);
+         assert_eq!(step, Step::normal(vec![plain("Enter")]), "{finder:?}");
+         assert_eq!(step.act, None, "{finder:?}");
+      }
+      assert_eq!(run(&[Key::I, Key::Enter]).act, None);
+      assert_eq!(run(&[Key::I, Key::Enter]).mode, Mode::Insert);
+      // After a prefix it cancels the prefix, as every other key does.
+      assert_eq!(run(&[Key::G, Key::Enter]), Step::normal(Vec::new()));
+      // It is on the keys page.
+      assert!(BINDINGS.iter().any(|(keys, _)| *keys == "Return"));
    }
 }

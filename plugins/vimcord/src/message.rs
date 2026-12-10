@@ -30,6 +30,8 @@ pub enum Act {
    GoToReplied,
    /// `gx`: opens the message's first link in the browser.
    OpenLink,
+   /// Enter: opens the message's image or video, else its first link.
+   Open,
 }
 
 /// The first web link in `text`, as ~/repos/vimcord finds it: from `http://`

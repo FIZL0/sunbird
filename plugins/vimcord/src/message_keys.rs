@@ -29,6 +29,10 @@ use crate::{
       reaction_path,
       unread_path,
    },
+   open::{
+      self,
+      Opens,
+   },
    press,
    sunbird::plugin::{
       discord::get,
@@ -112,6 +116,7 @@ pub async fn run(act: Act) {
          said(sent, "Marked unread from this message", "mark it unread");
       },
       Act::OpenLink => open_link(&message),
+      Act::Open => open(&message),
       Act::GoToReplied => {
          match message.reply_to() {
             Some(replied) => cursor::go_to(replied),
@@ -129,6 +134,33 @@ fn open_link(message: &Message) {
    let Some(url) = link_to_open(message.content().as_deref(), &embeds, &files) else {
       toast("The message has no link");
       return;
+   };
+   if let Err(err) = open_url(&url) {
+      write(Level::Warn, &format!("cannot open the link: {}", err.name()));
+      toast("vimcord cannot open links on this build");
+   }
+}
+
+/// Enter: opens the message's first image or video, else its first link.
+/// Phoenix's media viewer cannot be opened from a plugin yet, so an image or
+/// video opens full size in the browser.
+fn open(message: &Message) {
+   let embeds = message.embeds().iter().map(|embed| embed.url()).collect::<Vec<_>>();
+   let files = message
+      .attachments()
+      .iter()
+      .map(|file| open::File {
+         url:          file.url(),
+         content_type: file.content_type(),
+         filename:     file.filename(),
+      })
+      .collect::<Vec<_>>();
+   let url = match open::what_enter_opens(message.content().as_deref(), &embeds, &files) {
+      Opens::Media(url) | Opens::Link(url) => url,
+      Opens::Nothing => {
+         toast("The message has no image, video or link");
+         return;
+      },
    };
    if let Err(err) = open_url(&url) {
       write(Level::Warn, &format!("cannot open the link: {}", err.name()));

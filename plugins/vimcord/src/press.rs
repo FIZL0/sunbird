@@ -273,7 +273,7 @@ pub fn press(key: Key) -> Option<Act> {
    OPENED.set(next.opened);
    FINDER.set(next.finder);
    PANE.set(next.pane);
-   // A list pane holds Escape and Return, the messages pane does not.
+   // A list pane holds Escape, the messages pane does not.
    if next.mode != mode || next.pane.is_list() != pane.is_list() {
       hold(next.mode);
    }

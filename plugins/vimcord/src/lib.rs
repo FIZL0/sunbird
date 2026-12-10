@@ -7,6 +7,7 @@ mod look;
 mod look_shown;
 mod message;
 mod message_keys;
+mod open;
 mod press;
 mod status;
 mod which_key;

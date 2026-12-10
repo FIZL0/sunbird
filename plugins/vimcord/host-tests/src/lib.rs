@@ -9,6 +9,9 @@ pub mod hints;
 #[path = "../../src/message.rs"]
 pub mod message;
 
+#[path = "../../src/open.rs"]
+pub mod open;
+
 #[path = "../../src/look.rs"]
 pub mod look;
 
