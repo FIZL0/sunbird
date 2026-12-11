@@ -99,9 +99,11 @@ unread, nor Return while the reaction picker is open (but with
 VIMCORD_CHECK_REACT_ENTER=1).
 Then the double_click area installs a
 small plugin through the debug shell whose double-click handler answers
-reply, double-clicks a message with a virtual pointer (virtual-pointer.py,
-needs python3), checks the reply bar shows above the message box and that
-Escape drops it, and removes the plugin; Return is never pressed.
+reply, double-clicks the newest message with a virtual pointer
+(virtual-pointer.py, needs python3) at the place Phoenix logs for its row
+on z b, so at any VIMCORD_CHECK_W, checks the reply bar shows above the
+message box and that Escape drops it, and removes the plugin; Return is
+never pressed.
 Only when named (VIMCORD_CHECK_AREAS=dm_ring): with the last DM restored,
 j and k after 2 each open a DM, move the open row in the DM list and stay
 in the channels pane.
