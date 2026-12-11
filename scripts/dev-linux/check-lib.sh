@@ -56,8 +56,11 @@ check_fail() {
 # Discord's module bases: its discord-phoenix and libphoenix lines of
 # /proc/<pid>/maps, taken once Discord's pid is known. Discord is stripped,
 # so a panic's backtrace frames are bare addresses, read against these.
+# Only the binary and its libraries: Discord's data files (its cache, named
+# by the account's id) are in folders named discord-phoenix too.
 check_keep_maps() {
-   CHECK_MAPS=$(grep -E 'discord-phoenix|libphoenix' "/proc/$DISCORD_PID/maps" 2>/dev/null || true)
+   CHECK_MAPS=$(awk '$6 ~ /\/discord-phoenix$/ || $6 ~ /\/libphoenix[^\/]*$/ \
+      || $6 ~ /\/lib\/discord-phoenix\/[^\/]*\.so[^\/]*$/' "/proc/$DISCORD_PID/maps" 2>/dev/null || true)
 }
 
 # Where check_keep_panic keeps what a panic needs to be read: the next check
