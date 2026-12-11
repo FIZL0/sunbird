@@ -54,11 +54,40 @@ At 760 wide the row wraps to 92 px high, so the click point moved up to 646. I l
 after the double click at 1000 and 760: it shows "Replying to Fizlo" above the message box. I deleted
 the screenshots afterwards, because they show chats.
 
+## Spec review and what it led to
+
+The review found three problems, all now fixed.
+
+- A click point set by hand (`VIMCORD_CHECK_DOUBLE_CLICK_AT`) skipped the measuring step. So it kept the
+  old 400 px strip at x 400, the strip that takes in the selected name.
+  - Fix: the area now always measures. The point set by hand only replaces the click point.
+  - If measuring fails, the strip falls back to `400,CHECK_H-124 64x26`.
+- The failure message named only "no align line". It now names every reason the measuring step gives
+  up.
+- The in-list test let the click point fall under the message box, which covers the list's bottom.
+  - Fix: the point must now be at least 100 px above the window's bottom. The box's top is 90 px above
+    it at 800 high.
+
+The review also noted that every run so far was 800 high. So I made the height a setting:
+
+- `check-lib.sh` takes `VIMCORD_CHECK_H` (default 800).
+- `CHECK_BOX`'s y now follows the height (`CHECK_H - 60`, still 740 at 800 high). Without that,
+  check_box_place would find no message box in a taller window.
+- `CHECK_MAIN` and the other fixed places still assume 800, so the other areas do not follow
+  `VIMCORD_CHECK_H` yet.
+
+| Run | Measured point | Reply bar strip | Result |
+|---|---|---|---|
+| 1280x1000 | 280 868 | 280,876 | passed: handler ran, bar shown, gone after Escape |
+| 1280x800, `VIMCORD_CHECK_DOUBLE_CLICK_AT="280 668"` | 280 668 | 280,676 | passed |
+
+At 1280x1000 I looked at the picture: the reply bar shows above the box, at the y the check reads.
+
 ## Not verified
 
-- Heights other than 800: vimcord-check has no setting for the height (`CHECK_H` is fixed at 800 in
-  check-lib.sh), and its other steps (`CHECK_BOX`, `CHECK_MAIN`) assume 800 too.
 - A channel sidebar of another width: Discord keeps the width the person dragged it to, and I did not
   change the person's layout. The x the click uses comes from Phoenix's own row bounds, so it follows
-  the sidebar. At every width tried, the list started at x 270.
-- That the reply bar's y is `CHECK_H - 124` at other heights, for the same reason as the first point.
+  the sidebar. At every size tried, the list started at x 270.
+- Heights other than 800 and 1000. That the reply bar sits at `CHECK_H - 124` was seen at those two
+  only.
+- The fallback strip for a click point set by hand when measuring fails. No run had measuring fail.
