@@ -53,11 +53,55 @@ check_fail() {
    CHECK_FAILED=1
 }
 
+# Discord's module bases: the lines of /proc/<pid>/maps for discord-phoenix,
+# its libraries and libphoenix, taken once Discord's pid is known. Discord is
+# stripped, so a panic's backtrace frames are bare addresses, read against
+# these.
+# Only the binary and its libraries: Discord's data files (its cache, named
+# by the account's id) are in folders named discord-phoenix too.
+check_keep_maps() {
+   CHECK_MAPS=$(awk '$6 ~ /\/discord-phoenix$/ || $6 ~ /\/libphoenix[^\/]*$/ \
+      || $6 ~ /\/lib\/discord-phoenix\/[^\/]*\.so[^\/]*$/' "/proc/$DISCORD_PID/maps" 2>/dev/null || true)
+}
+
+# Where check_keep_panic keeps what a panic needs to be read: the next check
+# writes over the log, and Discord's maps go with its process.
+CHECK_PANIC_DIR="${VIMCORD_CHECK_PANICS:-${XDG_STATE_HOME:-$HOME/.local/state}/sunbird/vimcord-check-panics}"
+
+# Copies the log and the maps from check_keep_maps to two kept files in
+# CHECK_PANIC_DIR, named by the time, and says their names. Once per check.
+check_keep_panic() {
+   [ -n "${CHECK_PANIC_KEPT:-}" ] && return 0
+   CHECK_PANIC_KEPT=1
+   # The backtrace's frames come after the 'panicked' line: wait for the log
+   # to stop growing, half a second unchanged, for at most 5 s.
+   panic_size=-1
+   for _ in 1 2 3 4 5 6 7 8 9 10; do
+      panic_now=$(wc -c <"$LOG" 2>/dev/null || echo 0)
+      [ "$panic_now" = "$panic_size" ] && break
+      panic_size=$panic_now
+      sleep 0.5
+   done
+   panic_stamp=$(date +%Y%m%d-%H%M%S)
+   if ! mkdir -p "$CHECK_PANIC_DIR" || ! cp "$LOG" "$CHECK_PANIC_DIR/$panic_stamp-log.txt"; then
+      echo "   could not keep the log in $CHECK_PANIC_DIR" >&2
+      return 0
+   fi
+   if [ -n "${CHECK_MAPS:-}" ]; then
+      printf '%s\n' "$CHECK_MAPS" >"$CHECK_PANIC_DIR/$panic_stamp-maps.txt"
+   else
+      echo "no maps: Discord's /proc/<pid>/maps was not read (pid '${DISCORD_PID:-}')" \
+         >"$CHECK_PANIC_DIR/$panic_stamp-maps.txt"
+   fi
+   echo "   kept for reading the panic: $CHECK_PANIC_DIR/$panic_stamp-log.txt and $CHECK_PANIC_DIR/$panic_stamp-maps.txt" >&2
+}
+
 # Fails the check when the log has a panic or Discord is gone. Returns 1 then.
 check_alive() {
    if grep -n 'panicked' "$LOG" >/dev/null 2>&1; then
       check_fail "panic after '$1':"
       grep -n 'panicked' "$LOG" | head -n 3 | cut -c 1-300 >&2
+      check_keep_panic
       return 1
    fi
    if ! kill -0 "$DISCORD_PID" 2>/dev/null; then
@@ -114,7 +158,10 @@ check_title_note() {
 # The headless output's size, which check_bar's strip follows.
 # VIMCORD_CHECK_W narrows the window, to see the status bar drop key hints.
 CHECK_W="${VIMCORD_CHECK_W:-1280}"
-CHECK_H=800
+# VIMCORD_CHECK_H sets the height, for the areas that follow it (status bar,
+# double_click, the message box); CHECK_MAIN and the other fixed places below
+# are measured at 800.
+CHECK_H="${VIMCORD_CHECK_H:-800}"
 
 # A checksum of the window's bottom 20 pixels, where vimcord's status bar lies.
 check_bar() {
@@ -200,8 +247,9 @@ check_screen_same() {
 # The message box at the bottom of the message list, inside its rounded
 # edge: none of the list above it (an animated emoji, a GIF), the typing
 # line below it or the member list. In a channel you cannot write in, a
-# notice (a Follow bar, no permission) sits here instead of the box.
-CHECK_BOX="392,740 606x38"
+# notice (a Follow bar, no permission) sits here instead of the box. Its y
+# follows the window's bottom (740 at 800 high).
+CHECK_BOX="392,$((CHECK_H - 60)) 606x38"
 
 # Checksums of the message box, one every 0.2 s for 1.6 s, so its blinking
 # cursor shows in both of its states.

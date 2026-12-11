@@ -99,9 +99,12 @@ unread, nor Return while the reaction picker is open (but with
 VIMCORD_CHECK_REACT_ENTER=1).
 Then the double_click area installs a
 small plugin through the debug shell whose double-click handler answers
-reply, double-clicks a message with a virtual pointer (virtual-pointer.py,
-needs python3), checks the reply bar shows above the message box and that
-Escape drops it, and removes the plugin; Return is never pressed.
+reply, double-clicks the newest message with a virtual pointer
+(virtual-pointer.py, needs python3) at the place Phoenix logs for its row
+on z b, so at any VIMCORD_CHECK_W and VIMCORD_CHECK_H (default 800; the
+other areas assume 800 high), checks the reply bar shows above the
+message box and that Escape drops it, and removes the plugin; Return is
+never pressed.
 Only when named (VIMCORD_CHECK_AREAS=dm_ring): with the last DM restored,
 j and k after 2 each open a DM, move the open row in the DM list and stay
 in the channels pane.
@@ -115,7 +118,11 @@ Needs sway, swaymsg, wtype, grim and jq, and Discord Phoenix logged in. Refuses
 to run while Discord Phoenix or another debug shell is already running. A
 second vimcord-check started meanwhile waits for the first to end, up to
 VIMCORD_CHECK_WAIT seconds (default 1800; 0 refuses at once).
-Log: SUNBIRD_LOG (default: /tmp/sunbird-vimcord-check.log).
+Log: SUNBIRD_LOG (default: /tmp/sunbird-vimcord-check.log). Discord runs with
+RUST_BACKTRACE=1; on a panic the log and Discord's module bases (the lines of
+/proc/<pid>/maps for discord-phoenix, its libraries and libphoenix, to read
+the backtrace's bare addresses) are copied to two kept files in VIMCORD_CHECK_PANICS
+(default: ~/.local/state/sunbird/vimcord-check-panics), whose names it prints.
 HELP
 }
 
@@ -230,7 +237,8 @@ EOF
    mkdir -p "$CHECK_DIR/bin"
    printf '#!/bin/sh\necho opened >>"%s/xdg-open.count"\n' "$CHECK_DIR" >"$CHECK_DIR/bin/xdg-open"
    chmod +x "$CHECK_DIR/bin/xdg-open"
-   PATH="$CHECK_DIR/bin:$PATH" SUNBIRD_NO_X11=1 vimcord "${1:-}" 9>&-
+   # RUST_BACKTRACE=1: a panic's log line comes with its backtrace.
+   PATH="$CHECK_DIR/bin:$PATH" SUNBIRD_NO_X11=1 RUST_BACKTRACE="${RUST_BACKTRACE:-1}" vimcord "${1:-}" 9>&-
    if ! api /plugins 2>/dev/null | tr -d ' \n' | grep -q '"name":"vimcord","enabled":true'; then
       echo "FAIL: vimcord is not on (log: $LOG)" >&2
       exit 1
@@ -248,6 +256,7 @@ EOF
       DISCORD_PID=$(swaymsg -t get_tree 2>/dev/null \
          | jq -r '[.. | objects | select(.app_id? // "" | length > 0) | .pid][0] // ""')
    done
+   check_keep_maps
    # Let Discord load before the keys.
    sleep "${VIMCORD_CHECK_SETTLE:-10}"
    check_alive "start" || exit 1
