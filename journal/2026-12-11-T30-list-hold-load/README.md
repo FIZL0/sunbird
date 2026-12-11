@@ -12,7 +12,7 @@ Load note: the machine has 16 cores. Other slots added load too. The loads below
 
 Partial. Not 3 in a row.
 
-- Run A and runs 1 to 14 of `VIMCORD_CHECK_AREAS=list_hold sh scripts/dev-linux.sh vimcord-check release`, headless sway, 2026-12-11. 13 of them ran keys, and 4 passed (A, 1, 8, 14; 10 passed without load and is not counted).
+- Run A and runs 1 to 14 of `VIMCORD_CHECK_AREAS=list_hold sh scripts/dev-linux.sh vimcord-check release`, headless sway, 2026-12-11. 13 of them ran keys. Under load, 3 passed (1, 8, 14), never 2 in a row. Run A (load 2) and run 10 (no loops, load 14) passed too, but were not under the brief's load.
 - No Discord arena panic in any run. B85's batched `g g` holds.
 - The DM list's `G` reached its end in every run at load 35 or less.
 - Failures came from the load. Another slot ran its own vimcord-check and builds. It added 6 to 25 to my loops, so the total ran 30 to 50, not 27.
@@ -29,7 +29,8 @@ Partial. Not 3 in a row.
 
 ## Findings
 
-- The servers-pane holds fail at a load of about 34 and above. Discord's ring stands still 600 to 1260 ms while a key is held. T29 saw the same at load 40. The bound assumes a lower load.
+- The servers-pane holds failed in 6 runs (2, 3, 4, 5, 9 and, with every other step, 13), all at a load of 34 to 50, and passed in runs 1, 8 and 14 (load 28 to 46). When they failed, Discord's ring stood still 600 to 1260 ms while a key was held. T29 saw the same at load 40. Their bound assumes a lower load.
+- The retake is a change to the check made partway through the series (before run 4), so runs 1 to 3 and 4 to 14 ran slightly different checks. It is in T30's files, and it makes a step that failed under load wait for the list instead. A list with an animated avatar or badge larger than 1000 pixels would take all 4 pairs (about 6 s more per jump step); in the 9 runs with the retake that ran keys, it ran only once.
 - The DM list `G` fell short only at load 45 to 50. Its walk (60 steps of 8 Downs, 30 ms apart) ran out before Discord drew the rows below the ring. This is B83's own failure, real at that load. Filed as B89.
 - With other slots running checks and builds, a load of exactly 27 could not be held. Other slots' tasks went from 6 to 25.
 - Failed runs by load: 2, 3, 4, 5 and 6 at load 45 to 50. Runs 7 (30 to 34), 9 (31 to 36) and 13 (34 to 38) failed at lower load. Run 1 passed at load 32 to 33 with the same 24 loops.
