@@ -50,6 +50,19 @@ check_keys_page_steps() {
    # the bottom right corner, like every panel).
    check_corner_changes "z: the which-key box after z shows" -k z || exit 1
    check_corner_changes "Escape hides the z box" -k Escape || exit 1
+   # ], [ and y have boxes of their own too, each one column in the bottom
+   # right corner (task T33: F36a never opened them live). ] and [ list
+   # different keys (next / previous), so their boxes differ.
+   check_corner_changes "]: the which-key box after ] shows" -k bracketright || exit 1
+   next_box=$(check_corner)
+   check_corner_changes "Escape hides the ] box" -k Escape || exit 1
+   check_corner_changes "[: the which-key box after [ shows" -k bracketleft || exit 1
+   if [ "$next_box" = "$(check_corner)" ]; then
+      check_fail "the [ box looks the same as the ] box"
+   fi
+   check_corner_changes "Escape hides the [ box" -k Escape || exit 1
+   check_corner_changes "y: the which-key box after y shows" -k y || exit 1
+   check_corner_changes "Escape hides the y box" -k Escape || exit 1
    # Backspace takes back the last key typed, as the box's <bs> back says:
    # Space v, then back to Space's box, then nothing waits. v alone sends
    # nothing (mute and deafen need m or d after it).
