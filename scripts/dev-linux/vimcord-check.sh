@@ -115,7 +115,11 @@ Needs sway, swaymsg, wtype, grim and jq, and Discord Phoenix logged in. Refuses
 to run while Discord Phoenix or another debug shell is already running. A
 second vimcord-check started meanwhile waits for the first to end, up to
 VIMCORD_CHECK_WAIT seconds (default 1800; 0 refuses at once).
-Log: SUNBIRD_LOG (default: /tmp/sunbird-vimcord-check.log).
+Log: SUNBIRD_LOG (default: /tmp/sunbird-vimcord-check.log). Discord runs with
+RUST_BACKTRACE=1; on a panic the log and Discord's module bases (its
+discord-phoenix and libphoenix lines of /proc/<pid>/maps, to read the
+backtrace's bare addresses) are copied to two kept files in VIMCORD_CHECK_PANICS
+(default: ~/.local/state/sunbird/vimcord-check-panics), whose names it prints.
 HELP
 }
 
@@ -230,7 +234,8 @@ EOF
    mkdir -p "$CHECK_DIR/bin"
    printf '#!/bin/sh\necho opened >>"%s/xdg-open.count"\n' "$CHECK_DIR" >"$CHECK_DIR/bin/xdg-open"
    chmod +x "$CHECK_DIR/bin/xdg-open"
-   PATH="$CHECK_DIR/bin:$PATH" SUNBIRD_NO_X11=1 vimcord "${1:-}" 9>&-
+   # RUST_BACKTRACE=1: a panic's log line comes with its backtrace.
+   PATH="$CHECK_DIR/bin:$PATH" SUNBIRD_NO_X11=1 RUST_BACKTRACE="${RUST_BACKTRACE:-1}" vimcord "${1:-}" 9>&-
    if ! api /plugins 2>/dev/null | tr -d ' \n' | grep -q '"name":"vimcord","enabled":true'; then
       echo "FAIL: vimcord is not on (log: $LOG)" >&2
       exit 1
@@ -248,6 +253,7 @@ EOF
       DISCORD_PID=$(swaymsg -t get_tree 2>/dev/null \
          | jq -r '[.. | objects | select(.app_id? // "" | length > 0) | .pid][0] // ""')
    done
+   check_keep_maps
    # Let Discord load before the keys.
    sleep "${VIMCORD_CHECK_SETTLE:-10}"
    check_alive "start" || exit 1

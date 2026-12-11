@@ -53,11 +53,42 @@ check_fail() {
    CHECK_FAILED=1
 }
 
+# Discord's module bases: its discord-phoenix and libphoenix lines of
+# /proc/<pid>/maps, taken once Discord's pid is known. Discord is stripped,
+# so a panic's backtrace frames are bare addresses, read against these.
+check_keep_maps() {
+   CHECK_MAPS=$(grep -E 'discord-phoenix|libphoenix' "/proc/$DISCORD_PID/maps" 2>/dev/null || true)
+}
+
+# Where check_keep_panic keeps what a panic needs to be read: the next check
+# writes over the log, and Discord's maps go with its process.
+CHECK_PANIC_DIR="${VIMCORD_CHECK_PANICS:-${XDG_STATE_HOME:-$HOME/.local/state}/sunbird/vimcord-check-panics}"
+
+# Copies the log and the maps from check_keep_maps to two kept files in
+# CHECK_PANIC_DIR, named by the time, and says their names. Once per check.
+check_keep_panic() {
+   [ -n "${CHECK_PANIC_KEPT:-}" ] && return 0
+   CHECK_PANIC_KEPT=1
+   stamp=$(date +%Y%m%d-%H%M%S)
+   if ! mkdir -p "$CHECK_PANIC_DIR" || ! cp "$LOG" "$CHECK_PANIC_DIR/$stamp-log.txt"; then
+      echo "   could not keep the log in $CHECK_PANIC_DIR" >&2
+      return 0
+   fi
+   if [ -n "${CHECK_MAPS:-}" ]; then
+      printf '%s\n' "$CHECK_MAPS" >"$CHECK_PANIC_DIR/$stamp-maps.txt"
+   else
+      echo "no maps: Discord's /proc/<pid>/maps was not read (pid '${DISCORD_PID:-}')" \
+         >"$CHECK_PANIC_DIR/$stamp-maps.txt"
+   fi
+   echo "   kept for reading the panic: $CHECK_PANIC_DIR/$stamp-log.txt and $CHECK_PANIC_DIR/$stamp-maps.txt" >&2
+}
+
 # Fails the check when the log has a panic or Discord is gone. Returns 1 then.
 check_alive() {
    if grep -n 'panicked' "$LOG" >/dev/null 2>&1; then
       check_fail "panic after '$1':"
       grep -n 'panicked' "$LOG" | head -n 3 | cut -c 1-300 >&2
+      check_keep_panic
       return 1
    fi
    if ! kill -0 "$DISCORD_PID" 2>/dev/null; then
