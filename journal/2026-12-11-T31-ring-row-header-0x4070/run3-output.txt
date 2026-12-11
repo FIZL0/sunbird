@@ -1,0 +1,36 @@
+-- open a channel (Ctrl+K Return)
+-- 1: the servers pane
+-- Return: the DMs open
+-- 2: the DM list
+-- Down
+-- Down
+-- Down
+-- Up
+-- Up
+-- Up
+T31 [force: back (d0=104 d1=105 d2=106 d3=107)] state={"slot":"0x5629c6bfc6ac","value":104,"header":"0x4071","headers":["0x4071"]} ring=[(134, 177, 167, 85, 251)] title=F
+T31 call ring-row(106) wait_clear=1: {"id":106,"polls":187,"seen_clear":"None","result":"Ok(())","after":{"slot":"0x5629c6bfc6ac","value":106,"header":"0x4071","headers":["0x4071"]}}
+T31 [force 1: +1.5 s after ring-row(d2) with the header at 0x4070] state={"slot":"0x5629c6bfc6ac","value":106,"header":"0x4071","headers":["0x4071"]} ring=[(134, 177, 167, 85, 251)] title=F
+-- Down
+T31 [force 1: Down after it: expect d3=107] state={"slot":"0x5629c6bfc6ac","value":107,"header":"0x4071","headers":["0x4071"]} ring=[(254, 297, 167, 85, 251)] title=F
+-- Up
+-- Up
+-- Up
+T31 [force 1: 3 Up: expect d0=104] state={"slot":"0x5629c6bfc6ac","value":104,"header":"0x4071","headers":["0x4071"]} ring=[(134, 177, 167, 85, 251)] title=F
+T31 call ring-row(106) wait_clear=1: {"id":106,"polls":171,"seen_clear":"None","result":"Ok(())","after":{"slot":"0x5629c6bfc6ac","value":106,"header":"0x4071","headers":["0x4071"]}}
+T31 [force 2: +1.5 s after ring-row(d2) with the header at 0x4070] state={"slot":"0x5629c6bfc6ac","value":106,"header":"0x4071","headers":["0x4071"]} ring=[(134, 177, 167, 85, 251)] title=F
+-- Down
+T31 [force 2: Down after it: expect d3=107] state={"slot":"0x5629c6bfc6ac","value":107,"header":"0x4071","headers":["0x4071"]} ring=[(254, 297, 167, 85, 251)] title=F
+-- Up
+-- Up
+-- Up
+T31 [force 2: 3 Up: expect d0=104] state={"slot":"0x5629c6bfc6ac","value":104,"header":"0x4071","headers":["0x4071"]} ring=[(134, 177, 167, 85, 251)] title=F
+T31 call ring-row(106) wait_clear=1: {"id":106,"polls":149,"seen_clear":"None","result":"Ok(())","after":{"slot":"0x5629c6bfc6ac","value":106,"header":"0x4071","headers":["0x4071"]}}
+T31 [force 3: +1.5 s after ring-row(d2) with the header at 0x4070] state={"slot":"0x5629c6bfc6ac","value":106,"header":"0x4071","headers":["0x4071"]} ring=[(134, 177, 167, 85, 251)] title=F
+-- Down
+T31 [force 3: Down after it: expect d3=107] state={"slot":"0x5629c6bfc6ac","value":107,"header":"0x4071","headers":["0x4071"]} ring=[(254, 297, 167, 85, 251)] title=F
+-- Up
+-- Up
+-- Up
+T31 [force 3: 3 Up: expect d0=104] state={"slot":"0x5629c6bfc6ac","value":104,"header":"0x4071","headers":["0x4071"]} ring=[(134, 177, 167, 85, 251)] title=F
+vimcord-check passed: no panic, every key had its effect
