@@ -6,6 +6,8 @@ use crate::{
       STEP_MS,
       STEP_ROWS,
       STEPS,
+      TAIL_MS,
+      TAIL_STEPS,
       Walk,
       refocus_rounds,
       take_ends,
@@ -92,5 +94,35 @@ fn gg_sends_its_ups_in_batches_with_a_wait_between() {
    // Time: a walk left alone ends within vimcord-check's 15 s wait for it.
    assert!(up.ms * up.steps <= 10_000, "{up:?}");
    // G's Downs, which never made Discord panic, keep their fast steps.
-   assert_eq!(Walk::Down.pace(), Pace { rows: STEP_ROWS, ms: STEP_MS, steps: STEPS });
+   let down = Walk::Down.pace();
+   assert_eq!((down.rows, down.ms, down.steps), (STEP_ROWS, STEP_MS, STEPS));
+   // g g has no tail: its batches already wait long enough between them.
+   assert_eq!(up.all_steps(), up.steps, "{up:?}");
+}
+
+#[test]
+fn big_g_keeps_stepping_slower_after_its_fast_steps() {
+   // At a load of about 45 the 60 fast steps ran out before Discord drew
+   // the rows below the ring (task B89): slower steps follow them.
+   let down = Walk::Down.pace();
+   assert_eq!(down, Pace {
+      rows:       STEP_ROWS,
+      ms:         STEP_MS,
+      steps:      STEPS,
+      tail_steps: TAIL_STEPS,
+      tail_ms:    TAIL_MS,
+   });
+   assert_eq!(down.all_steps(), STEPS + TAIL_STEPS);
+   // The fast steps wait STEP_MS, the tail's TAIL_MS: room for a frame.
+   assert_eq!(down.wait_after(0), STEP_MS);
+   assert_eq!(down.wait_after(STEPS - 1), STEP_MS);
+   assert_eq!(down.wait_after(STEPS), TAIL_MS);
+   assert_eq!(down.wait_after(down.all_steps() - 1), TAIL_MS);
+   assert!(TAIL_MS > STEP_MS);
+   // Left alone, the whole walk ends within vimcord-check's 15 s wait for
+   // its log line, and within about 6 s for a person.
+   let waits: u32 = (0..down.all_steps()).map(|step| down.wait_after(step)).sum();
+   assert!(waits <= 6_000, "{waits} ms");
+   // Each tail step stays within the rows Discord draws below the ring.
+   assert!(down.rows <= LIST_HALF_ROWS);
 }

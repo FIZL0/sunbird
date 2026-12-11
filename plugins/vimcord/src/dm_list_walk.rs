@@ -8,7 +8,8 @@
 //! row and scrolls it into view, but only as far as the rows Discord has
 //! drawn: 60 Downs at once and 400 at once stopped on the same row. So the
 //! Downs go [`STEP_ROWS`] at a time, [`STEP_MS`] apart, for Discord to draw
-//! the rows below between steps; `g` `g`'s Ups go in batches with longer
+//! the rows below between steps, then slower steps for a list Discord draws
+//! slowly under load ([`TAIL_STEPS`]); `g` `g`'s Ups go in batches with longer
 //! waits, as paced Ups made Discord panic ([`UP_STEP_ROWS`]). vimcord cannot
 //! tell the DM list from a server's channel list (the desktop's place names
 //! no server), and the walk
@@ -29,6 +30,18 @@ pub const STEP_MS: u32 = 30;
 /// Steps per walk: more rows than a DM list holds, under 2 s. The next key
 /// stops the walk, so Return opens the row the ring is on then.
 pub const STEPS: u32 = 60;
+
+/// Steps `G` takes after its [`STEPS`], [`TAIL_MS`] apart, for a list that
+/// Discord draws slowly (task B89). Discord drew so slowly at a load of about 45
+/// on 16 cores that the 60 fast steps ran out with the ring on a DM that had
+/// many rows below it. The Downs it took between frames went no further than
+/// the rows already drawn, and the rest were lost. The tail gives Discord
+/// frames to draw the rows below. When the ring is already on the last row,
+/// its Downs move nothing.
+pub const TAIL_STEPS: u32 = 40;
+
+/// Milliseconds between `G`'s tail steps: room for a frame under load.
+pub const TAIL_MS: u32 = 100;
 
 /// Ups `g` `g` sends at once each step: more than the rows Discord draws
 /// above the ring, which is as far as Ups sent together move it (about 15
@@ -62,6 +75,22 @@ pub struct Pace {
    pub ms:    u32,
    /// Steps, unless a key stops the walk first.
    pub steps: u32,
+   /// Steps after `steps`, `tail_ms` apart.
+   pub tail_steps: u32,
+   /// Milliseconds waited after each tail step.
+   pub tail_ms: u32,
+}
+
+impl Pace {
+   /// All the steps of a walk left alone.
+   pub const fn all_steps(self) -> u32 {
+      self.steps + self.tail_steps
+   }
+
+   /// Milliseconds waited after step `step`, counted from 0.
+   pub const fn wait_after(self, step: u32) -> u32 {
+      if step < self.steps { self.ms } else { self.tail_ms }
+   }
 }
 
 /// How many times `pane`'s list gets the focus jump and the keys that ring a
@@ -97,12 +126,25 @@ impl Walk {
       }
    }
 
-   /// How the walk steps: `G` in small fast steps, `g` `g` in batches with
-   /// a wait between ([`UP_STEP_ROWS`]).
+   /// How the walk steps: `G` in small fast steps, then slower ones
+   /// ([`TAIL_STEPS`]), `g` `g` in batches with a wait between
+   /// ([`UP_STEP_ROWS`]).
    pub const fn pace(self) -> Pace {
       match self {
-         Self::Down => Pace { rows: STEP_ROWS, ms: STEP_MS, steps: STEPS },
-         Self::Up => Pace { rows: UP_STEP_ROWS, ms: UP_STEP_MS, steps: UP_STEPS },
+         Self::Down => Pace {
+            rows:       STEP_ROWS,
+            ms:         STEP_MS,
+            steps:      STEPS,
+            tail_steps: TAIL_STEPS,
+            tail_ms:    TAIL_MS,
+         },
+         Self::Up => Pace {
+            rows:       UP_STEP_ROWS,
+            ms:         UP_STEP_MS,
+            steps:      UP_STEPS,
+            tail_steps: 0,
+            tail_ms:    0,
+         },
       }
    }
 }
