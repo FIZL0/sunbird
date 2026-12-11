@@ -69,41 +69,15 @@ check_big_pick() {
             if (j >= rows.length || rows[j].type !== 0) continue;
             if (!ascii(rows[i].name) || !ascii(rows[j].name) || !once(rows[i].name) || !once(rows[j].name)) continue;
             const between = rows.slice(i + 1, j);
-            best = { id: g.id, rows: rows.length, text: n(0), voice: n(2), cats: n(4),
+            best = { rows: rows.length, text: n(0), voice: n(2), cats: n(4),
                crossVoice: between.filter(c => c.type === 2).length,
                crossCats: between.filter(c => c.type === 4).length,
                from: rows[i].name, to: rows[j].name, name: g.name };
             break;
          }
       }
-      globalThis.__vimcordBigGuild = best ? best.id : undefined;
       globalThis.__vimcordBig = best ? [best.rows, best.text, best.voice, best.cats, best.crossVoice, best.crossCats, best.from, best.to, best.name].join(" ") : "none";
    }, e => { globalThis.__vimcordBig = "error " + e; }); 1' 90
-}
-
-# The row of the channel the window title names now among the picked
-# server's channels j and k open (all but voice, stage and category rows),
-# counted from 0 in the order the list shows them, or "?" when the title
-# names no channel of the server found once there (task B86). The name goes
-# to the debug shell as a JSON string, never printed.
-check_big_row() {
-   title=$(check_title)
-   case "$title" in
-      "#"*" | $big_name - Discord") ;;
-      *)
-         echo "?"
-         return 0
-         ;;
-   esac
-   channel=${title#"#"}
-   channel=${channel%" | $big_name - Discord"}
-   quoted=$(jq -cn --arg name "$channel" '$name')
-   check_big_await "phoenix.discord.command(\"list_channels\", { guild_id: globalThis.__vimcordBigGuild }).then(rows => {
-      const open = rows.filter(c => c.type !== 2 && c.type !== 4 && c.type !== 13);
-      const at = open.map(c => c.name).indexOf($quoted);
-      const once = open.filter(c => c.name === $quoted).length === 1;
-      globalThis.__vimcordBig = at >= 0 && once ? String(at) : \"?\";
-   }, e => { globalThis.__vimcordBig = \"?\"; }); 1" 15 || echo "?"
 }
 
 # Whether the account is in a voice channel now: "yes" or "no" (or what
@@ -222,7 +196,6 @@ check_big_server_hold_run() {
 # never changed, in the hold or the second after it: nothing opened.
 check_big_hold() {
    opens="$CHECK_DIR/big-opens"
-   row_before=$(check_big_row)
    log_before=$(wc -l <"$LOG")
    check_watch_changes check_title_sum >"$opens" &
    opens_pid=$!
@@ -248,26 +221,22 @@ check_big_hold() {
    if [ "$held" -eq 0 ] && { [ -z "$first_after" ] || [ $((first_after - released)) -gt 1000 ]; }; then
       check_fail "no channel opened while $1 was held in the big server's channels pane"
    fi
-   check_big_moved "$1"
+   check_big_moved "$1" $((held + after))
 }
 
-# After check_big_hold's watch: how many rows the open channel moved in the
-# hold of $1 beside how many opens vimcord sent, from its log line per open
-# (task B86). Before B86 vimcord sent one per key repeat (72 in 2 s) and the
-# channel moved about 3 rows. Fails when vimcord sent 4 opens or more and
-# the channel moved fewer rows than half of them.
+# After check_big_hold: the rows the open channel moved in the hold of $1
+# ($2: the window title's changes, while held and after, each naming the
+# next channel) beside the opens vimcord sent, from its log line per open
+# (task B86). Before B86 vimcord sent one per key repeat (71 in a 2 s hold)
+# and the title changed once. The store's list_channels order is not the
+# order Alt+Down follows, so rows are counted by the title, not by place in
+# that list; a channel Discord opens without drawing is not counted. Fails
+# when vimcord sent 4 opens or more and the channel moved fewer rows than
+# half of them.
 check_big_moved() {
-   sleep 1
-   row_after=$(check_big_row)
    sent=$(tail -n "+$((log_before + 1))" "$LOG" | grep -a -c '\[vimcord\] channel open sent')
-   if [ "$row_before" = "?" ] || [ "$row_after" = "?" ]; then
-      echo "   vimcord sent $sent opens; the rows moved cannot be told (the title names no channel found once in the server)"
-      return 0
-   fi
-   moved=$((row_after - row_before))
-   echo "   the open channel moved $moved rows (row $row_before to $row_after); vimcord sent $sent opens"
-   [ "$moved" -lt 0 ] && moved=$((-moved))
-   if [ "$sent" -ge 4 ] && [ $((moved * 2)) -lt "$sent" ]; then
-      check_fail "hold $1: the open channel moved $moved rows for $sent opens sent"
+   echo "   the open channel moved $2 rows (title changes); vimcord sent $sent opens"
+   if [ "$sent" -ge 4 ] && [ $(($2 * 2)) -lt "$sent" ]; then
+      check_fail "hold $1: the open channel moved $2 rows for $sent opens sent"
    fi
 }
