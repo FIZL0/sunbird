@@ -79,17 +79,22 @@ check_double_click_origin() {
 
 # Measures, from where Phoenix drew the cursor's row, where to double-click
 # and where the reply bar draws, so the area runs at any window width and
-# with the channel sidebar at any width: z b aligns the cursor's row (after
-# G the newest message, already at the bottom, so nothing scrolls) and
-# Phoenix logs "list scroll: align Bottom, row [x, y, w, h] in list [x, y,
-# w, h]" in window pixels. Sets CHECK_DOUBLE_CLICK_AT to the row's left
-# padding (8 px in, mid-height: left of the avatar, the hover timestamp, the
-# text and any picture) and CHECK_REPLY_BAR to the strip 72 px above the
-# list's bottom, 8 px in and up to 400 wide, where the reply bar draws over
-# the list (y 676 at 1280x800). Returns 1 when no align line came.
+# with the channel sidebar at any width. z b aligns the cursor's row (after
+# G the newest message) with the list's bottom and Phoenix logs "list
+# scroll: align Bottom, row [x, y, w, h] in list [x, y, w, h]" in window
+# pixels, from where the row was drawn before the align scrolled it (40 px
+# at 1280x800), so z b goes twice and the second line counts. Sets
+# CHECK_DOUBLE_CLICK_AT to the row's left padding (8 px in, 16 px down or
+# mid-height for a shorter row: left of the avatar, the hover timestamp,
+# the text and any picture, and above the message box, which covers the
+# list's bottom) and CHECK_REPLY_BAR to the strip 8 px into the list, up to
+# 400 wide, at the y the reply bar draws at (676 at 800 high: the list's
+# bottom lies under the message box, so it does not place the bar). Returns
+# 1 when no align line came or the row is not in the list.
 check_double_click_measure() {
    lines=$(check_double_click_lines)
-   check_step "z b: Phoenix logs where the newest message's row is drawn" -k z -k b || return 1
+   check_step "z b twice: Phoenix logs where the newest message's row is drawn" \
+      -k z -k b -s 800 -k z -k b || return 1
    nums=$(tail -n "+$((lines + 1))" "$LOG" 2>/dev/null | grep 'list scroll: align Bottom, row \[' \
       | tail -n 1 | sed -n 's/.*row \[\([^]]*\)\] in list \[\([^]]*\)\].*/\1 \2/p' | tr -d ',')
    if [ -z "$nums" ]; then
@@ -99,11 +104,12 @@ check_double_click_measure() {
    # shellcheck disable=SC2086 # nums and origin are word lists on purpose.
    set -- $nums $origin
    [ "$#" -eq 10 ] || return 1
-   measured=$(echo "$@" | awk '{
+   measured=$(echo "$@" "$CHECK_H" | awk '{
       rx = $1; ry = $2; rw = $3; rh = $4; lx = $5; ly = $6; lw = $7; lh = $8; ox = $9; oy = $10
-      if (rw < 100 || rh < 8 || lw < 200 || lh < 100) exit 1
+      dy = rh / 2; if (dy > 16) dy = 16
+      if (rw < 100 || rh < 8 || lw < 200 || ry + dy < ly || ry + dy > ly + lh) exit 1
       w = lw - 16; if (w > 400) w = 400
-      printf "%d %d|%d,%d %dx26\n", ox + rx + 8, oy + ry + rh / 2, ox + lx + 8, oy + ly + lh - 72, w
+      printf "%d %d|%d,%d %dx26\n", ox + rx + 8, oy + ry + dy, ox + lx + 8, $11 - 124, w
    }') || return 1
    CHECK_DOUBLE_CLICK_AT=${measured%%|*}
    CHECK_REPLY_BAR=${measured#*|}
