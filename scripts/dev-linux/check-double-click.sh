@@ -87,10 +87,13 @@ check_double_click_origin() {
 # CHECK_DOUBLE_CLICK_AT to the row's left padding (8 px in, 16 px down or
 # mid-height for a shorter row: left of the avatar, the hover timestamp,
 # the text and any picture, and above the message box, which covers the
-# list's bottom) and CHECK_REPLY_BAR to the strip 8 px into the list, up to
-# 400 wide, at the y the reply bar draws at (676 at 800 high: the list's
-# bottom lies under the message box, so it does not place the bar). Returns
-# 1 when no align line came or the row is not in the list.
+# list's bottom) and CHECK_REPLY_BAR to the strip 8 px into the list, 64
+# wide, at the y the reply bar draws at (676 at 800 high: the list's bottom
+# lies under the message box, so it does not place the bar). There the
+# bar's "Replying to" covers the newest row's avatar column, and none of the
+# row's text: the double click also selects a word of the row (its author's
+# name at 1280x800), which stays after Escape. Returns 1 when no align line
+# came or the row is not in the list.
 check_double_click_measure() {
    lines=$(check_double_click_lines)
    check_step "z b twice: Phoenix logs where the newest message's row is drawn" \
@@ -108,7 +111,7 @@ check_double_click_measure() {
       rx = $1; ry = $2; rw = $3; rh = $4; lx = $5; ly = $6; lw = $7; lh = $8; ox = $9; oy = $10
       dy = rh / 2; if (dy > 16) dy = 16
       if (rw < 100 || rh < 8 || lw < 200 || ry + dy < ly || ry + dy > ly + lh) exit 1
-      w = lw - 16; if (w > 400) w = 400
+      w = lw - 16; if (w > 64) w = 64
       printf "%d %d|%d,%d %dx26\n", ox + rx + 8, oy + ry + dy, ox + lx + 8, $11 - 124, w
    }') || return 1
    CHECK_DOUBLE_CLICK_AT=${measured%%|*}
