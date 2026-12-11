@@ -196,6 +196,7 @@ check_big_server_hold_run() {
 # never changed, in the hold or the second after it: nothing opened.
 check_big_hold() {
    opens="$CHECK_DIR/big-opens"
+   log_before=$(wc -l <"$LOG")
    check_watch_changes check_title_sum >"$opens" &
    opens_pid=$!
    echo "   $1 pressed at $(date -u +%T.%3N) UTC"
@@ -219,5 +220,23 @@ check_big_hold() {
    echo "   the window title changed $held times while $1 was held, $after after, the last $((last - released)) ms after"
    if [ "$held" -eq 0 ] && { [ -z "$first_after" ] || [ $((first_after - released)) -gt 1000 ]; }; then
       check_fail "no channel opened while $1 was held in the big server's channels pane"
+   fi
+   check_big_moved "$1" $((held + after))
+}
+
+# After check_big_hold: the rows the open channel moved in the hold of $1
+# ($2: the window title's changes, while held and after, each naming the
+# next channel) beside the opens vimcord sent, from its log line per open
+# (task B86). Before B86 vimcord sent one per key repeat (71 in a 2 s hold)
+# and the title changed once. The store's list_channels order is not the
+# order Alt+Down follows, so rows are counted by the title, not by place in
+# that list; a channel Discord opens without drawing is not counted. Fails
+# when vimcord sent 4 opens or more and the channel moved fewer rows than
+# half of them.
+check_big_moved() {
+   sent=$(tail -n "+$((log_before + 1))" "$LOG" | grep -a -c '\[vimcord\] channel open sent')
+   echo "   the open channel moved $2 rows (title changes); vimcord sent $sent opens"
+   if [ "$sent" -ge 4 ] && [ $(($2 * 2)) -lt "$sent" ]; then
+      check_fail "hold $1: the open channel moved $2 rows for $sent opens sent"
    fi
 }
