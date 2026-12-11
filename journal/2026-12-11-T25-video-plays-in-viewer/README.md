@@ -14,7 +14,8 @@ check itself.
 2. To reach a video, started vimcord-check with
    `VIMCORD_CHECK_AREAS=none VIMCORD_CHECK_SETTLE=900`. Discord idled in
    the headless sway with the debug shell up. Through the debug shell's
-   `/eval`, read-only:
+   `/eval` (the Discord requests were read-only; selecting the channel
+   changes only what the client shows):
    - `phoenix.discord.get('/guilds/<id>/messages/search?has=video')` over
      the account's servers. Many calls answered 429 after the first few,
      but enough answered.
@@ -30,8 +31,10 @@ check itself.
      to software decode, avdec_h264 (libav), with output=CPU.
    - It fetched through the app's HTTP client, since GStreamer has no
      souphttpsrc.
-   - A warning: frames late or dropped (late=17 dropped=28 of 272 frames,
-     about 8 per second).
+   - A warning: frames late or dropped (late=17 and dropped=28 of 272
+     frames, about 17%; the log's `per_second=8` is cut off in the line I
+     read). So playback under headless sway is software decode and
+     somewhat choppy, but it plays.
 4. Took screenshots 3, 5 and 7 seconds after Return. Each shows the full
    viewer window with the author bar and buttons. The video's picture is
    not black, and it changes between shots: the scene moves on.
@@ -61,3 +64,5 @@ a video needs search, and search rate-limits.
 - Playback with a hardware decoder (Vulkan Video), or on a real desktop.
   Headless sway took the software path.
 - Sound. The headless check does not listen to audio.
+- A repeat of this pass: the screenshots were deleted for privacy, and the
+  video was found by search in this session only.
