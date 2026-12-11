@@ -36,6 +36,7 @@ Goal: Fork of Sunbird for vimcord: a slim, upstreamable key-binding API in the d
 - [ ] **T46** (follow-up, low) Run the check R24 (Test the row ring slot found in R21 over DM rows and a server channel list: press Down past Quests into the DM rows, diff again if the slot differs, then after j opens the next channel write the…) skipped: ring slot in a server channel list. Check: ring slot in a server channel list | files: journal/** | after: R24
 - [ ] **T47** (follow-up, low) Run the check R26 (Find the row ring slot of a server channel list) skipped: A positive control that the write-then-Down-Up trigger detects a real slot. Check: A positive control that the write-then-Down-Up trigger detects a real slot | files: journal/** | after: R26
 - [ ] **T48** (follow-up, low) Run the check R28 (Find a way to reach the ring slot that survives a restart: its heap offset differs every run (0xe5522c, 0xBF58FC, 0xA0D22C)) skipped: chain on the server channel list slot, other builds, more than one blind run. Check: chain on the server channel list slot, other builds, more than one blind run | files: journal/** | after: R28
+- [ ] **T49** (follow-up, low) Run the check R30 (Find out why the runtime's ui.ring-row call does not move a visible ring in vimcord's DM list) skipped: the ring-row call's own Linux write path and the order of vimcord's refocus relative to the write. Check: the ring-row call's own Linux write path and the order of vimcord's refocus relative to the write | files: journal/** | after: R30
 
 ### Parked
 
