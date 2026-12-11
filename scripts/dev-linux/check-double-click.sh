@@ -10,16 +10,18 @@
 
 CHECK_DOUBLE_CLICK_PLUGIN=check-double-click
 
-# Where to double-click: a row in the middle of the message list, in its
-# left padding, left of the avatar. There a click never lands on the hover
-# bar at the row's top right (its first buttons react), an avatar (a
-# profile), a link or a picture.
-CHECK_DOUBLE_CLICK_AT="${VIMCORD_CHECK_DOUBLE_CLICK_AT:-393 400}"
+# Where to double-click: a row of the message list, in its left padding,
+# left of the avatar. There a click never lands on the hover bar at the
+# row's top right (its first buttons react), an avatar (a profile), a link
+# or a picture. check_double_click_measure sets it from the newest message's
+# row; VIMCORD_CHECK_DOUBLE_CLICK_AT ("X Y") sets it by hand instead.
+CHECK_DOUBLE_CLICK_AT="${VIMCORD_CHECK_DOUBLE_CLICK_AT:-}"
 
 # The strip just above the message box, where Discord draws the reply bar
-# ("Replying to ...", y 672-706 at 1280x800) over the bottom of the message
-# list: its words only, not the box's blinking caret below it nor the toasts
-# at the right.
+# ("Replying to ...", y 672-706 at 1280x800 with the message list at x 392)
+# over the bottom of the message list: its words only, not the box's
+# blinking caret below it nor the toasts at the right. Measured with the
+# click point; this is what a VIMCORD_CHECK_DOUBLE_CLICK_AT run reads.
 CHECK_REPLY_BAR="400,676 400x26"
 
 # A checksum of the strip, or "no-grab" when grim could not take it (two
@@ -65,6 +67,49 @@ check_double_click_uninstall() {
    fi
 }
 
+# Where the Discord window's content starts on the headless screen, "X Y":
+# sway's title bar sits above it (26 px at 1280x800). Window pixels, as
+# Phoenix logs them, are screen pixels less this.
+check_double_click_origin() {
+   swaymsg -t get_tree 2>/dev/null | jq -r --argjson pid "${DISCORD_PID:-0}" '
+      [.. | objects | select(.pid? == $pid and .rect? != null)][0]
+      | if . == null then "0 26" else "\(.rect.x + .window_rect.x) \(.rect.y + .window_rect.y)" end' \
+      2>/dev/null || echo "0 26"
+}
+
+# Measures, from where Phoenix drew the cursor's row, where to double-click
+# and where the reply bar draws, so the area runs at any window width and
+# with the channel sidebar at any width: z b aligns the cursor's row (after
+# G the newest message, already at the bottom, so nothing scrolls) and
+# Phoenix logs "list scroll: align Bottom, row [x, y, w, h] in list [x, y,
+# w, h]" in window pixels. Sets CHECK_DOUBLE_CLICK_AT to the row's left
+# padding (8 px in, mid-height: left of the avatar, the hover timestamp, the
+# text and any picture) and CHECK_REPLY_BAR to the strip 72 px above the
+# list's bottom, 8 px in and up to 400 wide, where the reply bar draws over
+# the list (y 676 at 1280x800). Returns 1 when no align line came.
+check_double_click_measure() {
+   lines=$(check_double_click_lines)
+   check_step "z b: Phoenix logs where the newest message's row is drawn" -k z -k b || return 1
+   nums=$(tail -n "+$((lines + 1))" "$LOG" 2>/dev/null | grep 'list scroll: align Bottom, row \[' \
+      | tail -n 1 | sed -n 's/.*row \[\([^]]*\)\] in list \[\([^]]*\)\].*/\1 \2/p' | tr -d ',')
+   if [ -z "$nums" ]; then
+      return 1
+   fi
+   origin=$(check_double_click_origin)
+   # shellcheck disable=SC2086 # nums and origin are word lists on purpose.
+   set -- $nums $origin
+   [ "$#" -eq 10 ] || return 1
+   measured=$(echo "$@" | awk '{
+      rx = $1; ry = $2; rw = $3; rh = $4; lx = $5; ly = $6; lw = $7; lh = $8; ox = $9; oy = $10
+      if (rw < 100 || rh < 8 || lw < 200 || lh < 100) exit 1
+      w = lw - 16; if (w > 400) w = 400
+      printf "%d %d|%d,%d %dx26\n", ox + rx + 8, oy + ry + rh / 2, ox + lx + 8, oy + ly + lh - 72, w
+   }') || return 1
+   CHECK_DOUBLE_CLICK_AT=${measured%%|*}
+   CHECK_REPLY_BAR=${measured#*|}
+   echo "   row's left padding at $CHECK_DOUBLE_CLICK_AT, reply bar strip $CHECK_REPLY_BAR"
+}
+
 check_double_click_lines() {
    wc -l <"$LOG" 2>/dev/null || echo 0
 }
@@ -77,12 +122,6 @@ check_double_click_logged() {
 check_double_click_steps() {
    if ! command -v python3 >/dev/null 2>&1 || ! command -v curl >/dev/null 2>&1; then
       check_fail "the double click area needs python3 (the virtual pointer) and curl (the debug shell)"
-      return 0
-   fi
-   # The click point and the strip are measured at 1280x800: elsewhere the
-   # click could land on a hover bar's reaction, so it refuses.
-   if [ "$CHECK_W" != 1280 ] && [ -z "${VIMCORD_CHECK_DOUBLE_CLICK_AT:-}" ]; then
-      check_fail "the double click area runs at 1280x800 only (VIMCORD_CHECK_W=$CHECK_W); set VIMCORD_CHECK_DOUBLE_CLICK_AT to a row's left padding to run it anyway"
       return 0
    fi
    source='// @description vimcord-check: a double click on a message answers reply.
@@ -114,6 +153,11 @@ phoenix.ui.onEvent("rowDoubleTap", (ev) => {
       check_double_click_uninstall
       exit 1
    }
+   if [ -z "${VIMCORD_CHECK_DOUBLE_CLICK_AT:-}" ] && ! check_double_click_measure; then
+      check_fail "Phoenix logged no 'list scroll: align Bottom, row [...]' line after z b, so there is no row to double-click (set VIMCORD_CHECK_DOUBLE_CLICK_AT to a row's left padding to run it anyway)"
+      check_double_click_uninstall
+      return 0
+   fi
    # The strip is read with the pointer parked on the status bar, before and
    # after: a hovered row (its hover bar, its lighter look) must not count
    # as the reply bar.
