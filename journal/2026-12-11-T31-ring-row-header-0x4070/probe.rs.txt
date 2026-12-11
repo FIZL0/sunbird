@@ -1,0 +1,72 @@
+// The temporary probe of T39 and T31, as it ran in run 3 (never committed; reverted after).
+// In crates/runtime-desktop/src/lib.rs, Platform::route, after ("POST", "/ui/sheet"):
+//
+//    #[cfg(target_os = "linux")]
+//    ("GET", "/probe/ring") => Some(("200 OK", "application/json", ring_slot::probe_state().into_bytes())),
+//    #[cfg(target_os = "linux")]
+//    ("POST", "/probe/ring") => {
+//       let id = remote::query_param(&request.query, "id").and_then(|v| v.parse().ok()).unwrap_or(0);
+//       let wait = remote::query_param(&request.query, "wait_clear").and_then(|v| v.parse().ok()).unwrap_or(0);
+//       Some(("200 OK", "application/json", ring_slot::probe_ring(id, wait).into_bytes()))
+//    },
+//
+// In crates/runtime-desktop/src/ring_slot.rs, ring_row's re-check before the write became:
+//
+//    let probe_header = Live.read_u64(slot - SLOT - 8);
+//    log::info!("PROBE-T31 ring row: re-check header {probe_header:#x?} slot {slot:#x} id {id:#x}");
+//    if !probe_header.is_some_and(is_page_header) { ... as before ... }
+//
+// and these were added at the end of ring_slot.rs:
+
+struct ProbeLive; // Memory over Os::read_memory, as ring_row's Live
+
+fn probe_base() -> usize {
+   phoenix_runtime::state().map_or(0, |s| Os::image_base(&s.image))
+}
+
+/// The slot, its u32 value and the page header, read now.
+pub fn probe_state() -> String { /* reach + slot_of, then reads the slot and the header; JSON */ }
+
+/// Waits up to `wait_clear` ms for the page header's bit 0 to read 0, then calls `ring_row`.
+pub fn probe_ring(id: u32, wait_clear: u64) -> String {
+   let start = std::time::Instant::now();
+   let mut polls = 0u64;
+   let mut seen_clear = None;
+   // Note: wait_clear == 1 also runs this loop, for 1 ms, before the forcing below; that is
+   // where run 3's "polls" (about 150-190) and "seen_clear": None come from.
+   if wait_clear > 0 {
+      while start.elapsed().as_millis() < u128::from(wait_clear) {
+         polls += 1;
+         if let Ok(reached) = reach(&ProbeLive, probe_base())
+            && let Some(h) = reached.iter().filter_map(|r| r.header).find(|h| is_page_header(*h))
+            && h & 1 == 0
+         {
+            seen_clear = Some(h);
+            break;
+         }
+      }
+   }
+   // wait_clear == 1: clear PREV_INUSE on the page header for the call, then put it back.
+   let mut forced = None;
+   if wait_clear == 1
+      && let Ok(reached) = reach(&ProbeLive, probe_base())
+      && let Ok(slot) = slot_of(&reached)
+      && let Some(h) = ProbeLive.read_u64(slot - SLOT - 8)
+      && h & 1 == 1
+   {
+      let at = slot - SLOT - 8;
+      unsafe { std::ptr::write_volatile(at as *mut u64, h & !1) };
+      forced = Some((at, h));
+   }
+   let result = ring_row(id);
+   if let Some((at, h)) = forced {
+      unsafe {
+         if std::ptr::read_volatile(at as *const u64) == h & !1 {
+            std::ptr::write_volatile(at as *mut u64, h);
+         }
+      }
+      log::info!("PROBE-T31 forced {:#x} -> {:#x} and back", h, h & !1);
+   }
+   // "after" is read here, once the header is back at 0x4071.
+   format!(/* {"id", "polls", "seen_clear", "result", "after": probe_state()} */)
+}

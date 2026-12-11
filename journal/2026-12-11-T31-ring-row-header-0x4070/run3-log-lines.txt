@@ -1,0 +1,19 @@
+Run 3's Discord log, every line holding PROBE-T31 with the line after it
+(grep -a "PROBE-T31" -A1, read before the log was deleted; nothing else from the log is kept).
+The re-check line prints the header ring_row read right before its write; its value
+wraps to the next line because the log pretty-prints the Option.
+
+[phoenix INFO] PROBE-T31 ring row: re-check header Some(
+    0x4070,
+--
+[phoenix INFO] PROBE-T31 forced 0x4071 -> 0x4070 and back
+--
+[phoenix INFO] PROBE-T31 ring row: re-check header Some(
+    0x4070,
+--
+[phoenix INFO] PROBE-T31 forced 0x4071 -> 0x4070 and back
+--
+[phoenix INFO] PROBE-T31 ring row: re-check header Some(
+    0x4070,
+--
+[phoenix INFO] PROBE-T31 forced 0x4071 -> 0x4070 and back

@@ -8,8 +8,12 @@ when the header reads 0x4070?
 ## Result
 
 Yes, in run 3. The probe set the header to 0x4070 in the live process, then called `ring-row` on d2 (id 106). The
-walk and the re-check both read 0x4070 (log line `re-check header Some(0x4070)`). The call returned Ok, and the slot
-held 106. The ring stayed until a key was pressed. Then Down put slot 107 and the ring on d3's row, and 3 Up went back
+re-check right before the write read 0x4070 (log line `re-check header Some(0x4070)`, kept in `run3-log-lines.txt`;
+the walk ran after the forcing, so it read the same word). The call returned Ok, and the slot held 106.
+
+`run3-output.txt` alone does not show 0x4070. Its `"seen_clear": None` and `polls` of about 150 to 190 come from a
+1 ms poll that `wait_clear=1` also ran, before the forcing. Its `after` state was read once the header was back at
+0x4071. The probe's code is in `probe.rs.txt`. The ring stayed until a key was pressed. Then Down put slot 107 and the ring on d3's row, and 3 Up went back
 to 104. This was 3 of 3 times, with no crash. The header was back at 0x4071 after each.
 
 Runs 1 and 2 did not flip the header by themselves. They made 30 calls over the DM list and the channel list, 24 of
@@ -42,4 +46,5 @@ them after polling the header for 4 to 6 s. The header read 0x4071 at every poll
 
 ## Next
 
-- None needed. B84's fix holds on the live path.
+- B84's fix holds on the live path with a header of 0x4070. A natural flip during a call is still not seen live. It
+  would show up as a "chain A missed" line in a live log only if the mask broke, so no task is filed for it.

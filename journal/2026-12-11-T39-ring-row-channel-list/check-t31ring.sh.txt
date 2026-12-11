@@ -1,6 +1,6 @@
 # shellcheck shell=sh
 # T31/T39 probe (never merged): ring-row's real call in the server channel list, and with the page header at 0x4070.
-# Sourced by vimcord-check.sh through a temporary line; run as VIMCORD_CHECK_AREAS="t31chan t31dm".
+# Sourced by vimcord-check.sh through a temporary line; run as VIMCORD_CHECK_AREAS="t31chan t31dm" (T39's run 2), or "t31force" (T31's run 3).
 
 T31_TOOLS="$REPO/journal/2026-12-10-R30-ring-row-miss/tools"
 
