@@ -1,4 +1,3 @@
-#[allow(dead_code, reason = "the plugin sends every channel open at once; the host tests check the rule")]
 mod channel_open;
 mod cursor;
 mod cursor_steps;

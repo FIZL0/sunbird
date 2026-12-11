@@ -7,6 +7,11 @@ use std::cell::{
 };
 
 use crate::{
+   channel_open::{
+      Open,
+      Pacer,
+      Sent,
+   },
    dm_list_walk::{
       self,
       Walk,
@@ -42,6 +47,7 @@ use crate::{
          Shortcut,
          UiError,
          add_shortcut,
+         current_place,
          focus_list,
          send_key,
       },
@@ -83,6 +89,30 @@ thread_local! {
    /// prefix waits, so they cancel it as every other key does instead of
    /// reaching Discord.
    static CANCEL: RefCell<Vec<Mounted>> = const { RefCell::new(Vec::new()) };
+   /// The last channel open sent, which a held `j` or `k` waits on
+   /// ([`crate::channel_open`]).
+   static OPENS: Cell<Pacer> = const { Cell::new(Pacer::new()) };
+}
+
+/// Whether the channel open `open` goes now: once the channel the last open
+/// left has changed, or that open gave up (task B86). Logs each open sent.
+fn open_goes(open: Open) -> bool {
+   let at = now();
+   let here = current_place().channel;
+   let mut pacer = OPENS.get();
+   let since = pacer.since_last(at);
+   let sent = pacer.press(at, here);
+   OPENS.set(pacer);
+   let Some(sent) = sent else {
+      return false;
+   };
+   let why = match sent {
+      Sent::Moved => "the channel changed",
+      Sent::GaveUp => "the last open left the channel as it was",
+   };
+   let since = since.map_or_else(|| "the first".to_owned(), |ms| format!("{ms} ms after the last"));
+   write(Level::Info, &format!("channel open sent: Alt+{}, {since} ({why})", open.key()));
+   true
 }
 
 /// Puts Discord's focus back in `pane`'s list before ring keys go there:
@@ -453,9 +483,9 @@ pub fn press(key: Key) -> Option<Act> {
    if let Some(step) = next.cursor {
       crate::cursor::go(step);
    }
-   // A held j or k in the channels pane opens a channel on every key repeat,
-   // at once: nothing waits, so nothing opens after the key is let go
-   // (task B73; see channel_open.rs).
+   // A held j or k in the channels pane opens a channel on a key repeat once
+   // the last open changed the channel: nothing waits, so nothing opens after
+   // the key is let go (tasks B73, B86; see channel_open.rs).
    let (sends, walk) = if next.pane == Pane::Channels && next.sends.iter().any(keymap::list_key) {
       dm_list_walk::take_ends(next.pane, next.sends)
    } else {
@@ -471,6 +501,12 @@ pub fn press(key: Key) -> Option<Act> {
    for press in sends {
       if !ring_keys_go && keymap::list_key(&press) {
          write(Level::Warn, &format!("not sending {}: the list has no focus", press.key));
+         continue;
+      }
+      if next.pane == Pane::Channels
+         && let Some(open) = Open::of(&press)
+         && !open_goes(open)
+      {
          continue;
       }
       let shortcut = Shortcut {
