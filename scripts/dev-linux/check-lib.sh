@@ -158,7 +158,10 @@ check_title_note() {
 # The headless output's size, which check_bar's strip follows.
 # VIMCORD_CHECK_W narrows the window, to see the status bar drop key hints.
 CHECK_W="${VIMCORD_CHECK_W:-1280}"
-CHECK_H=800
+# VIMCORD_CHECK_H sets the height, for the areas that follow it (status bar,
+# double_click, the message box); CHECK_MAIN and the other fixed places below
+# are measured at 800.
+CHECK_H="${VIMCORD_CHECK_H:-800}"
 
 # A checksum of the window's bottom 20 pixels, where vimcord's status bar lies.
 check_bar() {
@@ -244,8 +247,9 @@ check_screen_same() {
 # The message box at the bottom of the message list, inside its rounded
 # edge: none of the list above it (an animated emoji, a GIF), the typing
 # line below it or the member list. In a channel you cannot write in, a
-# notice (a Follow bar, no permission) sits here instead of the box.
-CHECK_BOX="392,740 606x38"
+# notice (a Follow bar, no permission) sits here instead of the box. Its y
+# follows the window's bottom (740 at 800 high).
+CHECK_BOX="392,$((CHECK_H - 60)) 606x38"
 
 # Checksums of the message box, one every 0.2 s for 1.6 s, so its blinking
 # cursor shows in both of its states.
