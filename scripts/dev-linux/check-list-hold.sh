@@ -427,7 +427,10 @@ check_list_ring_moves() {
 # G from the first row, g g from the last, then Ctrl-d and Ctrl-u, which
 # ends the ring back on the first row. In the channels pane G and g g walk
 # the ring, and the check waits for the walk to end (check_walk_step).
-check_list_jumps() {
+# Not check_list_jumps: check-scroll.sh has that name for the messages' page
+# jumps, and vimcord-check.sh sources this file after it, so the same name
+# here replaced that one and ran these steps for u and d (task B88).
+check_pane_jumps() {
    walk_step=check_step
    walk=""
    if [ "$1" = channels ]; then
@@ -724,7 +727,7 @@ check_list_hold_steps() {
    check_hold_key k "hold k for 2 s in the servers pane: the ring keeps up" check_servers_strip 150 12
    check_hold_at_end "g g after the held k: the ring is on the first row already" -k g -k g || exit 1
    check_strip_forget
-   check_list_jumps "servers"
+   check_pane_jumps "servers"
    check_title_note "Return: the top row (the DMs) opens" -k Return || exit 1
    check_bar_changes "2: the channels pane (the DM list), for a held j" -k 2 || exit 1
    # Before the holds: their opens scroll the DM list, which can take the
@@ -750,7 +753,7 @@ check_list_hold_steps() {
    # put it back in the list first.
    check_bar_changes "2: the channels pane (a server's list)" -k 2 || exit 1
    check_title_note "j: the next channel opens, the message box takes the focus" -k j || exit 1
-   check_list_jumps "channels"
+   check_pane_jumps "channels"
    check_bar_changes "Escape: back to the messages pane" -k Escape || exit 1
    swaymsg -q 'input type:keyboard repeat_rate 25' 2>/dev/null
    swaymsg -q 'input type:keyboard repeat_delay 600' 2>/dev/null
