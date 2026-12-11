@@ -26,7 +26,11 @@ the wait, instead of sleeping longer.
    Only then does it fail. The brief offered this re-save in place of a
    longer sleep. A failure is still a FAIL, and when the re-save is what
    saves the run, the line shows it in the log.
-4. Ran the same command with the fix twice in a row (runs 4 and 5).
+4. Ran the same command with the fix twice in a row (runs 4 and 5). Both
+   passed the Colors step and the whole check, and read the same four
+   backgrounds as runs 1 to 3. Neither printed `saving it again`: every
+   pick drew within the first wait.
+5. Deleted every run's screenshot folder (they show chats).
 
 ## Tried that failed
 
