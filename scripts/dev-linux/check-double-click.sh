@@ -28,8 +28,11 @@ CHECK_REPLY_BAR=""
 # A checksum of the strip, or "no-grab" when grim could not take it (two
 # failed grabs must not read as an unchanged strip). The first grab after the
 # clicks got the frame from before them (no reply bar in it, while one taken
-# right after had the bar), so a first grab is thrown away.
-check_reply_bar() {
+# right after had the bar), so a first grab is thrown away. Not named
+# check_reply_bar: check-keys-page.sh has one (the escape ladder's grab of the
+# 'Replying to' words), and this file, sourced after it, would replace it
+# (task B91).
+check_double_click_reply_bar() {
    grim -g "$CHECK_REPLY_BAR" - >/dev/null 2>&1 || true
    grab=$(grim -g "$CHECK_REPLY_BAR" - 2>/dev/null | cksum | cut -d ' ' -f 1)
    # cksum of nothing: grim wrote no picture.
@@ -185,7 +188,7 @@ phoenix.ui.onEvent("rowDoubleTap", (ev) => {
    park="4 $((CHECK_H - 4))"
    # shellcheck disable=SC2086 # park and CHECK_DOUBLE_CLICK_AT are "X Y" on purpose.
    check_pointer move $park wait 800 || check_fail "the virtual pointer did not start"
-   bar=$(check_reply_bar)
+   bar=$(check_double_click_reply_bar)
    lines=$(check_double_click_lines)
    echo "-- double click on a message: the reply bar above the message box"
    # The pointer rests on the row first, so the row is hovered when the
@@ -204,7 +207,7 @@ phoenix.ui.onEvent("rowDoubleTap", (ev) => {
       check_fail "the double click did not reach the rowDoubleTap handler (log: $LOG)"
    fi
    shown=0
-   after=$(check_reply_bar)
+   after=$(check_double_click_reply_bar)
    # After the strip, so the picture shows the frame the strip was read from.
    check_snap "double click a message"
    if [ "$bar" = no-grab ] || [ "$after" = no-grab ]; then
@@ -227,7 +230,7 @@ phoenix.ui.onEvent("rowDoubleTap", (ev) => {
    # Only a reply bar that showed can be seen to go.
    if [ "$shown" -eq 0 ]; then
       echo "   no reply bar showed, so its drop on Escape is not checked"
-   elif [ "$bar" = "$(check_reply_bar)" ]; then
+   elif [ "$bar" = "$(check_double_click_reply_bar)" ]; then
       echo "   the reply bar is gone: the strip above the message box is as before"
    else
       check_fail "after Escape the strip above the message box is not as before the double click (reply bar still there?)"
