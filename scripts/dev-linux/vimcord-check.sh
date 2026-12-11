@@ -113,6 +113,11 @@ most channels that has voice channels and categories, one j from the text
 channel above voice channels, then j and k held 2 s each: says how often the
 chat draws and where the channel went, and fails on no open or a voice
 channel joined.
+Only when named (VIMCORD_CHECK_AREAS=look_zoom): Ctrl+= zooms Discord to
+110%, the pane frames must follow the DM profile and the member list at
+their zoomed widths, the Friends page is shot inside its frame, and Ctrl+-
+puts the zoom back to 100%. Run it on its own: after another area that
+leaves a DM's message box focused, its Space m does nothing.
 
 Needs sway, swaymsg, wtype, grim and jq, and Discord Phoenix logged in. Refuses
 to run while Discord Phoenix or another debug shell is already running. A

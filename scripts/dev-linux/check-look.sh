@@ -208,11 +208,12 @@ check_look_steps() {
 }
 
 # The left edge, in screen x, of a side panel that many px wide at the
-# window's right, inside sway's 2 px border (100% zoom): the member list is
-# 264 px and its 1 px border, a DM's profile 322 px, whatever the window's
-# width.
+# window's right, inside sway's 2 px border: the member list is 264 px and
+# its 1 px border, a DM's profile 322 px, whatever the window's width, at
+# 100% zoom. CHECK_LOOK_ZOOM (percent, default 100) scales the width, as
+# Discord's zoom does.
 check_look_side_edge() {
-   echo $((CHECK_W - 2 - $1))
+   echo $((CHECK_W - 2 - $1 * ${CHECK_LOOK_ZOOM:-100} / 100))
 }
 
 # The colors down screen column x, below the channel header and above the
@@ -250,7 +251,16 @@ check_look_side_state() {
    edge=$(check_look_side_edge "$1")
    messages=$((edge - CHECK_LOOK_GAP - CHECK_LOOK_BORDER))
    members=$((edge + CHECK_LOOK_GAP))
-   case "$(check_look_line "$messages" "$edge") $(check_look_line "$members" "$edge")" in
+   messages_line=$(check_look_line "$messages" "$edge")
+   members_line=$(check_look_line "$members" "$edge")
+   # Away from 100% zoom a panel's width is not a whole number of px, and
+   # GPUI rounds each frame's edge on its own: a border can sit 1 px right
+   # (a DM's profile at 110%: 354.2 px, its frame's border at 929, not 928).
+   if [ "${CHECK_LOOK_ZOOM:-100}" != 100 ]; then
+      [ "$messages_line" = line ] || messages_line=$(check_look_line $((messages + 1)) "$edge")
+      [ "$members_line" = line ] || members_line=$(check_look_line $((members + 1)) "$edge")
+   fi
+   case "$messages_line $members_line" in
       "line line") echo shown ;;
       "none none") echo hidden ;;
       *) echo partly ;;
@@ -422,4 +432,29 @@ check_look_side_panels() {
       check_step "g T: back where the check was" -k g -M shift -k t -m shift || return 1
       went=$((went - 1))
    done
+}
+
+# The look_zoom area, only when named (VIMCORD_CHECK_AREAS=look_zoom): the
+# frames at Discord's 110% zoom. Ctrl+= zooms in a step (the frames' labels
+# must move, as the title bar grows from 32 to 35 px), then the side panel
+# steps run with the panels' widths scaled by 1.1 (the members frame must
+# follow the DM profile and the member list at their zoomed edges), and the
+# Friends page is shot inside its frame. Ctrl+- puts the zoom back a step
+# (this build has no Ctrl+0), even after a failed step, and the labels must
+# be back as before.
+check_look_zoom_steps() {
+   # Not "before": the steps below set that one.
+   unzoomed=$(check_look_shot)
+   check_snap "look zoom: before, at 100%"
+   check_look_changes "Ctrl+=: Discord's zoom to 110%" -M ctrl -k equal -m ctrl || exit 1
+   CHECK_LOOK_ZOOM=110
+   check_look_side_panels
+   check_look_friends
+   CHECK_LOOK_ZOOM=100
+   check_step "Ctrl+-: Discord's zoom back to 100%" -M ctrl -k minus -m ctrl || exit 1
+   if [ "$unzoomed" != "$(check_look_shot)" ]; then
+      check_fail "the frames' labels are not back as before Ctrl+= after Ctrl+-"
+   else
+      echo "   labels as before"
+   fi
 }
