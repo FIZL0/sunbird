@@ -60,7 +60,12 @@ check_cursor_walk_steps() {
    moves=$(echo "$ups" | uniq)
    stayed=$(($(echo "$ups" | wc -l) - $(echo "$moves" | wc -l)))
    oldest=$(echo "$moves" | tail -n 1)
+   # How many messages the channel holds above the newest, once the walk up
+   # reached its oldest (the first k, then the walk's moves); the held k
+   # can move no more (task T27).
+   CHECK_WALK_ABOVE=""
    if [ "$stayed" -gt 0 ]; then
+      CHECK_WALK_ABOVE=$(($(echo "$moves" | wc -l) + 1))
       expected=$(printf '%s\n' "$moves"; i=0; while [ "$i" -lt "$stayed" ]; do echo "$oldest"; i=$((i + 1)); done)
       if [ "$ups" = "$expected" ]; then
          echo "   the channel's oldest message after $(echo "$moves" | wc -l) k: the rest stayed there"
@@ -206,7 +211,8 @@ check_cursor_hold_steps() {
    echo "-- hold k, then j, for 2 s: the cursor moves one message per repeat"
    swaymsg -q 'input type:keyboard repeat_rate 40' 2>/dev/null
    swaymsg -q 'input type:keyboard repeat_delay 250' 2>/dev/null
-   check_cursor_hold_key k 40 250 1000
+   # In a channel shorter than the hold, k stops at its oldest message.
+   check_cursor_hold_key k 40 250 "${CHECK_WALK_ABOVE:-1000}"
    # j walks back over what k moved: with nothing moved it would check nothing.
    if [ "$CHECK_HOLD_MOVED" -gt 0 ]; then
       check_cursor_hold_key j 40 250 "$CHECK_HOLD_MOVED"
