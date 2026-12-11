@@ -55,6 +55,19 @@ I also checked the maps of a live Discord, started by a vimcord-check run for T2
   - 4 lines of the worktree's `target/dev-fast/libphoenix.so`.
 - I ran the scratch area again after the change, and it still passed.
 
+## Spec review
+
+- What it found: the log was copied as soon as the `panicked` line showed. With `RUST_BACKTRACE=1`,
+  the backtrace frames are written after that line, so the kept log could miss them.
+- The fix: `check_keep_panic` now waits until the log stops growing before copying it. It counts the
+  log as done after half a second without change, and waits 5 s at most.
+- Check: a scratch run where a background loop added six frame lines 0.3 s apart after the panic. The
+  kept log held all six.
+- The help text now names the lines the maps file really keeps: the binary's, its libraries' and
+  libphoenix's.
+- `stamp` was renamed `panic_stamp`, so it cannot overwrite a variable of the same name in the other
+  check scripts.
+
 ## Not verified
 
 - A real Discord panic: none came up to catch. F48 could not reproduce the ArenaRef panic either.

@@ -116,9 +116,9 @@ to run while Discord Phoenix or another debug shell is already running. A
 second vimcord-check started meanwhile waits for the first to end, up to
 VIMCORD_CHECK_WAIT seconds (default 1800; 0 refuses at once).
 Log: SUNBIRD_LOG (default: /tmp/sunbird-vimcord-check.log). Discord runs with
-RUST_BACKTRACE=1; on a panic the log and Discord's module bases (its
-discord-phoenix and libphoenix lines of /proc/<pid>/maps, to read the
-backtrace's bare addresses) are copied to two kept files in VIMCORD_CHECK_PANICS
+RUST_BACKTRACE=1; on a panic the log and Discord's module bases (the lines of
+/proc/<pid>/maps for discord-phoenix, its libraries and libphoenix, to read
+the backtrace's bare addresses) are copied to two kept files in VIMCORD_CHECK_PANICS
 (default: ~/.local/state/sunbird/vimcord-check-panics), whose names it prints.
 HELP
 }

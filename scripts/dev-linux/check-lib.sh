@@ -53,9 +53,10 @@ check_fail() {
    CHECK_FAILED=1
 }
 
-# Discord's module bases: its discord-phoenix and libphoenix lines of
-# /proc/<pid>/maps, taken once Discord's pid is known. Discord is stripped,
-# so a panic's backtrace frames are bare addresses, read against these.
+# Discord's module bases: the lines of /proc/<pid>/maps for discord-phoenix,
+# its libraries and libphoenix, taken once Discord's pid is known. Discord is
+# stripped, so a panic's backtrace frames are bare addresses, read against
+# these.
 # Only the binary and its libraries: Discord's data files (its cache, named
 # by the account's id) are in folders named discord-phoenix too.
 check_keep_maps() {
@@ -72,18 +73,27 @@ CHECK_PANIC_DIR="${VIMCORD_CHECK_PANICS:-${XDG_STATE_HOME:-$HOME/.local/state}/s
 check_keep_panic() {
    [ -n "${CHECK_PANIC_KEPT:-}" ] && return 0
    CHECK_PANIC_KEPT=1
-   stamp=$(date +%Y%m%d-%H%M%S)
-   if ! mkdir -p "$CHECK_PANIC_DIR" || ! cp "$LOG" "$CHECK_PANIC_DIR/$stamp-log.txt"; then
+   # The backtrace's frames come after the 'panicked' line: wait for the log
+   # to stop growing, half a second unchanged, for at most 5 s.
+   panic_size=-1
+   for _ in 1 2 3 4 5 6 7 8 9 10; do
+      panic_now=$(wc -c <"$LOG" 2>/dev/null || echo 0)
+      [ "$panic_now" = "$panic_size" ] && break
+      panic_size=$panic_now
+      sleep 0.5
+   done
+   panic_stamp=$(date +%Y%m%d-%H%M%S)
+   if ! mkdir -p "$CHECK_PANIC_DIR" || ! cp "$LOG" "$CHECK_PANIC_DIR/$panic_stamp-log.txt"; then
       echo "   could not keep the log in $CHECK_PANIC_DIR" >&2
       return 0
    fi
    if [ -n "${CHECK_MAPS:-}" ]; then
-      printf '%s\n' "$CHECK_MAPS" >"$CHECK_PANIC_DIR/$stamp-maps.txt"
+      printf '%s\n' "$CHECK_MAPS" >"$CHECK_PANIC_DIR/$panic_stamp-maps.txt"
    else
       echo "no maps: Discord's /proc/<pid>/maps was not read (pid '${DISCORD_PID:-}')" \
-         >"$CHECK_PANIC_DIR/$stamp-maps.txt"
+         >"$CHECK_PANIC_DIR/$panic_stamp-maps.txt"
    fi
-   echo "   kept for reading the panic: $CHECK_PANIC_DIR/$stamp-log.txt and $CHECK_PANIC_DIR/$stamp-maps.txt" >&2
+   echo "   kept for reading the panic: $CHECK_PANIC_DIR/$panic_stamp-log.txt and $CHECK_PANIC_DIR/$panic_stamp-maps.txt" >&2
 }
 
 # Fails the check when the log has a panic or Discord is gone. Returns 1 then.
