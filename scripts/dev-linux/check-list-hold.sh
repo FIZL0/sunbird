@@ -497,6 +497,14 @@ CHECK_DM_LIST_Y=450
 # pixels; without load the list showed its padding too.
 CHECK_DM_END_SLACK=24
 
+# The DM list's own rows in its pictures: the columns left of the divider
+# beside it (at 175). The page right of the divider does not move with the
+# list, so a shift compared across the whole picture never matched: task
+# T29's G at load 23 left the last DM flush at the bottom edge, the wheel
+# moved the rows 16 pixels, and the check failed with the ring on the end
+# row.
+CHECK_DM_LIST_ROWS_W=170
+
 # Prints how many pixels, 1 to $CHECK_DM_END_SLACK, the DM list's rows
 # moved from picture $1 to picture $2 ($3: wheel, up; wheelup, down): the
 # shift at which the two match best, when they match there in all but
@@ -507,6 +515,7 @@ check_dm_list_shift() {
    size=$(magick identify -format '%w %h' "$1" 2>/dev/null) || return 0
    w=${size% *}
    h=${size#* }
+   [ "$w" -gt "$CHECK_DM_LIST_ROWS_W" ] && w=$CHECK_DM_LIST_ROWS_W
    best=""
    best_pixels=$CHECK_RING_PIXELS
    k=1
