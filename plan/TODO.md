@@ -4,6 +4,7 @@ Goal: Fork of Sunbird for vimcord: a slim, upstreamable key-binding API in the d
 
 ### Next
 
+- [ ] **R36** Watcher W1: New 'Check skipped' outcomes in sunbird: run agent-runner plan waiting --all; for each OUTCOME item whose text says 'Check skipped' and that no open task already names (grep agent-runner plan for its outcome id), queue one T task that adds a live step to scripts/dev-linux.sh vimcord-check (or the matching headless check) so that check runs unattended, ending its brief with 'then plan confirm <outcome id> with the run's result'. Queue nothing when there is none; never confirm an outcome yourself.. Look now, act on what needs it (queue tasks, notify), and say what you saw
 - [ ] **F48** Next try at Discord Phoenix panicked during vimcord-check list_hold at load 50: attempted to dereference an ArenaRef after its Arena was cleared, right after g g in the DM list (R22): Catch a backtrace: rerun list_hold at load 50+ with RUST_BACKTRACE=1 until it panics, or add a way for vimcord-check to keep the Discord log on a panic | files: journal/** | after: R22
 ### Follow-ups
 
