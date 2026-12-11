@@ -286,11 +286,35 @@ check_hold_at_end() {
 }
 
 # Pictures of the window left of the member list ($CHECK_MAIN): $1-a.png,
-# then $1-b.png a second later.
+# then $1-b.png a second later. When the two differ on $CHECK_RING_PIXELS
+# pixels or more, the list was still drawing (the ring, or the DM list
+# scrolling to its end, at a load of 40 to 50, task T30), and its move would
+# count as changing by itself: takes the pair again, 4 pairs at most, and
+# says so. A timer's digit changes about 100 pixels, so it never retakes.
 check_list_pair() {
-   grim -g "$CHECK_MAIN" "$1-a.png" 2>/dev/null
-   sleep 1
-   grim -g "$CHECK_MAIN" "$1-b.png" 2>/dev/null
+   list_pairs=0
+   while :; do
+      grim -g "$CHECK_MAIN" "$1-a.png" 2>/dev/null
+      sleep 1
+      grim -g "$CHECK_MAIN" "$1-b.png" 2>/dev/null
+      list_pairs=$((list_pairs + 1))
+      list_still=$(check_list_differ "$1-a.png" "$1-b.png")
+      case "$list_still" in
+         '' | *[!0-9]*) return ;;
+      esac
+      [ "$list_still" -lt "$CHECK_RING_PIXELS" ] && return
+      if [ "$list_pairs" -ge 4 ]; then
+         echo "   the list still changed $list_still pixels in a second, 4 pairs on: compared as it is"
+         return
+      fi
+      echo "   the list still changed $list_still pixels in a second: the pictures again"
+   done
+}
+
+# How many pixels differ between pictures $1 and $2, past check_list_diff's
+# fuzz; prints nothing when magick fails.
+check_list_differ() {
+   magick compare -metric AE -fuzz 8% "$1" "$2" null: 2>&1 | cut -d' ' -f1 | cut -d. -f1
 }
 
 # Writes to $3 a mask of the pixels that differ between pictures $1 and $2,
