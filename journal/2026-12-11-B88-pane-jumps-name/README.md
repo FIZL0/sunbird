@@ -25,7 +25,10 @@ replaced the earlier one. T32 saw the scroll area fail on Discord 2.0.1 for this
    The scroll area ran "u after G" (1 change, at frame 1, jumped) and "d after u" (1 change,
    at frame 1, jumped). No pane steps ran in the scroll area. list_hold's eight jumps in the
    servers and channels panes ran under the new name and passed.
-5. Screenshots of both runs were deleted unviewed. Discord Phoenix ran only inside the check's
+5. After the spec review, the brief's own check: `VIMCORD_CHECK_AREAS=scroll` alone, after the
+   fix. It passed. "u after G": 21 frames, 1 change (at frame 2), jumped. "d after u": 19
+   frames, 1 change (at frame 2), jumped. The whole output has no line with "pane" in it.
+6. Screenshots of all runs were deleted unviewed. Discord Phoenix ran only inside the check's
    headless sway.
 
 ## Result
@@ -38,5 +41,5 @@ Found while checking, not fixed here: `check_reply_bar` is also defined twice (i
 
 ## Not verified
 
-- One run after the fix, not three.
+- Two runs after the fix (one scroll and list_hold, one scroll alone), not three in a row.
 - Linux only, on this account's headless sway.
