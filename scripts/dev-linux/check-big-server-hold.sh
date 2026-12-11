@@ -81,18 +81,30 @@ check_big_pick() {
 }
 
 # Whether the account is in a voice channel now: "yes" or "no" (or what
-# went wrong). Reads Discord's own state; only whether, never which.
+# went wrong). Reads get_state's voice.channel_id, the account's own voice
+# channel (null when in none); only whether, never which.
 check_big_in_voice() {
    check_big_await 'phoenix.discord.command("get_state").then(s => {
-      const text = JSON.stringify(s || {});
-      const m = text.match(/"(voice_channel_id|voiceChannelId|voice_channel)"\s*:\s*("[^"]+"|[0-9]+)/);
-      globalThis.__vimcordBig = m ? "yes" : "no";
+      const voice = s && s.voice;
+      globalThis.__vimcordBig = !voice || !("channel_id" in voice) ? "error: get_state has no voice.channel_id" : voice.channel_id ? "yes" : "no";
    }, e => { globalThis.__vimcordBig = "error " + e; }); 1' 15
 }
 
+# Keys repeat as Omarchy sets them (40 a second after 250 ms), as in
+# list_hold; the headless sway's own repeat is put back however the steps end.
 check_big_server_hold_steps() {
+   rate=$(swaymsg -t get_inputs 2>/dev/null | jq -r '[.[] | select(.type == "keyboard") | .repeat_rate // empty][0] // 25')
+   delay=$(swaymsg -t get_inputs 2>/dev/null | jq -r '[.[] | select(.type == "keyboard") | .repeat_delay // empty][0] // 600')
    swaymsg -q 'input type:keyboard repeat_rate 40' 2>/dev/null
    swaymsg -q 'input type:keyboard repeat_delay 250' 2>/dev/null
+   check_big_server_hold_run
+   status=$?
+   swaymsg -q "input type:keyboard repeat_rate $rate" 2>/dev/null
+   swaymsg -q "input type:keyboard repeat_delay $delay" 2>/dev/null
+   return "$status"
+}
+
+check_big_server_hold_run() {
    echo "-- pick the server with the most channels, with voice channels and categories"
    picked=$(check_big_pick)
    case "$picked" in
@@ -121,7 +133,10 @@ check_big_server_hold_steps() {
       # # in the quick switcher looks for text channels only; Return opens
       # the top one. The search took over 1.2 s under load.
       check_step "Ctrl+K" -M ctrl -k k -m ctrl || return 1
-      check_step "open the text channel above the voice channels (#name, Return)" "#$big_from" -s 3000 -k Return || return 1
+      if ! check_step "open the text channel above the voice channels (#name, Return)" "#$big_from" -s 3000 -k Return; then
+         check_keys -k Escape
+         return 1
+      fi
       if [ "$(check_title)" != "#$big_from | $big_name - Discord" ]; then
          check_fail "the text channel above the voice channels did not open: the window title does not name it"
          check_keys -k Escape
@@ -167,10 +182,10 @@ check_big_server_hold_steps() {
    echo "   in a voice channel after the holds: $voice_after"
    if [ "$voice_after" = yes ] && [ "$voice_before" != yes ]; then
       check_fail "the account is in a voice channel after j and k in the big server"
+   elif [ "$voice_after" != yes ] && [ "$voice_after" != no ]; then
+      check_fail "cannot tell whether the account is in a voice channel (${voice_after:-no answer})"
    fi
    check_bar_changes "Escape: back to the messages pane" -k Escape || return 1
-   swaymsg -q 'input type:keyboard repeat_rate 25' 2>/dev/null
-   swaymsg -q 'input type:keyboard repeat_delay 600' 2>/dev/null
 }
 
 # Holds $1 for 2 s in the channels pane and says how often the chat drew and
@@ -190,17 +205,19 @@ check_big_hold() {
    held=0
    after=0
    last="$released"
+   first_after=""
    while read -r at; do
       if [ "$at" -le "$released" ]; then
          held=$((held + 1))
       else
          after=$((after + 1))
          last="$at"
+         [ -z "$first_after" ] && first_after="$at"
       fi
    done <"$opens"
    rm -f "$opens"
    echo "   the window title changed $held times while $1 was held, $after after, the last $((last - released)) ms after"
-   if [ "$held" -eq 0 ] && { [ "$after" -eq 0 ] || [ $((last - released)) -gt 1000 ]; }; then
+   if [ "$held" -eq 0 ] && { [ -z "$first_after" ] || [ $((first_after - released)) -gt 1000 ]; }; then
       check_fail "no channel opened while $1 was held in the big server's channels pane"
    fi
 }
