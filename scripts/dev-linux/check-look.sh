@@ -124,6 +124,7 @@ check_look_palettes() {
       check_snap "Colors $1"
       check_alive "Colors $1" || return 1
       got=$(check_look_background)
+      value=$1
       shift
       want="$*"
       # The first pick after Discord starts can take longer than the sleep
@@ -135,6 +136,22 @@ check_look_palettes() {
          got=$(check_look_background)
          tries=$((tries + 1))
       done
+      # The first pick after Discord starts can also not draw at all (B87:
+      # Tokyo Night kept system24's background for the whole wait), so a
+      # pick still not shown is saved once more and waited on again.
+      if [ -n "$want" ] && [ "$got" != "$want" ]; then
+         echo "   Colors $value not drawn yet ($got); saving it again"
+         if ! check_look_put colors "$value"; then
+            check_fail "could not save Colors as $value again"
+            return 1
+         fi
+         tries=0
+         while [ "$got" != "$want" ] && [ "$tries" -lt 13 ]; do
+            sleep 0.5
+            got=$(check_look_background)
+            tries=$((tries + 1))
+         done
+      fi
       if [ -n "$want" ]; then
          if [ "$got" = "$want" ]; then
             echo "   messages background $got"
