@@ -1,0 +1,79 @@
+-- open a channel (Ctrl+K Return)
+-- Escape
+-- Ctrl+Alt+Down
+-- Ctrl+Alt+Down
+-- 2: the channel list
+T31 [chan start: ring on the open channel] state={"slot":"0x555d25d0241c","value":198,"header":"0x4071","headers":["0x4071"]} ring=[(675, 710, 167, 84, 250)] title=#
+-- Down
+T31 [chan Down 1] state={"slot":"0x555d25d0241c","value":221,"header":"0x4071","headers":["0x4071"]} ring=[(667, 702, 167, 84, 250)] title=#
+-- Down
+T31 [chan Down 2] state={"slot":"0x555d25d0241c","value":83,"header":"0x4071","headers":["0x4071"]} ring=[(667, 702, 167, 84, 250)] title=#
+-- Down
+T31 [chan Down 3] state={"slot":"0x555d25d0241c","value":63,"header":"0x4071","headers":["0x4071"]} ring=[(690, 721, 167, 80, 246)] title=#
+-- Up
+-- Up
+-- Up
+T31 [chan back on the open channel (v0=198 v1=221 v2=83 v3=63)] state={"slot":"0x555d25d0241c","value":198,"header":"0x4071","headers":["0x4071"]} ring=[(575, 610, 167, 84, 250)] title=#
+T31 call ring-row(83) wait_clear=0: {"id":83,"polls":0,"seen_clear":"None","result":"Ok(())","after":{"slot":"0x555d25d0241c","value":83,"header":"0x4071","headers":["0x4071"]}}
+T31 [chan +1.5 s after ring-row(v2), no key] state={"slot":"0x555d25d0241c","value":83,"header":"0x4071","headers":["0x4071"]} ring=[(575, 610, 167, 84, 250)] title=#
+T31 [chan after the pointer moved over the list] state={"slot":"0x555d25d0241c","value":9,"header":"0x4071","headers":["0x4071"]} ring=[] title=#
+-- Down
+T31 [chan Down after ring-row(v2): expect v3=63] state={"slot":"0x555d25d0241c","value":9,"header":"0x4071","headers":["0x4071"]} ring=[] title=#
+T31 call ring-row(221) wait_clear=0: {"id":221,"polls":0,"seen_clear":"None","result":"Ok(())","after":{"slot":"0x555d25d0241c","value":221,"header":"0x4071","headers":["0x4071"]}}
+T31 [chan +1.5 s after ring-row(v1)] state={"slot":"0x555d25d0241c","value":221,"header":"0x4071","headers":["0x4071"]} ring=[] title=#
+-- Up
+T31 [chan Up after ring-row(v1): expect v0=198] state={"slot":"0x555d25d0241c","value":221,"header":"0x4071","headers":["0x4071"]} ring=[] title=#
+-- Down
+-- Up
+T31 call ring-row(83) wait_clear=4000: {"id":83,"polls":1059474,"seen_clear":"None","result":"Ok(())","after":{"slot":"0x555d25d0241c","value":83,"header":"0x4071","headers":["0x4071"]}}
+-- Down
+-- Up
+T31 call ring-row(221) wait_clear=4000: {"id":221,"polls":797324,"seen_clear":"None","result":"Ok(())","after":{"slot":"0x555d25d0241c","value":221,"header":"0x4071","headers":["0x4071"]}}
+-- Down
+-- Up
+T31 call ring-row(83) wait_clear=4000: {"id":83,"polls":1112673,"seen_clear":"None","result":"Ok(())","after":{"slot":"0x555d25d0241c","value":83,"header":"0x4071","headers":["0x4071"]}}
+-- Down
+-- Up
+T31 call ring-row(221) wait_clear=4000: {"id":221,"polls":965836,"seen_clear":"None","result":"Ok(())","after":{"slot":"0x555d25d0241c","value":221,"header":"0x4071","headers":["0x4071"]}}
+-- Down
+-- Up
+T31 call ring-row(83) wait_clear=4000: {"id":83,"polls":754951,"seen_clear":"None","result":"Ok(())","after":{"slot":"0x555d25d0241c","value":83,"header":"0x4071","headers":["0x4071"]}}
+-- Down
+-- Up
+T31 call ring-row(221) wait_clear=4000: {"id":221,"polls":1026441,"seen_clear":"None","result":"Ok(())","after":{"slot":"0x555d25d0241c","value":221,"header":"0x4071","headers":["0x4071"]}}
+-- Escape
+-- 1: the servers pane
+-- Return: the DMs open
+-- 2: the DM list
+T31 [dm start] state={"slot":"0x555d25d0241c","value":104,"header":"0x4071","headers":["0x4071"]} ring=[(134, 177, 167, 85, 251)] title=F
+-- Down
+-- Down
+-- Up
+-- Up
+T31 [dm back (d0=104 d1=105 d2=106)] state={"slot":"0x555d25d0241c","value":104,"header":"0x4071","headers":["0x4071"]} ring=[(134, 177, 167, 85, 251)] title=F
+-- Down
+-- Up
+T31 call ring-row(106) wait_clear=4000: {"id":106,"polls":322858,"seen_clear":"None","result":"Ok(())","after":{"slot":"0x555d25d0241c","value":106,"header":"0x4071","headers":["0x4071"]}}
+-- Down
+-- Up
+T31 call ring-row(105) wait_clear=4000: {"id":105,"polls":321647,"seen_clear":"None","result":"Ok(())","after":{"slot":"0x555d25d0241c","value":105,"header":"0x4071","headers":["0x4071"]}}
+-- Down
+-- Up
+T31 call ring-row(106) wait_clear=4000: {"id":106,"polls":336274,"seen_clear":"None","result":"Ok(())","after":{"slot":"0x555d25d0241c","value":106,"header":"0x4071","headers":["0x4071"]}}
+-- Down
+-- Up
+T31 call ring-row(105) wait_clear=4000: {"id":105,"polls":307277,"seen_clear":"None","result":"Ok(())","after":{"slot":"0x555d25d0241c","value":105,"header":"0x4071","headers":["0x4071"]}}
+-- Down
+-- Up
+T31 call ring-row(106) wait_clear=4000: {"id":106,"polls":436822,"seen_clear":"None","result":"Ok(())","after":{"slot":"0x555d25d0241c","value":106,"header":"0x4071","headers":["0x4071"]}}
+-- Down
+-- Up
+T31 call ring-row(105) wait_clear=4000: {"id":105,"polls":290040,"seen_clear":"None","result":"Ok(())","after":{"slot":"0x555d25d0241c","value":105,"header":"0x4071","headers":["0x4071"]}}
+-- Down
+-- Up
+T31 call ring-row(106) wait_clear=4000: {"id":106,"polls":350335,"seen_clear":"None","result":"Ok(())","after":{"slot":"0x555d25d0241c","value":106,"header":"0x4071","headers":["0x4071"]}}
+-- Down
+-- Up
+T31 call ring-row(105) wait_clear=4000: {"id":105,"polls":321758,"seen_clear":"None","result":"Ok(())","after":{"slot":"0x555d25d0241c","value":105,"header":"0x4071","headers":["0x4071"]}}
+T31 [dm end] state={"slot":"0x555d25d0241c","value":105,"header":"0x4071","headers":["0x4071"]} ring=[(214, 257, 167, 85, 251)] title=F
+vimcord-check passed: no panic, every key had its effect

@@ -1,0 +1,121 @@
+# shellcheck shell=sh
+# T31/T39 probe (never merged): ring-row's real call in the server channel list, and with the page header at 0x4070.
+# Sourced by vimcord-check.sh through a temporary line; run as VIMCORD_CHECK_AREAS="t31chan t31dm".
+
+T31_TOOLS="$REPO/journal/2026-12-10-R30-ring-row-miss/tools"
+
+t31_post() {
+   tok=$(cat "$DATA/debug-shell-token" 2>/dev/null || true)
+   curl -fsS -X POST -H "X-Sunbird-Token: $tok" "http://127.0.0.1:4242$1"
+}
+t31_value() { api /probe/ring | jq -r '.value // 0'; }
+t31_y() {
+   grim -o HEADLESS-1 "$CHECK_DIR/t31.png" 2>/dev/null
+   python3 "$T31_TOOLS/ring.py" "$CHECK_DIR/t31.png" 2>/dev/null | cut -d ' ' -f 3-
+   rm -f "$CHECK_DIR/t31.png"
+}
+t31_read() { echo "T31 [$1] state=$(api /probe/ring) ring=$(t31_y) title=$(check_title | cut -c1-1)"; }
+t31_ring() { echo "T31 call ring-row($1) wait_clear=${2:-0}: $(t31_post "/probe/ring?id=$1&wait_clear=${2:-0}")"; }
+t31_key() {
+   check_step "$1" -k "$1" || exit 1
+   sleep 1
+}
+
+check_t31chan_steps() {
+   check_step "Escape" -k Escape || exit 1
+   check_step "Ctrl+Alt+Down" -M ctrl -M alt -k Down -m alt -m ctrl || exit 1
+   check_step "Ctrl+Alt+Down" -M ctrl -M alt -k Down -m alt -m ctrl || exit 1
+   check_bar_changes "2: the channel list" -k 2 || exit 1
+   sleep 1
+   # Up first, so the rows below the open one are drawn without scrolling.
+   t31_key Up
+   t31_key Up
+   t31_key Up
+   t31_read "chan a: 3 Up from the open channel"
+   a0=$(t31_value)
+   t31_key Down
+   t31_read "chan a+1"
+   a1=$(t31_value)
+   t31_key Down
+   t31_read "chan a+2"
+   a2=$(t31_value)
+   t31_key Down
+   t31_read "chan a+3 (the open channel)"
+   a3=$(t31_value)
+   t31_key Up
+   t31_key Up
+   t31_key Up
+   t31_read "chan back on a (a0=$a0 a1=$a1 a2=$a2 a3=$a3)"
+   # (1) Write a2 with the ring on a0; then Down: Discord steps from the written row, to a3.
+   t31_ring "$a2"
+   sleep 1.5
+   t31_read "chan +1.5 s after ring-row(a2), no key"
+   t31_key Down
+   t31_read "chan Down after ring-row(a2): expect a3=$a3"
+   # (2) Ring on a3. Write a1; Up: expect a0.
+   t31_ring "$a1"
+   sleep 1.5
+   t31_read "chan +1.5 s after ring-row(a1), no key"
+   t31_key Up
+   t31_read "chan Up after ring-row(a1): expect a0=$a0"
+   # (3) R27 (e): j opens a channel and the ring leaves the list; the call alone then draws it on a row.
+   check_title_changes "j: the next channel opens" -k j || exit 1
+   sleep 1
+   t31_read "chan after j"
+   t31_ring "$a2"
+   sleep 1.5
+   t31_read "chan +1.5 s after ring-row(a2) after j, no key"
+   check_step "Escape" -k Escape || exit 1
+}
+
+check_t31force_steps() {
+   check_bar_changes "1: the servers pane" -k 1 || exit 1
+   check_step "Return: the DMs open" -k Return || exit 1
+   check_bar_changes "2: the DM list" -k 2 || exit 1
+   sleep 1
+   d0=$(t31_value)
+   t31_key Down
+   d1=$(t31_value)
+   t31_key Down
+   d2=$(t31_value)
+   t31_key Down
+   d3=$(t31_value)
+   t31_key Up
+   t31_key Up
+   t31_key Up
+   t31_read "force: back (d0=$d0 d1=$d1 d2=$d2 d3=$d3)"
+   for n in 1 2 3; do
+      t31_ring "$d2" 1
+      sleep 1.5
+      t31_read "force $n: +1.5 s after ring-row(d2) with the header at 0x4070"
+      t31_key Down
+      t31_read "force $n: Down after it: expect d3=$d3"
+      t31_key Up
+      t31_key Up
+      t31_key Up
+      t31_read "force $n: 3 Up: expect d0=$d0"
+   done
+}
+
+check_t31dm_steps() {
+   check_bar_changes "1: the servers pane" -k 1 || exit 1
+   check_step "Return: the DMs open" -k Return || exit 1
+   check_bar_changes "2: the DM list" -k 2 || exit 1
+   sleep 1
+   t31_read "dm start"
+   d0=$(t31_value)
+   t31_key Down
+   d1=$(t31_value)
+   t31_key Down
+   d2=$(t31_value)
+   t31_key Up
+   t31_key Up
+   t31_read "dm back (d0=$d0 d1=$d1 d2=$d2)"
+   # R30 saw 0x4070 after Return opened a DM, and after Up and Down: open DMs with j and k between the calls.
+   for n in 1 2 3 4 5 6 7 8 9 10; do
+      if [ $((n % 2)) = 1 ]; then id=$d2; key=j; else id=$d1; key=k; fi
+      check_step "$key" -k "$key" || exit 1
+      t31_ring "$id" 6000
+   done
+   t31_read "dm end"
+}
