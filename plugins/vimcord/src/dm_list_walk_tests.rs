@@ -68,11 +68,12 @@ fn the_channels_pane_rings_a_row_twice_when_the_focus_comes_back() {
 }
 
 #[test]
-fn a_walk_reaches_past_a_long_dm_list_in_about_two_seconds() {
+fn g_s_fast_steps_reach_past_a_long_dm_list_in_about_two_seconds() {
    // Rows: more than a DM list shows in a few screens.
    assert!(STEP_ROWS * STEPS as usize >= 400);
-   // Time: the next key stops it, but a walk left alone ends soon: its
-   // waits add up to no more than 2 s (sending the keys adds a little).
+   // Time: on a machine that is not busy, the ring is at the end once the
+   // fast steps' waits are over: no more than 2 s (sending the keys adds a
+   // little). The slower tail after them is for a busy machine (task B89).
    assert!(STEP_MS * STEPS <= 2_000);
    // Each step stays within the rows Discord draws below the ring, as
    // Ctrl-d's do.
@@ -123,6 +124,4 @@ fn big_g_keeps_stepping_slower_after_its_fast_steps() {
    // its log line, and within about 6 s for a person.
    let waits: u32 = (0..down.all_steps()).map(|step| down.wait_after(step)).sum();
    assert!(waits <= 6_000, "{waits} ms");
-   // Each tail step stays within the rows Discord draws below the ring.
-   assert!(down.rows <= LIST_HALF_ROWS);
 }

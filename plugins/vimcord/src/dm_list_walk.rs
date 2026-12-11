@@ -27,8 +27,9 @@ pub const STEP_ROWS: usize = 8;
 /// Milliseconds between steps: a few frames, for the list to draw.
 pub const STEP_MS: u32 = 30;
 
-/// Steps per walk: more rows than a DM list holds, under 2 s. The next key
-/// stops the walk, so Return opens the row the ring is on then.
+/// Fast steps per walk: more rows than a DM list holds, under 2 s, before
+/// the slower [`TAIL_STEPS`]. The next key stops the walk, so Return opens
+/// the row the ring is on then.
 pub const STEPS: u32 = 60;
 
 /// Steps `G` takes after its [`STEPS`], [`TAIL_MS`] apart, for a list that
