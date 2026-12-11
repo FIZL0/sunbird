@@ -191,7 +191,7 @@ pub async fn walked(tag: u32, number: u64) {
    };
    let started = now();
    let pace = walk.pace();
-   for _ in 0..pace.steps {
+   for step in 0..pace.all_steps() {
       if WALK.get().is_none() || WALKS.get() != number {
          return;
       }
@@ -214,13 +214,13 @@ pub async fn walked(tag: u32, number: u64) {
             return;
          }
       }
-      sleep(pace.ms).await;
+      sleep(pace.wait_after(step)).await;
    }
    if WALKS.get() == number && WALK.get().is_some() {
       // When a walk left alone ended: vimcord-check waits for this line
       // before it looks at the list (task B83).
       let took = now().saturating_sub(started);
-      write(Level::Info, &format!("walked {}: {} steps in {took} ms", walk.key(), pace.steps));
+      write(Level::Info, &format!("walked {}: {} steps in {took} ms", walk.key(), pace.all_steps()));
       WALK.set(None);
    }
 }
