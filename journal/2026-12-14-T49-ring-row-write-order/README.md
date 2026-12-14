@@ -27,7 +27,7 @@ Check 2 is answered from the code, not live.
 - In `crates/runtime-desktop/src/shortcuts.rs`, `send_key` and `send_code` only queue the key (WAYLAND_SENT) and wake GPUI's thread. They return before Discord handles the key.
 - `ring_row` (`crates/runtime-desktop/src/ring_slot.rs`) writes the slot at once with `process_vm_writev`.
 
-So on a press that refocuses the list, the write most likely lands before Discord handles the queued Shift+Tab and Tab. R30 run B showed that Shift+Tab then Tab puts Discord's last rung row back in the slot. That supports R30's guess for F47b run 3: the Tabs overwrote the write. It is a race. If GPUI drains the queue before `ring_row`'s walk finishes, the write would come last. This is not timed.
+So on a press that refocuses the list, the write most likely lands before Discord handles the queued Shift+Tab and Tab. R30 run B showed that Shift+Tab then Tab puts Discord's last rung row back in the slot. That supports R30's guess for F47b run 3: the Tabs overwrote the write. It is a race. If GPUI drains the queue before `ring_row`'s walk finishes, the write would come last. This is not timed. If `press()` runs on GPUI's own thread (not checked), the queued Tabs cannot be handled before `press` returns, and the write always comes first.
 
 vimcord today has no ring-row caller, because F47b was reverted (see the T38 and T40 commits). So neither check changes the product. No code changed.
 
