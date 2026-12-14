@@ -296,9 +296,12 @@ unsafe fn free(ptr: *mut u8, size: usize, align: usize) {
 }
 
 /// Puts a pending reply to `message` in its channel's chat bar, as the menu's
-/// Reply does. Whether it did.
+/// Reply does. Whether it did. Logs which path ran (an info line starting
+/// `commands: reply`), so vimcord-check can tell a reply set late from one
+/// never set.
 pub fn reply(message: u64) -> bool {
    let Some((channel, author, own)) = crate::js::ui::message_origin(message) else {
+      log::info!("{}", reply_line(message, ReplyPath::NoOrigin));
       return false;
    };
    let args = serde_json::json!({
@@ -311,7 +314,61 @@ pub fn reply(message: u64) -> bool {
          "swiped": false,
       },
    });
-   phoenix_runtime::discord::command("set_pending_reply", &args.to_string())
+   let set = phoenix_runtime::discord::command("set_pending_reply", &args.to_string())
       .inspect_err(|err| log::warn!("commands: {err}"))
-      .is_ok()
+      .is_ok();
+   let path = if set { ReplyPath::Set { channel } } else { ReplyPath::Failed };
+   log::info!("{}", reply_line(message, path));
+   set
+}
+
+/// Which way [`reply`] went.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ReplyPath {
+   /// `set_pending_reply` returned ok for `channel`.
+   Set { channel: u64 },
+   /// `set_pending_reply` returned an error; the menu's Reply runs instead.
+   Failed,
+   /// No channel or author was known for the message; the menu's Reply runs
+   /// instead.
+   NoOrigin,
+}
+
+/// The info line [`reply`] logs for `path`. vimcord-check's double_click area
+/// reads the words after `commands: reply`.
+fn reply_line(message: u64, path: ReplyPath) -> String {
+   match path {
+      ReplyPath::Set { channel } => {
+         format!("commands: reply to {message}: set_pending_reply ok in channel {channel}")
+      },
+      ReplyPath::Failed => {
+         format!("commands: reply to {message}: set_pending_reply failed, the menu's Reply runs instead")
+      },
+      ReplyPath::NoOrigin => format!(
+         "commands: reply to {message}: message_origin None (no channel or author known), the \
+          menu's Reply runs instead"
+      ),
+   }
+}
+
+#[cfg(test)]
+mod tests {
+   use super::{ReplyPath, reply_line};
+
+   #[test]
+   fn reply_line_names_each_path() {
+      assert_eq!(
+         reply_line(7, ReplyPath::Set { channel: 3 }),
+         "commands: reply to 7: set_pending_reply ok in channel 3"
+      );
+      assert_eq!(
+         reply_line(7, ReplyPath::Failed),
+         "commands: reply to 7: set_pending_reply failed, the menu's Reply runs instead"
+      );
+      assert_eq!(
+         reply_line(7, ReplyPath::NoOrigin),
+         "commands: reply to 7: message_origin None (no channel or author known), the menu's \
+          Reply runs instead"
+      );
+   }
 }
