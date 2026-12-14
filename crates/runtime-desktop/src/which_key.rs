@@ -747,6 +747,25 @@ mod tests {
    }
 
    #[test]
+   fn the_widest_box_fits_every_window_from_430_px_wide() {
+      // The widest column any panel draws (T60: window sizes other than
+      // 1280x800), frame included, with its right margin.
+      let part = WhichKeySpec {
+         columns: vec![vec![vec![segment(&"y".repeat(80), false)]]],
+         ..WhichKeySpec::default()
+      };
+      let widest = grid(&[part]).expect("a grid").box_px();
+      for width in 430..4000u16 {
+         let width = f32::from(width);
+         assert!(widest + MARGIN <= width, "{width} px wide: a {widest} px box");
+      }
+      // From 1024 px it leaves more than half the window to its left.
+      for width in [1024.0, 1280.0, 1600.0, 1920.0, 2560.0, 3840.0f32] {
+         assert!(widest + MARGIN < width / 2.0, "{width} px wide: a {widest} px box");
+      }
+   }
+
+   #[test]
    fn the_box_is_docked_to_the_bottom_right_corner() {
       let [top, right, bottom, left] = dock(30.0);
       // Right and bottom only, so it hugs the corner and leaves the left be.
