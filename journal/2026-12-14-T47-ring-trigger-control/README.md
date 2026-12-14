@@ -9,10 +9,13 @@ this trigger detects a real slot. T47 runs that positive control.
 ## Result
 
 The positive control passes. On the real ring slot of a server's channel list (chain A, the slot `ring_slot.rs` walks),
-R26's trigger detects the slot.
+R26's trigger detects the slot. With rows 1 and 2 of the same kind, the write sends the ring to row 2. With different
+kinds, the ring vanishes. Both count as a hit by R26's rule.
 
 R26's trigger: with the ring one row down from the open channel, write row 2's value, press Down, then Up. With no
-write, Down then Up ends on row 1. After the write it ends on row 2.
+write, Down then Up ends on row 1. After the write, with same-kind rows (run 2), it ends on row 2. The clean trial of
+R26's exact id-only poke from row 1 is run 2's A, one same-kind pair. Run 1's B started with no ring showing, not from
+row 1.
 
 Two caveats for reading R26:
 
@@ -25,8 +28,9 @@ Two caveats for reading R26:
   read from the slot is reliable, the y position is not. R26 said Down moved the ring 34 px, so its list probably did
   not scroll, but this was not checked.
 
-So R26's negative result stands for the words it tested with this trigger, as far as the trigger goes: a real slot
-word written with a same-kind neighbour's value would have shown.
+So the trigger itself does not explain R26's negative result. A real slot word written with a neighbour's value would
+have shown, here, on one server, in two starts of this build. Whether that held in R26's own run is not known (see Not
+verified).
 
 ## How it ran
 
@@ -82,6 +86,8 @@ B97 and T71. Not looked into.
 - Whether R26's own run (another start, its build unnamed) had rows of the same kind around its ring, and whether its
   list scrolled on Down. R26 kept no keys or screenshots.
 - Other servers (one server, two starts), other Discord builds, Windows and macOS.
+- R26's exact timing. Here each key was followed by a 1 s wait (Down, 1 s, Up, 1 s). R26 does not say how long it
+  waited.
 - Why the launcher logs exit 1.
 
 ## Next

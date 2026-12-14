@@ -1,5 +1,5 @@
 # shellcheck shell=sh
-# T47 probe (only a temporary source line in vimcord-check.sh was never merged): a positive control for R26's
+# T47 probe (sourced through a temporary line in vimcord-check.sh, reverted after the runs): a positive control for R26's
 # write-then-Down-Up trigger, on the real ring slot of a server's channel list (chain A).
 # Run under R30's launcher.py with R30_AREA=t47, signed in. Needs no runtime probe: the slot is read and written
 # from /proc through the launcher (ctl.py chain / poke), as R26 and R30 did.
@@ -89,6 +89,7 @@ t47_a() {
 
 # (B) The whole key, as ring_row writes it: kind then id, 8 bytes from the slot minus 4.
 t47_b() {
+   [ -n "$R30_SLOT" ] || { echo "T47 no slot to write"; return 1; }
    addr=$(printf '%x' $((R30_SLOT - 4)))
    echo "T47 write key kind $1 id $2 at $addr: $(python3 "$R30_TOOLS/ctl.py" poke "$addr" "$(t47_le "$1")$(t47_le "$2")")"
    t47_trigger "B: whole key of row 2"
