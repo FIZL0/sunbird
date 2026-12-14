@@ -486,12 +486,54 @@ check_cursor_middle() {
       return 1
    fi
    echo "   the cursor's row middle is ${off} px from the list's middle (rows ${top}-${bottom})"
+   span=$((bottom - top + 1))
+   half=$(((CHECK_LIST_BOTTOM - CHECK_LIST_TOP) / 2))
+   if [ "$span" -lt "$half" ]; then
+      echo "   z z row span ${span} px, under half the list (${half} px)"
+   else
+      echo "   note: z z row span ${span} px, not under half the list (${half} px), so the centring proves little"
+   fi
+}
+
+# How many k steps check_short_cursor takes at most, looking for a short
+# message for z z.
+CHECK_SHORT_TRIES=15
+
+# Moves the cursor up a message at a time (k) until its bar is shorter than
+# half the list and wholly inside it, so z z has room to show where it put the
+# row (task T59: on 2.0.1 the cursor's message had spanned the whole list, and
+# a row that fills the list sits at its middle wherever it is). Prints a note
+# and goes on with the cursor where it is when no such message is found in
+# CHECK_SHORT_TRIES steps.
+check_short_cursor() {
+   check_list_edges
+   half=$(((CHECK_LIST_BOTTOM - CHECK_LIST_TOP) / 2))
+   tries=0
+   while :; do
+      bar=$(check_cursor_bar)
+      if [ -n "$bar" ]; then
+         top=${bar% *}
+         bottom=${bar#* }
+         if [ $((bottom - top + 1)) -lt "$half" ] && [ "$top" -gt "$CHECK_LIST_TOP" ] \
+            && [ "$bottom" -lt "$CHECK_LIST_BOTTOM" ]; then
+            echo "   a short message for z z: rows ${top}-${bottom}, under half the list (${half} px), after ${tries} k"
+            return 0
+         fi
+      fi
+      if [ "$tries" -ge "$CHECK_SHORT_TRIES" ]; then
+         echo "   note: no message under half the list (${half} px) in ${tries} k; z z runs on the cursor's message as it is"
+         return 0
+      fi
+      check_step "k: the cursor up a message, looking for a short one" -k k || exit 1
+      tries=$((tries + 1))
+   done
 }
 
 # The message cursor's screen keys (task T13), from the newest message, where
 # check_scroll_steps leaves the cursor on the bottom row. H, M and L move the
 # cursor's ring to the top, middle and bottom row on screen: the screen
-# changes and the title stays (check_ring_moves). Then H again, and z b, z z
+# changes and the title stays (check_ring_moves). Then H again, k until the
+# cursor's message is short (check_short_cursor), and z b, z z
 # and z t scroll the cursor's message (the top row's) to the bottom, the
 # middle and the top: from the top row each has room to scroll, and
 # check_main changes. G ends at the newest message again.
@@ -500,6 +542,7 @@ check_cursor_keys_steps() {
    check_ring_moves "M: the cursor to the middle row" -M shift -k m -m shift || exit 1
    check_ring_moves "L: the cursor to the bottom row" -M shift -k l -m shift || exit 1
    check_ring_moves "H again: the cursor to the top row" -M shift -k h -m shift || exit 1
+   check_short_cursor
    check_main_changes "z b: the cursor's message to the bottom" -k z -k b || exit 1
    middles=$(check_align_middle_count)
    check_main_changes "z z: the cursor's message to the middle" -k z -k z || exit 1
