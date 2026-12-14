@@ -88,7 +88,12 @@ check_keep_panic() {
       return 0
    fi
    if [ -n "${CHECK_MAPS:-}" ]; then
-      printf '%s\n' "$CHECK_MAPS" >"$CHECK_PANIC_DIR/$panic_stamp-maps.txt"
+      # How to read a frame, checked against a named libphoenix frame (T58).
+      {
+         echo "# A frame's address minus the start of its file's line with offset 00000000"
+         echo "# is the address in that file: addr2line -f -C -e <file> 0x<address>."
+         printf '%s\n' "$CHECK_MAPS"
+      } >"$CHECK_PANIC_DIR/$panic_stamp-maps.txt"
    else
       echo "no maps: Discord's /proc/<pid>/maps was not read (pid '${DISCORD_PID:-}')" \
          >"$CHECK_PANIC_DIR/$panic_stamp-maps.txt"
