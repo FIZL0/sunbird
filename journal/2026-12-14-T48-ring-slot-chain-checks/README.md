@@ -8,17 +8,18 @@ Discord builds, and chain A in more than one blind run. T48 runs them.
 
 ## Result
 
-Two of the three are already covered by later runs that used chain A as product code (`crates/runtime-desktop/src/ring_slot.rs`,
-from F47a). The third, another build, could not be run. No new live run was made. No code changed.
+Two of the three are already covered by later runs that walked chain A, most of them through the product code
+(`crates/runtime-desktop/src/ring_slot.rs`, from F47a). The third, another build, could not be run. No new live run was made. No code changed.
 
 - Server channel list slot: T39 (`../2026-12-11-T39-ring-row-channel-list/README.md`) walked chain A on a server's
   channel list in two runs. The walk found the slot in every call (one page, header 0x4071), at the same address as the
   DM list's slot in the same run. Every write landed: the slot held the written id. The ring moved only at the next
   Down, not on the call alone. That is a redraw question (R30), not a chain question.
-- More than one blind run: every run after R28 that called `ring_slot` walked chain A blind (no snapshot, no diff), each
-  in a fresh Discord start. These are F47a's live run (DM list; the write of Shop moved the ring after Down and Up), R30's
-  runs A, B and C (every read hit in B and C; in A the page was right but its header flipped 0x4071/0x4070, the
-  PREV_INUSE bit, fixed by B84), T31's runs 1 to 3, and T39's runs 1 and 2. That is at least eight blind starts on top of
+- More than one blind run: every run after R28 that walked chain A did it blind (no snapshot, no diff), each in a fresh
+  Discord start. F47a's live run, T31's runs 1 to 3 and T39's runs 1 and 2 used `ring_slot` itself (F47a, DM list: the
+  write of Shop moved the ring on the call alone, within 1 s). R30's runs A, B and C replayed chain A from
+  `/proc/<pid>/mem` with R30's own tools, not through the product code (every read hit in B and C; in A the page was
+  right but its header flipped 0x4071/0x4070, the PREV_INUSE bit, fixed by B84). That is at least eight blind starts on top of
   R28's run 3. All of them found the same page layout (slot at page + 0x3fdc).
 - Other builds: not run. This machine has one discord-phoenix build only, `~/.local/opt/discord-phoenix/bin/discord-phoenix`
   (file dated Oct 15, sha256 8eccb060f0b9751f2d7f814481c3661d9c30c1acd33c973aecde1b84ad7771df). It is the build R28
