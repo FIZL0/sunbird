@@ -124,10 +124,10 @@ to run while Discord Phoenix or another debug shell is already running. A
 second vimcord-check started meanwhile waits for the first to end, up to
 VIMCORD_CHECK_WAIT seconds (default 1800; 0 refuses at once).
 Log: SUNBIRD_LOG (default: /tmp/sunbird-vimcord-check.log). Discord runs with
-RUST_BACKTRACE=full (every frame with its address); on a panic the log and Discord's module bases (the lines of
-/proc/<pid>/maps for discord-phoenix, its libraries and libphoenix, to read
-the backtrace's bare addresses) are copied to two kept files in VIMCORD_CHECK_PANICS
-(default: ~/.local/state/sunbird/vimcord-check-panics), whose names it prints.
+RUST_BACKTRACE=full (every frame with its address); on a panic the log and
+Discord's module bases (the lines of /proc/<pid>/maps for discord-phoenix,
+its libraries and libphoenix, to read the backtrace's bare addresses) are
+copied to two kept files in VIMCORD_CHECK_PANICS (default: ~/.local/state/sunbird/vimcord-check-panics), whose names it prints.
 HELP
 }
 
@@ -300,8 +300,9 @@ EOF
    chmod +x "$CHECK_DIR/bin/xdg-open"
    # RUST_BACKTRACE=full: a panic's log line comes with its backtrace, every
    # frame with its address. With 1, Discord's unnamed frames are left out
-   # and no frame has an address to read against the kept maps (task T58).
-   PATH="$CHECK_DIR/bin:$PATH" SUNBIRD_NO_X11=1 RUST_BACKTRACE="${RUST_BACKTRACE:-full}" vimcord "${1:-}" 9>&-
+   # and no frame has an address to read against the kept maps (task T58),
+   # so a RUST_BACKTRACE=1 from the shell is not taken.
+   PATH="$CHECK_DIR/bin:$PATH" SUNBIRD_NO_X11=1 RUST_BACKTRACE=full vimcord "${1:-}" 9>&-
    if ! api /plugins 2>/dev/null | tr -d ' \n' | grep -q '"name":"vimcord","enabled":true'; then
       echo "FAIL: vimcord is not on (log: $LOG)" >&2
       exit 1

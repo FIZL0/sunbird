@@ -33,8 +33,9 @@ ArenaRef panic. This run makes a real panic in the real Discord process.
    nothing to be read against. T53's design did not work for the case it was
    for.
 5. Fixed `scripts/dev-linux/vimcord-check.sh` and `check-lib.sh`:
-   - The check launches Discord with `RUST_BACKTRACE=full`. A `RUST_BACKTRACE`
-     already set still wins.
+   - The check launches Discord with `RUST_BACKTRACE=full`, always: after the
+     review, a `RUST_BACKTRACE=1` from the shell no longer brings the bug
+     back.
    - The check's help says so.
    - The kept maps file starts with two `#` lines on how to read a frame: the
      address minus the start of its file's offset-00000000 line, then
@@ -43,6 +44,17 @@ ArenaRef panic. This run makes a real panic in the real Discord process.
    and the frames have addresses. Discord's frame 16 is at 0x558cfc95fdff, in
    the kept discord-phoenix code line. By the reading rule it is 0xa81bdff,
    the same in-file address as in the first run (the load base differed).
+   The discord-phoenix offset-0 line started at 0x563d256f6000 in the first
+   run, and 0xa81bdff lies in the binary's code segment (`readelf -lW`: R E
+   from 0xa819480), so the rule holds for the binary too.
+
+## Review
+
+- Fixed: a `RUST_BACKTRACE` set in the shell no longer wins over `full`.
+- Fixed: the help line is wrapped.
+- Checked: the reading rule on discord-phoenix (above), not only libphoenix.
+- Kept: changing the default to `full` and the maps file's `#` lines were
+  not asked by T58, but without them the kept files cannot be read.
 
 ## Result
 
