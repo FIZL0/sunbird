@@ -98,10 +98,11 @@ check_cursor_walk_steps() {
    check_cursor_walk_bursts
 }
 
-# For a channel with one message above the newest: the first k (from the
-# newest, at $1) reached the oldest already, so every press of the slow
-# walk up stayed there and there is no walk to go back over (task B94).
-# One j goes one message newer.
+# For a channel with one message above the newest: the first k, from the
+# newest, reached the oldest ($1) already, so every press of the slow walk
+# up stayed there and there is no walk to go back over (task B94). One j
+# goes one message newer: ids are Discord snowflakes, in order of age, and
+# fit sh's 64-bit numbers.
 check_walk_one_above() {
    CHECK_WALK_ABOVE=1
    echo "   the channel's oldest message after the first k: the walk's presses stayed there"
