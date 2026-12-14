@@ -243,7 +243,7 @@ fn live_slot() -> Result<usize, UiRefusal> {
    // Discord may have freed the page since the walk: read its header again
    // right before the use, to keep that window as short as it can be.
    if !Live.read_u64(slot - SLOT - 8).is_some_and(is_page_header) {
-      log::info!("ring row: the page went away before the write");
+      log::info!("ring row: the page went away after the walk");
       return Err(UiRefusal::Failed);
    }
    Ok(slot)

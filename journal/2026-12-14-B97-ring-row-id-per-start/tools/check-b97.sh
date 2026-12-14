@@ -1,10 +1,11 @@
 # shellcheck shell=sh
 # B97 probe (never merged): the DM list's ring moved with ring-row, from Friends.
 # Run under R30's launcher.py with R30_AREA=b97; sourced through a temporary line in vimcord-check.sh.
-# The runtime's temporary b97_probe thread (in ring_slot.rs) reads $R30_DIR/b97-go: "read" writes
-# ringed_row()'s key to $R30_DIR/b97-key; a number calls ring_row(<number>).
+# Needs the temporary b97_probe thread (tools/probe.rs: paste into ring_slot.rs and call it at the top of
+# runtime-desktop's start()). It reads $R30_DIR/b97-go: "read" writes ringed_row()'s key to
+# $R30_DIR/b97-key; a number calls ring_row(<number>). Run 3 used an earlier probe on main's ring_row(u32).
 # B97_MODE=id (run 3, main's code): writes the bare row id read from the slot, as T41 did.
-# B97_MODE=key (run 4, the fix): writes the row key ringed_row read in this start.
+# B97_MODE=key (run 5, the fix): writes the row key ringed_row read in this start.
 
 # shellcheck source=../../2026-12-10-R30-ring-row-miss/tools/check-r30ring.sh
 . "$REPO/journal/2026-12-10-R30-ring-row-miss/tools/check-r30ring.sh"

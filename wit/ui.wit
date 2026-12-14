@@ -343,7 +343,8 @@ interface ui {
    /// Puts the blue row ring of the DM list or a server's channel list on the row whose key is
    /// `key`, as `ringed-row` read it in this start. The ring draws there at the list's next update
    /// (a pointer move over the list, a Down or Up key), and the next Down or Up steps from that
-   /// row. A key that names no row takes the ring away. `invalid` for a key with no row id.
+   /// row. A key that names no row takes the ring away. Checked live on the DM list only.
+   /// `invalid` for a key with no row id.
    /// `failed` when Discord's ring could not be found, so the caller walks with Down and Up
    /// instead. Linux desktop only, and only on the Discord build it was measured on: `failed` on
    /// others.
