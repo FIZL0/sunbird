@@ -1,5 +1,5 @@
 # shellcheck shell=sh
-# T46 probe (never merged): ring-row on a server's channel list, and the newly opened row's key after j.
+# T46 probe steps (only the source line and the probe thread were never merged): ring-row on a server's channel list, and the newly opened row's key after j.
 # Run under R30's launcher.py with R30_AREA=t46, signed in (LIBDISCORD_DATA_DIR=~/.local/share/discord-phoenix);
 # sourced through a temporary line in vimcord-check.sh. Needs B97's probe thread
 # (../../2026-12-14-B97-ring-row-id-per-start/tools/probe.rs) pasted into ring_slot.rs and started in start().
@@ -49,7 +49,7 @@ check_t46_steps() {
    r30_read "Down after that write"
    # (2) j opens the next channel (the row below the open one); then write its key.
    t46_key 2
-   r30_read "2 again (ring on the open channel)"
+   r30_read "2 again"
    check_title_changes "j: the next channel opens" -k j || exit 1
    sleep 1
    r30_read "after j"
