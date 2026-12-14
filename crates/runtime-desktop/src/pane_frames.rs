@@ -532,6 +532,15 @@ fn padding(bar: f32) -> Padding {
    }
 }
 
+/// How far a part holding `edges` keeps in from the window's right, at 100%
+/// zoom, with `side` shown there. A header row runs over the messages and
+/// that side panel both, its icons at the row's right ending near the
+/// boundary of their frames, where a border cut them: so it keeps off the
+/// whole panel too, and the row lies inside the messages' frame.
+fn right_padding(edges: Edges, pad: &Padding, side: Side) -> f32 {
+   if edges == HEADER { pad.side + side.width() } else { pad.side }
+}
+
 /// Pads a pane `Div::id` just named with `id` in by its frame, while the
 /// frames are shown, so the pane's content sits inside the frame. From the
 /// `Div::id` hook ([`crate::composer`]); `div` holds the div it returned.
@@ -552,7 +561,8 @@ pub fn named(id: &[u8], div: *mut RawDiv) {
          s.length(top, zoomed(pad.top));
       }
       if edges.sides {
-         s.lengths(&[left, right], zoomed(pad.side));
+         s.length(left, zoomed(pad.side));
+         s.length(right, zoomed(right_padding(edges, &pad, Side::from_u8(DRAWN.load(Ordering::Acquire)))));
       }
       if edges.bottom {
          s.length(bottom, gpui_px(pad.bottom));
@@ -738,6 +748,32 @@ mod tests {
                   );
                }
             }
+         }
+      }
+   }
+
+   #[test]
+   fn the_header_row_lies_inside_the_messages_frame() {
+      // The header row runs from the messages' left to the window's right,
+      // over the side panel too, so its icons at its right must keep off
+      // the members' frame and the messages' right border.
+      let window = (1276.0, 770.0);
+      for zoom in [1.0, 1.1] {
+         for side in [Side::Members, Side::Profile, Side::Nothing] {
+            let shown = frames(73.0, 377.0, side);
+            let messages = shown.iter().find(|frame| frame.number == 3).unwrap();
+            let inner = inner_box(messages, zoom, window, 0.0);
+            let pad = padding(0.0);
+            let row_right = right_padding(HEADER, &pad, side).mul_add(-zoom, window.0);
+            assert!(
+               row_right <= inner.right,
+               "{side:?} at {zoom}: the header row's right {row_right} past {}",
+               inner.right
+            );
+            // It still reaches the messages frame's right, but for its padding.
+            assert!(inner.right - row_right <= pad.side * zoom, "{side:?} at {zoom}");
+            // The other parts keep in by the frame alone.
+            assert_eq!(right_padding(BODY, &pad, side), pad.side);
          }
       }
    }
