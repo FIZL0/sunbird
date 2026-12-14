@@ -64,6 +64,11 @@ check_cursor_walk_steps() {
    # reached its oldest (the first k, then the walk's moves); the held k
    # can move no more (task T27).
    CHECK_WALK_ABOVE=""
+   if [ "$oldest" = "$start" ]; then
+      check_walk_one_above "$start"
+      check_cursor_walk_bursts
+      return
+   fi
    if [ "$stayed" -gt 0 ]; then
       CHECK_WALK_ABOVE=$(($(echo "$moves" | wc -l) + 1))
       expected=$(printf '%s\n' "$moves"; i=0; while [ "$i" -lt "$stayed" ]; do echo "$oldest"; i=$((i + 1)); done)
@@ -90,6 +95,27 @@ check_cursor_walk_steps() {
    else
       echo "   $(echo "$ups" | wc -l) k then as many j: the same messages, in order, both ways"
    fi
+   check_cursor_walk_bursts
+}
+
+# For a channel with one message above the newest: the first k (from the
+# newest, at $1) reached the oldest already, so every press of the slow
+# walk up stayed there and there is no walk to go back over (task B94).
+# One j goes one message newer.
+check_walk_one_above() {
+   CHECK_WALK_ABOVE=1
+   echo "   the channel's oldest message after the first k: the walk's presses stayed there"
+   down=$(check_walk_slow j "$1" 1) || exit 1
+   check_alive "cursor walk" || exit 1
+   if [ -z "$down" ] || [ "$down" -le "$1" ]; then
+      check_fail "j: a press from the channel's oldest message did not move the cursor to a newer one"
+   else
+      echo "   1 j from the oldest message: one newer"
+   fi
+}
+
+# The fast bursts of k and j, then the holds (check_cursor_hold_steps).
+check_cursor_walk_bursts() {
    # A fast burst: wtype's 40 ms between keys is inside the cursor's 60 ms
    # wait after a scroll. A press that comes while the list has not drawn
    # the next row is dropped, not queued (task B72), so the burst up and the
