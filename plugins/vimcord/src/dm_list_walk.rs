@@ -10,7 +10,8 @@
 //! Downs go [`STEP_ROWS`] at a time, [`STEP_MS`] apart, for Discord to draw
 //! the rows below between steps, then slower steps for a list Discord draws
 //! slowly under load ([`TAIL_STEPS`]); `g` `g`'s Ups go in batches with longer
-//! waits, as paced Ups made Discord panic ([`UP_STEP_ROWS`]). vimcord cannot
+//! waits, as paced Ups made Discord panic ([`UP_STEP_ROWS`]), then batches
+//! with longer waits still ([`UP_TAIL_STEPS`]). vimcord cannot
 //! tell the DM list from a server's channel list (the desktop's place names
 //! no server), and the walk
 //! reaches a server's last and first rows too, so it walks in both.
@@ -63,9 +64,23 @@ pub const UP_STEP_ROWS: usize = 40;
 /// of a DM list of about 150 rows in about 2.5 s.
 pub const UP_STEP_MS: u32 = 200;
 
-/// Batches per `g` `g` walk: at about 15 rows a batch, more rows than a DM
-/// list holds, in 8 s.
-pub const UP_STEPS: u32 = 40;
+/// Batches per `g` `g` walk before its slower [`UP_TAIL_STEPS`]: at about
+/// 15 rows a batch, more rows than a DM list holds, in 5 s.
+pub const UP_STEPS: u32 = 25;
+
+/// Batches `g` `g` sends after its [`UP_STEPS`], [`UP_TAIL_MS`] apart, for a
+/// list that Discord draws slowly (task B98), as `G` got [`TAIL_STEPS`]. At
+/// loads of 22 to 73 on 16 cores, 40 batches 200 ms apart ended with the
+/// ring still short of Friends: the list scrolled 7504 and 8583 pixels
+/// further up after the walk. A batch sent before Discord drew the rows
+/// above the ring moves it no further than the rows already drawn. When the
+/// ring is already on the first row, its Ups move nothing.
+pub const UP_TAIL_STEPS: u32 = 15;
+
+/// Milliseconds between `g` `g`'s tail batches: room for a frame or two under
+/// load. The whole walk, left alone, takes 12.5 s: within vimcord-check's
+/// 15 s wait for its end.
+pub const UP_TAIL_MS: u32 = 500;
 
 /// How a walk steps.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -129,7 +144,7 @@ impl Walk {
 
    /// How the walk steps: `G` in small fast steps, then slower ones
    /// ([`TAIL_STEPS`]), `g` `g` in batches with a wait between
-   /// ([`UP_STEP_ROWS`]).
+   /// ([`UP_STEP_ROWS`]), then batches with longer waits ([`UP_TAIL_STEPS`]).
    pub const fn pace(self) -> Pace {
       match self {
          Self::Down => Pace {
@@ -143,8 +158,8 @@ impl Walk {
             rows:       UP_STEP_ROWS,
             ms:         UP_STEP_MS,
             steps:      UP_STEPS,
-            tail_steps: 0,
-            tail_ms:    0,
+            tail_steps: UP_TAIL_STEPS,
+            tail_ms:    UP_TAIL_MS,
          },
       }
    }
