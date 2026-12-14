@@ -121,8 +121,8 @@ leaves a DM's message box focused, its Space m does nothing.
 
 Needs sway, swaymsg, wtype, grim and jq, and Discord Phoenix logged in (it
 fails at once on Discord's login screen, naming an OS keychain that did not
-answer). Discord gets LIBDISCORD_DATA_DIR, by default
-~/.local/share/discord-phoenix as your own launches use; set it to pick
+answer). Discord gets LIBDISCORD_DATA_DIR, by default the folder your own
+launches use (\${XDG_DATA_HOME:-~/.local/share}/discord-phoenix); set it to pick
 another data folder. It prints the folder Discord used and whether it is
 signed in. Refuses
 to run while Discord Phoenix or another debug shell is already running. A
@@ -255,7 +255,7 @@ check_signed_in() {
    while [ -z "$login_state" ]; do
       if grep -q 'fully loaded at .*(signed in' "$LOG" 2>/dev/null; then
          login_state="in"
-      elif grep -q 'first screen (login)\|fully loaded at ' "$LOG" 2>/dev/null; then
+      elif grep -q 'first screen (login)\|fully loaded at \|OS keychain is unavailable' "$LOG" 2>/dev/null; then
          login_state="out"
       elif [ "$(date +%s)" -ge "$login_end" ]; then
          login_state="unknown"
@@ -281,7 +281,7 @@ check_signed_in() {
       return 1
    fi
    echo "FAIL: Discord Phoenix is signed out (its login screen came up; log: $LOG)." >&2
-   echo "   Sign it in, or set LIBDISCORD_DATA_DIR to the folder that holds the signed-in account (e.g. ~/.local/share/discord-phoenix)" >&2
+   echo "   Sign Discord Phoenix in on that data folder, or set LIBDISCORD_DATA_DIR to the folder that holds the signed-in account" >&2
    return 1
 }
 
