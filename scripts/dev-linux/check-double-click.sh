@@ -50,9 +50,10 @@ check_double_click_reply_bar() {
 check_double_click_strip_until() {
    want="$1"
    ref="$2"
-   tries=0
+   reads=0
    while :; do
       grab=$(check_double_click_reply_bar)
+      reads=$((reads + 1))
       if [ "$grab" != no-grab ]; then
          if [ "$want" = differs ] && [ "$grab" != "$ref" ]; then
             break
@@ -61,14 +62,13 @@ check_double_click_strip_until() {
             break
          fi
       fi
-      tries=$((tries + 1))
-      if [ "$tries" -ge 6 ]; then
+      if [ "$reads" -ge 6 ]; then
          break
       fi
       sleep 0.5
    done
-   if [ "$tries" -gt 0 ]; then
-      echo "   (the strip was read $((tries + 1)) times, 0.5 s apart)" >&2
+   if [ "$reads" -gt 1 ]; then
+      echo "   (the strip was read $reads times, 0.5 s apart)" >&2
    fi
    echo "$grab"
 }
@@ -271,7 +271,7 @@ phoenix.ui.onEvent("rowDoubleTap", (ev) => {
    if [ "$bar" = no-grab ] || [ "$after" = no-grab ]; then
       check_fail "grim could not take the strip above the message box"
    elif [ "$bar" = "$after" ]; then
-      check_fail "the double click at $CHECK_DOUBLE_CLICK_AT left the strip $CHECK_REPLY_BAR above the message box as it was for 3 s (no reply bar)"
+      check_fail "the double click at $CHECK_DOUBLE_CLICK_AT left the strip $CHECK_REPLY_BAR above the message box as it was for 6 reads over about 3 s (no reply bar)"
    else
       shown=1
       echo "   the reply bar shows above the message box"
