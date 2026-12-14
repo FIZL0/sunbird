@@ -43,6 +43,36 @@ check_double_click_reply_bar() {
    fi
 }
 
+# Grabs the strip until it differs from $2 ("differs") or matches it
+# ("same"), for up to about 3 s, and prints the last grab. One grab right
+# after the clicks or Escape can still hold the frame from before them
+# (task B92), so one unchanged grab proves nothing.
+check_double_click_strip_until() {
+   want="$1"
+   ref="$2"
+   reads=0
+   while :; do
+      grab=$(check_double_click_reply_bar)
+      reads=$((reads + 1))
+      if [ "$grab" != no-grab ]; then
+         if [ "$want" = differs ] && [ "$grab" != "$ref" ]; then
+            break
+         fi
+         if [ "$want" = same ] && [ "$grab" = "$ref" ]; then
+            break
+         fi
+      fi
+      if [ "$reads" -ge 6 ]; then
+         break
+      fi
+      sleep 0.5
+   done
+   if [ "$reads" -gt 1 ]; then
+      echo "   (the strip was read $reads times, 0.5 s apart)" >&2
+   fi
+   echo "$grab"
+}
+
 # Plays virtual-pointer.py's actions on the headless output.
 check_pointer() {
    timeout 20 python3 "$REPO/scripts/dev-linux/virtual-pointer.py" "$CHECK_W" "$CHECK_H" "$@"
@@ -102,6 +132,32 @@ check_double_click_measure() {
    lines=$(check_double_click_lines)
    check_step "z b twice: Phoenix logs where the newest message's row is drawn" \
       -k z -k b -s 800 -k z -k b || return 1
+   tries=0
+   while :; do
+      check_double_click_measure_row
+      case $? in
+         0) return 0 ;;
+         2) ;;
+         *) return 1 ;;
+      esac
+      # A short newest row (a one-line message under the one before it, 26
+      # px high, task B92) lies under the message box once aligned with the
+      # list's bottom. The list is at its end, so k's message stays where it
+      # is drawn, above that row, and z b logs where.
+      tries=$((tries + 1))
+      if [ "$tries" -gt 3 ]; then
+         return 1
+      fi
+      echo "   that row is under the message box; the message above it instead"
+      check_step "k then z b twice: the message above, for a row clear of the message box" \
+         -k k -s 300 -k z -k b -s 800 -k z -k b || return 1
+   done
+}
+
+# Reads the last align line check_double_click_measure's keys logged. Returns
+# 2 when the row's click point lies under the message box, 1 when there is
+# no line or the row is not in the list.
+check_double_click_measure_row() {
    nums=$(tail -n "+$((lines + 1))" "$LOG" 2>/dev/null | grep 'list scroll: align Bottom, row \[' \
       | tail -n 1 | sed -n 's/.*row \[\([^]]*\)\] in list \[\([^]]*\)\].*/\1 \2/p' | tr -d ',')
    if [ -z "$nums" ]; then
@@ -114,13 +170,15 @@ check_double_click_measure() {
    measured=$(echo "$@" "$CHECK_H" | awk '{
       rx = $1; ry = $2; rw = $3; rh = $4; lx = $5; ly = $6; lw = $7; lh = $8; ox = $9; oy = $10
       dy = rh / 2; if (dy > 16) dy = 16
+      # A tall row (a picture) may start above the list: its part in it.
+      top = ry; if (top < ly) top = ly
       # In the list and above the message box (its top 90 px over the
       # window bottom at 800 high), which covers the list bottom.
-      if (rw < 100 || rh < 8 || lw < 200 || ry + dy < ly || ry + dy > ly + lh) exit 1
-      if (oy + ry + dy > $11 - 100) exit 1
+      if (rw < 100 || rh < 8 || lw < 200 || top + dy > ry + rh || top + dy > ly + lh) exit 1
+      if (oy + top + dy > $11 - 100) exit 2
       w = lw - 16; if (w > 64) w = 64
-      printf "%d %d|%d,%d %dx26\n", ox + rx + 8, oy + ry + dy, ox + lx + 8, $11 - 124, w
-   }') || return 1
+      printf "%d %d|%d,%d %dx26\n", ox + rx + 8, oy + top + dy, ox + lx + 8, $11 - 124, w
+   }') || return $?
    CHECK_DOUBLE_CLICK_AT=${measured%%|*}
    CHECK_REPLY_BAR=${measured#*|}
    echo "   row's left padding at $CHECK_DOUBLE_CLICK_AT, reply bar strip $CHECK_REPLY_BAR"
@@ -207,13 +265,13 @@ phoenix.ui.onEvent("rowDoubleTap", (ev) => {
       check_fail "the double click did not reach the rowDoubleTap handler (log: $LOG)"
    fi
    shown=0
-   after=$(check_double_click_reply_bar)
+   after=$(check_double_click_strip_until differs "$bar")
    # After the strip, so the picture shows the frame the strip was read from.
    check_snap "double click a message"
    if [ "$bar" = no-grab ] || [ "$after" = no-grab ]; then
       check_fail "grim could not take the strip above the message box"
    elif [ "$bar" = "$after" ]; then
-      check_fail "the double click left the strip above the message box as it was (no reply bar)"
+      check_fail "the double click at $CHECK_DOUBLE_CLICK_AT left the strip $CHECK_REPLY_BAR above the message box as it was for 6 reads over about 3 s (no reply bar)"
    else
       shown=1
       echo "   the reply bar shows above the message box"
@@ -230,7 +288,7 @@ phoenix.ui.onEvent("rowDoubleTap", (ev) => {
    # Only a reply bar that showed can be seen to go.
    if [ "$shown" -eq 0 ]; then
       echo "   no reply bar showed, so its drop on Escape is not checked"
-   elif [ "$bar" = "$(check_double_click_reply_bar)" ]; then
+   elif [ "$bar" = "$(check_double_click_strip_until same "$bar")" ]; then
       echo "   the reply bar is gone: the strip above the message box is as before"
    else
       check_fail "after Escape the strip above the message box is not as before the double click (reply bar still there?)"
