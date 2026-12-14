@@ -261,8 +261,8 @@ CHECK_WALK_LONG_ABOVE=80
 # Picks a server text channel with at least CHECK_WALK_LONG_ABOVE messages
 # above its newest (task T56): from Discord's own store (list_guilds,
 # list_channels), channels whose names are printable ASCII without spaces
-# and found once among all the servers, so "#name" in the quick switcher
-# finds that one; then up to 20 of them asked for their last 100 messages
+# and found once among all the servers, and not inside another channel's
+# name (task T57), so "#name" in the quick switcher finds that one; then up to 20 of them asked for their last 100 messages
 # through Discord's API, as the account. Prints "ok", the channel's name and
 # the server's, or "none" (or what went wrong). Never printed by the check
 # itself: the window title is compared with them.
@@ -270,6 +270,7 @@ check_walk_long_pick() {
    check_big_await 'phoenix.discord.command("list_guilds").then(async guilds => {
       const ascii = s => /^[ -~]+$/.test(s || "") && !/\s/.test(s);
       const seen = {};
+      const names = [];
       const all = [];
       for (const g of guilds) {
          let rows;
@@ -279,10 +280,14 @@ check_walk_long_pick() {
             // # in the switcher finds announcement channels (5) too.
             if (c.type !== 0 && c.type !== 5) continue;
             seen[c.name] = (seen[c.name] || 0) + 1;
+            names.push(String(c.name || "").toLowerCase());
             if (c.type === 0 && ascii(c.name) && /^[ -~]+$/.test(g.name || "")) all.push({ id: c.id, name: c.name, guild: g.name });
          }
       }
-      const once = all.filter(c => seen[c.name] === 1);
+      // The switcher ranks "#dev" under "dev-announcements" (task T57): a
+      // name found inside another channel'"'"'s name may not be its top hit.
+      const inside = n => names.some(o => o !== n && o.includes(n));
+      const once = all.filter(c => seen[c.name] === 1 && !inside(c.name.toLowerCase()));
       let asked = 0;
       for (const c of once) {
          if (asked >= 20) break;
