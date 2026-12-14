@@ -16,7 +16,7 @@ was written to Discord's memory in this task.
   0x70, 0x72, 0x74, 0x76 for DM rows 1 to 4. The value 1 means no row is ringed.
   See `../2026-12-10-R21-ring-over-rows/README.md` and `slot-readback.txt` there, and
   `../2026-12-10-R24-ring-over-dm-rows/README.md`.
-- Screenshots of a hand-written slot change ringing a drawn row are committed. The DM names are blanked.
+- Screenshots of a hand-written slot change ringing a drawn row are committed. All chat content is blanked: they show only the ring and the five nav rows (Friends to Quests).
   - `../2026-12-10-R21-ring-over-rows/hand-written-ring.png`: the nav rows.
   - `../2026-12-10-R24-ring-over-dm-rows/dm-row1-hand-written-0x70.png`: DM row 1.
   - `../2026-12-10-R24-ring-over-dm-rows/dm-row3-hand-written-0x74.png`: DM row 3.
