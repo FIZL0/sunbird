@@ -127,7 +127,7 @@ check_walk_moves() {
 # up, task B94), and one without moved one message.
 check_walk_messages() {
    tail -n "+$1" "$LOG" | grep -a -o 'message cursor: [jk] on [0-9]*\( by [0-9]*\)\?' \
-      | awk '{ n += ($5 == "by" ? $6 : 1) } END { print n + 0 }'
+      | awk '{ n += ($6 == "by" ? $7 : 1) } END { print n + 0 }'
 }
 
 # The fewest messages a 2 s hold at 40 repeats a second must move (task
