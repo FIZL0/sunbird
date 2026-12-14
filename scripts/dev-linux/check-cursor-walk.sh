@@ -122,58 +122,79 @@ check_walk_moves() {
    grep -a -c 'message cursor: [jk] on' "$LOG"
 }
 
+# How many messages the 'message cursor: j|k on' lines from line $1 on moved
+# the cursor: a move that skipped messages ends in "by N" (a held key speeds
+# up, task B94), and one without moved one message.
+check_walk_messages() {
+   tail -n "+$1" "$LOG" | grep -a -o 'message cursor: [jk] on [0-9]*\( by [0-9]*\)\?' \
+      | awk '{ n += ($5 == "by" ? $6 : 1) } END { print n + 0 }'
+}
+
+# The fewest messages a 2 s hold at 40 repeats a second must move (task
+# B94): a held key speeds up after its first few repeats, so it keeps up
+# with the repeats even when the list drops some of them.
+CHECK_HOLD_LEAST=60
+
 # Holds key $1 for 2 s, repeating at the system rate set by the caller
-# ($2 a second after $3 ms), and checks that the cursor moved about one
-# message per repeat while held, at most $4 messages, and at most the last
-# repeat's own move once the key was let go (task B72), one message at a
-# time in order (task B72a). Sets CHECK_HOLD_MOVED to how many messages it
-# moved, and after k CHECK_HOLD_IDS to the messages it visited.
+# ($2 a second after $3 ms), and checks that the cursor moved at least $4
+# messages while held, at most the last repeat's own move once the key was
+# let go (task B72), always the same way (task B72a), and that its bar is
+# on screen halfway through the hold and after it: the list keeps up with
+# the cursor (task B94). Sets CHECK_HOLD_MOVED to how many messages it moved.
 check_cursor_hold_key() {
    key="$1"
    rate="$2"
    delay="$3"
-   most="$4"
+   least="$4"
    before=$(check_walk_moves)
    from=$(($(wc -l <"$LOG") + 1))
    start=$(($(date +%s%N) / 1000000))
+   rm -f "$CHECK_DIR/hold-bar"
+   (sleep 1.2 && check_cursor_bar >"$CHECK_DIR/hold-bar") &
+   bar_pid=$!
    # shellcheck disable=SC2086 # WTYPE_US is a word list on purpose.
    if ! timeout 10 wtype $WTYPE_US -P "$key" -s 2000 -p "$key"; then
       check_fail "wtype could not hold $key"
+      wait "$bar_pid"
+      rm -f "$CHECK_DIR/hold-bar"
       CHECK_HOLD_MOVED=0
       return
    fi
    released=$(($(date +%s%N) / 1000000))
    # A move the last repeat started may still be written: 100 ms.
    sleep 0.1
-   held=$(($(check_walk_moves) - before))
+   moves=$(($(check_walk_moves) - before))
+   held=$(check_walk_messages "$from")
    sleep 1.5
-   after=$(($(check_walk_moves) - before - held))
+   after=$(($(check_walk_moves) - before - moves))
+   wait "$bar_pid"
+   bar_held=$(cat "$CHECK_DIR/hold-bar" 2>/dev/null)
+   rm -f "$CHECK_DIR/hold-bar"
+   bar_after=$(check_cursor_bar)
    repeats=$((1 + (released - start - delay) * rate / 1000))
-   [ "$repeats" -gt "$most" ] && repeats="$most"
-   echo "   held $key $((released - start)) ms: about $repeats repeats, the cursor moved $held messages, $after after release"
+   echo "   held $key $((released - start)) ms: about $repeats repeats, the cursor moved $held messages in $moves moves, $after moves after release"
    # The last repeat's own move may land once the list draws, up to a few
    # 60 ms waits later at a tall row; a second one would be a queue.
    if [ "$after" -gt 1 ]; then
-      check_fail "$key held: the cursor moved $after more messages after the key was let go"
+      check_fail "$key held: the cursor moved $after more times after the key was let go"
    fi
    # Repeats that come while the list has not drawn the next row yet are
-   # dropped, not queued. In the check's channel, whose rows are tall (2 to
-   # 5 on screen), a held k moved 49 to 62 messages for 71 repeats while a
-   # wait on fewer rows took its full 60 ms (task B72a). Main's code before
-   # B72 moved 26.
-   if [ $((held * 4)) -lt $((repeats * 3)) ]; then
-      check_fail "$key held: the cursor moved $held messages for about $repeats repeats (fewer than 3 in 4)"
+   # dropped, not queued (task B72a): before B94 a held k moved 49 to 62
+   # messages for about 71 repeats, which felt slow.
+   if [ "$held" -lt "$least" ]; then
+      check_fail "$key held: the cursor moved $held messages in 2 s (fewer than $least)"
    fi
-   # In order: each k one message older, each j one newer, and j back over
-   # the messages k visited (task B72a). The newest message, where k began,
-   # is not in the log, so j's last move may go there.
+   # The list keeps up: the cursor's bar shows during and after the hold.
+   if [ -z "$bar_held" ]; then
+      check_fail "$key held: no cursor bar on screen 1.2 s into the hold (the list did not keep up)"
+   fi
+   if [ -z "$bar_after" ]; then
+      check_fail "$key held: no cursor bar on screen after the hold"
+   fi
+   # Always the same way: each k older, each j newer. A held key skips
+   # messages once it speeds up, so j need not visit k's messages.
    ids=$(check_walk_ids "$key" "$from")
-   check_walk_in_order "$key" "$ids" || check_fail "$key held: the cursor did not go one message per move"
-   if [ "$key" = k ]; then
-      CHECK_HOLD_IDS="$ids"
-   elif ! check_walk_back "$CHECK_HOLD_IDS" "$ids"; then
-      check_fail "j held: the cursor did not walk back over the messages the held k visited"
-   fi
+   check_walk_in_order "$key" "$ids" || check_fail "$key held: the cursor did not go one way only"
    CHECK_HOLD_MOVED="$held"
 }
 
@@ -208,14 +229,18 @@ check_walk_back() {
 # A held k from the newest message, then a held j back down, at the
 # repeat rate Omarchy sets (40 a second after 250 ms); set back after.
 check_cursor_hold_steps() {
-   echo "-- hold k, then j, for 2 s: the cursor moves one message per repeat"
+   echo "-- hold k, then j, for 2 s: the cursor keeps up with the repeats, $CHECK_HOLD_LEAST messages or more"
    swaymsg -q 'input type:keyboard repeat_rate 40' 2>/dev/null
    swaymsg -q 'input type:keyboard repeat_delay 250' 2>/dev/null
    # In a channel shorter than the hold, k stops at its oldest message.
-   check_cursor_hold_key k 40 250 "${CHECK_WALK_ABOVE:-1000}"
+   least="$CHECK_HOLD_LEAST"
+   [ -n "${CHECK_WALK_ABOVE:-}" ] && [ "$CHECK_WALK_ABOVE" -lt "$least" ] && least="$CHECK_WALK_ABOVE"
+   check_cursor_hold_key k 40 250 "$least"
    # j walks back over what k moved: with nothing moved it would check nothing.
    if [ "$CHECK_HOLD_MOVED" -gt 0 ]; then
-      check_cursor_hold_key j 40 250 "$CHECK_HOLD_MOVED"
+      least="$CHECK_HOLD_LEAST"
+      [ "$CHECK_HOLD_MOVED" -lt "$least" ] && least="$CHECK_HOLD_MOVED"
+      check_cursor_hold_key j 40 250 "$least"
    else
       check_fail "k held: the cursor did not move, so the held j has nothing to walk back"
    fi

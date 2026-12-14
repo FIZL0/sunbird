@@ -19,11 +19,13 @@ use crate::{
    cursor_steps::{
       Along,
       Landing,
+      MARGIN,
       Rows,
       landing,
       nearest,
       view,
    },
+   hold_speed::Hold,
    keymap::{
       JUMP_PAGES,
       Mode,
@@ -35,6 +37,7 @@ use crate::{
    sunbird::plugin::{
       host::{
          defer,
+         now,
          sleep,
       },
       log::{
@@ -66,6 +69,11 @@ const NUDGE_PAGES: f64 = 0.2;
 /// least: a page's rows, as Page Down's step, are taken as the rows on
 /// screen.
 const NUDGE_ROWS: f64 = 1.5;
+
+/// The most a nudge scrolls, in Page Down's steps, however fast a held key
+/// goes: less than the page, so the cursor's row near the edge stays on
+/// screen (task B94).
+const MOST_NUDGE_PAGES: f64 = 0.5;
 
 /// Pages that reach the top or bottom of any list.
 const END_PAGES: f64 = 1e6;
@@ -116,6 +124,11 @@ thread_local! {
    /// The rows on screen ([`view`]) when j or k last asked for a nudge:
    /// while they stay the same, the nudge has not drawn yet.
    static NUDGED: Cell<Option<u64>> = const { Cell::new(None) };
+   /// The presses of j and k so far, for a held key's speed (task B94).
+   static HOLD: Cell<Hold> = const { Cell::new(Hold::new()) };
+   /// Messages the last j or k moves: more than one once a held key sped
+   /// up, and its nudges scroll that much further.
+   static SPEED: Cell<usize> = const { Cell::new(1) };
 }
 
 /// Asks for the rows on screen once, so the host notes them from now on and
@@ -219,13 +232,22 @@ pub fn show_for(mode: Mode) {
    }
 }
 
-/// One message down or up, as [`crate::cursor_steps::along`] says.
+/// One message down or up, as [`crate::cursor_steps::along`] says, or more
+/// once a held key sped up ([`crate::hold_speed`]): the move goes that many
+/// rows on, as far as the rows on screen reach, and a wait takes that many.
 fn along(down: bool) {
+   let mut hold = HOLD.get();
+   let speed = hold.press(now(), down);
+   HOLD.set(hold);
+   SPEED.set(speed);
    // Without a cursor drawn, j and k page as before.
    if REFUSED.get() {
       page(down, 1);
       return;
    }
+   let sign = if down { 1 } else { -1 };
+   let by = i32::try_from(speed).unwrap_or(1);
+   let scaled = |rows: Rows| Rows { rows: rows.rows.signum() * by, ..rows };
    // A wait that lands first ([`Along::Land`]) leaves at most a new wait
    // on the rows just looked at, which the next look counts on; a frame
    // that drew only some rows may make it look again once more.
@@ -241,7 +263,8 @@ fn along(down: bool) {
       match crate::cursor_steps::along(&drawn, AT.get(), pending, NUDGED.get(), down) {
          Along::Page => page(down, 1),
          Along::Put { id, nudge } => {
-            if !moved(down, id) {
+            let (id, nudge) = further(&drawn, id, nudge, down, speed);
+            if !moved(down, &drawn, id) {
                page(down, 1);
             } else if nudge {
                nudge_list(&drawn, down);
@@ -250,14 +273,19 @@ fn along(down: bool) {
          // Where the list cannot scroll by a share of a page, it pages.
          Along::Wait(rows) => {
             if nudge_list(&drawn, down) {
-               settle(Then::Along(rows), SETTLE_MS);
+               settle(Then::Along(scaled(rows)), SETTLE_MS);
             } else {
                page(down, 1);
             }
          },
-         Along::Recheck(rows) => look_again(&drawn, rows),
-         // The settle under way takes the row too, when it wakes.
+         Along::Recheck(rows) => look_again(&drawn, scaled(rows)),
+         // The settle under way takes the row too, when it wakes: at most
+         // the held key's speed either way, so nothing queues.
          Along::Count(rows) => {
+            let rows = pending.map_or(rows, |wait| Rows {
+               rows: (wait.rows + sign * by).clamp(-by, by),
+               ..rows
+            });
             if let Some((_, ms)) = THEN.get() {
                THEN.set(Some((Then::Along(rows), ms)));
             }
@@ -293,17 +321,51 @@ fn nudge_list(drawn: &[u64], down: bool) -> bool {
 
 /// A nudge's pages down, or up, with `rows` rows on screen: a fifth of a
 /// page, or more where the rows are tall, so a nudge brings in more than one
-/// row and a held key does not outrun the list (task B72).
+/// row and a held key does not outrun the list (task B72); times the held
+/// key's speed, up to [`MOST_NUDGE_PAGES`] (task B94).
 fn nudge_pages(down: bool, rows: usize) -> f64 {
    #[expect(clippy::cast_precision_loss, reason = "a few dozen rows")]
    let pages = NUDGE_PAGES.max(NUDGE_ROWS / rows.max(1) as f64);
+   #[expect(clippy::cast_precision_loss, reason = "a speed of a few messages")]
+   let pages = (pages * SPEED.get() as f64).min(MOST_NUDGE_PAGES.max(pages));
    if down { pages } else { -pages }
 }
 
+/// Where a held key's move that `speed` messages a press goes, from the
+/// row past the cursor, `id`, which [`crate::cursor_steps::along`] picked:
+/// `speed - 1` rows further, as far as the rows `drawn` on screen reach,
+/// and whether the list scrolls a nudge ahead of it, as it does once the row
+/// comes within [`MARGIN`] of the edge.
+fn further(drawn: &[u64], id: u64, nudge: bool, down: bool, speed: usize) -> (u64, bool) {
+   let Some(next) = drawn.iter().position(|&row| row == id) else {
+      return (id, nudge);
+   };
+   if speed <= 1 {
+      return (id, nudge);
+   }
+   let last = drawn.len() - 1;
+   let to = if down { (next + speed - 1).min(last) } else { next.saturating_sub(speed - 1) };
+   let margin = MARGIN.min(drawn.len() / 3);
+   let near_edge = if down { last - to <= margin } else { to <= margin };
+   (drawn[to], nudge || (near_edge && NUDGED.get().is_none()))
+}
+
 /// Puts the cursor on message `id` for a j (`down`) or k, and logs it for
-/// vimcord-check's walk. False when the host refuses to draw it.
-fn moved(down: bool, id: u64) -> bool {
-   write(Level::Info, &format!("message cursor: {} on {id}", if down { "j" } else { "k" }));
+/// vimcord-check's walk, with how many messages it moved over the rows
+/// `drawn` when more than one ("by 3"). False when the host refuses to draw
+/// it.
+fn moved(down: bool, drawn: &[u64], id: u64) -> bool {
+   let key = if down { "j" } else { "k" };
+   let at = |row: Option<u64>| row.and_then(|row| drawn.iter().position(|&drawn| drawn == row));
+   let by = match (at(AT.get()), at(Some(id))) {
+      (Some(from), Some(to)) => from.abs_diff(to),
+      _ => 1,
+   };
+   if by > 1 {
+      write(Level::Info, &format!("message cursor: {key} on {id} by {by}"));
+   } else {
+      write(Level::Info, &format!("message cursor: {key} on {id}"));
+   }
    put(id)
 }
 
@@ -443,12 +505,20 @@ fn land(drawn: &[u64], wait: Rows) {
       None => {},
       Some(Landing::Put(id)) => {
          if Some(id) != AT.get() || SHOWN.with_borrow(Option::is_none) {
-            moved(down, id);
+            moved(down, drawn, id);
          }
+      },
+      // A held key's wait of several rows that moved some of them ends
+      // there, on the edge row, and the list scrolls a nudge after it:
+      // the rest would move the cursor again, maybe after the key is let
+      // go (task B94). A wait of one row moves nothing here.
+      Some(Landing::Further(id, _)) if Some(id) != wait.from => {
+         moved(down, drawn, id);
+         nudge_list(drawn, down);
       },
       Some(Landing::Further(id, rest)) => {
          if Some(id) != AT.get() {
-            moved(down, id);
+            moved(down, drawn, id);
          }
          if nudge_list(drawn, rest.rows > 0) {
             settle(Then::Along(rest), SETTLE_MS);
