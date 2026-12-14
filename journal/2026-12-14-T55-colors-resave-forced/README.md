@@ -33,6 +33,13 @@ Run the command above. A pass shows the `held back on purpose` line, then
 `Colors "tokyo-night" not drawn yet (20 20 20); saving it again`, then
 `messages background 26 27 38`.
 
+## What a forced pass shows
+
+The forced run saves the wrong value (system24), and B87 saved the right
+value that then did not draw. So a pass shows that saving Tokyo Night again
+draws it. It does not show a stuck redraw clearing once the right value is
+already saved. Only B87's failure coming back would show that.
+
 ## Not verified
 
 - That the re-save draws Tokyo Night. The live check needs a logged-in

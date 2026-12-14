@@ -130,8 +130,8 @@ check_look_palettes() {
          return 1
       fi
       sleep 1.5
-      check_snap "Colors $1"
-      check_alive "Colors $1" || return 1
+      check_snap "Colors $saved"
+      check_alive "Colors $saved" || return 1
       got=$(check_look_background)
       value=$1
       shift
