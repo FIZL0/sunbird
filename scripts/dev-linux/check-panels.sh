@@ -10,21 +10,20 @@
 # for the effect, up to VIMCORD_CHECK_EFFECT_WAIT seconds (default 10), and
 # after a title change for Discord's screen to stop changing, before the next
 # key. A step whose key may rightly change nothing (Return on a server
-# folder) waits PANELS_MAYBE_WAIT seconds.
+# folder) waits PANELS_MAYBE_WAIT seconds. Both are whole seconds.
 PANELS_WAIT="${VIMCORD_CHECK_EFFECT_WAIT:-10}"
 PANELS_MAYBE_WAIT=4
 
 # Waits until the window title and check_main both stay the same for 1.5 s
 # (six looks 0.3 s apart), up to PANELS_WAIT seconds: Discord has drawn the
-# channel it opened. The title alone is not enough: under load Ctrl-o's
-# title read 'Friends' on the way back to a server while the screen still
-# showed the server it left. A screen that never stops (an animated emoji, a
-# typing indicator) only costs the wait.
+# channel it opened. The title alone is not enough: under load the title
+# changed while the screen still showed the channel it left. A screen that
+# never stops (an animated emoji, a typing indicator) only costs the wait.
 panels_settle() {
+   settle_end=$(($(date +%s) + PANELS_WAIT))
    settle_last=""
    settle_same=0
-   settle_n=0
-   while [ "$settle_n" -lt $((PANELS_WAIT * 3)) ]; do
+   while [ "$(date +%s)" -lt "$settle_end" ]; do
       settle_now="$(check_title) $(check_main)"
       if [ "$settle_now" = "$settle_last" ]; then
          settle_same=$((settle_same + 1))
@@ -33,31 +32,30 @@ panels_settle() {
          settle_same=0
       fi
       settle_last="$settle_now"
-      settle_n=$((settle_n + 1))
       sleep 0.3
    done
 }
 
-# check_step, then waits up to <seconds> for the window title (title) or the
-# status bar (bar) to change from what it was before the keys: the bar can
-# change before the title (Return in the servers pane goes to the messages
-# pane at once), so a step waits on what it reads. A changed title waits for
-# panels_settle too. Returns 1 only when the keys could not be sent.
-# Usage: panels_step title|bar <seconds> <what> <keys>...
+# check_step, then waits up to <seconds> for the window title (title), the
+# status bar (bar) or the screen left of the member list (main) to change
+# from what it was before the keys: the bar can change before the title
+# (Return in the servers pane goes to the messages pane at once), so a step
+# waits on what it reads. A changed title waits for panels_settle too.
+# Returns 1 only when the keys could not be sent.
+# Usage: panels_step title|bar|main <seconds> <what> <keys>...
 panels_step() {
    step_read="check_$1"
    step_secs="$2"
    shift 2
    step_was=$($step_read)
    check_step "$@" || return 1
-   step_n=0
-   while [ "$step_n" -lt $((step_secs * 5)) ]; do
+   step_end=$(($(date +%s) + step_secs))
+   while [ "$(date +%s)" -lt "$step_end" ]; do
       if [ "$($step_read)" != "$step_was" ]; then
          [ "$step_read" = check_title ] && panels_settle
          return 0
       fi
       sleep 0.2
-      step_n=$((step_n + 1))
    done
 }
 
@@ -202,7 +200,7 @@ check_l_opens() {
    while [ "$l_before" = "$(check_title)" ] && [ "$l_rows" -lt 8 ]; do
       echo "   title unchanged: the ringed row is a server folder or the open server"
       l_rows=$((l_rows + 1))
-      check_step "1 j: the ring moves to the next row" -k 1 -k j || return 1
+      panels_step main "$PANELS_MAYBE_WAIT" "1 j: the ring moves to the next row" -k 1 -k j || return 1
       panels_step title "$PANELS_MAYBE_WAIT" "l: the ringed row opens" -k l || return 1
    done
    if [ "$l_before" = "$(check_title)" ]; then
@@ -355,7 +353,7 @@ check_server_opens() {
    while [ "$before" = "$(check_title)" ] && [ "$rows" -lt 8 ]; do
       echo "   title unchanged: the ringed row is a server folder or the open server"
       rows=$((rows + 1))
-      check_step "1 j: the ring moves to the next row" -k 1 -k j || return 1
+      panels_step main "$PANELS_MAYBE_WAIT" "1 j: the ring moves to the next row" -k 1 -k j || return 1
       panels_step title "$PANELS_MAYBE_WAIT" "Return: the ringed row opens" -k Return || return 1
    done
    if [ "$before" = "$(check_title)" ]; then
