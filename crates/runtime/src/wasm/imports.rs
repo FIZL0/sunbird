@@ -2485,10 +2485,17 @@ impl ui::Host for Guest {
       })
    }
 
-   fn ring_row(&mut self, id: u32) -> Result<(), ui::UiError> {
+   fn ringed_row(&mut self) -> Result<u64, ui::UiError> {
       crate::platform()
          .ok_or(ui::UiError::NotOnThisPlatform)?
-         .ring_row(id)
+         .ringed_row()
+         .map_err(refusal)
+   }
+
+   fn ring_row(&mut self, key: u64) -> Result<(), ui::UiError> {
+      crate::platform()
+         .ok_or(ui::UiError::NotOnThisPlatform)?
+         .ring_row(key)
          .map_err(refusal)
    }
 

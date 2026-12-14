@@ -149,3 +149,23 @@ fn reach_says_how_far_each_entry_got() {
    assert_eq!(reached[0].to_string(), "Y 0x0, Z -, page pointer -, header -");
    assert_eq!(reach(&Fake::default(), BASE), Err(Miss::NoArray));
 }
+
+#[test]
+fn a_row_key_is_the_kind_word_then_the_id_word() {
+   // B97's start: Friends read kind 3, id 1; Message Requests kind 1, id 0x60.
+   let slot = PAGE + SLOT;
+   let mut fake = image(12, 0x4071);
+   fake.put(slot - 4, 3 | (1 << 32));
+   assert_eq!(key_at(&fake, slot), Some(3 | (1 << 32)));
+   assert_eq!(key_id(3 | (1 << 32)), 1);
+   fake.put(slot - 4, 1 | (0x60 << 32));
+   assert_eq!(key_at(&fake, find_slot(&fake, BASE).unwrap()), Some(1 | (0x60 << 32)));
+   assert_eq!(key_id(1 | (0x60 << 32)), 0x60);
+}
+
+#[test]
+fn a_key_with_no_id_names_no_row() {
+   assert_eq!(key_id(3), 0);
+   assert_eq!(key_id(0), 0);
+   assert_eq!(key_at(&Fake::default(), PAGE + SLOT), None);
+}

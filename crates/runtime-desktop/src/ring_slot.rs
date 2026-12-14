@@ -1,7 +1,13 @@
-//! The ring slot: the word Discord keeps the ringed row's id in, for the DM
-//! list and a server's channel list alike (R27). Writing a row's id there
-//! moves the blue row ring to that row, so a plugin can put the ring on a row
+//! The ring slot: where Discord keeps the ringed row's key, for the DM list
+//! and a server's channel list alike (R27). Writing a row's key there moves
+//! the blue row ring to that row, so a plugin can put the ring on a row
 //! without walking to it with Down and Up.
+//!
+//! A row's key is two words: its kind, then its id (B97: Friends read kind 3,
+//! the DM list's other rows kind 1). Writing an id under another row's kind
+//! names no row, and the ring goes away. Ids, and so keys, are handed out per
+//! start, so a caller reads a row's key with [`ringed_row`] while the ring is
+//! on it, in the same start, before it writes the key back.
 //!
 //! The slot sits at a fixed offset inside a 16 KB heap page whose address
 //! changes each run, and R28 found a pointer chain from the binary's data to
@@ -27,8 +33,11 @@ const PAGE_SIZE: u64 = 0x4070;
 /// follows the chunk before the page, so it flips within a run while the
 /// page stays put (R30 saw 0x4071 and 0x4070 on one page).
 const HEADER_FLAGS: u64 = 7;
-/// The slot's offset from the page's start.
+/// The slot's offset from the page's start: the ringed row's id.
 const SLOT: usize = 0x3fdc;
+/// How far before the id the row's kind sits, so the key (kind in the low
+/// half, id in the high half) is the 8 bytes from there.
+const KIND_BEFORE_ID: usize = 4;
 /// The most array bytes read. R28's array was 0x90 bytes; a far bigger one
 /// means the static is something else.
 const MAX_ARRAY: usize = 0x1000;
@@ -162,26 +171,62 @@ fn pointer(value: u64) -> Option<usize> {
    usize::try_from(value).ok().filter(|_| value >= MIN_POINTER)
 }
 
-/// Puts the ring on the row whose id is `id`, by writing it to the slot.
-/// In F47a's live check the ring drew there within a second with no key;
-/// R28 saw it wait for the list's next update (a Down or Up key).
+/// The key of the row at the slot `slot`: the kind word before the id, and
+/// the id, read as one.
+fn key_at(memory: &impl Memory, slot: usize) -> Option<u64> {
+   memory.read_u64(slot.checked_sub(KIND_BEFORE_ID)?)
+}
+
+/// The id half of a row key; 0 names no row.
+fn key_id(key: u64) -> u32 {
+   u32::try_from(key >> 32).unwrap_or_default()
+}
+
+/// This process's memory.
 #[cfg(target_os = "linux")]
-pub fn ring_row(id: u32) -> Result<(), UiRefusal> {
+struct Live;
+
+#[cfg(target_os = "linux")]
+impl Memory for Live {
+   fn read(&self, addr: usize, len: usize) -> Option<Vec<u8>> {
+      use crate::os::{
+         DesktopOs,
+         Os,
+      };
+      Os::read_memory(addr, len).filter(|bytes| bytes.len() == len)
+   }
+}
+
+/// The key of the row the ring is on now, to give [`ring_row`] later in this
+/// start.
+#[cfg(target_os = "linux")]
+pub fn ringed_row() -> Result<u64, UiRefusal> {
+   let slot = live_slot()?;
+   key_at(&Live, slot).ok_or(UiRefusal::Failed)
+}
+
+/// Puts the ring on the row whose key is `key`, as [`ringed_row`] read it in
+/// this start, by writing it to the slot. The ring draws there at the list's
+/// next update (B97 saw a pointer move over the list do it; R28 a Down or Up
+/// key), and the next Down or Up steps from that row.
+#[cfg(target_os = "linux")]
+pub fn ring_row(key: u64) -> Result<(), UiRefusal> {
+   if key_id(key) == 0 {
+      return Err(UiRefusal::Invalid);
+   }
+   let slot = live_slot()?;
+   write_u64(slot - KIND_BEFORE_ID, key).then_some(()).ok_or(UiRefusal::Failed)
+}
+
+/// The slot's address in this process, walked now, with the page's header
+/// checked again at the end.
+#[cfg(target_os = "linux")]
+fn live_slot() -> Result<usize, UiRefusal> {
    use crate::os::{
       DesktopOs,
       Os,
    };
 
-   struct Live;
-   impl Memory for Live {
-      fn read(&self, addr: usize, len: usize) -> Option<Vec<u8>> {
-         Os::read_memory(addr, len).filter(|bytes| bytes.len() == len)
-      }
-   }
-
-   if id == 0 {
-      return Err(UiRefusal::Invalid);
-   }
    let image = &phoenix_runtime::state().ok_or(UiRefusal::Failed)?.image;
    let base = Os::image_base(image);
    let miss = |miss: Miss| {
@@ -196,19 +241,19 @@ pub fn ring_row(id: u32) -> Result<(), UiRefusal> {
       miss(why)
    })?;
    // Discord may have freed the page since the walk: read its header again
-   // right before the write, to keep that window as short as it can be.
+   // right before the use, to keep that window as short as it can be.
    if !Live.read_u64(slot - SLOT - 8).is_some_and(is_page_header) {
-      log::info!("ring row: the page went away before the write");
+      log::info!("ring row: the page went away after the walk");
       return Err(UiRefusal::Failed);
    }
-   write_u32(slot, id).then_some(()).ok_or(UiRefusal::Failed)
+   Ok(slot)
 }
 
 /// Writes `value` at `addr` in this process, false when the page is not
 /// writable or no longer mapped. `process_vm_writev` checks the range, so a
 /// page Discord freed since the walk gives false instead of a fault.
 #[cfg(target_os = "linux")]
-fn write_u32(addr: usize, value: u32) -> bool {
+fn write_u64(addr: usize, value: u64) -> bool {
    let bytes = value.to_le_bytes();
    let local = libc::iovec {
       iov_base: bytes.as_ptr().cast_mut().cast(),
@@ -218,7 +263,7 @@ fn write_u32(addr: usize, value: u32) -> bool {
       iov_base: addr as *mut libc::c_void,
       iov_len:  bytes.len(),
    };
-   // SAFETY: `local` names `bytes`, 4 readable bytes alive for the call, and
+   // SAFETY: `local` names `bytes`, 8 readable bytes alive for the call, and
    // the kernel checks `remote` instead of faulting.
    let written = unsafe {
       libc::process_vm_writev(libc::getpid(), &raw const local, 1, &raw const remote, 1, 0)

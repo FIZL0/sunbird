@@ -959,8 +959,13 @@ impl Platform for Desktop {
    }
 
    #[cfg(target_os = "linux")]
-   fn ring_row(&self, id: u32) -> Result<(), UiRefusal> {
-      ring_slot::ring_row(id)
+   fn ringed_row(&self) -> Result<u64, UiRefusal> {
+      ring_slot::ringed_row()
+   }
+
+   #[cfg(target_os = "linux")]
+   fn ring_row(&self, key: u64) -> Result<(), UiRefusal> {
+      ring_slot::ring_row(key)
    }
 
    fn user_panels(&self) -> Result<(), UiRefusal> {
