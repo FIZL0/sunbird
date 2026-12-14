@@ -21,17 +21,18 @@ Five runs on main's code, at different loads:
 
 The exact k failure did not show up in these runs. j/k passed in all four runs that reached it. What failed on main was the same kind of read after a fixed pause, in the same area and file (Ctrl-l), under the load the task names.
 
-The Ctrl-o failure follows from the same race. `check_folder_back` sends Ctrl-o every 1.5 s until the title matches. Under load a late Ctrl-o (Discord's Alt+Left history back) can take effect after the loop has already sent the next one. The title then goes past the channel it was looking for and never comes back. And if k had not taken effect yet when `check_folder_setup` read its starting title, the title the loop looks for was already wrong.
+The Ctrl-o failure was first read as the same race (run 9 showed another cause for a Ctrl-o failure; see After). `check_folder_back` sends Ctrl-o every 1.5 s until the title matches. Under load a late Ctrl-o (Discord's Alt+Left history back) can take effect after the loop has already sent the next one. The title then goes past the channel it was looking for and never comes back. And if k had not taken effect yet when `check_folder_setup` read its starting title, the title the loop looks for was already wrong.
 
 What it races: the pacer in `plugins/vimcord/src/channel_open.rs` cannot drop k, because k comes 1.5 s after j, past its 600 ms give-up. But Discord drops a channel open that comes while it is still opening the last one (task R37), and it changes the window title before it is done opening. So the next key has to wait until Discord has drawn the channel.
 
 ## The fix (scripts/dev-linux/check-panels.sh only)
 
 - `panels_step title|bar <seconds> <what> <keys>`: runs `check_step`, then polls the title (or the status bar) every 0.2 s until it changes, up to the limit. A step waits only on what it reads, because the bar can change before the title (Return in the servers pane moves to the messages pane at once).
-- After a title change, `panels_settle` waits until the screen (`check_main`) stays the same three times, 0.3 s apart (Discord has drawn the channel), before the next key. A screen that never settles (animations) only costs the wait; it never fails the step.
+- After a title change, `panels_settle` waits until the window title and the screen (`check_main`) both stay the same for 1.5 s (six looks 0.3 s apart), up to the limit, before the next key. Both are needed: under load the title changed while the screen still showed the channel it left. A screen that never settles (animations) only costs the wait; it never fails the step.
 - `panels_title_changes` and `panels_bar_changes` work like `check_title_changes` and `check_bar_changes` (same messages), but wait as above. Every title and bar step in the panels area uses them now, including j and k in the channels pane and Space backtick.
 - Ctrl-o steps (`check_l_opens`, `check_row_back`, `check_folder_back`) wait up to 10 s for the title to change. Steps whose key can rightly leave the title alone (Return or l on a server folder, the folder setup's 1 j Return) wait up to 4 s.
-- The limit is `VIMCORD_CHECK_EFFECT_WAIT` (default 10 s). `VIMCORD_CHECK_WAIT` was already taken by the lock wait.
+- The "1 j: the ring moves to the next row" steps in `check_l_opens` and `check_server_opens` now wait up to 4 s for the screen to change (`panels_step main`) before l or Return.
+- The limit is `VIMCORD_CHECK_EFFECT_WAIT` (default 10 s). Each wait runs by the clock (`date +%s`), in whole seconds, not by counting sleeps. `VIMCORD_CHECK_WAIT` was already taken by the lock wait.
 - `check-lib.sh` (`check_step`, `check_title_changes`) is unchanged: other areas and tasks use it.
 
 ## After
@@ -42,12 +43,17 @@ Same command, `LIBDISCORD_DATA_DIR=~/.local/share/discord-phoenix VIMCORD_CHECK_
 - after 2, load 58 to 52: **passed** ("vimcord-check passed: no panic, every key had its effect"). Ctrl-l / Ctrl-h passed ("status bar as before Ctrl-h", "status bar as in the messages pane"); j, k and the folder Ctrl-o passed.
 - after 3, load 52 to 55: **passed**.
 - after 4: the launch read the login screen ("Discord Phoenix is signed out") before any step. The shared log was overwritten by the other slot's launch before I could read why, and that later launch was signed in. Not counted.
-- after 5 to 7: see below.
+- after 5, load about 52, first fix: FAIL "'Ctrl-o' did not go back to the channel before l". The screenshot's window title read "Friends - Discord" after Ctrl-o while the screen still showed the server l had opened. This led to the second commit: settle on the title and the screen together.
+- after 6, 7, 8 (second fix): passed three in a row, at load about 52, 52 falling to 30, and 30 rising to 50. The other slot's builds ended during run 7, so 55 busy loops were added from run 8 on.
+- after 9, load about 55: FAIL "'Ctrl-o' did not go back to the server the walk opened", then "'Space backtick: back to the channel before' left the window title as it was", then "twenty Ctrl-o did not go back to the channel before the folder setup". The screenshots show what happened. After "1 k Return" the title was back on the starting server (drawn, settled). One Ctrl-o (Discord's Alt+Left history back) went from there to Friends, and the screen redrew Friends. Every later Ctrl-o and Space backtick left the title on Friends. So this is not a late read: Discord's back history itself ended on Friends, with nothing behind it. Discord's log has no navigation lines to say why. Run 5 was the same: back from that server went to Friends. This fits the reported "twenty Ctrl-o" failure better than an overshoot. Not fixed here; filed as B100 (`agent-runner plan add`, after B99).
+- after 10: read a login screen at launch (signed out) before any step. The other slot shares the Discord data folder and log; not counted.
+- Third commit (review fixes: limits by the clock, 1 j waits for the screen), then at load about 57 (55 busy loops plus builds): after 11 `VIMCORD_CHECK_AREAS='cursor_keys panels'` (what B96a skipped) passed; after 12 `panels` passed; after 13 `panels` passed. Three in a row on the final code.
 
 ## Not verified
 
 - shellcheck is not installed here. Only `sh -n` ran (it passed).
 - The exact 'k left the title as it was' failure was never seen in these runs on main (j/k passed in all four main runs that reached it). The fix covers it by the same mechanism, which was seen failing in Ctrl-l.
+- The Friends history case (run 9) is not fixed. It was seen in 2 of 9 runs with the fix that reached the server walk. Its cause in Discord is not known. It is B100.
 - Another slot (B98) launched the same Discord data folder during these runs. Two runs were cut short by that (killed at launch, signed-out reading). Those runs are not counted.
 
 All screenshots from these runs were deleted.
