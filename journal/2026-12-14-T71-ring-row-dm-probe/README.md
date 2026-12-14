@@ -13,7 +13,7 @@
   - B: refocus, wait 1 s, then ring_row.
   - C: ring_row alone.
   Run 1 did A with id 106. Run 2 did B and C with id 1.
-- The lines are kept in `probe-output.txt`.
+- The lines are kept in `probe-output.txt`: first the check's lines of run 2, then those of run 1, then the runtime log lines of run 2, then those of run 1 (the R30 [start] lines and the "T71 probe" numbers tell them apart).
 - Cleanup:
   - The probe was reverted. `git status` is clean apart from this journal.
   - The clean dev pack of vimcord was put back in `~/.local/share/discord-phoenix/sunbird/plugins`.
@@ -32,7 +32,7 @@
 ### Threads and timing
 
 - vimcord's calls (ring_row, send_key) run on the runtime's "sunbird-wasm-exec" thread, not on GPUI's thread.
-- The queued keys are drained on GPUI's thread (unnamed) 20 µs to 20 ms after they are queued.
+- The queued keys are drained on GPUI's thread (unnamed). The four refocus Tab pairs drained 1.7 to 3.2 ms after they were queued. Other keys in run 1 (the walks' Downs, 1, 2) drained between about 0.1 ms and 20 ms after queueing.
 - So this is a real race. The write does not always come first.
 
 ### Order A (F47b)
@@ -41,7 +41,7 @@
 - The slot read 106 at +0.05, +1 and +2 ms.
 - GPUI drained Shift+Tab and Tab at +2.8 ms after the write.
 - The slot read 9 at +5 ms and stayed 9 for 3 s.
-- So the write landed first, and the Tabs overwrote it within about 5 ms. R30's guess for F47b run 3 is confirmed live.
+- So the write landed first, and the Tabs overwrote it: the slot changed between the +2 ms and +5 ms reads. R30's guess for F47b run 3 is confirmed live.
 - After this the list was left stuck:
   - The ring sat on a narrow box outside the list (x 360-371).
   - Later g g and Down did not move the slot.
@@ -51,11 +51,11 @@
 
 - The Tabs drained 3 ms after they were queued. The write came 1 s later.
 - The slot held the written id (1) for all 3 s of reads. No overwrite.
+- So a write made after the Tabs are handled is kept.
 
 ### Order C
 
-- No Tabs. The slot held 1 for 3 s.
-- So a write made after the Tabs are handled is kept.
+- No Tabs. The slot held 1 for 3 s. This is the control: a write with no Tabs is kept, too.
 
 ### Row ids
 
@@ -64,7 +64,8 @@
   - Run 2: Friends 0x80, the row below 0xb2, last DM after G 0x8c.
 - R30's runs had Friends at 0x69 (105), and the rows below it were consecutive.
 - So 105, 106 and 108 are not row ids on this build and account. This is the likely cause of B97. T41 wrote 106 and 108, and the ring vanished.
-- With an id that is no row (1 in run 2, 106 in run 1), the ring did not move to any row. A pointer move over the list then set the slot to 0xa, and the ring vanished from the list, like B97.
+- With an id that is no row (1 in run 2, 106 in run 1), the ring did not move to any row.
+- In run 2, after orders B and C, a pointer move over the list then set the slot to 0xa, and the ring vanished from the list, like B97. In run 1, after order A, the slot stayed 9 (the Tabs' value) through the pointer move.
 
 ### Launcher exit
 
@@ -72,7 +73,8 @@
 
 ## For a caller (next)
 
-- If vimcord calls ring-row again, write only after the refocus Tabs are drained. Order B works. Or skip the Tabs when a write follows. Even ~5 ms was enough in order A's timing, but that is a race.
+- If vimcord calls ring-row again, write only after the refocus Tabs are drained. Order B works. Or skip the Tabs when a write follows. A wait of a few ms would likely do (the Tabs drained within 3.2 ms here), but that is a race: wait for the drain, not a fixed time.
+- `tools/probe.patch` and `tools/check-t71.sh` are as run 2 left them (orders B then C, id 1). Run 1 (order A) used the same code with `let id = 106;`, without the `let n = n + 1;` line, and with an A round before the B and C rounds in `check_t71_steps`.
 - Learn the row id by reading the slot in the same start. Never use a hard-coded id.
 
 ## Not verified

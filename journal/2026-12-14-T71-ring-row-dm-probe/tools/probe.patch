@@ -83,7 +83,7 @@ index 188d459e..4c0fff27 100644
 +   static T71_N: Cell<u32> = const { Cell::new(0) };
 +}
 +
-+/// T71 probe (never merged): after each G, one write order of ring-row(106).
++/// T71 probe (never merged): after each G, one write order of ring-row(id).
 +async fn t71_probe() {
 +   let n = T71_N.get();
 +   T71_N.set(n + 1);

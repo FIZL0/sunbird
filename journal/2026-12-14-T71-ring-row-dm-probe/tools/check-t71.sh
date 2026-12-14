@@ -1,7 +1,7 @@
 # shellcheck shell=sh
 # T71 probe (never merged): R30's DM-list-after-G probe through the real ring-row call. vimcord's temporary
-# t71_probe (tools/probe.patch) runs after each G walk ends: G number 0 queues the refocus Tabs and writes 106 at
-# once (F47b's order), G 1 queues the Tabs and writes 1 s later, G 2 writes with no Tabs. The runtime's temporary
+# t71_probe (tools/probe.patch) runs after each G walk ends. Order A queues the refocus Tabs and writes at once
+# (F47b's order; run 1, id 106), B queues the Tabs and writes 1 s later, C writes with no Tabs (run 2, id 1, as saved). The runtime's temporary
 # lines log the slot read back over 3 s and when the queued keys are drained. Run under R30's launcher.py with
 # R30_AREA=t71; sourced through a temporary line in vimcord-check.sh.
 
