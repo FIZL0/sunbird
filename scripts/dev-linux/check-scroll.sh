@@ -418,13 +418,19 @@ check_align_middle_count() {
    grep -c 'list scroll: align Middle' "$LOG" 2>/dev/null || true
 }
 
+# Where check_cursor_bar looks: a 40 px column round the list's left edge
+# (x 372 on 2.0.100825 and 2.0.1; the bar is drawn at 374 to 376), so a blue
+# emoji or link in a message is not taken for the bar (task T59 saw a blue
+# circle emoji pass for a short cursor's message).
+CHECK_BAR_STRIP="355,0 40x780"
+
 # The cursor's bar along its row's left edge, in the vimcord blue (0x61afef):
 # prints the top and bottom pixel row of the tallest run of rows that hold
-# two or more bar pixels side by side, in CHECK_MAIN; nothing without one.
+# two or more bar pixels side by side, in CHECK_BAR_STRIP; nothing without one.
 check_cursor_bar() {
-   b_w=1010
+   b_w=40
    b_h=780
-   grim -t ppm -g "$CHECK_MAIN" - 2>/dev/null | tail -c $((b_w * b_h * 3)) \
+   grim -t ppm -g "$CHECK_BAR_STRIP" - 2>/dev/null | tail -c $((b_w * b_h * 3)) \
       | od -An -v -tu1 -w$((b_w * 3)) | awk '
       function near(v, want) { return v >= want - 12 && v <= want + 12 }
       {
