@@ -70,16 +70,18 @@ pub const UP_STEPS: u32 = 25;
 
 /// Batches `g` `g` sends after its [`UP_STEPS`], [`UP_TAIL_MS`] apart, for a
 /// list that Discord draws slowly (task B98), as `G` got [`TAIL_STEPS`]. At
-/// loads of 22 to 73 on 16 cores, 40 batches 200 ms apart ended with the
-/// ring still short of Friends: the list scrolled 7504 and 8583 pixels
-/// further up after the walk. A batch sent before Discord drew the rows
-/// above the ring moves it no further than the rows already drawn. When the
-/// ring is already on the first row, its Ups move nothing.
+/// system loads of 40 to 120 on 16 cores (vimcord-check read 22 to 78), 40
+/// batches 200 ms apart ended with the ring still short of Friends: the list
+/// scrolled 7504 to 8583 pixels further up after the walk. A batch sent
+/// before Discord drew the rows above the ring moves it no further than the
+/// rows already drawn, so what counts is the time between batches, not how
+/// many Ups go: the 40 batches, 25 fast and 15 slow, still hold about 600
+/// rows. When the ring is already on the first row, its Ups move nothing.
 pub const UP_TAIL_STEPS: u32 = 15;
 
 /// Milliseconds between `g` `g`'s tail batches: room for a frame or two under
-/// load. The whole walk, left alone, takes 12.5 s: within vimcord-check's
-/// 15 s wait for its end.
+/// load. The whole walk, left alone, takes 12.5 s: at a load of about 55 it
+/// ended 8.6 to 9.4 s into vimcord-check's 15 s wait for its end.
 pub const UP_TAIL_MS: u32 = 500;
 
 /// How a walk steps.

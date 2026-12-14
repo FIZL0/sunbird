@@ -98,8 +98,8 @@ fn gg_sends_its_ups_in_batches_with_a_wait_between() {
    // Rows: at 15 a batch, past a DM list longer than G's walk reaches.
    assert!(up.all_steps() as usize * 15 >= STEP_ROWS * STEPS as usize, "{up:?}");
    // On a machine that is not busy, the ring reaches Friends from the
-   // bottom of a DM list of about 150 rows within the batches before the
-   // tail: about 10 batches.
+   // bottom of a DM list of about 150 rows (about 10 batches) within the
+   // batches before the tail, with room for a list twice as long.
    assert!(up.steps as usize * 15 >= 150 * 2, "{up:?}");
    // G's Downs, which never made Discord panic, keep their fast steps.
    let down = Walk::Down.pace();
@@ -108,8 +108,9 @@ fn gg_sends_its_ups_in_batches_with_a_wait_between() {
 
 #[test]
 fn gg_keeps_sending_batches_slower_after_its_first_ones() {
-   // At loads of 22 to 73, 40 batches 200 ms apart ended with the ring
-   // short of Friends (task B98): slower batches follow them, as G's tail.
+   // At system loads of 40 to 120, 40 batches 200 ms apart ended with the
+   // ring short of Friends (task B98): slower batches follow fewer fast ones,
+   // as G's tail. The batches stay 40: the time between them counts.
    let up = Walk::Up.pace();
    assert_eq!(up, Pace {
       rows:       UP_STEP_ROWS,
@@ -133,7 +134,7 @@ fn gg_keeps_sending_batches_slower_after_its_first_ones() {
    let waits: u32 = (0..up.all_steps()).map(|step| up.wait_after(step)).sum();
    assert!(waits > 8_000, "{waits} ms");
    // Left alone, the whole walk ends within vimcord-check's 15 s wait for
-   // its log line, with room for a busy machine's late timers.
+   // its log line (at a load of about 55 it ended 8.6 to 9.4 s into it).
    assert!(waits <= 12_500, "{waits} ms");
 }
 
