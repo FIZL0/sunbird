@@ -120,8 +120,11 @@ puts the zoom back to 100%. Run it on its own: after another area that
 leaves a DM's message box focused, its Space m does nothing.
 
 Needs sway, swaymsg, wtype, grim and jq, and Discord Phoenix logged in (it
-fails at once on Discord's login screen; LIBDISCORD_DATA_DIR picks the data
-folder that holds the signed-in account). Refuses
+fails at once on Discord's login screen, naming an OS keychain that did not
+answer). Discord gets LIBDISCORD_DATA_DIR, by default
+~/.local/share/discord-phoenix as your own launches use; set it to pick
+another data folder. It prints the folder Discord used and whether it is
+signed in. Refuses
 to run while Discord Phoenix or another debug shell is already running. A
 second vimcord-check started meanwhile waits for the first to end, up to
 VIMCORD_CHECK_WAIT seconds (default 1800; 0 refuses at once).
@@ -239,12 +242,44 @@ check_open_channel() {
    check_fail "'$what' left the window title as it was"
 }
 
-# Fails at once when Discord came up on its login screen: no area can run
-# signed out, and each would fail on its own effect instead (task T72). An
-# Electron Discord installed beside it moves Discord Phoenix's data folder
-# (to ~/.config/discord-phoenix), leaving the signed-in one behind.
+# Says which data folder Discord used (its log names its own log file in it)
+# and whether it is signed in. Waits up to VIMCORD_CHECK_LOGIN_WAIT seconds
+# (default 60) for Discord's 'fully loaded' line or its login screen. Fails
+# at once when Discord came up signed out: no area can run on the login
+# screen, and each would fail on its own effect instead (tasks T72, T74).
+# Under heavy load the OS keychain may not answer, and Discord then shows
+# the login screen although the account is signed in: that reason is named.
 check_signed_in() {
-   grep -q 'first screen (login)' "$LOG" 2>/dev/null || return 0
+   login_end=$(($(date +%s) + ${VIMCORD_CHECK_LOGIN_WAIT:-60}))
+   login_state=""
+   while [ -z "$login_state" ]; do
+      if grep -q 'fully loaded at .*(signed in' "$LOG" 2>/dev/null; then
+         login_state="in"
+      elif grep -q 'first screen (login)\|fully loaded at ' "$LOG" 2>/dev/null; then
+         login_state="out"
+      elif [ "$(date +%s)" -ge "$login_end" ]; then
+         login_state="unknown"
+      else
+         sleep 1
+      fi
+   done
+   used=$(grep -o 'session start .* file=[^ ]*' "$LOG" 2>/dev/null | head -n 1 | sed 's/.* file=//; s,/logs/discord-desktop\.log$,,')
+   echo "Discord's data folder: ${used:-not in its log} (LIBDISCORD_DATA_DIR=$LIBDISCORD_DATA_DIR)"
+   case "$login_state" in
+      in)
+         echo "Discord is signed in"
+         return 0
+         ;;
+      unknown)
+         echo "   no 'fully loaded' line nor login screen in Discord's log after ${VIMCORD_CHECK_LOGIN_WAIT:-60} s; going on"
+         return 0
+         ;;
+   esac
+   if grep -q 'OS keychain is unavailable' "$LOG" 2>/dev/null; then
+      echo "FAIL: Discord Phoenix came up signed out: the OS keychain did not answer, so it could not read the account's secrets (log: $LOG)." >&2
+      echo "   Run the check again when the machine is less busy, or check that the keyring service runs." >&2
+      return 1
+   fi
    echo "FAIL: Discord Phoenix is signed out (its login screen came up; log: $LOG)." >&2
    echo "   Sign it in, or set LIBDISCORD_DATA_DIR to the folder that holds the signed-in account (e.g. ~/.local/share/discord-phoenix)" >&2
    return 1
@@ -279,6 +314,11 @@ vimcord_check() {
    SHOT_N=0
    trap vimcord_check_cleanup EXIT
    trap 'exit 1' INT TERM
+   # Under check_look_omarchy_home's stand-in home Discord picked
+   # ~/.config/discord-phoenix, which holds no account, while the person's
+   # own launches use DATA's parent (task T74): name that folder.
+   LIBDISCORD_DATA_DIR="${LIBDISCORD_DATA_DIR:-${DATA%/sunbird}}"
+   export LIBDISCORD_DATA_DIR
    check_look_omarchy_home
    cat >"$CHECK_DIR/config" <<EOF
 output HEADLESS-1 resolution ${CHECK_W}x${CHECK_H}
