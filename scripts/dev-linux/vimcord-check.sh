@@ -119,7 +119,9 @@ their zoomed widths, the Friends page is shot inside its frame, and Ctrl+-
 puts the zoom back to 100%. Run it on its own: after another area that
 leaves a DM's message box focused, its Space m does nothing.
 
-Needs sway, swaymsg, wtype, grim and jq, and Discord Phoenix logged in. Refuses
+Needs sway, swaymsg, wtype, grim and jq, and Discord Phoenix logged in (it
+fails at once on Discord's login screen; LIBDISCORD_DATA_DIR picks the data
+folder that holds the signed-in account). Refuses
 to run while Discord Phoenix or another debug shell is already running. A
 second vimcord-check started meanwhile waits for the first to end, up to
 VIMCORD_CHECK_WAIT seconds (default 1800; 0 refuses at once).
@@ -237,6 +239,17 @@ check_open_channel() {
    check_fail "'$what' left the window title as it was"
 }
 
+# Fails at once when Discord came up on its login screen: no area can run
+# signed out, and each would fail on its own effect instead (task T72). An
+# Electron Discord installed beside it moves Discord Phoenix's data folder
+# (to ~/.config/discord-phoenix), leaving the signed-in one behind.
+check_signed_in() {
+   grep -q 'first screen (login)' "$LOG" 2>/dev/null || return 0
+   echo "FAIL: Discord Phoenix is signed out (its login screen came up; log: $LOG)." >&2
+   echo "   Sign it in, or set LIBDISCORD_DATA_DIR to the folder that holds the signed-in account (e.g. ~/.local/share/discord-phoenix)" >&2
+   return 1
+}
+
 vimcord_check() {
    case "${1:-}" in
       -h|--help|help)
@@ -324,6 +337,7 @@ EOF
    # Let Discord load before the keys.
    sleep "${VIMCORD_CHECK_SETTLE:-10}"
    check_alive "start" || exit 1
+   check_signed_in || exit 1
 
    # Ctrl+K and Return are not vimcord's: they open the most recent channel
    # from the quick switcher, so J/K and j/k have a channel to act on.
