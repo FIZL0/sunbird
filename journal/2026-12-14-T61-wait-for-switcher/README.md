@@ -34,6 +34,16 @@ with no switcher open. The wait then ends at its 5 s limit or when two
 screenshots match. On a logged-in Discord, the switcher opening is what
 changes the screen.
 
+## Review
+
+- Fixed: when the first try's channel opened late (after `check_step`'s
+  1.5 s), the second Ctrl+K Return could leave it and the step would fail
+  though it worked. The title is read again 1 s later, before the second try.
+- Kept: the wait takes any screen change then one still shot as "the
+  switcher is open". Something else that moves on screen (a blinking cursor,
+  a typing line) could end the wait early; the second try covers that case.
+  A failed step still lets the areas run, as before T61.
+
 ## Not verified
 
 - The task's check: the step passes in 5 runs in a row with the load held at

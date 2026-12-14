@@ -204,8 +204,8 @@ check_wait_switcher() {
 # Opens the most recent channel: Ctrl+K, then Return once the quick switcher
 # shows, not after a fixed wait (under load the switcher opened after Return
 # came, task T61). When the title stays as it was, closes what is open with
-# Escape and tries once more. Fails the check when the second try leaves the
-# title too.
+# Escape and tries once more. When the second try leaves the title too, it
+# marks the check failed and, as before, the areas still run.
 check_open_channel() {
    what="open a channel (Ctrl+K Return)"
    open_before=$(check_title)
@@ -222,6 +222,13 @@ check_open_channel() {
          return 0
       fi
       if [ "$open_try" -eq 1 ]; then
+         # A slow first try may open the channel late: a second Ctrl+K
+         # Return would then leave it.
+         sleep 1
+         if [ "$open_before" != "$(check_title)" ]; then
+            echo "   title changed (late)"
+            return 0
+         fi
          echo "   title unchanged; Escape and Ctrl+K Return once more"
          check_keys -k Escape || true
          sleep 1
