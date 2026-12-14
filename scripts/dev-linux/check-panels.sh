@@ -14,19 +14,21 @@
 PANELS_WAIT="${VIMCORD_CHECK_EFFECT_WAIT:-10}"
 PANELS_MAYBE_WAIT=4
 
-# Waits until check_main gives the same checksum three times 0.3 s apart, up
-# to PANELS_WAIT seconds: Discord has drawn the channel it opened. A screen
-# that never stops (an animated emoji, a typing indicator) only costs the
-# wait.
+# Waits until the window title and check_main both stay the same for 1.5 s
+# (six looks 0.3 s apart), up to PANELS_WAIT seconds: Discord has drawn the
+# channel it opened. The title alone is not enough: under load Ctrl-o's
+# title read 'Friends' on the way back to a server while the screen still
+# showed the server it left. A screen that never stops (an animated emoji, a
+# typing indicator) only costs the wait.
 panels_settle() {
    settle_last=""
    settle_same=0
    settle_n=0
    while [ "$settle_n" -lt $((PANELS_WAIT * 3)) ]; do
-      settle_now=$(check_main)
+      settle_now="$(check_title) $(check_main)"
       if [ "$settle_now" = "$settle_last" ]; then
          settle_same=$((settle_same + 1))
-         [ "$settle_same" -ge 2 ] && return 0
+         [ "$settle_same" -ge 5 ] && return 0
       else
          settle_same=0
       fi
