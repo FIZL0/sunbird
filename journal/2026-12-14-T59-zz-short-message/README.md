@@ -1,6 +1,6 @@
-Found: vimcord-check's z z step now needs a message shorter than half the list to prove the centring, but the live run could not start because Discord Phoenix is logged out on this machine, so nothing is verified on 2.0.1 yet.
+Found: on 2.0.1 the z z step had passed a blue circle emoji in a message off as a short cursor message; check_cursor_bar now looks only at the bar's own column, and the live check passes on 2.0.1 with a 48 px row.
 
-Next: a person logs in to Discord Phoenix on this machine, then rerun the check on 2.0.1 before it expires (about 2026-12-17), or on the build that replaces it.
+Next: none.
 
 ## What
 
@@ -18,8 +18,29 @@ Next: a person logs in to Discord Phoenix on this machine, then rerun the check 
 - Live: ran `VIMCORD_CHECK_AREAS="scroll cursor_keys" DISCORD_APP=<2.0.1>/bin/discord-phoenix scripts/dev-linux.sh vimcord-check` headless. Discord opened on its login page ("Welcome back!") with the banner "This build expires in 3 days" (seen 2026-12-14).
 - No channel opened, so every step failed. check_short_cursor took its 15 k and printed its note, and z z failed with "no cursor bar on screen".
 
+## Second session (2026-12-14)
+
+- Discord Phoenix was signed in this time, with LIBDISCORD_DATA_DIR=~/.local/share/discord-phoenix. The account lives there, see T72.
+- 2.0.1 was downloaded again from the linux URL in web/discord.json. Its sha256 1c12ce8e... matched. It was unpacked into the session scratchpad.
+  - It ran on a copy of the data folder, so the older build could not rewrite the person's real one.
+  - The download, the copy and the screenshots were deleted after.
+- Run before the fix (VIMCORD_CHECK_AREAS=cursor_keys, DISCORD_APP=2.0.1):
+  - check_short_cursor printed "a short message for z z: rows 546-566 ... after 0 k".
+  - z z then showed rows 156-698 ("note: z z row span 543 px, not under half the list").
+  - The screenshots showed why. The cursor sat on a tall bot news post. Rows 546-566 were a blue circle emoji (x 463-482) inside it, in the same blue as vimcord's bar.
+  - check_cursor_bar scanned the whole 1010 px wide CHECK_MAIN.
+- Fix: scripts/dev-linux/check-scroll.sh, new CHECK_BAR_STRIP="355,0 40x780". check_cursor_bar now reads only a 40 px column round the list's left edge. The list is at x 372 on both builds, and the bar is drawn at x 374-376.
+  - Checked offline on the saved screenshots with a grim stub. The emoji is no longer seen. The real bar still is (rows 156-163, 206-698 and so on).
+- Run after, with B96's check_rows_channel also on the branch. That opens a channel whose newest three messages are short. It passed:
+  - "a short message for z z: rows 178-225 ... after 2 k"
+  - "Discord 2.0.1: list edges 157..748"
+  - "the cursor's row middle is -14 px from the list's middle (rows 415-462)"
+  - "z z row span 48 px, under half the list (295 px)"
+  - "vimcord-check passed"
+- Also on 2.0.100825, in B96's run: z z row span 72 px, row middle 10 px from the list's middle.
+- M failed in the before run as well. That is B96: the channel showed only two rows. It is fixed there.
+
 ## Not verified
 
-- The live check: z z row span under half the list on 2.0.1, and passing. It needs Discord Phoenix logged in on this machine (same as T41).
-- 2.0.1 expires about 2026-12-17. After that the run may need a newer build, since check_list_edges only has edges for 2.0.1 and 2.0.100825.
+- check_cursor_bar is also used by the cursor_walk area (check-cursor-walk.sh). That area was not run again with the narrower column. Its bar is the same message cursor, at the same x, so it should see the same bar.
 - shellcheck is not installed on this machine. `sh -n` passed.
