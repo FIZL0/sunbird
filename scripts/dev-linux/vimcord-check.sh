@@ -124,10 +124,10 @@ to run while Discord Phoenix or another debug shell is already running. A
 second vimcord-check started meanwhile waits for the first to end, up to
 VIMCORD_CHECK_WAIT seconds (default 1800; 0 refuses at once).
 Log: SUNBIRD_LOG (default: /tmp/sunbird-vimcord-check.log). Discord runs with
-RUST_BACKTRACE=1; on a panic the log and Discord's module bases (the lines of
-/proc/<pid>/maps for discord-phoenix, its libraries and libphoenix, to read
-the backtrace's bare addresses) are copied to two kept files in VIMCORD_CHECK_PANICS
-(default: ~/.local/state/sunbird/vimcord-check-panics), whose names it prints.
+RUST_BACKTRACE=full (every frame with its address); on a panic the log and
+Discord's module bases (the lines of /proc/<pid>/maps for discord-phoenix,
+its libraries and libphoenix, to read the backtrace's bare addresses) are
+copied to two kept files in VIMCORD_CHECK_PANICS (default: ~/.local/state/sunbird/vimcord-check-panics), whose names it prints.
 HELP
 }
 
@@ -179,6 +179,62 @@ vimcord_check_lock() {
       return 1
    fi
    echo "The other vimcord-check ended; starting" >&2
+}
+
+# Waits up to 5 s for the screen to change from shot $1 and then to hold
+# still for one shot (the quick switcher drawn whole). Returns 1 when it
+# never changed.
+check_wait_switcher() {
+   switcher_last=$1
+   switcher_moved=0
+   switcher_end=$(($(date +%s) + 5))
+   while [ "$(date +%s)" -lt "$switcher_end" ]; do
+      sleep 0.2
+      switcher_now=$(check_shot)
+      if [ "$switcher_now" != "$switcher_last" ]; then
+         switcher_moved=1
+      elif [ "$switcher_moved" -eq 1 ]; then
+         return 0
+      fi
+      switcher_last=$switcher_now
+   done
+   [ "$switcher_moved" -eq 1 ]
+}
+
+# Opens the most recent channel: Ctrl+K, then Return once the quick switcher
+# shows, not after a fixed wait (under load the switcher opened after Return
+# came, task T61). When the title stays as it was, closes what is open with
+# Escape and tries once more. When the second try leaves the title too, it
+# marks the check failed and, as before, the areas still run.
+check_open_channel() {
+   what="open a channel (Ctrl+K Return)"
+   open_before=$(check_title)
+   for open_try in 1 2; do
+      open_shot=$(check_shot)
+      if ! check_keys -M ctrl -k k -m ctrl; then
+         check_fail "wtype could not send Ctrl+K"
+         return 1
+      fi
+      check_wait_switcher "$open_shot" || echo "   the screen did not change in 5 s after Ctrl+K"
+      check_step "$what" -k Return || return 1
+      if [ "$open_before" != "$(check_title)" ]; then
+         echo "   title changed"
+         return 0
+      fi
+      if [ "$open_try" -eq 1 ]; then
+         # A slow first try may open the channel late: a second Ctrl+K
+         # Return would then leave it.
+         sleep 1
+         if [ "$open_before" != "$(check_title)" ]; then
+            echo "   title changed (late)"
+            return 0
+         fi
+         echo "   title unchanged; Escape and Ctrl+K Return once more"
+         check_keys -k Escape || true
+         sleep 1
+      fi
+   done
+   check_fail "'$what' left the window title as it was"
 }
 
 vimcord_check() {
@@ -242,8 +298,11 @@ EOF
    mkdir -p "$CHECK_DIR/bin"
    printf '#!/bin/sh\necho opened >>"%s/xdg-open.count"\n' "$CHECK_DIR" >"$CHECK_DIR/bin/xdg-open"
    chmod +x "$CHECK_DIR/bin/xdg-open"
-   # RUST_BACKTRACE=1: a panic's log line comes with its backtrace.
-   PATH="$CHECK_DIR/bin:$PATH" SUNBIRD_NO_X11=1 RUST_BACKTRACE="${RUST_BACKTRACE:-1}" vimcord "${1:-}" 9>&-
+   # RUST_BACKTRACE=full: a panic's log line comes with its backtrace, every
+   # frame with its address. With 1, Discord's unnamed frames are left out
+   # and no frame has an address to read against the kept maps (task T58),
+   # so a RUST_BACKTRACE=1 from the shell is not taken.
+   PATH="$CHECK_DIR/bin:$PATH" SUNBIRD_NO_X11=1 RUST_BACKTRACE=full vimcord "${1:-}" 9>&-
    if ! api /plugins 2>/dev/null | tr -d ' \n' | grep -q '"name":"vimcord","enabled":true'; then
       echo "FAIL: vimcord is not on (log: $LOG)" >&2
       exit 1
@@ -268,7 +327,7 @@ EOF
 
    # Ctrl+K and Return are not vimcord's: they open the most recent channel
    # from the quick switcher, so J/K and j/k have a channel to act on.
-   check_title_changes "open a channel (Ctrl+K Return)" -M ctrl -k k -m ctrl -s 800 -k Return || exit 1
+   check_open_channel || exit 1
    # The areas' steps, in this order: each starts where the one before left
    # Discord. VIMCORD_CHECK_AREAS runs only the areas it names (e.g. look).
    # escape_ladder goes last: its final Escape is the ladder's last rung that is sent.
