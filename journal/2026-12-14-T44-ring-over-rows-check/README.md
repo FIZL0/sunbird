@@ -19,15 +19,17 @@ the product.
 - Server channel rows: in R24, in one server's channel list (reached by Ctrl+Alt+Down from Favorites), `2` put
   the ring on the open channel row, and Down moved the ring one row (34 px). So the ring does move over server
   channel rows.
-- But the heap diff did not find its slot there. The DM slot stayed at 1, and writing values into it moved nothing.
-  51 candidate words written with the next-row value moved nothing either. That part is still open. R24's "Not
-  verified" lists it.
-- The product now writes the DM row slot through F47a's `ui.ring-row` in
-  `crates/runtime-desktop/src/ring_slot.rs`. It finds the slot through a pointer chain.
+- R24's heap diff did not find the slot there: writing values into the DM slot moved nothing, and neither did 51
+  candidate words. T39 (`../2026-12-11-T39-ring-row-channel-list/README.md`) later answered this. On a server's
+  channel list, `ui.ring-row` found the slot at the same address as the DM list's slot in the same run, and the
+  written id held. But the ring moved to it only at the next Down, not on the write alone.
+- F47a's `ui.ring-row` (`crates/runtime-desktop/src/ring_slot.rs`) writes the slot through a pointer chain. R30
+  (`../2026-12-10-R30-ring-row-miss/README.md`) found that a write is drawn only at Discord's next redraw, so vimcord
+  keeps walking the rows with Down and Up.
 
 ## What I did
 
-- Read the journals of R21, R24, T41, T42 and T43.
+- Read the journals of R21, R24, T39, R30, T41, T42 and T43.
 - Ran `VIMCORD_CHECK_AREAS=dm_ring sh scripts/dev-linux.sh vimcord-check` on 2026-12-14 to see whether a live redo
   is possible.
 
@@ -39,12 +41,12 @@ the product.
   it was. 6 `j` opened no DM.
 - The banner reads "This build expires in 6 days", so the build expires about 2026-12-20.
 - I deleted the screenshots afterwards, because the QR code is a login code.
-- The installed vimcord.wasm is a build of this branch. This branch has no code change from main.
+- The installed vimcord.wasm is a build of this branch. This branch's own commit changes only this journal.
 
 ## Not verified
 
 - A fresh live redo of Down over DM rows and server channel rows in this task. Discord Phoenix is logged out on this
   machine, and `~/.claude/ACCESS.md` has no Discord login. The evidence is R24's run of 2026-12-10.
-- The server channel list's ring slot. It was not found in R24, so there is no hand-written ring on a server channel
-  row.
+- A screenshot of a written slot ringing a server channel row on its own. R24 found no slot there; T39 found it,
+  but the ring moved only at the next Down.
 - Windows and macOS.
