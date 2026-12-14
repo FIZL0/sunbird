@@ -8,6 +8,11 @@ use crate::{
       STEPS,
       TAIL_MS,
       TAIL_STEPS,
+      UP_STEP_MS,
+      UP_STEP_ROWS,
+      UP_STEPS,
+      UP_TAIL_MS,
+      UP_TAIL_STEPS,
       Walk,
       refocus_rounds,
       take_ends,
@@ -91,14 +96,46 @@ fn gg_sends_its_ups_in_batches_with_a_wait_between() {
    // 15 in the DM list), so it holds more Ups than those.
    assert!(up.rows >= 2 * LIST_HALF_ROWS, "{up:?}");
    // Rows: at 15 a batch, past a DM list longer than G's walk reaches.
-   assert!(up.steps as usize * 15 >= STEP_ROWS * STEPS as usize, "{up:?}");
-   // Time: a walk left alone ends within vimcord-check's 15 s wait for it.
-   assert!(up.ms * up.steps <= 10_000, "{up:?}");
+   assert!(up.all_steps() as usize * 15 >= STEP_ROWS * STEPS as usize, "{up:?}");
+   // On a machine that is not busy, the ring reaches Friends from the
+   // bottom of a DM list of about 150 rows (about 10 batches) within the
+   // batches before the tail, with room for a list twice as long.
+   assert!(up.steps as usize * 15 >= 150 * 2, "{up:?}");
    // G's Downs, which never made Discord panic, keep their fast steps.
    let down = Walk::Down.pace();
    assert_eq!((down.rows, down.ms, down.steps), (STEP_ROWS, STEP_MS, STEPS));
-   // g g has no tail: its batches already wait long enough between them.
-   assert_eq!(up.all_steps(), up.steps, "{up:?}");
+}
+
+#[test]
+fn gg_keeps_sending_batches_slower_after_its_first_ones() {
+   // At system loads of 40 to 120, 40 batches 200 ms apart ended with the
+   // ring short of Friends (task B98): slower batches follow fewer fast ones,
+   // as G's tail. The batches stay 40: the time between them counts.
+   let up = Walk::Up.pace();
+   assert_eq!(up, Pace {
+      rows:       UP_STEP_ROWS,
+      ms:         UP_STEP_MS,
+      steps:      UP_STEPS,
+      tail_steps: UP_TAIL_STEPS,
+      tail_ms:    UP_TAIL_MS,
+   });
+   assert!(UP_TAIL_STEPS > 0);
+   assert_eq!(up.all_steps(), UP_STEPS + UP_TAIL_STEPS);
+   // The first batches wait UP_STEP_MS, the tail's UP_TAIL_MS: longer, for
+   // a frame or two under load.
+   assert_eq!(up.wait_after(0), UP_STEP_MS);
+   assert_eq!(up.wait_after(UP_STEPS - 1), UP_STEP_MS);
+   assert_eq!(up.wait_after(UP_STEPS), UP_TAIL_MS);
+   assert_eq!(up.wait_after(up.all_steps() - 1), UP_TAIL_MS);
+   assert!(UP_TAIL_MS > UP_STEP_MS);
+   // The tail waits at least as long, in all, as the first batches: the
+   // walk gives a busy Discord more time than the 8 s that fell short.
+   assert!(UP_TAIL_MS * UP_TAIL_STEPS >= UP_STEP_MS * UP_STEPS);
+   let waits: u32 = (0..up.all_steps()).map(|step| up.wait_after(step)).sum();
+   assert!(waits > 8_000, "{waits} ms");
+   // Left alone, the whole walk ends within vimcord-check's 15 s wait for
+   // its log line (at a load of about 55 it ended 8.6 to 9.4 s into it).
+   assert!(waits <= 12_500, "{waits} ms");
 }
 
 #[test]

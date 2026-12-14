@@ -253,9 +253,11 @@ check_signed_in() {
    login_end=$(($(date +%s) + ${VIMCORD_CHECK_LOGIN_WAIT:-60}))
    login_state=""
    while [ -z "$login_state" ]; do
-      if grep -q 'fully loaded at .*(signed in' "$LOG" 2>/dev/null; then
+      # Discord's summary may name only the first screen, '(friends)', and
+      # log 'signed in: READY' after it (task B98): both mean signed in.
+      if grep -q 'fully loaded at .*(signed in\|session: signed in: READY' "$LOG" 2>/dev/null; then
          login_state="in"
-      elif grep -q 'first screen (login)\|fully loaded at \|OS keychain is unavailable' "$LOG" 2>/dev/null; then
+      elif grep -q 'first screen (login)\|fully loaded at .*(login\|OS keychain is unavailable' "$LOG" 2>/dev/null; then
          login_state="out"
       elif [ "$(date +%s)" -ge "$login_end" ]; then
          login_state="unknown"
