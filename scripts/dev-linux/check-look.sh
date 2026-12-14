@@ -116,7 +116,16 @@ check_look_palettes() {
       '"system24" 20 20 20'; do
       # shellcheck disable=SC2086 # split into the value and the color
       set -- $pick
-      if ! check_look_put colors "$1"; then
+      saved=$1
+      # CHECK_LOOK_UNDRAWN_FIRST_PICK=1 (T55) runs the re-save below on
+      # purpose: the first pick saves system24 in place of Tokyo Night, as
+      # B87's failure looked (system24's background kept), so only the
+      # re-save of Tokyo Night can draw it.
+      if [ "${CHECK_LOOK_UNDRAWN_FIRST_PICK:-}" = 1 ] && [ "$1" = '"tokyo-night"' ]; then
+         echo "   Colors $1 held back on purpose: saving \"system24\" in its place"
+         saved='"system24"'
+      fi
+      if ! check_look_put colors "$saved"; then
          check_fail "could not save Colors as $1"
          return 1
       fi
