@@ -20,11 +20,11 @@ That was its only FAIL. H and M passed that run. The channel Ctrl+K Return opene
 
 ## After
 
-Same command at a load of about 1, with the fix: "vimcord-check passed: no panic, every key had its effect". check_rows_channel found three short messages in the first channel tried; H, M, L and H again moved the ring; z z had a short message (rows 156-333); Space i and Space n opened the inbox; '/' printed "the search box shows a scope (in: this channel)" and Space s g "no 'in: <channel>' scope: the whole server".
+Three runs of the same command with the fix, in order:
 
-A run just before it, as the load fell from about 280: H, M, L, Space i and '/' passed, but 'k in the channels pane: the previous channel opens' failed, and with it 'twenty Ctrl-o did not go back to the channel before the folder setup'. B96's before run had the same two. They pass at idle load, so the step races Discord; filed as B99 (normal, not critical: vimcord-check is not in the test gate and blocks no other work).
-
-First after run (with the fix) at a load of about 450 on 16 cores (other slots' builds): '/' passed ("the search box shows a scope (in: this channel)"). check_rows_channel found 1 short message in the first channel, J, then three under a third of the list (213 px) in the next. But M and about fifteen pane/search steps failed with "changed nothing" or "left the title as it was", no panic: Discord too slow under that load. Not counted; run again when the load fell.
+1. At a load of about 450 on 16 cores (other slots' builds): '/' passed ("the search box shows a scope (in: this channel)"). check_rows_channel found 1 short message in the first channel, J, then three under a third of the list (213 px) in the next. But M and about fifteen pane/search steps failed with "changed nothing" or "left the title as it was", no panic: Discord too slow under that load. Not counted.
+2. As the load fell from about 280: H, M, L, Space i and '/' passed, but 'k in the channels pane: the previous channel opens' failed, and with it 'twenty Ctrl-o did not go back to the channel before the folder setup'. check_rows_channel pressed no J in this run (three short messages in the first channel), so its channel change is not the cause. B96's before run on main had the same two failures. They pass at idle load (run 3), so the step races Discord; filed as B99 (normal, not critical: vimcord-check is not in the test gate and blocks no other work).
+3. At a load of about 1: "vimcord-check passed: no panic, every key had its effect". check_rows_channel found three short messages in the first channel; H, M, L and H again moved the ring; z z had a short message (rows 156-333); Space i and Space n opened the inbox; '/' printed "the search box shows a scope (in: this channel)" and Space s g "no 'in: <channel>' scope: the whole server".
 
 ## Not verified
 
