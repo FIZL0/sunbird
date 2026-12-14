@@ -868,7 +868,8 @@ pub mod linux {
       // SAFETY: `display` is GPUI's live `wl_display` and `queue` the
       // `wl_event_queue` its keyboard's events come on (or, with the low
       // bit set, its default queue). libwayland lets any thread prepare a
-      // read; one that succeeded is cancelled below.
+      // read; one that succeeded is cancelled below. A GPUI read waiting on
+      // it then returns with nothing read, and GPUI polls again.
       let prepared = unsafe {
          if queue & 1 == 1 {
             (read.prepare)(display)
