@@ -124,9 +124,11 @@ pub fn wheel(ix: &Index<'_>) -> Found<Wheel> {
 
 /// `Window::dispatch_event(&mut Window, &PlatformInput, &mut App) ->
 /// DispatchEventResult`, as `(window, event, app)`, GPUI's window-level input
-/// dispatch: given a `PlatformInput::ScrollWheel` it hit-tests the event's
-/// position and runs the handlers with their own live `self`, as for a real
-/// wheel. It is the one function of `window.rs` that reads the
+/// dispatch.
+///
+/// Given a `PlatformInput::ScrollWheel` it hit-tests the event's position and
+/// runs the handlers with their own live `self`, as for a real wheel. It is
+/// the one function of `window.rs` that reads the
 /// `PlatformInput` tag in its first few instructions and then switches over
 /// its 15 variants (`cmp tag, 14`). Apart from [`wheel`], as builds without
 /// the 53/3 handlers (1123's) still have it.

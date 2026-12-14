@@ -19,6 +19,7 @@ mod context_menu;
 mod counts;
 mod discord;
 mod discord_version;
+#[cfg(target_os = "linux")] mod dispatch;
 mod edge_scroll;
 mod double_click;
 mod emoji;
@@ -419,6 +420,8 @@ pub fn prepare(home: &Path) -> Result<(), Error> {
    feature("stream", || stream::install(&image, &ix));
    #[cfg(target_os = "linux")]
    feature("wheel", || wheel::install(&image, &ix));
+   #[cfg(target_os = "linux")]
+   feature("window_dispatch", || dispatch::install(&image, &ix));
    #[cfg(target_os = "linux")]
    feature("page_jump", || page_jump::install(&image, &ix));
    #[cfg(target_os = "linux")]
@@ -905,6 +908,11 @@ impl Platform for Desktop {
    #[cfg(target_os = "linux")]
    fn scroll_list(&self, pages: f64) -> Result<(), UiRefusal> {
       list_scroll::scroll(pages)
+   }
+
+   #[cfg(target_os = "linux")]
+   fn scroll_at(&self, x: f32, y: f32, lines: f32) -> Result<(), UiRefusal> {
+      dispatch::scroll_at(x, y, lines)
    }
 
    #[cfg(target_os = "linux")]

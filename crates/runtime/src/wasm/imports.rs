@@ -2430,6 +2430,16 @@ impl ui::Host for Guest {
          .map_err(refusal)
    }
 
+   fn scroll_at(&mut self, x: f32, y: f32, lines: f32) -> Result<(), ui::UiError> {
+      if !(x.is_finite() && y.is_finite() && lines.is_finite()) {
+         return Err(ui::UiError::Invalid);
+      }
+      crate::platform()
+         .ok_or(ui::UiError::NotOnThisPlatform)?
+         .scroll_at(x, y, lines)
+         .map_err(refusal)
+   }
+
    fn scroll_which_key(&mut self, pages: f64) -> Result<(), ui::UiError> {
       if !pages.is_finite() {
          return Err(ui::UiError::Invalid);

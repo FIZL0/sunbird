@@ -100,6 +100,12 @@ pub fn install(image: &Image<'static>, ix: &crate::located::LazyIndex<'_>) {
    log::info!("wheel line height: hooked @ {:#x}", found.list);
 }
 
+/// Whether the handlers were hooked, so a wheel over the message list gives
+/// [`crate::dispatch`] its template.
+pub fn hooked() -> bool {
+   HOOKED.get().is_some()
+}
+
 /// Takes a hold, on from the next wheel event. False when this build's
 /// handlers were not found.
 pub fn acquire() -> bool {
@@ -177,6 +183,7 @@ extern "C" fn list_detour(
 ) {
    // The jump is written just before `HOOKED` is set, all before Discord runs.
    let hooked = HOOKED.wait();
+   crate::dispatch::saw_wheel(event);
    let height = per_line(hooked, window);
    if let (Some(height), Some(step)) = (height, hooked.found.step)
       && !event.is_null()
@@ -218,6 +225,7 @@ extern "C" fn glide_detour(
    app: *mut u8,
 ) {
    let hooked = HOOKED.wait();
+   crate::dispatch::saw_wheel(event);
    per_line(hooked, window);
    if let Some(glide) = hooked.glide {
       // SAFETY: the original handler with GPUI's arguments.

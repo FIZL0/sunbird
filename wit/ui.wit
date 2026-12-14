@@ -283,6 +283,15 @@ interface ui {
    /// number reaches the top or the bottom. Linux desktop only: `not-found-in-this-build` where
    /// Discord's page scroll was not found.
    scroll-list: func(pages: f64) -> result<_, ui-error>;
+   /// Scrolls whatever lies under `x`, `y` (px from the window's top left) by `lines` mouse wheel
+   /// lines, down when positive, as a wheel there would, wherever the pointer is: Discord's DM
+   /// list, for one. It runs on Discord's next key or pointer event. Discord then takes `x`, `y`
+   /// as the pointer's place until the pointer moves, so what lies there shows as hovered (a DM
+   /// row's close button). `failed` until a mouse wheel
+   /// has scrolled the chat list once since Discord started; Linux desktop only:
+   /// `not-found-in-this-build` where Discord's input dispatch or the chat list's wheel was not
+   /// found.
+   scroll-at: func(x: f32, y: f32, lines: f32) -> result<_, ui-error>;
    /// Scrolls the which-key box's column by `pages` of the lines it shows at once, up when
    /// negative, as Ctrl-d (0.5) and Ctrl-u (-0.5) do in LazyVim's which-key. It stops at the
    /// column's first and last lines, and its bottom border says how many lines lie above and below

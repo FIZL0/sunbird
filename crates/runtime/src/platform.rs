@@ -799,6 +799,13 @@ pub trait Platform: Sync {
       Err(UiRefusal::NotOnThisPlatform)
    }
 
+   /// Scrolls whatever is under `(x, y)` in the window by `lines` wheel
+   /// lines, down when positive, as a wheel there would, wherever the pointer
+   /// is.
+   fn scroll_at(&self, _x: f32, _y: f32, _lines: f32) -> Result<(), UiRefusal> {
+      Err(UiRefusal::NotOnThisPlatform)
+   }
+
    /// Scrolls the list Page Down scrolls so message `message`'s row sits at
    /// `spot` of its visible area, from where the row was last drawn.
    fn align_message(&self, _message: u64, _spot: ListSpot) -> Result<(), UiRefusal> {
