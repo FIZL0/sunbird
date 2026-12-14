@@ -2,6 +2,87 @@
 # vimcord-check's steps for Discord's own panels and unread channels. Sourced
 # by vimcord-check.sh.
 
+# Under load (task B99), Discord and vimcord can show a key's effect later
+# than check_step's 1.5 s: Ctrl-l's status bar was seen still naming the
+# channels pane then, and drawn by the next step. And Discord drops a channel
+# open that comes while it is still opening the last one (task R37), while
+# the window title changes before it is done. So the pane steps below wait
+# for the effect, up to VIMCORD_CHECK_EFFECT_WAIT seconds (default 10), and
+# after a title change for Discord's screen to stop changing, before the next
+# key. A step whose key may rightly change nothing (Return on a server
+# folder) waits PANELS_MAYBE_WAIT seconds. Both are whole seconds.
+PANELS_WAIT="${VIMCORD_CHECK_EFFECT_WAIT:-10}"
+PANELS_MAYBE_WAIT=4
+
+# Waits until the window title and check_main both stay the same for 1.5 s
+# (six looks 0.3 s apart), up to PANELS_WAIT seconds: Discord has drawn the
+# channel it opened. The title alone is not enough: under load the title
+# changed while the screen still showed the channel it left. A screen that
+# never stops (an animated emoji, a typing indicator) only costs the wait.
+panels_settle() {
+   settle_end=$(($(date +%s) + PANELS_WAIT))
+   settle_last=""
+   settle_same=0
+   while [ "$(date +%s)" -lt "$settle_end" ]; do
+      settle_now="$(check_title) $(check_main)"
+      if [ "$settle_now" = "$settle_last" ]; then
+         settle_same=$((settle_same + 1))
+         [ "$settle_same" -ge 5 ] && return 0
+      else
+         settle_same=0
+      fi
+      settle_last="$settle_now"
+      sleep 0.3
+   done
+}
+
+# check_step, then waits up to <seconds> for the window title (title), the
+# status bar (bar) or the screen left of the member list (main) to change
+# from what it was before the keys: the bar can change before the title
+# (Return in the servers pane goes to the messages pane at once), so a step
+# waits on what it reads. A changed title waits for panels_settle too.
+# Returns 1 only when the keys could not be sent.
+# Usage: panels_step title|bar|main <seconds> <what> <keys>...
+panels_step() {
+   step_read="check_$1"
+   step_secs="$2"
+   shift 2
+   step_was=$($step_read)
+   check_step "$@" || return 1
+   step_end=$(($(date +%s) + step_secs))
+   while [ "$(date +%s)" -lt "$step_end" ]; do
+      if [ "$($step_read)" != "$step_was" ]; then
+         [ "$step_read" = check_title ] && panels_settle
+         return 0
+      fi
+      sleep 0.2
+   done
+}
+
+# check_title_changes, waiting for the change as panels_step does.
+panels_title_changes() {
+   title_what="$1"
+   title_before=$(check_title)
+   panels_step title "$PANELS_WAIT" "$@" || return 1
+   if [ "$title_before" = "$(check_title)" ]; then
+      check_fail "'$title_what' left the window title as it was"
+   else
+      echo "   title changed"
+   fi
+}
+
+# check_bar_changes, waiting for the change as panels_step does.
+panels_bar_changes() {
+   bar_what="$1"
+   bar_before=$(check_bar)
+   panels_step bar "$PANELS_WAIT" "$@" || return 1
+   if [ "$bar_before" = "$(check_bar)" ]; then
+      check_fail "'$bar_what' left the status bar as it was"
+   else
+      echo "   status bar changed"
+   fi
+}
+
 check_panels_steps() {
    # Discord's own panels. ]u needs an unread channel, which the account may
    # not have, so it only says what it saw. Mute, deafen, disconnect and
@@ -34,8 +115,8 @@ check_panels_steps() {
    check_private_step "Space comma: Discord settings open" -k space -k comma
    check_private_step "Escape closes Discord settings" -k Escape
    # Space backtick goes to the last server (or the DMs) and back again.
-   check_title_changes "Space backtick: the last server" -k space -k grave || exit 1
-   check_title_changes "Space backtick: back again" -k space -k grave || exit 1
+   panels_title_changes "Space backtick: the last server" -k space -k grave || exit 1
+   panels_title_changes "Space backtick: back again" -k space -k grave || exit 1
    check_pane_steps
 }
 
@@ -55,19 +136,19 @@ check_panels_steps() {
 # Return leaves the list for the messages pane, from which Tab steps to the
 # members pane and Escape goes back.
 check_pane_steps() {
-   check_bar_changes "2: the status bar shows the channels pane" -k 2 || exit 1
+   panels_bar_changes "2: the status bar shows the channels pane" -k 2 || exit 1
    # For Ctrl-h (check_side_pane_steps): no tooltip covers the bar yet.
    pane_channels_bar=$(check_bar_hints)
    check_channel_keys || exit 1
    check_folder_setup || exit 1
-   check_bar_changes "1: the servers pane" -k 1 || exit 1
+   panels_bar_changes "1: the servers pane" -k 1 || exit 1
    check_ring_moves "j in the servers pane: the ring moves, the title stays" -k j || exit 1
    check_ring_moves "k in the servers pane: the ring moves back" -k k || exit 1
    check_server_opens "Return in the servers pane: the ringed row opens" || exit 1
-   check_title_changes "Space backtick: back to the channel before" -k space -k grave || exit 1
+   panels_title_changes "Space backtick: back to the channel before" -k space -k grave || exit 1
    check_folder_back || exit 1
-   check_bar_changes "Tab: the members pane" -k Tab || exit 1
-   check_bar_changes "Escape: back to the messages pane" -k Escape || exit 1
+   panels_bar_changes "Tab: the members pane" -k Tab || exit 1
+   panels_bar_changes "Escape: back to the messages pane" -k Escape || exit 1
    check_side_pane_steps
 }
 
@@ -81,28 +162,28 @@ check_side_pane_steps() {
    # focus leaves that list, which Ctrl-h does. So the messages pane's bar
    # is taken after Ctrl-l, and Ctrl-h from the members pane must match it.
    before_bar=$(check_bar_hints)
-   check_bar_changes "Ctrl-h: the channels pane, left of messages" -M ctrl -k h -m ctrl || exit 1
+   panels_bar_changes "Ctrl-h: the channels pane, left of messages" -M ctrl -k h -m ctrl || exit 1
    channels_bar=$(check_bar_hints)
    if [ "$channels_bar" = "$pane_channels_bar" ]; then
       echo "   status bar names the channels pane, as after 2"
    else
       check_fail "'Ctrl-h' from the messages pane left the status bar unlike the channels pane's after 2"
    fi
-   check_bar_changes "Ctrl-l: back to the messages pane" -M ctrl -k l -m ctrl || exit 1
+   panels_bar_changes "Ctrl-l: back to the messages pane" -M ctrl -k l -m ctrl || exit 1
    messages_bar=$(check_bar_hints)
    if [ "$messages_bar" = "$before_bar" ]; then
       echo "   status bar as before Ctrl-h"
    else
       echo "   status bar not as before Ctrl-h (a tooltip over it then?)"
    fi
-   check_bar_changes "Ctrl-l: the members pane, right of messages" -M ctrl -k l -m ctrl || exit 1
+   panels_bar_changes "Ctrl-l: the members pane, right of messages" -M ctrl -k l -m ctrl || exit 1
    case "$(check_bar_hints)" in
       "$channels_bar") check_fail "'Ctrl-l' from the messages pane showed the channels pane" ;;
       "$messages_bar") check_fail "'Ctrl-l' from the messages pane stayed there" ;;
    esac
-   check_bar_changes "Ctrl-h: back to the messages pane" -M ctrl -k h -m ctrl || exit 1
+   panels_bar_changes "Ctrl-h: back to the messages pane" -M ctrl -k h -m ctrl || exit 1
    check_bar_is "$messages_bar" "Ctrl-h from the members pane" || exit 1
-   check_bar_changes "1: the servers pane, for l" -k 1 || exit 1
+   panels_bar_changes "1: the servers pane, for l" -k 1 || exit 1
    check_l_opens || exit 1
 }
 
@@ -114,20 +195,20 @@ check_side_pane_steps() {
 # it toggled elsewhere (seen in a live run). A folder l opened stays open.
 check_l_opens() {
    l_before=$(check_title)
-   check_step "l in the servers pane: the ringed row opens" -k l || return 1
+   panels_step title "$PANELS_MAYBE_WAIT" "l in the servers pane: the ringed row opens" -k l || return 1
    l_rows=0
    while [ "$l_before" = "$(check_title)" ] && [ "$l_rows" -lt 8 ]; do
       echo "   title unchanged: the ringed row is a server folder or the open server"
       l_rows=$((l_rows + 1))
-      check_step "1 j: the ring moves to the next row" -k 1 -k j || return 1
-      check_step "l: the ringed row opens" -k l || return 1
+      panels_step main "$PANELS_MAYBE_WAIT" "1 j: the ring moves to the next row" -k 1 -k j || return 1
+      panels_step title "$PANELS_MAYBE_WAIT" "l: the ringed row opens" -k l || return 1
    done
    if [ "$l_before" = "$(check_title)" ]; then
       check_fail "'l' in the servers pane left the window title as it was, on $((l_rows + 1)) rows"
       return 0
    fi
    echo "   title changed"
-   check_step "Ctrl-o: back to the channel before l" -M ctrl -k o -m ctrl || return 1
+   panels_step title "$PANELS_WAIT" "Ctrl-o: back to the channel before l" -M ctrl -k o -m ctrl || return 1
    if [ "$l_before" = "$(check_title)" ]; then
       echo "   title back to the channel before l"
    else
@@ -221,13 +302,13 @@ check_bar_is() {
 check_channel_keys() {
    channel_start=$(check_title)
    channel_bar=$(check_bar_hints)
-   check_title_changes "j in the channels pane: the next channel opens" -k j || return 1
+   panels_title_changes "j in the channels pane: the next channel opens" -k j || return 1
    if [ "$(check_bar_hints)" = "$channel_bar" ]; then
       echo "   status bar still names the channels pane"
    else
       echo "   status bar changed after j (a tooltip or toast over it?)"
    fi
-   check_title_changes "k in the channels pane: the previous channel opens" -k k || return 1
+   panels_title_changes "k in the channels pane: the previous channel opens" -k k || return 1
    if [ "$(check_title)" = "$channel_start" ]; then
       echo "   title back to the channel before j"
    else
@@ -267,13 +348,13 @@ check_server_opens() {
    # check_step sets what, so the step's own name is kept apart.
    server_what="$1"
    before=$(check_title)
-   check_step "$server_what" -k Return || return 1
+   panels_step title "$PANELS_MAYBE_WAIT" "$server_what" -k Return || return 1
    rows=0
    while [ "$before" = "$(check_title)" ] && [ "$rows" -lt 8 ]; do
       echo "   title unchanged: the ringed row is a server folder or the open server"
       rows=$((rows + 1))
-      check_step "1 j: the ring moves to the next row" -k 1 -k j || return 1
-      check_step "Return: the ringed row opens" -k Return || return 1
+      panels_step main "$PANELS_MAYBE_WAIT" "1 j: the ring moves to the next row" -k 1 -k j || return 1
+      panels_step title "$PANELS_MAYBE_WAIT" "Return: the ringed row opens" -k Return || return 1
    done
    if [ "$before" = "$(check_title)" ]; then
       check_fail "'$server_what' left the window title as it was, on $((rows + 1)) rows"
@@ -299,7 +380,7 @@ check_server_opens() {
 check_row_back() {
    start_title="$1"
    opened_title=$(check_title)
-   check_step "1 k Return: the row before the opened server, again" -k 1 -k k -k Return || return 1
+   panels_step title "$PANELS_MAYBE_WAIT" "1 k Return: the row before the opened server, again" -k 1 -k k -k Return || return 1
    now_title=$(check_title)
    if [ "$now_title" = "$opened_title" ]; then
       echo "   title unchanged: a server folder closed again"
@@ -307,7 +388,7 @@ check_row_back() {
       echo "   title back to the start: the row was the server the check started in"
       # Space backtick (Discord's previous-server toggle) did not land on
       # the server the walk opened in T13's live run; Ctrl-o (back) does.
-      check_step "Ctrl-o: back to the server the walk opened" -M ctrl -k o -m ctrl || return 1
+      panels_step title "$PANELS_WAIT" "Ctrl-o: back to the server the walk opened" -M ctrl -k o -m ctrl || return 1
       if [ "$(check_title)" = "$opened_title" ]; then
          echo "   title back to the server the walk opened"
       else
@@ -334,7 +415,7 @@ check_folder_setup() {
    while [ "$folder_rows" -lt 12 ]; do
       folder_rows=$((folder_rows + 1))
       folder_before=$(check_title)
-      check_step "setup, 1 j Return: the next row in the servers pane opens" -k 1 -k j -k Return || return 1
+      panels_step title "$PANELS_MAYBE_WAIT" "setup, 1 j Return: the next row in the servers pane opens" -k 1 -k j -k Return || return 1
       if [ "$folder_before" = "$(check_title)" ]; then
          echo "   title unchanged: a server folder (now open), or the list's end"
          check_step "setup, 1 Return: the folder closes again" -k 1 -k Return || return 1
@@ -357,7 +438,7 @@ check_folder_back() {
    folder_backs=0
    while [ "$folder_start" != "$(check_title)" ] && [ "$folder_backs" -lt 20 ]; do
       folder_backs=$((folder_backs + 1))
-      check_step "Ctrl-o: back toward the channel before the folder setup" -M ctrl -k o -m ctrl || return 1
+      panels_step title "$PANELS_WAIT" "Ctrl-o: back toward the channel before the folder setup" -M ctrl -k o -m ctrl || return 1
    done
    if [ "$folder_start" = "$(check_title)" ]; then
       echo "   title back to the channel before the folder setup, after $folder_backs Ctrl-o"
