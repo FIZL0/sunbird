@@ -176,6 +176,7 @@ fn start_walk(walk: Walk) {
    WALK.set(Some(walk));
    let number = WALKS.get().wrapping_add(1);
    WALKS.set(number);
+   write(Level::Info, &format!("walking {}: {} steps", walk.key(), walk.pace().all_steps()));
    defer(WALK_TAG, number);
 }
 
@@ -191,13 +192,35 @@ pub async fn walked(tag: u32, number: u64) {
    };
    let started = now();
    let pace = walk.pace();
+   // Every early stop logs why, so a walk that never logs its end can be
+   // told from one Discord ran too slowly to end in time (task B93).
+   let stopped = |step: u32, why: &str| {
+      let took = now().saturating_sub(started);
+      write(
+         Level::Info,
+         &format!("walk of {} stopped after {step} of {} steps in {took} ms: {why}", walk.key(), pace.all_steps()),
+      );
+   };
    for step in 0..pace.all_steps() {
-      if WALK.get().is_none() || WALKS.get() != number {
+      if WALKS.get() != number {
+         stopped(step, "a newer walk took its place");
+         return;
+      }
+      if WALK.get().is_none() {
+         stopped(step, "a key was pressed");
          return;
       }
       // The ring keys go only to a list that holds Discord's focus: an Up in
       // the message box would open the last message to edit.
       if PANE.get() != Pane::Channels || MODE.get() != Mode::Normal || !LIST_FOCUSED.get() {
+         let why = if PANE.get() != Pane::Channels {
+            "the pane changed"
+         } else if MODE.get() != Mode::Normal {
+            "the mode changed"
+         } else {
+            "the list lost Discord's focus"
+         };
+         stopped(step, why);
          WALK.set(None);
          return;
       }
@@ -210,6 +233,7 @@ pub async fn walked(tag: u32, number: u64) {
       for _ in 0..pace.rows {
          if let Err(err) = send_key(&shortcut) {
             write(Level::Warn, &format!("cannot send {}: {}", shortcut.key, err.name()));
+            stopped(step, "a key could not be sent");
             WALK.set(None);
             return;
          }

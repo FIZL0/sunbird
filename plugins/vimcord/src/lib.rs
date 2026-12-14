@@ -3,6 +3,7 @@ mod cursor;
 mod cursor_steps;
 mod dm_list_walk;
 mod help;
+mod hold_speed;
 mod hints;
 mod keymap;
 mod look;

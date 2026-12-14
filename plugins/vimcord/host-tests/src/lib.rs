@@ -35,3 +35,10 @@ pub mod dm_list_walk;
 #[cfg(test)]
 #[path = "../../src/dm_list_walk_tests.rs"]
 mod dm_list_walk_tests;
+
+#[path = "../../src/hold_speed.rs"]
+pub mod hold_speed;
+
+#[cfg(test)]
+#[path = "../../src/hold_speed_tests.rs"]
+mod hold_speed_tests;
