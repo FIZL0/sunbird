@@ -21,13 +21,31 @@ branch never ran.
    expires in 6 days" banner. The check failed before the look area:
    "open a channel (Ctrl+K Return)" left the window title as it was, and
    "no DM open after Space ` and 8 J". I deleted the run's screenshot folder.
+3. 2026-12-14, after a person signed Discord Phoenix in on omarchy-desktop: ran
+   the same command again (it first waited for another vimcord-check's lock).
+   It passed (`vimcord-check passed: no panic, every key had its effect`,
+   exit 0). The Colors step printed, in order:
+
+   ```
+   Colors "tokyo-night" held back on purpose: saving "system24" in its place
+   Colors "tokyo-night" not drawn yet (20 20 20); saving it again
+   messages background 26 27 38
+   messages background 18 52 86
+   ```
+
+   So the re-save branch ran and drew Tokyo Night's 26 27 38 within its 6.5 s
+   wait. The other picks (omarchy, off, system24) and the rest of the look area
+   passed as before. The run's screenshots show the person's chats; I looked at
+   the list and deleted the folder. There is no screenshot after the re-save:
+   the check takes one only after the first save (`Colors "system24"`, shot
+   08); the re-save is checked by the background color read, not a picture.
 
 ## Tried that failed
 
-- The live run above (logged out). `~/.claude/ACCESS.md` has no Discord
-  login. B93, B94 and T41 are blocked on the same login.
+- The first live run above failed because Discord Phoenix was logged out then.
+  `~/.claude/ACCESS.md` has no Discord login. A person signed it in afterwards.
 
-## How to run it once logged in
+## How to run it
 
 Run the command above. A pass shows the `held back on purpose` line, then
 `Colors "tokyo-night" not drawn yet (20 20 20); saving it again`, then
@@ -42,8 +60,9 @@ already saved. Only B87's failure coming back would show that.
 
 ## Not verified
 
-- That the re-save draws Tokyo Night. The live check needs a logged-in
-  Discord Phoenix on this computer, and it is logged out. Only a person can
-  log in (QR code or password).
+- That a stuck redraw clears when the right value is already saved (B87's
+  real failure). The forced run saves the wrong value first; only B87's
+  failure coming back would show the other case. See "What a forced pass
+  shows".
 - shellcheck on the changed script. shellcheck is not installed here.
   `sh -n` passed.
