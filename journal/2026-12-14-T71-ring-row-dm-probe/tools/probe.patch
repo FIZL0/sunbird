@@ -1,0 +1,129 @@
+diff --git i/crates/runtime-desktop/src/ring_slot.rs w/crates/runtime-desktop/src/ring_slot.rs
+index 99b423d7..b227b61d 100644
+--- i/crates/runtime-desktop/src/ring_slot.rs
++++ w/crates/runtime-desktop/src/ring_slot.rs
+@@ -201,7 +201,25 @@ pub fn ring_row(id: u32) -> Result<(), UiRefusal> {
+       log::info!("ring row: the page went away before the write");
+       return Err(UiRefusal::Failed);
+    }
+-   write_u32(slot, id).then_some(()).ok_or(UiRefusal::Failed)
++   let before = Live.read(slot, 4);
++   let wrote = write_u32(slot, id);
++   let t71_us = || std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_micros());
++   log::info!(
++      "T71 write {id} at {slot:#x} ok={wrote} before={before:?} at {}us thread={:?}",
++      t71_us(),
++      std::thread::current().name()
++   );
++   let start = std::time::Instant::now();
++   std::thread::spawn(move || {
++      for ms in [0u64, 1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 3000] {
++         while start.elapsed() < std::time::Duration::from_millis(ms) {
++            std::thread::sleep(std::time::Duration::from_micros(200));
++         }
++         let value = Live.read(slot, 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
++         log::info!("T71 slot +{}us: {value:?} at {}us", start.elapsed().as_micros(), t71_us());
++      }
++   });
++   wrote.then_some(()).ok_or(UiRefusal::Failed)
+ }
+ 
+ /// Writes `value` at `addr` in this process, false when the page is not
+diff --git i/crates/runtime-desktop/src/shortcuts.rs w/crates/runtime-desktop/src/shortcuts.rs
+index 0c0fbbef..84f22c3b 100644
+--- i/crates/runtime-desktop/src/shortcuts.rs
++++ w/crates/runtime-desktop/src/shortcuts.rs
+@@ -449,6 +449,11 @@ pub mod linux {
+             .lock()
+             .unwrap_or_else(PoisonError::into_inner)
+             .push_back((code, mods));
++         log::info!(
++            "T71 key queued: ({code}, {mods}) at {}us thread={:?}",
++            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_micros()),
++            std::thread::current().name()
++         );
+          WAYLAND_PENDING.store(true, Ordering::Release);
+          if queue_wake(wake, display) {
+             return Ok(());
+@@ -588,6 +593,11 @@ pub mod linux {
+          return 0;
+       }
+       let keys = std::mem::take(&mut *WAYLAND_SENT.lock().unwrap_or_else(PoisonError::into_inner));
++      log::info!(
++         "T71 sent keys drained: {keys:?} at {}us thread={:?}",
++         std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_micros()),
++         std::thread::current().name()
++      );
+       let proxy = KEYBOARD_PROXY.load(Ordering::Acquire);
+       let implementation = KEYBOARD_IMPL.load(Ordering::Acquire);
+       let Some(&dispatcher) = KEYBOARD.get() else {
+diff --git i/plugins/vimcord/src/press.rs w/plugins/vimcord/src/press.rs
+index 188d459e..4c0fff27 100644
+--- i/plugins/vimcord/src/press.rs
++++ w/plugins/vimcord/src/press.rs
+@@ -49,6 +49,7 @@ use crate::{
+          add_shortcut,
+          current_place,
+          focus_list,
++         ring_row,
+          send_key,
+       },
+    },
+@@ -246,6 +247,45 @@ pub async fn walked(tag: u32, number: u64) {
+       let took = now().saturating_sub(started);
+       write(Level::Info, &format!("walked {}: {} steps in {took} ms", walk.key(), pace.all_steps()));
+       WALK.set(None);
++      if walk.key() == "Down" {
++         t71_probe().await;
++      }
++   }
++}
++
++thread_local! {
++   static T71_N: Cell<u32> = const { Cell::new(0) };
++}
++
++/// T71 probe (never merged): after each G, one write order of ring-row(106).
++async fn t71_probe() {
++   let n = T71_N.get();
++   T71_N.set(n + 1);
++   let id = 1;
++   let n = n + 1;
++   let shown = |r: Result<(), UiError>| r.map_or_else(|e| e.name().to_owned(), |()| "Ok".to_owned());
++   let t0 = now();
++   match n % 3 {
++      0 => {
++         write(Level::Info, &format!("T71 probe {n}: refocus Tabs then the write at once"));
++         let f = shown(focus_pane_list(Pane::Channels, DiscordList::Channels, false));
++         let t1 = now();
++         let r = shown(ring_row(id));
++         write(Level::Info, &format!("T71 probe {n}: focus {f} +{} ms, ring_row({id}) {r} +{} ms", t1 - t0, now() - t0));
++      },
++      1 => {
++         write(Level::Info, &format!("T71 probe {n}: refocus Tabs, 1 s, then the write"));
++         let f = shown(focus_pane_list(Pane::Channels, DiscordList::Channels, false));
++         sleep(1000).await;
++         let t1 = now();
++         let r = shown(ring_row(id));
++         write(Level::Info, &format!("T71 probe {n}: focus {f}, ring_row({id}) {r} at +{} ms (+{} ms)", t1 - t0, now() - t0));
++      },
++      _ => {
++         write(Level::Info, &format!("T71 probe {n}: the write alone, no Tabs"));
++         let r = shown(ring_row(id));
++         write(Level::Info, &format!("T71 probe {n}: ring_row({id}) {r} +{} ms", now() - t0));
++      },
+    }
+ }
+ 
+diff --git i/scripts/dev-linux/vimcord-check.sh w/scripts/dev-linux/vimcord-check.sh
+index db4eed4f..14f35f4f 100644
+--- i/scripts/dev-linux/vimcord-check.sh
++++ w/scripts/dev-linux/vimcord-check.sh
+@@ -37,6 +37,7 @@
+ . "$REPO/scripts/dev-linux/check-dm-ring.sh"
+ # shellcheck source=check-big-server-hold.sh
+ . "$REPO/scripts/dev-linux/check-big-server-hold.sh"
++. "$REPO/journal/2026-12-14-T71-ring-row-dm-probe/tools/check-t71.sh"
+ 
+ vimcord_check_usage() {
+    cat <<HELP

@@ -1,0 +1,125 @@
+-- open a channel (Ctrl+K Return)
+-- 1: the servers pane
+-- Return: the DMs open
+-- 2: the DM list
+R30 [start] pages=1 page=0x555c596bfb20 hdr=0x4071 slot=0xac ring=1280 800 [(399, 434, 269, 84, 352)] title=#
+-- g g (B tabs, 1 s, write)
+   the walk ended 5.9 s after the step's wait
+R30 [B tabs, 1 s, write: top after g g] pages=1 page=0x555c596bfb20 hdr=0x4071 slot=0x80 ring=1280 800 [(189, 220, 265, 88, 352)] title=#
+-- Down (B tabs, 1 s, write)
+R30 [B tabs, 1 s, write: after one Down (Message Requests?)] pages=1 page=0x555c596bfb20 hdr=0x4071 slot=0xb2 ring=1280 800 [(223, 254, 265, 88, 352)] title=#
+-- Up (B tabs, 1 s, write)
+R30 [B tabs, 1 s, write: back up] pages=1 page=0x555c596bfb20 hdr=0x4071 slot=0x80 ring=1280 800 [(189, 220, 265, 88, 352)] title=#
+-- G (B tabs, 1 s, write)
+   the walk ended 1.8 s after the step's wait
+R30 [B tabs, 1 s, write: G ended +0.3 s] pages=1 page=0x555c596bfb20 hdr=0x4071 slot=0x8c ring=1280 800 [(668, 701, 136, 152, 287)] title=#
+R30 [B tabs, 1 s, write: +1.8 s] pages=1 page=0x555c596bfb20 hdr=0x4071 slot=0x1 ring=1280 800 [(668, 701, 136, 152, 287)] title=#
+R30 [B tabs, 1 s, write: +3.8 s] pages=1 page=0x555c596bfb20 hdr=0x4071 slot=0x1 ring=1280 800 [(668, 701, 136, 152, 287)] title=#
+R30 [B tabs, 1 s, write: pointer over the list] pages=1 page=0x555c596bfb20 hdr=0x4071 slot=0xa ring=1280 800 [] title=#
+-- Down after (B tabs, 1 s, write)
+R30 [B tabs, 1 s, write: after Down] pages=1 page=0x555c596bfb20 hdr=0x4071 slot=0xa ring=1280 800 [] title=#
+-- g g (C write alone)
+   the walk ended 5.9 s after the step's wait
+R30 [C write alone: top after g g] pages=1 page=0x555c596bfb20 hdr=0x4071 slot=0xa ring=1280 800 [] title=#
+-- Down (C write alone)
+R30 [C write alone: after one Down (Message Requests?)] pages=1 page=0x555c596bfb20 hdr=0x4071 slot=0xa ring=1280 800 [] title=#
+-- Up (C write alone)
+R30 [C write alone: back up] pages=1 page=0x555c596bfb20 hdr=0x4071 slot=0xa ring=1280 800 [] title=#
+-- G (C write alone)
+   the walk ended 4.0 s after the step's wait
+R30 [C write alone: G ended +0.3 s] pages=1 page=0x555c596bfb20 hdr=0x4071 slot=0x1 ring=1280 800 [] title=#
+R30 [C write alone: +1.8 s] pages=1 page=0x555c596bfb20 hdr=0x4071 slot=0x1 ring=1280 800 [] title=#
+R30 [C write alone: +3.8 s] pages=1 page=0x555c596bfb20 hdr=0x4071 slot=0x1 ring=1280 800 [] title=#
+R30 [C write alone: pointer over the list] pages=1 page=0x555c596bfb20 hdr=0x4071 slot=0xa ring=1280 800 [] title=#
+-- Down after (C write alone)
+R30 [C write alone: after Down] pages=1 page=0x555c596bfb20 hdr=0x4071 slot=0xa ring=1280 800 [] title=#
+vimcord-check passed: no panic, every key had its effect
+-- open a channel (Ctrl+K Return)
+-- 1: the servers pane
+-- Return: the DMs open
+-- 2: the DM list
+R30 [start] pages=1 page=0x55a01d86ee80 hdr=0x4071 slot=0xb9 ring=1280 800 [(660, 707, 269, 85, 353)] title=S
+-- g g (A tabs then write at once)
+   the walk ended 6.3 s after the step's wait
+R30 [A tabs then write at once: top after g g] pages=1 page=0x55a01d86ee80 hdr=0x4071 slot=0x1 ring=1280 800 [(182, 225, 269, 85, 353)] title=S
+-- Down (A tabs then write at once)
+R30 [A tabs then write at once: after one Down (Message Requests?)] pages=1 page=0x55a01d86ee80 hdr=0x4071 slot=0x60 ring=1280 800 [(222, 265, 269, 85, 353)] title=S
+-- Up (A tabs then write at once)
+R30 [A tabs then write at once: back up] pages=1 page=0x55a01d86ee80 hdr=0x4071 slot=0x1 ring=1280 800 [(182, 225, 269, 85, 353)] title=S
+-- G (A tabs then write at once)
+   the walk ended 4.6 s after the step's wait
+R30 [A tabs then write at once: G ended +0.3 s] pages=1 page=0x55a01d86ee80 hdr=0x4071 slot=0x9 ring=1280 800 [(102, 777, 10, 360, 371)] title=S
+R30 [A tabs then write at once: +1.8 s] pages=1 page=0x55a01d86ee80 hdr=0x4071 slot=0x9 ring=1280 800 [(102, 777, 10, 360, 371)] title=S
+R30 [A tabs then write at once: +3.8 s] pages=1 page=0x55a01d86ee80 hdr=0x4071 slot=0x9 ring=1280 800 [(102, 777, 10, 360, 371)] title=S
+R30 [A tabs then write at once: pointer over the list] pages=1 page=0x55a01d86ee80 hdr=0x4071 slot=0x9 ring=1280 800 [(102, 777, 10, 360, 371)] title=S
+-- Down after (A tabs then write at once)
+R30 [A tabs then write at once: after Down] pages=1 page=0x55a01d86ee80 hdr=0x4071 slot=0x9 ring=1280 800 [(102, 777, 10, 360, 371)] title=S
+-- g g (B tabs, 1 s, write)
+   the walk ended 13.6 s after the step's wait
+R30 [B tabs, 1 s, write: top after g g] pages=1 page=0x55a01d86ee80 hdr=0x4071 slot=0x9 ring=1280 800 [(102, 777, 10, 360, 371)] title=S
+-- Down (B tabs, 1 s, write)
+R30 [B tabs, 1 s, write: after one Down (Message Requests?)] pages=1 page=0x55a01d86ee80 hdr=0x4071 slot=0x9 ring=1280 800 [(102, 777, 10, 360, 371)] title=S
+-- Up (B tabs, 1 s, write)
+R30 [B tabs, 1 s, write: back up] pages=1 page=0x55a01d86ee80 hdr=0x4071 slot=0x9 ring=1280 800 [(102, 777, 10, 360, 371)] title=S
+-- G (B tabs, 1 s, write)
+FAIL: 'G (B tabs, 1 s, write)': vimcord logged no end of the walk in 15 s (it stopped early or never started)
+[phoenix INFO] T71 key queued: (15, 1) at 1797272171996613us thread=Some("sunbird-wasm-exec")
+[phoenix INFO] T71 key queued: (15, 0) at 1797272171996630us thread=Some("sunbird-wasm-exec")
+[phoenix INFO] T71 sent keys drained: [(15, 1), (15, 0)] at 1797272171999297us thread=None
+[phoenix INFO] [vimcord] T71 probe 1: refocus Tabs, 1 s, then the write
+[phoenix INFO] T71 key queued: (15, 1) at 1797272197993845us thread=Some("sunbird-wasm-exec")
+[phoenix INFO] T71 key queued: (15, 0) at 1797272197993891us thread=Some("sunbird-wasm-exec")
+[phoenix INFO] T71 sent keys drained: [(15, 1), (15, 0)] at 1797272197997059us thread=None
+[phoenix INFO] T71 write 1 at 0x555c596c3afc ok=true before=Some([140, 0, 0, 0]) at 1797272198996302us thread=Some("sunbird-wasm-exec")
+[phoenix INFO] [vimcord] T71 probe 1: focus Ok, ring_row(1) Ok at +1291 ms (+1291 ms)
+[phoenix INFO] T71 slot +289us: Some(1) at 1797272198996623us
+[phoenix INFO] T71 slot +1897us: Some(1) at 1797272198998231us
+[phoenix INFO] T71 slot +2345us: Some(1) at 1797272198998680us
+[phoenix INFO] T71 slot +47890us: Some(1) at 1797272199044225us
+[phoenix INFO] T71 slot +47918us: Some(1) at 1797272199044252us
+[phoenix INFO] T71 slot +47923us: Some(1) at 1797272199044257us
+[phoenix INFO] T71 slot +60105us: Some(1) at 1797272199056440us
+[phoenix INFO] T71 slot +103543us: Some(1) at 1797272199099877us
+[phoenix INFO] T71 slot +200274us: Some(1) at 1797272199196608us
+[phoenix INFO] T71 slot +500135us: Some(1) at 1797272199496470us
+[phoenix INFO] T71 slot +1000759us: Some(1) at 1797272199997093us
+[phoenix INFO] T71 slot +2000322us: Some(1) at 1797272200996657us
+[phoenix INFO] T71 slot +3017301us: Some(1) at 1797272202013636us
+[phoenix INFO] [vimcord] T71 probe 2: the write alone, no Tabs
+[phoenix INFO] T71 write 1 at 0x555c596c3afc ok=true before=Some([10, 0, 0, 0]) at 1797272232876081us thread=Some("sunbird-wasm-exec")
+[phoenix INFO] [vimcord] T71 probe 2: ring_row(1) Ok +0 ms
+[phoenix INFO] T71 slot +66us: Some(1) at 1797272232876157us
+[phoenix INFO] T71 slot +1191us: Some(1) at 1797272232877282us
+[phoenix INFO] T71 slot +2219us: Some(1) at 1797272232878310us
+[phoenix INFO] T71 slot +5053us: Some(1) at 1797272232881144us
+[phoenix INFO] T71 slot +10026us: Some(1) at 1797272232886118us
+[phoenix INFO] T71 slot +20019us: Some(1) at 1797272232896110us
+[phoenix INFO] T71 slot +50202us: Some(1) at 1797272232926293us
+[phoenix INFO] T71 slot +100198us: Some(1) at 1797272232976290us
+[phoenix INFO] T71 slot +200019us: Some(1) at 1797272233076110us
+[phoenix INFO] T71 slot +500025us: Some(1) at 1797272233376116us
+[phoenix INFO] T71 slot +1000171us: Some(1) at 1797272233876263us
+[phoenix INFO] T71 slot +2000088us: Some(1) at 1797272234876179us
+[phoenix INFO] T71 slot +3000067us: Some(1) at 1797272235876158us
+[phoenix INFO] T71 key queued: (15, 1) at 1797271868740400us thread=Some("sunbird-wasm-exec")
+[phoenix INFO] T71 key queued: (15, 0) at 1797271868740426us thread=Some("sunbird-wasm-exec")
+[phoenix INFO] T71 sent keys drained: [(15, 1), (15, 0)] at 1797271868742095us thread=None
+[phoenix INFO] [vimcord] T71 probe 0: refocus Tabs then the write at once
+[phoenix INFO] T71 key queued: (15, 1) at 1797271892222870us thread=Some("sunbird-wasm-exec")
+[phoenix INFO] T71 key queued: (15, 0) at 1797271892222882us thread=Some("sunbird-wasm-exec")
+[phoenix INFO] T71 write 106 at 0x55a01d872e5c ok=true before=Some([47, 0, 0, 0]) at 1797271892222910us thread=Some("sunbird-wasm-exec")
+[phoenix INFO] [vimcord] T71 probe 0: focus Ok +106 ms, ring_row(106) Ok +106 ms
+[phoenix INFO] T71 slot +48us: Some(106) at 1797271892222965us
+[phoenix INFO] T71 slot +1072us: Some(106) at 1797271892223988us
+[phoenix INFO] T71 slot +2112us: Some(106) at 1797271892225028us
+[phoenix INFO] T71 sent keys drained: [(15, 1), (15, 0)] at 1797271892225732us thread=None
+[phoenix INFO] T71 slot +5191us: Some(9) at 1797271892228107us
+[phoenix INFO] T71 slot +10181us: Some(9) at 1797271892233097us
+[phoenix INFO] T71 slot +20180us: Some(9) at 1797271892243096us
+[phoenix INFO] T71 slot +50173us: Some(9) at 1797271892273089us
+[phoenix INFO] T71 slot +100173us: Some(9) at 1797271892323089us
+[phoenix INFO] T71 slot +200182us: Some(9) at 1797271892423098us
+[phoenix INFO] T71 slot +500198us: Some(9) at 1797271892723115us
+[phoenix INFO] T71 slot +1000200us: Some(9) at 1797271893223116us
+[phoenix INFO] T71 slot +2000183us: Some(9) at 1797271894223100us
+[phoenix INFO] T71 slot +3000182us: Some(9) at 1797271895223099us
