@@ -828,6 +828,18 @@ pub const LOCATORS: &[Locator] = &[
    },
    #[cfg(desktop_locators)]
    Locator {
+      name:     "window dispatch",
+      families: DESKTOP,
+      run:      |ix| {
+         if ix.image.format == phoenix_hook::image::Format::Elf {
+            wheel::dispatch(ix).map(|found| format!("{found:#x}"))
+         } else {
+            Ok(wheel::LINUX_ONLY.to_owned())
+         }
+      },
+   },
+   #[cfg(desktop_locators)]
+   Locator {
       name:     "page scroll",
       families: DESKTOP,
       run:      |ix| {
