@@ -63,7 +63,6 @@ for a, b in ranges:
         if c <= SLOT < c + m:
             i = (SLOT - c) // 4
             vals = {n: int(v[n][i]) for n in names}
-            # Also: the same set in small row ids (< 65536) for the unfiltered candidates.
 for k in counts:
     print(f"{k}: candidates {counts[k]}, slot among them: {found[k]}")
 print("slot values:", vals)

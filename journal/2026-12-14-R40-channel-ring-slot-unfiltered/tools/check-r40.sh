@@ -9,7 +9,7 @@ R30_TOOLS="$REPO/journal/2026-12-10-R30-ring-row-miss/tools"
 r40_at() {
    json=$(python3 "$R30_TOOLS/ctl.py" chain)
    echo "R40 [$1] $(printf '%s' "$json" | jq -c '{pages,hdr,slot_addr,slot_value,around:.words_around[12:20]}')"
-   if [ "$2" = snap ]; then
+   if [ "${2:-}" = snap ]; then
       echo "R40 [$1] snap: $(python3 "$R30_TOOLS/ctl.py" snap "$1")"
    fi
 }
@@ -38,7 +38,7 @@ check_r40_steps() {
    r40_key Down
    r40_key Up
    r40_at p1d snap
-   # What the open row's Up does: from p0, Up and read.
+   # One more Up, from p1 back to the open row: read only.
    r40_key Up
    r40_at p0up
    check_step "Escape" -k Escape || exit 1

@@ -43,6 +43,11 @@ R26's after-Up filter did not drop it. Research only, no product change.
 
 ## Not verified
 
+- T39's case: Up pressed after a write left slot and ring unchanged. This run pressed Up with no write, so it shows
+  only that Up brings the slot back on its own. A write before Up was not tried.
+- Why this run has 4,534 filtered candidates against R26's 23,672: not looked into.
+- The slot's values (181, 189, 174) do not rise with each Down, unlike the row ids (124, 202) in the task text.
+
 - R26's own snapshots no longer exist (deleted), so this is a rerun in a new start, not R26's data. One server, one
   start.
 - Whether R26's group-of-40 write test would detect this slot. Not re-run here.
