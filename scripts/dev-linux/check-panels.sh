@@ -40,7 +40,10 @@ panels_settle() {
 # status bar (bar) or the screen left of the member list (main) to change
 # from what it was before the keys: the bar can change before the title
 # (Return in the servers pane goes to the messages pane at once), so a step
-# waits on what it reads. A changed title waits for panels_settle too.
+# waits on what it reads. A changed title or screen waits for panels_settle
+# too: a screen read at the first change can be mid-way, and under load
+# (task B100) Escape's closed search was drawn only after the next step had
+# read its screen from before, so Space s g seemed to change nothing.
 # Returns 1 only when the keys could not be sent.
 # Usage: panels_step title|bar|main <seconds> <what> <keys>...
 panels_step() {
@@ -52,7 +55,7 @@ panels_step() {
    step_end=$(($(date +%s) + step_secs))
    while [ "$(date +%s)" -lt "$step_end" ]; do
       if [ "$($step_read)" != "$step_was" ]; then
-         [ "$step_read" = check_title ] && panels_settle
+         [ "$step_read" = check_bar ] || panels_settle
          return 0
       fi
       sleep 0.2
@@ -68,6 +71,18 @@ panels_title_changes() {
       check_fail "'$title_what' left the window title as it was"
    else
       echo "   title changed"
+   fi
+}
+
+# check_main_changes, waiting for the change as panels_step does.
+panels_main_changes() {
+   main_what="$1"
+   main_before=$(check_main)
+   panels_step main "$PANELS_WAIT" "$@" || return 1
+   if [ "$main_before" = "$(check_main)" ]; then
+      check_fail "'$main_what' changed nothing on screen"
+   else
+      echo "   screen changed"
    fi
 }
 
@@ -89,15 +104,15 @@ check_panels_steps() {
    # mark-read change the account and are never sent here.
    check_title_note "]u: next unread channel" -k bracketright -k u || exit 1
    check_title_note "[u: back to the previous unread channel" -k bracketleft -k u || exit 1
-   check_main_changes "Space i: the inbox opens" -k space -k i || exit 1
-   check_main_changes "Escape closes the inbox" -k Escape || exit 1
-   check_main_changes "Space n: the inbox opens" -k space -k n || exit 1
-   check_main_changes "Escape closes the inbox Space n opened" -k Escape || exit 1
-   check_main_changes "Space p: the pins open" -k space -k p || exit 1
-   check_main_changes "Escape closes the pins" -k Escape || exit 1
+   panels_main_changes "Space i: the inbox opens" -k space -k i || exit 1
+   panels_main_changes "Escape closes the inbox" -k Escape || exit 1
+   panels_main_changes "Space n: the inbox opens" -k space -k n || exit 1
+   panels_main_changes "Escape closes the inbox Space n opened" -k Escape || exit 1
+   panels_main_changes "Space p: the pins open" -k space -k p || exit 1
+   panels_main_changes "Escape closes the pins" -k Escape || exit 1
    # / opens search in INSERT; Escape goes to Discord too, as vimcord opened it.
    idle_label=$(check_search_label)
-   check_main_changes "/: search opens" -k slash || exit 1
+   panels_main_changes "/: search opens" -k slash || exit 1
    channel_label=$(check_search_label)
    if [ "$idle_label" = none ] || [ "$channel_label" = none ]; then
       check_fail "'/': no search box found at the window's top right (check_search_box_top)"
@@ -106,10 +121,10 @@ check_panels_steps() {
    else
       echo "   the search box shows a scope (in: this channel)"
    fi
-   check_main_changes "Escape leaves search" -k Escape || exit 1
-   check_main_changes "Space s g: search everywhere opens" -k space -k s -k g || exit 1
+   panels_main_changes "Escape leaves search" -k Escape || exit 1
+   panels_main_changes "Space s g: search everywhere opens" -k space -k s -k g || exit 1
    check_search_everywhere "$idle_label" "$channel_label"
-   check_main_changes "Escape leaves search everywhere" -k Escape || exit 1
+   panels_main_changes "Escape leaves search everywhere" -k Escape || exit 1
    # Discord's settings show the account's email and phone, so their
    # screenshots are deleted as soon as each step ends.
    check_private_step "Space comma: Discord settings open" -k space -k comma
@@ -448,11 +463,11 @@ check_folder_back() {
    fi
 }
 
-# check_main_changes for a step whose screen shows private account details:
+# panels_main_changes for a step whose screen shows private account details:
 # deletes the step's screenshot whether it passed or not, then exits on a
 # failure as the other steps do.
 check_private_step() {
-   check_main_changes "$@"
+   panels_main_changes "$@"
    private_status=$?
    private_name=$(printf '%02d-%s' "$SHOT_N" "$1" | tr -c 'A-Za-z0-9-' '_')
    rm -f "$SHOT_DIR/$private_name.png"

@@ -220,9 +220,25 @@ pub mod linux {
       flush:           XcbFlush,
    }
 
+   type PrepareReadQueue = unsafe extern "C" fn(*mut c_void, *mut c_void) -> c_int;
+   type PrepareRead = unsafe extern "C" fn(*mut c_void) -> c_int;
+   type CancelRead = unsafe extern "C" fn(*mut c_void);
+   type GetFd = unsafe extern "C" fn(*mut c_void) -> c_int;
+
+   /// What [`input_waiting`] asks libwayland: `wl_display_prepare_read_queue`,
+   /// `wl_display_prepare_read`, `wl_display_cancel_read` and
+   /// `wl_display_get_fd`.
+   struct WaylandRead {
+      prepare_queue: PrepareReadQueue,
+      prepare:       PrepareRead,
+      cancel:        CancelRead,
+      fd:            GetFd,
+   }
+
    static DISPATCH_QUEUE: AtomicPtr<c_void> = AtomicPtr::new(ptr::null_mut());
    static DISPATCH_PENDING: AtomicPtr<c_void> = AtomicPtr::new(ptr::null_mut());
    static WAYLAND_WAKE: OnceLock<WaylandWake> = OnceLock::new();
+   static WAYLAND_READ: OnceLock<WaylandRead> = OnceLock::new();
    static X11_WAKE: OnceLock<X11Wake> = OnceLock::new();
    /// The `wl_display` GPUI's `wl_keyboard` events last came in on. Not
    /// that of any hooked dispatch: Discord holds more than one connection,
@@ -342,6 +358,22 @@ pub mod linux {
          dispatch_pending_detour as *const (),
          &DISPATCH_PENDING,
       );
+      if let (Some(prepare_queue), Some(prepare), Some(cancel), Some(fd)) = (
+         sym(wayland, c"wl_display_prepare_read_queue"),
+         sym(wayland, c"wl_display_prepare_read"),
+         sym(wayland, c"wl_display_cancel_read"),
+         sym(wayland, c"wl_display_get_fd"),
+      ) {
+         // SAFETY: libwayland-client's functions with these signatures.
+         let _ = WAYLAND_READ.set(unsafe {
+            WaylandRead {
+               prepare_queue: std::mem::transmute::<*mut c_void, PrepareReadQueue>(prepare_queue),
+               prepare:       std::mem::transmute::<*mut c_void, PrepareRead>(prepare),
+               cancel:        std::mem::transmute::<*mut c_void, CancelRead>(cancel),
+               fd:            std::mem::transmute::<*mut c_void, GetFd>(fd),
+            }
+         });
+      }
       if let (Some(marshal), Some(callback), Some(version), Some(destroy), Some(flush)) = (
          sym(wayland, c"wl_proxy_marshal_flags"),
          sym(wayland, c"wl_callback_interface"),
@@ -807,8 +839,63 @@ pub mod linux {
       }
    }
 
-   /// Runs the repeating key's handlers when each repeat is due. Fires with
-   /// [`REPEAT`] locked, so [`stop_repeat`] waits out a repeat under way.
+   /// How soon [`repeater`] looks again when a repeat is due while
+   /// [`input_waiting`].
+   const INPUT_RECHECK: Duration = Duration::from_millis(5);
+
+   /// Whether GPUI's Wayland connection has input GPUI has not dispatched
+   /// yet: bytes in the socket, or events read onto the keyboard's queue.
+   /// The repeat runs by the clock on a thread of its own, while GPUI reads
+   /// the key's release only when its thread gets to it: under load GPUI
+   /// was seen busy for 4 s with a tapped Ctrl-o's release unread, and the
+   /// repeat fired about 100 times meanwhile, going back through all of
+   /// Discord's history (task B100). A held key's repeat only waits for
+   /// GPUI to catch up. False when libwayland's functions or GPUI's
+   /// keyboard are not known.
+   fn input_waiting() -> bool {
+      #[cfg(test)]
+      if tests::INPUT_WAITING.load(Ordering::Relaxed) {
+         return true;
+      }
+      let display = DISPLAY.load(Ordering::Acquire);
+      let queue = KEYBOARD_QUEUE.load(Ordering::Acquire);
+      let Some(read) = WAYLAND_READ.get() else {
+         return false;
+      };
+      if display.is_null() || queue == 0 {
+         return false;
+      }
+      // SAFETY: `display` is GPUI's live `wl_display` and `queue` the
+      // `wl_event_queue` its keyboard's events come on (or, with the low
+      // bit set, its default queue). libwayland lets any thread prepare a
+      // read; one that succeeded is cancelled below.
+      let prepared = unsafe {
+         if queue & 1 == 1 {
+            (read.prepare)(display)
+         } else {
+            (read.prepare_queue)(display, queue as *mut c_void)
+         }
+      };
+      if prepared != 0 {
+         // Events read onto the queue, not dispatched yet.
+         return true;
+      }
+      // SAFETY: as above; poll only looks at the socket, reading nothing.
+      unsafe {
+         let mut socket = libc::pollfd {
+            fd:      (read.fd)(display),
+            events:  libc::POLLIN,
+            revents: 0,
+         };
+         let ready = libc::poll(&raw mut socket, 1, 0);
+         (read.cancel)(display);
+         ready > 0 && socket.revents & libc::POLLIN != 0
+      }
+   }
+
+   /// Runs the repeating key's handlers when each repeat is due and GPUI
+   /// has read all its input ([`input_waiting`]). Fires with [`REPEAT`]
+   /// locked, so [`stop_repeat`] waits out a repeat under way.
    fn repeater() {
       let mut repeat = REPEAT.lock().unwrap_or_else(PoisonError::into_inner);
       loop {
@@ -821,6 +908,15 @@ pub mod linux {
             let wait = held.next - now;
             repeat = REPEAT_WAKE
                .wait_timeout(repeat, wait)
+               .unwrap_or_else(PoisonError::into_inner)
+               .0;
+            continue;
+         }
+         if input_waiting() {
+            // GPUI has not read all its input yet, and the key's release
+            // may be in it (task B100): look again shortly.
+            repeat = REPEAT_WAKE
+               .wait_timeout(repeat, INPUT_RECHECK)
                .unwrap_or_else(PoisonError::into_inner)
                .0;
             continue;
@@ -1117,6 +1213,8 @@ pub mod linux {
 
       /// Each [`fire`]: the shortcut and when.
       pub(super) static FIRED: Mutex<Vec<(Shortcut, std::time::Instant)>> = Mutex::new(Vec::new());
+      /// Makes [`input_waiting`] say GPUI has input it has not read.
+      pub(super) static INPUT_WAITING: AtomicBool = AtomicBool::new(false);
       /// Held by each test that presses keys through [`filter`] or the
       /// hooks, as they share [`HELD`], the repeat and [`FIRED`].
       static HOOKS: Mutex<()> = Mutex::new(());
@@ -1220,6 +1318,37 @@ pub mod linux {
          wl_event(3, &[1, 400, K, 0]);
          crate::shortcuts::release(PLAIN_K);
          assert_eq!(fired_k(), fired + 1, "one press, no repeat");
+         wl_event(REPEAT_INFO, &[25, 600]);
+      }
+
+      /// Task B100: a tapped key's release still unread by a busy GPUI is no
+      /// held key. Under load the repeat fired about 100 times before GPUI
+      /// read Ctrl-o's release.
+      #[test]
+      fn wayland_repeat_waits_for_unread_input() {
+         const REPEAT_INFO: u32 = 5;
+         let _hooks = hooks();
+         crate::shortcuts::hold(PLAIN_K);
+         wl_event(REPEAT_INFO, &[100, 40]);
+         // GPUI busy: the release is in its socket, not read yet.
+         INPUT_WAITING.store(true, Ordering::Relaxed);
+         wl_event(3, &[1, 100, K, 1]);
+         std::thread::sleep(std::time::Duration::from_millis(200));
+         assert_eq!(fired_k(), 1, "no repeat while input waits");
+         // GPUI reads the release.
+         INPUT_WAITING.store(false, Ordering::Relaxed);
+         wl_event(3, &[1, 140, K, 0]);
+         std::thread::sleep(std::time::Duration::from_millis(150));
+         assert_eq!(fired_k(), 1, "a tap fires once");
+         // A key really held repeats once GPUI has read its input.
+         INPUT_WAITING.store(true, Ordering::Relaxed);
+         wl_event(3, &[1, 300, K, 1]);
+         std::thread::sleep(std::time::Duration::from_millis(100));
+         assert_eq!(fired_k(), 2, "no repeat while input waits");
+         INPUT_WAITING.store(false, Ordering::Relaxed);
+         wait_for_k(4);
+         wl_event(3, &[1, 900, K, 0]);
+         crate::shortcuts::release(PLAIN_K);
          wl_event(REPEAT_INFO, &[25, 600]);
       }
 
