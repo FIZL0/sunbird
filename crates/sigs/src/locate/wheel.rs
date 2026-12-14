@@ -43,6 +43,11 @@ pub struct Wheel {
    pub step:        Option<f64>,
    /// `Window::line_height(&Window) -> f32`.
    pub line_height: usize,
+   /// `Window::dispatch_event(&mut Window, &PlatformInput, &mut App)`, as
+   /// `(window, event, app)`, when this build has it: given a
+   /// `PlatformInput::ScrollWheel` it hit-tests the event's position and runs
+   /// the handlers with their own live `self`, as for a real wheel.
+   pub dispatch:    Option<usize>,
 }
 
 pub fn wheel(ix: &Index<'_>) -> Found<Wheel> {
@@ -119,7 +124,29 @@ pub fn wheel(ix: &Index<'_>) -> Found<Wheel> {
       per_line,
       step,
       line_height: line_height(ix, round)?,
+      dispatch: dispatch(ix).ok(),
    })
+}
+
+/// `Window::dispatch_event(&mut self, PlatformInput, &mut App) ->
+/// DispatchEventResult`, GPUI's window-level input dispatch: the one function
+/// of `window.rs` that reads the `PlatformInput` tag in its first few
+/// instructions and then switches over its 15 variants (`cmp tag, 14`).
+fn dispatch(ix: &Index<'_>) -> Found<usize> {
+   let event = ix.isa.arg(1).ok_or("no argument register 1")?;
+   ix.source("gpui-pre/src/window.rs")
+      .filter(|func| {
+         func.size() > 4096
+            && func.head(24).iter().any(|step| {
+               matches!(step.op, Op::Load { base, offset: 0, size: 4, .. } if base == event)
+            })
+            && func
+               .steps()
+               .iter()
+               .any(|step| matches!(step.op, Op::Cmp { value: 14, .. }))
+      })
+      .one("window input dispatch")
+      .map(|func| func.start)
 }
 
 /// `Window::line_height`: it reads the rem size off a `SmallVec` of overrides
