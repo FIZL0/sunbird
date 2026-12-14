@@ -277,10 +277,11 @@ phoenix.ui.onEvent("rowDoubleTap", (ev) => {
    else
       check_fail "the double click did not reach the rowDoubleTap handler (log: $LOG)"
    fi
-   path=$(check_double_click_reply_path "$lines")
-   echo "   reply path: $path"
    shown=0
    after=$(check_double_click_strip_until differs "$bar")
+   # After the strip's reads, so a reply logged late still shows here.
+   path=$(check_double_click_reply_path "$lines")
+   echo "   reply path: $path"
    # After the strip, so the picture shows the frame the strip was read from.
    check_snap "double click a message"
    if [ "$bar" = no-grab ] || [ "$after" = no-grab ]; then
