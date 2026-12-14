@@ -249,7 +249,7 @@ check_walk_long_pick() {
          try { rows = await phoenix.discord.command("list_channels", { guild_id: g.id }); } catch (e) { continue; }
          if (!Array.isArray(rows)) continue;
          for (const c of rows) {
-            // The switcher's # finds announcement channels (5) too.
+            // # in the switcher finds announcement channels (5) too.
             if (c.type !== 0 && c.type !== 5) continue;
             seen[c.name] = (seen[c.name] || 0) + 1;
             if (c.type === 0 && ascii(c.name) && /^[ -~]+$/.test(g.name || "")) all.push({ id: c.id, name: c.name, guild: g.name });
