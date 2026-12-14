@@ -298,6 +298,9 @@ struct Grid {
    key_chars:  usize,
    /// The room every cell keeps after its key and arrow, in characters.
    does_chars: usize,
+   /// The characters a line needs so the hints in the bottom border fit
+   /// within the box, set by [`Grid::fitting_hints`].
+   hint_chars: usize,
 }
 
 fn chars(line: &[StatusSegment]) -> usize {
@@ -348,7 +351,16 @@ fn grid(parts: &[WhichKeySpec]) -> Option<Grid> {
       footer: parts.iter().flat_map(|part| part.footer.iter().cloned()).collect(),
       key_chars,
       does_chars,
+      hint_chars: 0,
    })
+}
+
+/// How wide `footer` is drawn in the bottom border: its texts, the gaps
+/// between them and the tag's padding.
+#[expect(clippy::cast_precision_loss, reason = "a few hints")]
+fn hints_px(footer: &[StatusSegment]) -> f32 {
+   let gaps = footer.len().saturating_sub(1) as f32;
+   2.0f32.mul_add(TAG_PAD, gaps.mul_add(HINT_GAP, chars_px(chars(footer))))
 }
 
 /// `line` cut to `room` characters, its last kept one an ellipsis where any
@@ -384,10 +396,39 @@ fn chars_px(count: usize) -> f32 {
 }
 
 impl Grid {
-   /// The characters every line keeps room for: the widest entry, within
-   /// [`MIN_CHARS`] and [`MAX_CHARS`].
+   /// The characters every line keeps room for: the widest entry, or the
+   /// hints in the bottom border where they are wider, within [`MIN_CHARS`]
+   /// and [`MAX_CHARS`].
    fn line_chars(&self) -> usize {
-      (self.key_chars + ARROW_CHARS + self.does_chars).clamp(MIN_CHARS, MAX_CHARS)
+      (self.key_chars + ARROW_CHARS + self.does_chars)
+         .max(self.hint_chars)
+         .clamp(MIN_CHARS, MAX_CHARS)
+   }
+
+   /// The grid widened so its hints fit within the box's bottom border,
+   /// clear of its rounded corners, with `fit` lines in view: when the
+   /// column scrolls, with room for both `↑ n` and `↓ n more`, `n` the most
+   /// lines out of view, so the box keeps its width as it scrolls.
+   #[expect(
+      clippy::cast_possible_truncation,
+      clippy::cast_sign_loss,
+      reason = "a few hundred px, not negative"
+   )]
+   fn fitting_hints(mut self, fit: usize) -> Self {
+      let lines = self.cells.len();
+      let mut widest = if lines > fit {
+         let out = lines - fit;
+         out_of_view(&std::ops::Range { start: out, end: lines - out }, lines)
+      } else {
+         Vec::new()
+      };
+      widest.extend(self.footer.iter().cloned());
+      if widest.is_empty() {
+         return self;
+      }
+      let cell_px = 2.0f32.mul_add(RADIUS - PAD_X - BORDER, hints_px(&widest));
+      self.hint_chars = (cell_px / CHAR_PX).ceil().max(0.0) as usize;
+      self
    }
 
    /// How wide every cell, one line of the column, is drawn.
@@ -543,7 +584,7 @@ pub fn build() -> Option<RawDiv> {
 /// plugin has a line in it.
 fn build_box(bar_px: f32) -> Option<RawDiv> {
    let parts = boxes().values().cloned().collect::<Vec<_>>();
-   let grid = grid(&parts)?;
+   let grid = grid(&parts)?.fitting_hints(*fit());
    let pal = sunbird_palette();
    let colors = colors();
    let background = color_to_hsla(pal.bg_code, None);
@@ -763,6 +804,44 @@ mod tests {
       for width in [1024.0, 1280.0, 1600.0, 1920.0, 2560.0, 3840.0f32] {
          assert!(widest + MARGIN < width / 2.0, "{width} px wide: a {widest} px box");
       }
+   }
+
+   #[test]
+   fn the_hints_fit_within_the_bottom_border() {
+      // The ? box's hints (T60: on a 1024x700 window `↑ 9 <esc> close ?
+      // close <c-d>/<c-u> scroll` ran past both of the box's sides).
+      let hints = ["<esc>", "close", "?", "close", "<c-d>/<c-u>", "scroll"]
+         .map(|text| segment(text, false))
+         .to_vec();
+      let lines = (0..34).map(|n| key(&format!("k{n}"), "does a thing")).collect();
+      let part = WhichKeySpec {
+         columns: vec![lines],
+         footer: hints.clone(),
+         ..WhichKeySpec::default()
+      };
+      let bare = grid(std::slice::from_ref(&part)).expect("a grid");
+      assert!(hints_px(&hints) > bare.box_px(), "the case the fix is for");
+      // A column that fits whole: room for the hints alone.
+      let whole = grid(std::slice::from_ref(&part)).expect("a grid").fitting_hints(40);
+      assert!(2.0f32.mul_add(RADIUS, hints_px(&hints)) <= whole.box_px() + 0.01);
+      // One that scrolls: room for both counts too, at every scroll.
+      let scrolls = grid(std::slice::from_ref(&part)).expect("a grid").fitting_hints(25);
+      assert!(scrolls.box_px() > whole.box_px());
+      for top in 0..=9 {
+         let mut footer = out_of_view(&view(top, 34, 25), 34);
+         footer.extend(hints.iter().cloned());
+         let need = 2.0f32.mul_add(RADIUS, hints_px(&footer));
+         assert!(need <= scrolls.box_px() + 0.01, "top {top}");
+      }
+      // Still no wider than the widest column.
+      assert!(scrolls.line_chars() <= MAX_CHARS);
+      // A short box keeps its width.
+      let z = WhichKeySpec {
+         columns: vec![vec![key("z", "middle")]],
+         footer: ["<esc>", "close"].map(|text| segment(text, false)).to_vec(),
+         ..WhichKeySpec::default()
+      };
+      assert_eq!(grid(&[z]).expect("a grid").fitting_hints(25).line_chars(), MIN_CHARS);
    }
 
    #[test]
