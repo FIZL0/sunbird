@@ -12,8 +12,9 @@ The check is met by later work, R21 and R24, not by a new run here. Nothing was 
 task.
 
 - R19a's premise was wrong. `j` never moves the ring over rows. R21 found that Down and Up move it while the ring is
-  on a row. After `1`, Return and `2`, the ring is on Friends. `j` goes to the next channel and puts the ring on the
-  composer. That is the state R19a and R19a1 were stuck in.
+  on a row. After `1`, Return and `2`, the ring is on Friends. `j` opens the next DM and puts the ring on the
+  composer (R24 saw it open the third DM). That is the state R19a and R19a1 were stuck in. So R19a's "screenshot after
+  each `j`" cannot be met as written; the diff steps the ring with Down instead.
 - Heap diff over 3 ring positions: R21 diffed three positions (Friends, Message Requests, Nitro), with two idle
   snapshots each, plus a return to Message Requests. A word is kept if it is stable per position, differs across the
   three, and returns. The run used R21's `tools/launcher.py` (a subreaper, so `/proc/pid/mem` reads and writes work,
