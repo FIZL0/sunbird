@@ -127,7 +127,10 @@ another data folder. It prints the folder Discord used and whether it is
 signed in. Refuses
 to run while Discord Phoenix or another debug shell is already running. A
 second vimcord-check started meanwhile waits for the first to end, up to
-VIMCORD_CHECK_WAIT seconds (default 1800; 0 refuses at once).
+VIMCORD_CHECK_WAIT seconds (default 1800; 0 refuses at once), then for the
+first one's Discord to exit, up to VIMCORD_CHECK_PREV_WAIT seconds (default
+60). A check keeps its lock until its own Discord has exited, up to
+VIMCORD_CHECK_QUIT_WAIT seconds (default 30; then it kills it hard).
 Log: SUNBIRD_LOG (default: /tmp/sunbird-vimcord-check.log). Discord runs with
 RUST_BACKTRACE=full (every frame with its address); on a panic the log and
 Discord's module bases (the lines of /proc/<pid>/maps for discord-phoenix,
@@ -139,9 +142,9 @@ HELP
 vimcord_check_cleanup() {
    # An area stopped between installing its plugin and removing it.
    [ "${CHECK_DOUBLE_CLICK_INSTALLED:-0}" = 1 ] && check_double_click_uninstall
-   if [ -n "${DISCORD_PID:-}" ]; then
-      kill "$DISCORD_PID" 2>/dev/null || true
-      sleep 2
+   if [ "${VIMCORD_CHECK_LAUNCHED:-0}" = 1 ]; then
+      [ -n "${DISCORD_PID:-}" ] && kill "$DISCORD_PID" 2>/dev/null
+      vimcord_check_await_quit "${DISCORD_PID:-}"
    fi
    [ -n "${HOLD_PID:-}" ] && kill "$HOLD_PID" 2>/dev/null
    [ -n "${SWAY_PID:-}" ] && kill "$SWAY_PID" 2>/dev/null
@@ -184,6 +187,56 @@ vimcord_check_lock() {
       return 1
    fi
    echo "The other vimcord-check ended; starting" >&2
+   VIMCORD_CHECK_WAITED=1
+}
+
+# Waits for the check's own Discord to exit after its kill, up to
+# VIMCORD_CHECK_QUIT_WAIT seconds (default 30): its pid $1 (empty when the
+# check ended before it found Discord's window) and anything that
+# vimcord_check_discord_up sees, which past the 'Discord Phoenix is running'
+# refusal is this check's. Kills pid $1 hard when it is still there then. Run
+# from the cleanup, so the lock is held until Discord has gone: under load
+# Discord took longer than the 2 s once waited, and the next check, given the
+# lock, refused at once on 'Discord Phoenix is running' (task T75).
+vimcord_check_await_quit() {
+   quit_s=${VIMCORD_CHECK_QUIT_WAIT:-30}
+   quit_end=$(($(date +%s) + quit_s))
+   while { [ -n "$1" ] && kill -0 "$1" 2>/dev/null; } || vimcord_check_discord_up; do
+      if [ "$(date +%s)" -ge "$quit_end" ]; then
+         echo "Discord still runs $quit_s s after it was told to quit" >&2
+         if [ -n "$1" ]; then
+            echo "   killing pid $1" >&2
+            kill -KILL "$1" 2>/dev/null || true
+            sleep 1
+         fi
+         return 0
+      fi
+      sleep 0.5
+   done
+   return 0
+}
+
+# True while a Discord Phoenix or a debug shell on port 4242 runs.
+vimcord_check_discord_up() {
+   pgrep -x discord-phoenix >/dev/null 2>&1 || api /health >/dev/null 2>&1
+}
+
+# After waiting on the lock, the check before may still be closing its
+# Discord (one from an older vimcord-check.sh did not wait for that): wait
+# up to VIMCORD_CHECK_PREV_WAIT seconds (default 60) for it to go before
+# refusing. A check that got the lock at once refuses at once, as a running
+# Discord is then the person's own.
+vimcord_check_await_previous() {
+   [ "${VIMCORD_CHECK_WAITED:-0}" = 1 ] || return 0
+   vimcord_check_discord_up || return 0
+   prev_s=${VIMCORD_CHECK_PREV_WAIT:-60}
+   echo "The other vimcord-check's Discord is still closing; waiting up to $prev_s s for it to exit" >&2
+   prev_end=$(($(date +%s) + prev_s))
+   while [ "$(date +%s)" -lt "$prev_end" ]; do
+      sleep 1
+      vimcord_check_discord_up || return 0
+   done
+   return 0
 }
 
 # Waits up to 5 s for the screen to change from shot $1 and then to hold
@@ -301,10 +354,14 @@ vimcord_check() {
       fi
    done
    vimcord_check_lock || exit 1
-   if pgrep -x discord-phoenix >/dev/null 2>&1 || api /health >/dev/null 2>&1; then
+   vimcord_check_await_previous
+   if vimcord_check_discord_up; then
       echo "Discord Phoenix is running; close it first (vimcord-check never closes yours)" >&2
       exit 1
    fi
+   # From here on any Discord Phoenix is this check's: the cleanup waits for
+   # it to exit before the lock frees.
+   VIMCORD_CHECK_LAUNCHED=1
    LOG="${SUNBIRD_LOG:-/tmp/sunbird-vimcord-check.log}"
    CHECK_FAILED=0
    CHECK_DIR=$(mktemp -d "${TMPDIR:-/tmp}/vimcord-check.XXXXXX")
