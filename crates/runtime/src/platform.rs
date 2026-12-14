@@ -834,8 +834,13 @@ pub trait Platform: Sync {
       Err(UiRefusal::NotOnThisPlatform)
    }
 
-   /// Puts the DM or channel list's row ring on the row whose id is `id`.
-   fn ring_row(&self, _id: u32) -> Result<(), UiRefusal> {
+   /// The key of the row the DM or channel list's row ring is on now.
+   fn ringed_row(&self) -> Result<u64, UiRefusal> {
+      Err(UiRefusal::NotOnThisPlatform)
+   }
+
+   /// Puts the DM or channel list's row ring on the row whose key is `key`.
+   fn ring_row(&self, _key: u64) -> Result<(), UiRefusal> {
       Err(UiRefusal::NotOnThisPlatform)
    }
 
