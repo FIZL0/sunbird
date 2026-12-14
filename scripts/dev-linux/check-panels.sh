@@ -18,7 +18,9 @@ check_panels_steps() {
    idle_label=$(check_search_label)
    check_main_changes "/: search opens" -k slash || exit 1
    channel_label=$(check_search_label)
-   if [ "$channel_label" = "$idle_label" ]; then
+   if [ "$idle_label" = none ] || [ "$channel_label" = none ]; then
+      check_fail "'/': no search box found at the window's top right (check_search_box_top)"
+   elif [ "$channel_label" = "$idle_label" ]; then
       check_fail "'/' showed no 'in: <channel>' scope in the search box (or the box is not where check_search_label looks)"
    else
       echo "   the search box shows a scope (in: this channel)"
@@ -140,7 +142,30 @@ check_l_opens() {
 # it does while closed: the whole server, which is as far as this Discord
 # build's search reaches.
 check_search_label() {
-   grim -g "$((CHECK_W - 240)),74 200x18" - 2>/dev/null | cksum | cut -d ' ' -f 1
+   box_top=$(check_search_box_top)
+   if [ -z "$box_top" ]; then
+      echo none
+      return 0
+   fi
+   grim -g "$((CHECK_W - 240)),$((box_top + 7)) 200x18" - 2>/dev/null | cksum | cut -d ' ' -f 1
+}
+
+# The search box's top border, as a row of the headless screen (task B96):
+# down a column of its right half, the first row in its border grey (or the
+# blue of the focused box) with a border row again 26 to 34 px below it. A
+# fixed row does not hold: Discord's 'This build expires' banner, shown in a
+# build's last days, pushes the header down (to 125 on 2.0.100825 and 2.0.1,
+# from 74 before). Prints nothing when no such pair is found.
+check_search_box_top() {
+   grim -t ppm -g "$((CHECK_W - 100)),20 1x260" - 2>/dev/null | tail -c $((260 * 3)) \
+      | od -An -v -tu1 -w3 | awk '
+      { border[NR - 1] = ($1 == 38 && $2 == 38 && $3 == 38) || ($1 == 88 && $2 == 101 && $3 == 242) }
+      END {
+         for (y = 0; y < 260; y++) {
+            if (!border[y]) continue
+            for (d = 26; d <= 34; d++) if (border[y + d]) { print y + 20; exit }
+         }
+      }'
 }
 
 # After Space s g: fails unless the search box's text is as while closed
@@ -148,6 +173,10 @@ check_search_label() {
 # times over 0.6 s, so a blinking caret cannot fail it.
 # Usage: check_search_everywhere <label closed> <label after />
 check_search_everywhere() {
+   if [ "$1" = none ]; then
+      check_fail "'Space s g': no search box found at the window's top right (check_search_box_top)"
+      return 0
+   fi
    for _ in 1 2 3 4; do
       label=$(check_search_label)
       if [ "$label" = "$1" ]; then

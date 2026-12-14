@@ -535,8 +535,42 @@ check_short_cursor() {
    done
 }
 
-# The message cursor's screen keys (task T13), from the newest message, where
-# check_scroll_steps leaves the cursor on the bottom row. H, M and L move the
+# Opens the next channel (J) until its newest three messages are each under a
+# third of the list, at most 6 tries, so the screen holds three or more rows
+# and H, M and L each have a row of their own (task B96: with two rows, as
+# in a channel of one long post, M rightly picks H's row and moves nothing).
+# Ends on the newest message. Returns 1 when no channel had three.
+check_rows_channel() {
+   check_list_edges
+   third=$(((CHECK_LIST_BOTTOM - CHECK_LIST_TOP) / 3))
+   for _ in 1 2 3 4 5 6; do
+      check_step "G: the cursor to the newest message" -M shift -k g -m shift || return 1
+      shorts=0
+      while :; do
+         bar=$(check_cursor_bar)
+         [ -n "$bar" ] || break
+         top=${bar% *}
+         bottom=${bar#* }
+         [ $((bottom - top + 1)) -lt "$third" ] && [ "$top" -gt "$CHECK_LIST_TOP" ] || break
+         shorts=$((shorts + 1))
+         [ "$shorts" -lt 3 ] || break
+         check_step "k: is the message above short too?" -k k || return 1
+      done
+      if [ "$shorts" -ge 3 ]; then
+         echo "   the newest three messages are each under a third of the list (${third} px)"
+         check_step "G: back to the newest message" -M shift -k g -m shift || return 1
+         return 0
+      fi
+      echo "   ${shorts} short message(s) at the newest; trying the next channel"
+      check_step "J: try the next channel" -M shift -k j -m shift -s 1500 || return 1
+   done
+   check_fail "no channel of 6 had three messages under a third of the list at its newest, for H, M and L"
+   return 1
+}
+
+# The message cursor's screen keys (task T13), from the newest message of a
+# channel with three or more rows on screen (check_rows_channel), with the
+# cursor on the bottom row. H, M and L move the
 # cursor's ring to the top, middle and bottom row on screen: the screen
 # changes and the title stays (check_ring_moves). Then H again, k until the
 # cursor's message is short (check_short_cursor), and z b, z z
@@ -544,6 +578,7 @@ check_short_cursor() {
 # middle and the top: from the top row each has room to scroll, and
 # check_main changes. G ends at the newest message again.
 check_cursor_keys_steps() {
+   check_rows_channel || return 0
    check_ring_moves "H: the cursor to the top row on screen" -M shift -k h -m shift || exit 1
    check_ring_moves "M: the cursor to the middle row" -M shift -k m -m shift || exit 1
    check_ring_moves "L: the cursor to the bottom row" -M shift -k l -m shift || exit 1
