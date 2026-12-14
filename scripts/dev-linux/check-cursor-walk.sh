@@ -226,15 +226,110 @@ check_walk_back() {
    [ "$(echo "$2" | head -n "$n")" = "$(echo "$1" | tac | sed 1d | head -n "$n")" ]
 }
 
+# How many messages above the newest a channel needs for the held k's rate
+# (task T56): a 2 s hold at 40 repeats a second, about 3 moves in 4 repeats
+# and more once it speeds up, needs more than 60.
+CHECK_WALK_LONG_ABOVE=80
+
+# Picks a server text channel with at least CHECK_WALK_LONG_ABOVE messages
+# above its newest (task T56): from Discord's own store (list_guilds,
+# list_channels), channels whose names are printable ASCII without spaces
+# and found once among all the servers, so "#name" in the quick switcher
+# finds that one; then up to 20 of them asked for their last 100 messages
+# through Discord's API, as the account. Prints the channel's name, then the
+# server's, or "none" (or what went wrong). Never printed by the check
+# itself: the window title is compared with them.
+check_walk_long_pick() {
+   check_big_await 'phoenix.discord.command("list_guilds").then(async guilds => {
+      const ascii = s => /^[ -~]+$/.test(s || "") && !/\s/.test(s);
+      const seen = {};
+      const all = [];
+      for (const g of guilds) {
+         let rows;
+         try { rows = await phoenix.discord.command("list_channels", { guild_id: g.id }); } catch (e) { continue; }
+         if (!Array.isArray(rows)) continue;
+         for (const c of rows) {
+            if (c.type !== 0) continue;
+            seen[c.name] = (seen[c.name] || 0) + 1;
+            if (ascii(c.name) && /^[ -~]+$/.test(g.name || "")) all.push({ id: c.id, name: c.name, guild: g.name });
+         }
+      }
+      const once = all.filter(c => seen[c.name] === 1);
+      let asked = 0;
+      for (const c of once) {
+         if (asked >= 20) break;
+         asked++;
+         let got;
+         try {
+            const r = await phoenix.discord.get("/channels/" + c.id + "/messages?limit=100");
+            if (!r.ok) continue;
+            got = r.json();
+         } catch (e) { continue; }
+         if (Array.isArray(got) && got.length > '"$CHECK_WALK_LONG_ABOVE"') {
+            globalThis.__vimcordBig = c.name + " " + c.guild;
+            return;
+         }
+         await phoenix.sleep(250);
+      }
+      globalThis.__vimcordBig = "none (" + once.length + " channels to pick from, " + asked + " asked)";
+   }, e => { globalThis.__vimcordBig = "error " + e; }); 1' 90
+}
+
+# Opens a channel with at least CHECK_WALK_LONG_ABOVE messages above the
+# newest with the quick switcher, for the held k (task T56), and puts the
+# cursor on its newest message. Sets CHECK_WALK_LONG_FROM to the window
+# title before, when it opened one. Fails (status 1) with a line saying why
+# when it found or opened none.
+check_walk_open_long() {
+   CHECK_WALK_LONG_FROM=""
+   picked=$(check_walk_long_pick)
+   case "$picked" in
+      "" | none* | error*)
+         echo "   no channel with $CHECK_WALK_LONG_ABOVE messages above the newest found: ${picked:-no answer from the debug shell}"
+         return 1
+         ;;
+   esac
+   long_name=${picked%% *}
+   long_guild=${picked#* }
+   before=$(check_title)
+   if [ "$before" = "#$long_name | $long_guild - Discord" ]; then
+      echo "   a channel with $CHECK_WALK_LONG_ABOVE messages or more above the newest is open already"
+   else
+      # # in the quick switcher looks for text channels only; Return opens
+      # the top one. The search took over 1.2 s under load.
+      check_step "Ctrl+K" -M ctrl -k k -m ctrl || return 1
+      if ! check_step "open a channel with $CHECK_WALK_LONG_ABOVE messages or more above the newest (#name, Return)" "#$long_name" -s 3000 -k Return; then
+         check_keys -k Escape
+         return 1
+      fi
+      if [ "$(check_title)" != "#$long_name | $long_guild - Discord" ]; then
+         echo "   the long channel did not open: the window title does not name it"
+         check_keys -k Escape
+         return 1
+      fi
+      CHECK_WALK_LONG_FROM="$before"
+      # A server's first open loads its channel list and members.
+      sleep 5
+   fi
+   check_step "G: to the long channel's newest message" -M shift -k g -m shift || return 1
+}
+
 # A held k from the newest message, then a held j back down, at the
 # repeat rate Omarchy sets (40 a second after 250 ms); set back after.
 check_cursor_hold_steps() {
    echo "-- hold k, then j, for 2 s: the cursor keeps up with the repeats, $CHECK_HOLD_LEAST messages or more"
+   # The held k's rate needs a long channel (task T56): the one Ctrl+K
+   # Return opened may hold only a few messages.
+   least="$CHECK_HOLD_LEAST"
+   if ! check_walk_open_long; then
+      # In a channel shorter than the hold, k stops at its oldest message.
+      if [ -n "${CHECK_WALK_ABOVE:-}" ] && [ "$CHECK_WALK_ABOVE" -lt "$least" ]; then
+         least="$CHECK_WALK_ABOVE"
+         echo "   NOTE: the held k's rate is not checked: this channel has $CHECK_WALK_ABOVE messages above the newest, so the held k needs only reach its oldest"
+      fi
+   fi
    swaymsg -q 'input type:keyboard repeat_rate 40' 2>/dev/null
    swaymsg -q 'input type:keyboard repeat_delay 250' 2>/dev/null
-   # In a channel shorter than the hold, k stops at its oldest message.
-   least="$CHECK_HOLD_LEAST"
-   [ -n "${CHECK_WALK_ABOVE:-}" ] && [ "$CHECK_WALK_ABOVE" -lt "$least" ] && least="$CHECK_WALK_ABOVE"
    check_cursor_hold_key k 40 250 "$least"
    # j walks back over what k moved: with nothing moved it would check nothing.
    if [ "$CHECK_HOLD_MOVED" -gt 0 ]; then
@@ -248,4 +343,12 @@ check_cursor_hold_steps() {
    swaymsg -q 'input type:keyboard repeat_rate 25' 2>/dev/null
    swaymsg -q 'input type:keyboard repeat_delay 600' 2>/dev/null
    check_step "G: back to the newest message" -M shift -k g -m shift || exit 1
+   # The areas after start where this one left Discord: back to the channel
+   # the walk ran in, the quick switcher's most recent one.
+   if [ -n "${CHECK_WALK_LONG_FROM:-}" ]; then
+      check_step "back to the channel before (Ctrl+K Return)" -M ctrl -k k -m ctrl -s 800 -k Return || exit 1
+      if [ "$(check_title)" != "$CHECK_WALK_LONG_FROM" ]; then
+         echo "   NOTE: Ctrl+K Return did not open the channel the walk ran in again"
+      fi
+   fi
 }
