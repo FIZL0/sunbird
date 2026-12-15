@@ -52,7 +52,9 @@ log or when Discord exits. It opens the most recent channel with Ctrl+K and
 Return first, and types INSERT text only into the quick switcher, so nothing
 is ever sent. When that channel is a honeypot (named like do-not-type or
 honeypot, or its topic says not to send or that senders are banned), it says
-why and opens another one, or stops there when it finds none. Where it
+why and opens another one, or stops there when it finds none. The box's
+walk to a place with a message box and the places area check each place
+they move to the same way, and press none of their own keys in one. Where it
 can, it checks the effect: the window title for J, K, gt and gT, a screenshot for j, k, G, gg and Space Space. Titles are never
 printed. It types abc into the message box (never sent, emptied after) to
 show NORMAL's keys leave the box alone, and saves a screenshot after each
