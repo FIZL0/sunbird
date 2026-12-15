@@ -104,13 +104,14 @@ pub const UP_POLL_MS: u32 = 50;
 pub const UP_STILL_MS: u32 = 1_000;
 
 /// Batches in a row that moved nothing, after the ring moved in this walk,
-/// for `g` `g` to end: the ring is on Friends.
-pub const UP_STILL_BATCHES: u32 = 2;
+/// for `g` `g` to end: the ring is on Friends. Three, so that two batches
+/// a busy Discord dropped in a row do not end it short.
+pub const UP_STILL_BATCHES: u32 = 3;
 
 /// Batches in a row that moved nothing, when the ring has not moved in this
 /// walk, for `g` `g` to end: it began on Friends. More than
 /// [`UP_STILL_BATCHES`], as a busy Discord may drop the first batches.
-pub const UP_IDLE_BATCHES: u32 = 4;
+pub const UP_IDLE_BATCHES: u32 = 5;
 
 /// Shortest wait after a batch moved the ring, before the next: the batches'
 /// wait that never made Discord panic at load 23-37 (task B85).
@@ -272,6 +273,11 @@ impl RingWalk {
             }
             if waited < self.watch.still_ms {
                return Next::Wait(self.watch.poll_ms);
+            }
+            // A batch whose last read failed is not known to have moved
+            // nothing: the next goes, and only the time ends the walk.
+            if ring.is_none() {
+               return Next::Send;
             }
             self.unmoved += 1;
             let enough = if self.moves > 0 { self.watch.still_batches } else { self.watch.idle_batches };

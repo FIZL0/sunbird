@@ -180,6 +180,8 @@ fn start_walk(walk: Walk) {
    WALK.set(Some(walk));
    let number = WALKS.get().wrapping_add(1);
    WALKS.set(number);
+   // g g's walk, where it paces on the ring's row, takes as many steps as
+   // the ring needs: the count is that of the fixed pace it falls back to.
    write(Level::Info, &format!("walking {}: {} steps", walk.key(), walk.pace().all_steps()));
    defer(WALK_TAG, number);
 }
@@ -198,16 +200,15 @@ pub async fn walked(tag: u32, number: u64) {
    let pace = walk.pace();
    // Every early stop logs why, so a walk that never logs its end can be
    // told from one Discord ran too slowly to end in time (task B93).
-   let stopped = |step: u32, why: &str| {
-      let took = now().saturating_sub(started);
-      write(
-         Level::Info,
-         &format!("walk of {} stopped after {step} of {} steps in {took} ms: {why}", walk.key(), pace.all_steps()),
-      );
-   };
    // g g paces its batches on the ring's row where ringed-row reads it: the
    // next batch goes once the last one moved the ring (task B107).
    let mut ring_walk = pace.watch.and_then(|watch| ringed_row().ok().map(|ring| RingWalk::new(watch, ring)));
+   // A walk paced on the ring has no fixed number of steps.
+   let of = if ring_walk.is_some() { String::new() } else { format!(" of {}", pace.all_steps()) };
+   let stopped = |step: u32, why: &str| {
+      let took = now().saturating_sub(started);
+      write(Level::Info, &format!("walk of {} stopped after {step}{of} steps in {took} ms: {why}", walk.key()));
+   };
    let since = || u32::try_from(now().saturating_sub(started)).unwrap_or(u32::MAX);
    let mut step = 0;
    let end = 'walk: loop {
