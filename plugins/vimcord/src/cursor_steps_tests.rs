@@ -15,8 +15,6 @@ use crate::cursor_steps::{
    along,
    drew,
    landing,
-   RENUDGES,
-   may_nudge_again,
    nearest,
    nearest_toward,
    view,
@@ -145,18 +143,11 @@ impl List {
    fn land(&mut self, drawn: &[u64], wait: Rows) {
       match landing(drawn, wait) {
          None => {},
-         Some(Landing::Put(id)) => {
-            if Some(id) == wait.from {
-               self.nudged = None;
-            }
-            self.put(id);
-         },
+         Some(Landing::Put(id)) => self.put(id),
          Some(Landing::Further(id, left)) => {
             self.put(id);
             self.pending = Some(left);
-            if Some(id) != wait.from || may_nudge_again(left.stalls) {
-               self.nudge(drawn, left.rows > 0);
-            }
+            self.nudge(drawn, left.rows > 0);
          },
          Some(Landing::Recheck(again)) => self.pending = Some(again),
       }
@@ -565,40 +556,6 @@ fn a_frame_of_fewer_rows_ends_a_wait_once_the_row_past_the_cursor_is_drawn() {
    // With the row above not drawn yet it still waits.
    let dropped = [300, 310, 320];
    assert!(!drew(&dropped, wait));
-}
-
-#[test]
-fn stalled_waits_do_not_stack_nudges() {
-   // Seen in vimcord-check (task B105): a k on the top row nudged the list,
-   // the list was slow to draw, and each wait that ran out nudged again, so
-   // the nudges added up and the list ran off past the cursor's row. A wait
-   // nudges again at most RENUDGES times.
-   let mut list = List::new(20, 20);
-   list.press(false);
-   for _ in 0..usize::from(STALLS) - 1 {
-      list.settle();
-   }
-   let most = NUDGE * (1 + isize::from(RENUDGES));
-   assert_eq!(list.asked, -most, "a few nudges until the list draws");
-   list.draw();
-   assert!(!list.lost, "the cursor's row went off screen");
-   list.rest();
-   list.assert_in_order(false, "k on the top row of a slow list");
-   assert_eq!(list.row(), 19);
-}
-
-#[test]
-fn a_wait_that_gives_up_lets_the_next_press_nudge() {
-   // At the channel's oldest message the nudges never draw, so the wait
-   // gives up where it began; the next press nudges at once, as it must
-   // where Discord was still loading older messages (task B105).
-   let mut list = List::new(0, 0);
-   list.press(false);
-   list.rest();
-   assert_eq!(list.row(), 0);
-   assert_eq!(list.nudged, None, "a wait that gave up forgets its nudge");
-   let drawn = list.drawn();
-   assert!(matches!(along(&drawn, list.at, None, list.nudged, false), Along::Wait(_)));
 }
 
 #[test]

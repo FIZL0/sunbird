@@ -256,19 +256,3 @@ pub fn nearest_toward(drawn: &[u64], id: Option<u64>, down: bool) -> u64 {
    };
    toward.unwrap_or(id)
 }
-
-/// How many times a wait that finds no row past the cursor may scroll the
-/// list a nudge again (task B105). Each 60 ms wait that ran out nudged
-/// again, and each scroll starts the host's wait for the list's next whole
-/// frame again (`message_cursor.rs`), so the rows on screen did not change
-/// while the nudges added up to pages and the list ran off past the
-/// cursor, its bar off screen. One nudge again stays: a nudge inside a row
-/// taller than the nudge brings no other row in. After it the host's wait
-/// (250 ms) ends inside the wait's [`STALLS`].
-pub const RENUDGES: u8 = 1;
-
-/// Whether a wait that has found no row past the cursor `stalls` times,
-/// this one counted, may scroll the list a nudge again.
-pub const fn may_nudge_again(stalls: u8) -> bool {
-   stalls <= RENUDGES
-}

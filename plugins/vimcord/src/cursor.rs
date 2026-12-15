@@ -22,7 +22,6 @@ use crate::{
       MARGIN,
       Rows,
       landing,
-      may_nudge_again,
       nearest,
       view,
    },
@@ -310,13 +309,7 @@ fn along(down: bool) {
 /// B69). Showing the cursor again redraws every row, so the next frame
 /// holds them all.
 fn nudge_list(drawn: &[u64], down: bool) -> bool {
-   nudge_list_at(drawn, down, SPEED.get())
-}
-
-/// [`nudge_list`] at the held key's `speed`: 1 for a wait's nudge again
-/// ([`crate::cursor_steps::RENUDGES`]), so those add up to less.
-fn nudge_list_at(drawn: &[u64], down: bool, speed: usize) -> bool {
-   if !scroll(nudge_pages(down, drawn.len(), speed)) {
+   if !scroll(nudge_pages(down, drawn.len())) {
       return false;
    }
    NUDGED.set(Some(view(drawn)));
@@ -329,12 +322,12 @@ fn nudge_list_at(drawn: &[u64], down: bool, speed: usize) -> bool {
 /// A nudge's pages down, or up, with `rows` rows on screen: a fifth of a
 /// page, or more where the rows are tall, so a nudge brings in more than one
 /// row and a held key does not outrun the list (task B72); times the held
-/// key's `speed`, up to [`MOST_NUDGE_PAGES`] (task B94).
-fn nudge_pages(down: bool, rows: usize, speed: usize) -> f64 {
+/// key's speed, up to [`MOST_NUDGE_PAGES`] (task B94).
+fn nudge_pages(down: bool, rows: usize) -> f64 {
    #[expect(clippy::cast_precision_loss, reason = "a few dozen rows")]
    let pages = NUDGE_PAGES.max(NUDGE_ROWS / rows.max(1) as f64);
    #[expect(clippy::cast_precision_loss, reason = "a speed of a few messages")]
-   let pages = (pages * speed as f64).min(MOST_NUDGE_PAGES.max(pages));
+   let pages = (pages * SPEED.get() as f64).min(MOST_NUDGE_PAGES.max(pages));
    if down { pages } else { -pages }
 }
 
@@ -511,12 +504,6 @@ fn land(drawn: &[u64], wait: Rows) {
    match landing(drawn, wait) {
       None => {},
       Some(Landing::Put(id)) => {
-         // A wait that gave up where it began: its nudge never drew (the
-         // list was at its end, or still loading older messages), so the
-         // next press may nudge again (task B105).
-         if Some(id) == wait.from {
-            NUDGED.set(None);
-         }
          if Some(id) != AT.get() || SHOWN.with_borrow(Option::is_none) {
             moved(down, drawn, id);
          }
@@ -529,18 +516,11 @@ fn land(drawn: &[u64], wait: Rows) {
          moved(down, drawn, id);
          nudge_list(drawn, down);
       },
-      // A nudge again, of a slow key's size, and after it the wait only
-      // waits (task B105): each scroll or cursor shown starts the host's
-      // wait for the list's next whole frame again, so nudging on each
-      // 60 ms wait kept the rows on screen from changing while the list
-      // scrolled on, pages past the cursor.
       Some(Landing::Further(id, rest)) => {
          if Some(id) != AT.get() {
             moved(down, drawn, id);
          }
-         if !may_nudge_again(rest.stalls) {
-            settle(Then::Along(rest), SETTLE_MS);
-         } else if nudge_list_at(drawn, rest.rows > 0, 1) {
+         if nudge_list(drawn, rest.rows > 0) {
             settle(Then::Along(rest), SETTLE_MS);
          }
       },
