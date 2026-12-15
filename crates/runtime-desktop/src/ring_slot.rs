@@ -371,17 +371,20 @@ fn live_slot() -> Result<usize, UiRefusal> {
       let base = Os::image_base(image);
       // T84: how long the walk and the scan take, said when the scan ran.
       let started = std::time::Instant::now();
-      let found = find_page(&Live, base, main_heap());
+      let heap = main_heap();
+      let found = find_page(&Live, base, heap.clone());
       let took = started.elapsed().as_secs_f64() * 1000.0;
+      // T97: the [heap] size the scan read, so a miss start gives ms per MB.
+      let mb = heap.map_or(0, |heap| heap.len() >> 20);
       let found = found.map_err(|(chain, scan)| {
          log::info!(
-            "ring row: chain A missed ({chain:?}), and so did the heap scan ({scan:?}) in {took:.1} ms"
+            "ring row: chain A missed ({chain:?}), and so did the heap scan ({scan:?}) over {mb} MB in {took:.1} ms"
          );
          UiRefusal::Failed
       })?;
       if let Found::Scan { chain, page } = found {
          log::info!(
-            "ring row: chain A missed ({chain:?}); the heap scan found the page at {page:#x} in {took:.1} ms"
+            "ring row: chain A missed ({chain:?}); the heap scan found the page at {page:#x} over {mb} MB in {took:.1} ms"
          );
       }
       KEPT.store(found.page(), Ordering::Relaxed);
