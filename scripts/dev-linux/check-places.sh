@@ -5,9 +5,10 @@
 # A move that must change the title. When it opens a server's honeypot
 # channel (task B109), says so; the next move leaves it, and nothing but
 # move keys is pressed there. The title is read only once it changed: under
-# load it changes late (task B117).
+# load it changes late (task B117). A title that never changes fails the
+# move: the place open cannot be named, so it cannot be checked.
 check_places_move() {
-   check_places_title_moved "$@"
+   check_places_title_moved "$@" || exit 1
    check_honeypot_moved || true
 }
 

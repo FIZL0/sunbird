@@ -411,6 +411,20 @@ said=ok
 case "$out" in *"FAIL"*) ;; *) said="the walk went on after a move left the title as it was" ;; esac
 case "$out" in *"it has one"*) said="the walk probed a place whose title never changed" ;; esac
 test_case "box: a move whose title never changes" "$said"
+
+# The same for places: its J fails, and nothing decides on the old title.
+# The check ends there, so no next area presses keys after it.
+fake_reset "$GEN" "" "$places_moves"
+out=$( (
+   trap 'echo "fake: bad=$BAD"' EXIT
+   check_places_steps
+) 2>&1)
+echo "$out" | grep -v '^fake: bad=' | sed 's/^/   | /'
+BAD=$(echo "$out" | sed -n 's/^fake: bad=//p')
+said=ok
+case "$out" in *"FAIL: 'J' left the window title as it was"*) ;; *) said="places went on after J left the title as it was" ;; esac
+case "$out" in *"-- K"*) said="places pressed K after J left the title as it was" ;; esac
+test_case "places: a move whose title never changes" "$said"
 TITLE_LAG=0
 
 FRIENDS="Friends - Discord"
