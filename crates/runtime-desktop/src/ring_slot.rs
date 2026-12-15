@@ -369,12 +369,20 @@ fn live_slot() -> Result<usize, UiRefusal> {
    } else {
       let image = &phoenix_runtime::state().ok_or(UiRefusal::Failed)?.image;
       let base = Os::image_base(image);
-      let found = find_page(&Live, base, main_heap()).map_err(|(chain, scan)| {
-         log::info!("ring row: chain A missed ({chain:?}), and so did the heap scan ({scan:?})");
+      // T84: how long the walk and the scan take, said when the scan ran.
+      let started = std::time::Instant::now();
+      let found = find_page(&Live, base, main_heap());
+      let took = started.elapsed().as_secs_f64() * 1000.0;
+      let found = found.map_err(|(chain, scan)| {
+         log::info!(
+            "ring row: chain A missed ({chain:?}), and so did the heap scan ({scan:?}) in {took:.1} ms"
+         );
          UiRefusal::Failed
       })?;
       if let Found::Scan { chain, page } = found {
-         log::info!("ring row: chain A missed ({chain:?}); the heap scan found the page at {page:#x}");
+         log::info!(
+            "ring row: chain A missed ({chain:?}); the heap scan found the page at {page:#x} in {took:.1} ms"
+         );
       }
       KEPT.store(found.page(), Ordering::Relaxed);
       found.page()
