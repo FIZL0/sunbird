@@ -270,7 +270,7 @@ CHECK_WALK_LONG_ABOVE=80
 # above its newest (task T56): from Discord's own store (list_guilds,
 # list_channels), channels whose names are printable ASCII without spaces
 # and found once among all the servers, and not inside another channel's
-# name (task T57), so "#name" in the quick switcher finds that one; then up to 20 of them asked for their last 100 messages
+# name (task T57), not even with letters between (task B104), so "#name" in the quick switcher finds that one; then up to 20 of them asked for their last 100 messages
 # through Discord's API, as the account. Prints "ok", the channel's name and
 # the server's, or "none" (or what went wrong). The check prints the
 # channel's name (task B104) and compares the window title with both.
@@ -294,7 +294,10 @@ check_walk_long_pick() {
       }
       // The switcher ranks "#dev" under "dev-announcements" (task T57): a
       // name found inside another channel'"'"'s name may not be its top hit.
-      const inside = n => names.some(o => o !== n && o.includes(n));
+      // The switcher'"'"'s search is fuzzy (task B104): a name whose letters
+      // come in order in another channel'"'"'s name is left out too.
+      const fuzzy = (n, o) => { let i = 0; for (const ch of o) if (ch === n[i]) i++; return i === n.length; };
+      const inside = n => names.some(o => o !== n && fuzzy(n, o));
       const once = all.filter(c => seen[c.name] === 1 && !inside(c.name.toLowerCase()));
       let asked = 0;
       for (const c of once) {
@@ -345,12 +348,12 @@ check_walk_switch_to() {
    done
    [ "$switch_now" = "$switch_want" ] && return 0
    if [ "$switch_now" = "$3" ]; then
-      echo "   the long channel did not open: the window title did not change"
+      echo "   this try opened nothing: the window title did not change"
       # Nothing opened: the switcher may still be open.
       check_keys -k Escape
       sleep 1
    else
-      echo "   the long channel did not open: another channel opened instead"
+      echo "   this try opened another channel"
       # Back to the walk's channel, the switcher's most recent one.
       check_step "back to the channel before (Ctrl+K Return)" -M ctrl -k k -m ctrl -s 800 -k Return || exit 1
       switch_tries=0

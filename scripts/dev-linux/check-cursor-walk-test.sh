@@ -119,6 +119,12 @@ test_open() {
             TEST_FAILED=1
             return
          fi
+         # The live check's pass reads no such line (task B104).
+         if printf '%s\n' "$out" | grep -q 'the long channel did not open'; then
+            echo "FAIL: $1: opened, but says the long channel did not open" >&2
+            TEST_FAILED=1
+            return
+         fi
          ;;
       1)
          if [ "$status" -eq 0 ] || [ "$TITLE" != "$WALK" ] || [ "$CHECK_FAILED" -ne 1 ]; then
