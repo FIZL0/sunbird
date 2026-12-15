@@ -32,7 +32,8 @@ check_box_height() {
          while (top > 0 && px[top - 1] == px[mid]) top--
          bottom = mid
          while ((bottom + 1) in px && px[bottom + 1] == px[mid]) bottom++
-         # Under ~100 px is no box: a strip of Discord in one colour.
+         # Under ~100 px is no box: a strip of Discord in one colour. The
+         # two border rows, at top - 1 and bottom + 1, count too.
          if (bottom - top > 100) print bottom - top + 3
       }'
 }
@@ -46,8 +47,9 @@ check_box_height() {
 check_box_tallest() {
    win_h=$(swaymsg -t get_tree 2>/dev/null \
       | jq -r '[.. | objects | select(.focused? == true) | .window_rect.height // empty][0] // empty')
+   # The output's height would be ~30 px too tall: print nothing instead.
    case "$win_h" in
-      '' | *[!0-9]*) win_h=$CHECK_H ;;
+      '' | *[!0-9]*) return 0 ;;
    esac
    room=$((win_h * 8 / 10))
    [ $((win_h - 36)) -lt "$room" ] && room=$((win_h - 36))
@@ -176,6 +178,9 @@ check_keys_page_steps() {
    if [ -z "$box_px" ]; then
       check_fail "no ? box found at the window's bottom right to measure"
       box_scrolls=yes
+   elif [ -z "$tallest_px" ]; then
+      echo "   the ? box is ${box_px} px tall; sway gave no window height to tell whether its column scrolls"
+      box_scrolls=unknown
    elif [ "$box_px" -ge $((tallest_px - 10)) ]; then
       echo "   the ? box is ${box_px} px tall, the tallest this window fits (${tallest_px} px): its column scrolls"
       box_scrolls=yes
@@ -191,10 +196,10 @@ check_keys_page_steps() {
       else
          echo "   the box as it was: nothing to scroll to"
       fi
-   elif [ "$box_scrolls" = yes ]; then
-      echo "   the box shows other lines"
-   else
+   elif [ "$box_scrolls" = no ]; then
       check_fail "Ctrl-d changed the ? box, whose column fits whole"
+   else
+      echo "   the box shows other lines"
    fi
    check_step "Ctrl-u scrolls the ? box back up" -M ctrl -k u -m ctrl || exit 1
    if [ "$box_top" = "$(grim -g "$((CHECK_W - 250)),$((CHECK_H - 200)) 200x150" - 2>/dev/null | cksum)" ]; then
