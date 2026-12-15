@@ -1119,10 +1119,12 @@ mod tests {
    }
 
    #[test]
-   fn the_band_the_box_keeps_clear_of_follows_discords_zoom() {
+   fn the_box_keeps_clear_of_the_band_at_every_zoom() {
       // T93: Discord's zoom scales the rem, and the header and bar with it,
       // so at 110% the band is 193.6 px, which 176 px fell 17.6 px short of.
-      // The band is set in rems of what it measures at 100%.
+      // The band is set in rems of what it measures at 100%, and its height
+      // read off the layout (`band_px`, live only: no GPUI here); this takes
+      // the zoomed band as that read gives it.
       assert_eq!(gpui_rems(TOP_PX / REM), gpui_rems(11.0));
       for zoom in [1.0, 1.1, 1.25, 1.5f32] {
          let band = TOP_PX * zoom;
