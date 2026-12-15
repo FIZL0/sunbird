@@ -200,8 +200,9 @@ pub async fn walked(tag: u32, number: u64) {
    let pace = walk.pace();
    // Every early stop logs why, so a walk that never logs its end can be
    // told from one Discord ran too slowly to end in time (task B93).
-   // g g paces its batches on the ring's row where ringed-row reads it: the
-   // next batch goes once the last one moved the ring (task B107).
+   // g g and G pace their batches on the ring's row where ringed-row reads
+   // it: the next batch goes once the last one moved the ring (tasks B107,
+   // B116).
    let mut ring_walk = pace.watch.and_then(|watch| ringed_row().ok().map(|ring| RingWalk::new(watch, ring)));
    // A walk paced on the ring has no fixed number of steps.
    let of = if ring_walk.is_some() { String::new() } else { format!(" of {}", pace.all_steps()) };
@@ -240,7 +241,8 @@ pub async fn walked(tag: u32, number: u64) {
          shift: false,
          alt:   false,
       };
-      for _ in 0..pace.rows {
+      let rows = ring_walk.as_ref().map_or(pace.rows, RingWalk::rows);
+      for _ in 0..rows {
          if let Err(err) = send_key(&shortcut) {
             write(Level::Warn, &format!("cannot send {}: {}", shortcut.key, err.name()));
             stopped(step, "a key could not be sent");
