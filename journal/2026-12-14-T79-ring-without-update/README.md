@@ -10,65 +10,125 @@ T46 met the ring on a server's channel list, but it did not check three things:
 
 ## Result
 
-Not done. Blocked.
+Done for (1) and (2). (3) still has no code to run.
 
-- In 5 starts, chain A (ring_slot.rs, T39's walk) missed at every read. No row key could be read, so no write was made.
-  Checks (1) and (2) need a key, so neither ran.
-- Check (3) does not apply as written. ring_slot.rs and the ui.ring-row calls are compiled for Linux only.
-  There is no code to check on those systems. It needs a port first, filed as F50 (parked, after B108).
-- Filed as B108: chain A missing on every start. T79 waits on it with --after.
+- (1) No list update after the write: the ring does NOT reliably draw on the write alone.
+  - 5 first writes on server 1 (one per start, pointer off the list, no key pressed).
+    - The ring stayed on the old row through +10 s in 3 starts.
+    - It moved to the written row by itself in 2 starts: once by +1.3 s, once between +1.3 s and +5 s.
+  - The second write, after `j`: only 2 of 5 starts had the ring still on the channel list after `j`.
+    - One stayed through +10 s, one drew between +1.3 s and +5 s.
+    - In the other 3, ring.py found the ring outside the channel list column (x 310-699), so that test did not run
+      on the list there.
+  - Without a pointer move, a single Down after a write always moved the ring to the row below the written row:
+    10 of 10 writes.
+  - So the written row is the cursor even when it is not drawn yet, and the next key draws it.
+- (2) Other servers: done.
+  - On servers 2-6 of each start (T46's pointer test): 24 tests. One of 25 had no ring found on screen
+    (B108 start after-2, server 2), so it is left out.
+  - After the pointer moved over the list, the ring sat on the written row in 24 of 24.
+  - In 8 of 24 it had already drawn by itself within 1.3 s.
+  - Down then stepped from the written row in 23 of 24.
+  - In the other one (my start, server 2), Down left the ring and the slot where they were (slot 0x87), likely the
+    last row of that list. Not looked into.
+- (3) Windows and macOS: still not checkable.
+  - ring_slot.rs and the ui.ring-row calls are Linux only.
+  - The port is F50 (parked, "later").
+  - Nothing was run there.
 
 ## How it ran
 
-- Discord Phoenix was signed in on this computer, the same Oct 15 build as T46. Its data folder was
-  ~/.local/share/discord-phoenix.
-- Command: `R30_AREA=t79 python3 journal/2026-12-10-R30-ring-row-miss/tools/launcher.py <scratch work dir> <repo>`.
-- Temporary edits, all reverted before the commit:
-  - B97's probe thread (journal/2026-12-14-B97-ring-row-id-per-start/tools/probe.rs) pasted into ring_slot.rs and
-    started at the top of start() in lib.rs.
-  - A source line for tools/check-t79.sh in scripts/dev-linux/vimcord-check.sh.
-- Steps are in tools/check-t79.sh, committed beside this README.
-  - Runs 1 and 2 used a first version (not kept): the same tests on the second server Ctrl+Alt+Down reached, as
-    in T46, which exited at once when that server's keys did not read.
-  - Runs 3 to 5 walk six servers and say HIT or MISS for each. On the first hit they run the wait-only tests, then
-    T46's pointer test on the other hit servers. With no hit they fall back to the DM list.
-- Runs 1 and 2 missed on the first server and stopped. Runs 3 to 5 missed on all six servers ("T79 server N: MISS") and on the DM list
-  ("T79 DM list keys: open 0, below 0, 2 above 0").
-- I stopped after 5 starts. R47 saw about a 50% miss rate, so 5 misses in a row is about 3% likely. The misses look
-  systematic now, not flaky.
+- 5 starts in all, all on this computer, with Discord Phoenix signed in (data folder ~/.local/share/discord-phoenix,
+  the Oct 15 build).
+- Each start ran T79's steps (tools/check-t79.sh) under R30's launcher:
+  `R30_AREA=t79 python3 journal/2026-12-10-R30-ring-row-miss/tools/launcher.py <scratch dir> <repo>`,
+  with B97's probe pasted in (temporary, reverted).
+- 4 starts were B108's own "after" runs (B108 journal, tools/after.sh, `R30_AREA="t79 b108"`) on B108's final code.
+  - B108 ran T79's steps but did not read their ring results (its Not verified says so).
+  - I read their check.log files, still in B108's scratch folder, for this task.
+- 1 start was mine, on this branch, which has B108's fix from main.
+  - Chain A found the page at every read (pages=1, header 0x4071).
+  - "T79 server N: HIT" for 6 of 6 servers.
+  - No honeypot channel was met.
+  - vimcord-check printed "passed: no panic, every key had its effect".
+  - The launcher exited 0. (It exited 1 in the first attempt, T46, T71 and B97.)
+- In B108's after-1 and after-2, chain A missed in the launcher's replay (slot=none in the R30 lines), and the heap
+  scan found the page, so keys were read. In after-3, after-4 and mine, chain A hit.
+- Change to tools/check-t79.sh in this attempt (B110): a honeypot guard.
+  - A server whose open channel is a honeypot (a channel where any message sent gets the account banned) is
+    skipped: "T79 server N: SKIPPED (honeypot channel open)".
+  - If `j` opens one, the test after `j` is skipped after an Escape.
+  - It uses check_honeypot_moved from scripts/dev-linux/check-honeypot.sh.
+  - Neither case happened in my start.
 
 ## Numbers
 
-- Miss shape, the same in every start:
-  - The static points to a 0x90-byte array (header 0x91, 136 bytes, 17 words).
-  - The launcher's replay counted seven entries whose Z word could be read (it also follows entries 0 and 1, which
-    are not real pointers). None reached a page with header 0x4070 or 0x4071.
-  - The runtime's log (start 5) names five pointer entries: 2, 3, 4, 8 and 12. Entry 2's Z was 0x7fc000007fc00000
-    and entry 12's was 0x30, so neither went further. The "page pointer" words read through 3, 4 and 8 are not
-    pointers: 0x480000026024848d, 0x78650073722e6575 (looks like ASCII) and 0x1.
-  - These words differed between starts (start 1's entry 4 read 0x48000000f024b48a), but never led to a page.
-  - Entries 0 and 1 hold 0x1e6bf89468ae7d65 and 0xe52948e29eedf430 in every start.
-  - The other eight entries are small numbers: 0x11c, 0xc, 0x4, 0x0, 0x2f.
-- The runtime's ringed_row() returned Err(Failed): "ring row: chain A missed (NoPage)".
-- The launcher's own replay of chain A in /proc found no page (pages=0).
-- The ring itself drew normally. ring.py found one ring in the channel list column (x 84-352) at every read.
-- vimcord-check printed "passed: no panic, every key had its effect". The launcher logged exit 1, as in T46, T71 and B97. Not looked into; every
-  step before it printed no failure.
+Server 1, ring y ranges in px, at 1280x800:
+
+- after-1: open 245-280, below 292-323, 2 above 189-220.
+  - Write 1 stayed 189-220 at +0.3, +1.3, +5 and +10 s. Down 319-354.
+  - After `j` the ring was off the list (702-767, x 378-699).
+- after-2: open 215-250, below 249-284, 2 above 188-219.
+  - Write 1 stayed at +0.3 and +1.3 s, and was on 249-284 at +5 s. Down 283-318.
+  - After `j` the ring stayed on 249-284.
+  - Write 2 from 188-219 stayed there through +10 s. Down 283-318.
+- after-3: open 339-374, below 373-408, 2 above 312-343.
+  - Write 1 on 373-408 at +1.3 s. Down 407-442.
+  - Write 2 after `j`: stayed at +1.3 s, on 373-408 at +5 s. Down 407-442.
+- after-4: open 279-314, below 313-348, 2 above 189-220.
+  - Write 1 stayed through +10 s. Down 347-382.
+  - After `j` the ring was off the list.
+- mine: open 279-314 (slot 0xa2), below 313-348 (slot 0x38), 2 above 189-220 (slot 0xbe).
+  - The slot read 0x38 at once after the write, but the ring stayed at 189-220 through +10 s.
+  - Down: slot 0x82, ring 347-382.
+  - After `j` the ring was off the list (702-767, then 613-621).
+- Other servers that drew by themselves within 1.3 s:
+  - B108 after-1, servers 5 and 6.
+  - B108 after-2, servers 3 and 5.
+  - B108 after-3, server 5 (at +1.3 s).
+  - B108 after-4, server 3.
+  - Mine, servers 2 and 6.
 
 ## Cleanup
 
-- The probe lines were reverted. The three temporary edits are gone.
-- The screenshots were deleted without viewing. They show private chats.
-- The Discord log /tmp/sunbird-vimcord-check.log was deleted.
-- Git status is clean, apart from this journal.
+- Probe lines in ring_slot.rs and lib.rs reverted.
+- The source line in scripts/dev-linux/vimcord-check.sh reverted.
+- /tmp/sunbird-vimcord-check.log deleted.
+- Screenshots not looked at (they show private chats and channel names). They are left in the scratch folder to be
+  deleted.
+- Git status is clean apart from the journal.
 - The installed vimcord.wasm is a dev pack of this branch. Its plugin code is the same as main.
 
 ## Not verified
 
-- (1) The ring drawing with no list update after a write. Not run, because no key was read.
-- (2) Other servers. Not run, because no key was read on any of the six servers.
-- (3) Windows and macOS. No code exists there; the call is Linux only. A Windows VM is on this machine, but Discord
-  Phoenix is not signed in there, and there is no ring_slot code for it.
-- That the six Ctrl+Alt+Down steps reached six different servers. The screenshots were not looked at; the ring's y
-  positions differed between most steps, but servers 1 and 3 read the same.
-- Whether the misses come from Discord's state (account data, server-sent config) or from this machine. Not looked into.
+- (3) Windows and macOS. The code is Linux only, and the port is F50. A Windows VM exists here, but Discord Phoenix
+  is not signed in there, and there is no code.
+- What makes the ring sometimes draw alone (timing of Discord's own list updates?). Not looked into.
+- The after-`j` write on the channel list in 3 of 5 starts, because `j` left the ring off the list.
+- That the six Ctrl+Alt+Down steps reached six different servers. The screenshots were not looked at. The keys read
+  differed per server, except after-1 servers 3-6, which shared the open key 901943132161.
+- Other Discord builds.
+- The user's own window size (only 1280x800 headless).
+- Why Down did not move on my server 2.
+
+## First attempt (before B108)
+
+Blocked. Chain A (ring_slot.rs, T39's walk) missed in 5 of 5 starts, so no row key could be read and no write was
+made. Checks (1) and (2) need a key, so neither ran. Check (3) has no code on Windows or macOS (F50). Filed B108.
+
+- How it ran: the Oct 15 build, signed in, with B97's probe pasted in (reverted). Command was the same R30 launcher
+  with `R30_AREA=t79`. Runs 1 and 2 used a first version of the steps (not kept) and stopped on the first server
+  whose keys did not read. Runs 3 to 5 walked six servers, then fell back to the DM list. All missed
+  ("T79 server N: MISS" for every server, "T79 DM list keys: open 0, below 0, 2 above 0").
+- Miss shape, the same in every start:
+  - The static points to a 0x90-byte array (header 0x91, 136 bytes, 17 words).
+  - The launcher's replay found no page (pages=0). No entry reached a page with header 0x4070 or 0x4071.
+  - The runtime's ringed_row() returned Err(Failed): "ring row: chain A missed (NoPage)".
+  - Entries 0 and 1 held the same values in every start. The other entries were small numbers or words that were not
+    pointers.
+- The ring itself drew normally. ring.py found one ring in the channel list column (x 84-352) at every read.
+- vimcord-check printed "passed: no panic, every key had its effect". The launcher logged exit 1, as in T46, T71 and
+  B97. Not looked into.
+- Cleanup: probe lines reverted, screenshots deleted without viewing, the Discord log /tmp/sunbird-vimcord-check.log
+  deleted, git status clean apart from the journal.
+- I stopped after 5 starts. R47 saw about a 50% miss rate, so 5 misses in a row is about 3% likely.

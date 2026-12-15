@@ -52,6 +52,12 @@ t79_no_update_tests() {
    r30_read "$1: 2 again"
    check_title_changes "j: the next channel opens" -k j || exit 1
    sleep 1
+   # B110: never press keys in a honeypot channel (one where any message sent gets the account banned).
+   if check_honeypot_moved; then
+      check_step "Escape" -k Escape || exit 1
+      echo "T79 $1: j opened a honeypot channel; the test after j is skipped"
+      return 0
+   fi
    r30_read "$1: after j"
    t46_key Up
    t46_key Up
@@ -71,6 +77,10 @@ check_t79_steps() {
       check_step "Ctrl+Alt+Down (server $s)" -M ctrl -M alt -k Down -m alt -m ctrl || exit 1
       check_step "2: server $s's channel list" -k 2 || exit 1
       sleep 1
+      if check_honeypot_moved; then
+         echo "T79 server $s: SKIPPED (honeypot channel open)"
+         continue
+      fi
       below=""
       t79_keys "server $s" || true
       if [ -z "$below" ] || [ "$below" = 0 ]; then
