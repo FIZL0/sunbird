@@ -16,6 +16,57 @@ check_far_left() {
    grim -g "$((CHECK_W - 1100)),$((CHECK_H - 200)) 100x150" - 2>/dev/null | cksum | cut -d ' ' -f 1
 }
 
+# The which-key box's height in px, measured down a column of its right
+# padding 15 px in from the screen's right edge (the box's right border is
+# at about 11 px in: 8 px of margin and sway's border), which shows only the box's background from its top border to its
+# bottom one: from a row ~60 px above the window's bottom, walks up and down
+# while the pixel keeps that row's colour (task B103). Prints nothing when no
+# box shows there.
+check_box_height() {
+   grim -t ppm -g "$((CHECK_W - 15)),0 1x$CHECK_H" - 2>/dev/null | tail -c $((CHECK_H * 3)) \
+      | od -An -v -tu1 -w3 | awk -v mid="$((CHECK_H - 60))" '
+      { px[NR - 1] = $1 " " $2 " " $3 }
+      END {
+         if (!(mid in px)) exit
+         top = mid
+         while (top > 0 && px[top - 1] == px[mid]) top--
+         bottom = mid
+         while ((bottom + 1) in px && px[bottom + 1] == px[mid]) bottom++
+         # Under ~100 px is no box: a strip of Discord in one colour. The
+         # two border rows, at top - 1 and bottom + 1, count too.
+         if (bottom - top > 100) print bottom - top + 3
+      }'
+}
+
+# The tallest which-key box Discord's window fits, in px, as fit_lines in
+# crates/runtime-desktop/src/which_key.rs works it out: 80% of the window, or
+# all of it less the 20 px status bar and 8 px either side, less the frame's
+# 26 px, in whole 20 px lines, then the frame again. The window is sway's
+# focused one, some 30 px shorter than the output under sway's title bar and
+# border (at 1024x700: 670 px, a box of 526 px, not 546).
+check_box_tallest() {
+   win_h=$(swaymsg -t get_tree 2>/dev/null \
+      | jq -r '[.. | objects | select(.focused? == true) | .window_rect.height // empty][0] // empty')
+   # The output's height would be ~30 px too tall: print nothing instead.
+   case "$win_h" in
+      '' | *[!0-9]*) return 0 ;;
+   esac
+   room=$((win_h * 8 / 10))
+   [ $((win_h - 36)) -lt "$room" ] && room=$((win_h - 36))
+   echo $(((room - 26) / 20 * 20 + 26))
+}
+
+# A patch of the message list left of every which-key box (task B103): the
+# widest box is about 416 px and sits 8 px in from the window's right edge,
+# so the patch ends 440 px in from it, and at CHECK_LIST's right edge (900)
+# on wider windows. At 1024 wide, CHECK_LIST's 340..900 reaches under the
+# Space box, which then changes it as it hides.
+check_list_left_of_box() {
+   right=$((CHECK_W - 440))
+   [ "$right" -gt 900 ] && right=900
+   echo "340,90 $((right - 340))x480"
+}
+
 check_corner_changes() {
    what="$1"
    shift
@@ -74,6 +125,11 @@ check_keys_page_steps() {
       check_fail "the second Backspace left the Space v box on screen"
    fi
    check_corner_changes "Space again: the which-key box shows" -k space || exit 1
+   # The list is watched left of the box, so the box hiding cannot count as
+   # the list moving (task B103: at 1024 wide the Space box covers part of
+   # CHECK_LIST). check_list and check_list_still read CHECK_LIST.
+   whole_list=$CHECK_LIST
+   CHECK_LIST=$(check_list_left_of_box)
    list=$(check_list)
    check_corner_changes "Down hides the which-key box" -k Down || exit 1
    if [ "$list" = "$(check_list)" ]; then
@@ -83,6 +139,7 @@ check_keys_page_steps() {
    else
       echo "   message list animates by itself: cannot tell whether Down moved it"
    fi
+   CHECK_LIST=$whole_list
    # ? opens the which-key box with every binding, titled NORMAL, at the
    # bottom right. vimcord holds Escape while it is open and closes it
    # itself: after the steps before these, Discord took a passed-on Escape
@@ -112,11 +169,35 @@ check_keys_page_steps() {
    check_step "g again: the oldest message, the ? box stays" -k g || exit 1
    # The column is taller than the box shows (task F43): Ctrl-d scrolls it
    # half the view down, to the later bindings, and Ctrl-u back to its top,
-   # so the patch inside the box changes and then comes back as it was.
+   # so the patch inside the box changes and then comes back as it was. On
+   # a window tall enough for the whole column (1600x1000: no '↓ more' in
+   # the border) the box is shorter than the tallest it may be, and Ctrl-d
+   # rightly changes nothing (task B103).
+   box_px=$(check_box_height)
+   tallest_px=$(check_box_tallest)
+   if [ -z "$box_px" ]; then
+      check_fail "no ? box found at the window's bottom right to measure"
+      box_scrolls=yes
+   elif [ -z "$tallest_px" ]; then
+      echo "   the ? box is ${box_px} px tall; sway gave no window height to tell whether its column scrolls"
+      box_scrolls=unknown
+   elif [ "$box_px" -ge $((tallest_px - 10)) ]; then
+      echo "   the ? box is ${box_px} px tall, the tallest this window fits (${tallest_px} px): its column scrolls"
+      box_scrolls=yes
+   else
+      echo "   the ? box is ${box_px} px tall, under the ${tallest_px} px this window fits: its column fits whole"
+      box_scrolls=no
+   fi
    box_top=$(grim -g "$((CHECK_W - 250)),$((CHECK_H - 200)) 200x150" - 2>/dev/null | cksum)
    check_step "Ctrl-d scrolls the ? box down" -M ctrl -k d -m ctrl || exit 1
    if [ "$box_top" = "$(grim -g "$((CHECK_W - 250)),$((CHECK_H - 200)) 200x150" - 2>/dev/null | cksum)" ]; then
-      check_fail "Ctrl-d left the ? box as it was: it did not scroll"
+      if [ "$box_scrolls" = yes ]; then
+         check_fail "Ctrl-d left the ? box as it was: it did not scroll"
+      else
+         echo "   the box as it was: nothing to scroll to"
+      fi
+   elif [ "$box_scrolls" = no ]; then
+      check_fail "Ctrl-d changed the ? box, whose column fits whole"
    else
       echo "   the box shows other lines"
    fi
