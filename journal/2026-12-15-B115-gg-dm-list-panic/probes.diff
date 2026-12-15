@@ -1,0 +1,165 @@
+diff --git i/plugins/vimcord/src/press.rs w/plugins/vimcord/src/press.rs
+index d87ffae7..277f5bc3 100644
+--- i/plugins/vimcord/src/press.rs
++++ w/plugins/vimcord/src/press.rs
+@@ -96,6 +96,7 @@ thread_local! {
+    /// The last channel open sent, which a held `j` or `k` waits on
+    /// ([`crate::channel_open`]).
+    static OPENS: Cell<Pacer> = const { Cell::new(Pacer::new()) };
++   static PROBE_FRIENDS: Cell<Option<u64>> = const { Cell::new(None) };
+ }
+ 
+ /// Whether the channel open `open` goes now: once the channel the last open
+@@ -197,6 +198,19 @@ pub async fn walked(tag: u32, number: u64) {
+       return;
+    };
+    let started = now();
++   if walk == Walk::Up && let Some(friends) = PROBE_FRIENDS.get() {
++      let wrote = crate::sunbird::plugin::ui::ring_row(friends);
++      write(Level::Info, &format!("PROBE ring_row {friends:#x}: {wrote:?}"));
++      sleep(300).await;
++      write(Level::Info, &format!("PROBE after write: ring {:?}", ringed_row().ok()));
++      let shortcut = Shortcut { key: "Up".to_owned(), ctrl: false, shift: false, alt: false };
++      let _ = send_key(&shortcut);
++      sleep(500).await;
++      write(Level::Info, &format!("PROBE after Up: ring {:?}", ringed_row().ok()));
++      write(Level::Info, &format!("walked Up: 2 steps in {} ms (PROBE ring_row)", now().saturating_sub(started)));
++      WALK.set(None);
++      return;
++   }
+    let pace = walk.pace();
+    // Every early stop logs why, so a walk that never logs its end can be
+    // told from one Discord ran too slowly to end in time (task B93).
+@@ -260,7 +274,9 @@ pub async fn walked(tag: u32, number: u64) {
+             // A key or a newer walk between reads stops the walk at the top
+             // of the next round.
+             while WALKS.get() == number && WALK.get().is_some() {
+-               match ring_walk.next(ringed_row().ok(), since()) {
++               let probe_ring = ringed_row().ok();
++               write(Level::Info, &format!("PROBE ring {:?} at {} ms epoch {}", probe_ring.map(|k| (k & 0xffff_ffff, k >> 32)), since(), now()));
++               match ring_walk.next(probe_ring, since()) {
+                   Next::Send => break,
+                   Next::Wait(ms) => sleep(ms).await,
+                   Next::End(end) => break 'walk end,
+@@ -285,6 +301,10 @@ pub async fn walked(tag: u32, number: u64) {
+          )
+       });
+       write(Level::Info, &format!("walked {}: {steps} steps in {took} ms{ring}", walk.key()));
++      if walk == Walk::Up && end == WalkEnd::Still {
++         PROBE_FRIENDS.set(ringed_row().ok());
++         write(Level::Info, &format!("PROBE friends key {:?}", PROBE_FRIENDS.get()));
++      }
+       WALK.set(None);
+    }
+ }
+@@ -487,6 +507,7 @@ pub fn press(key: Key) -> Option<Act> {
+    // Any key stops a walk of the channel list's ring: Return then opens the row
+    // it is on.
+    WALK.set(None);
++   write(Level::Info, &format!("PROBE press {key:?}: ring {:?}", ringed_row().ok().map(|k| (k & 0xffff_ffff, k >> 32))));
+    let mode = MODE.get();
+    // Escape is held only while what ? opened (the which-key box with every
+    // binding, or the keys page) is open: it, or ? again, closes it and goes
+diff --git i/scripts/dev-linux/check-list-hold.sh w/scripts/dev-linux/check-list-hold.sh
+index a782c906..f5a6c2e8 100644
+--- i/scripts/dev-linux/check-list-hold.sh
++++ w/scripts/dev-linux/check-list-hold.sh
+@@ -364,6 +364,9 @@ check_walks_ended() {
+ # came while it ran. Says how long it waited, and when the walk did not end.
+ check_walk_step() {
+    ended=$(check_walks_ended)
++   PROBE_N=$((${PROBE_N:-0} + 1))
++   ( i=0; while [ "$i" -lt 150 ]; do grim -g "82,30 288x700" "$SHOT_DIR/probe-$PROBE_N-$(printf %03d "$i")-$(date +%s.%N | cut -c1-14).png" 2>/dev/null; sleep 0.1; i=$((i + 1)); done ) &
++   probe_pid=$!
+    check_step "$@" || return 1
+    waited=0
+    while [ "$(check_walks_ended)" -le "$ended" ]; do
+@@ -375,6 +378,7 @@ check_walk_step() {
+       sleep 0.1
+       waited=$((waited + 1))
+    done
++   kill "$probe_pid" 2>/dev/null
+    echo "   the walk ended $((waited / 10)).$((waited % 10)) s after the step's wait"
+    check_snap "$1 (the walk ended)"
+ }
+@@ -730,6 +734,80 @@ check_list_hold_steps() {
+    check_pane_jumps "servers"
+    check_title_note "Return: the top row (the DMs) opens" -k Return || exit 1
+    check_bar_changes "2: the channels pane (the DM list), for a held j" -k 2 || exit 1
++   if [ -n "${PROBE_LOOP:-}" ]; then
++      round=0
++      while [ "$round" -lt 6 ]; do
++         round=$((round + 1))
++         check_walk_step "probe $round: G" -M shift -k g -m shift || exit 1
++         check_alive "probe G" || exit 1
++         if [ "$PROBE_LOOP" = wheel ]; then
++            check_pointer move 180 400 wait 200 >/dev/null 2>&1
++            n=0
++            while [ "$n" -lt 40 ]; do
++               check_pointer wheelup 3 wait 120 >/dev/null 2>&1
++               n=$((n + 1))
++            done
++            check_pointer move $((CHECK_W - 2)) 2 wait 300 >/dev/null 2>&1
++            check_snap "probe $round: wheeled up"
++            check_alive "probe wheel up" || exit 1
++            echo "   probe $round: the wheel scrolled up, no panic"
++            check_step "probe: Escape" -k Escape
++            check_step "probe: 2" -k 2
++            check_walk_step "probe $round: G again" -M shift -k g -m shift || exit 1
++         fi
++         if [ "$PROBE_LOOP" = rr ]; then
++            check_pointer move 180 400 wait 200 >/dev/null 2>&1
++            n=0
++            while [ "$n" -lt 40 ]; do
++               check_pointer wheelup 3 wait 120 >/dev/null 2>&1
++               n=$((n + 1))
++            done
++            check_pointer move 145 203 wait 300 click wait 800 >/dev/null 2>&1
++            check_pointer move $((CHECK_W - 2)) 2 wait 300 >/dev/null 2>&1
++            check_snap "probe: clicked Friends"
++            echo "   title after the click: $(check_title | cut -c1-7)"
++            check_step "probe: Escape" -k Escape
++            check_step "probe: 2" -k 2
++            check_walk_step "probe: g g from Friends" -k g -k g || exit 1
++            check_walk_step "probe: G" -M shift -k g -m shift || exit 1
++            check_step "probe: Return" -k Return
++            check_step "probe: 2 again" -k 2
++            check_walk_step "probe: g g by ring-row" -k g -k g || exit 1
++            sleep 1
++            check_snap "probe: after ring-row"
++            check_alive "probe ring-row" || exit 1
++            check_step "probe: Return on the ring" -k Return
++            echo "   title after Return: $(check_title | cut -c1-7)"
++            exit 0
++         fi
++         if [ "$PROBE_LOOP" = keys ]; then
++            check_pointer move 180 400 wait 200 >/dev/null 2>&1
++            n=0
++            while [ "$n" -lt 40 ]; do
++               check_pointer wheelup 3 wait 120 >/dev/null 2>&1
++               n=$((n + 1))
++            done
++            check_pointer move $((CHECK_W - 2)) 2 wait 300 >/dev/null 2>&1
++            check_snap "probe $round: wheeled up"
++            check_alive "probe wheel up" || exit 1
++            check_step "probe: Home" -k Home
++            check_alive "probe Home" || exit 1
++            check_step "probe: Up" -k Up
++            check_alive "probe Up" || exit 1
++            n=0
++            while [ "$n" -lt 8 ]; do
++               n=$((n + 1))
++               check_step "probe: j $n" -k j
++               sleep 1
++               check_alive "probe j $n" || exit 1
++            done
++            exit 0
++         fi
++         check_walk_step "probe $round: g g" -k g -k g || exit 1
++         check_alive "probe g g" || exit 1
++      done
++      exit 0
++   fi
+    # Before the holds: their opens scroll the DM list, which can take the
+    # row Discord keeps for its Tab out of view (see check_dm_list_jumps).
+    # And before check_dm_open: G's Return opens the last DM, often a group
