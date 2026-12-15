@@ -138,8 +138,37 @@ pub const UP_WATCH: Watch = Watch {
    max_ms:        UP_MAX_MS,
 };
 
-/// How `g` `g` paces its batches on the ring's row (task B107), where
-/// `ringed-row` reads it.
+/// Wait after a batch of `G`'s moved the ring, before the next, whatever
+/// the move took: [`STEP_MS`], as `G`'s fast steps (task B116). The frame
+/// that moved the ring scrolled the rows below it into view, so the next
+/// batch can go on. `G`'s Downs never made Discord panic (task B85), so it
+/// needs none of `g` `g`'s longer waits: at load 85 to 95 a batch moved the
+/// ring only a few rows, 30 to 40 batches walked the DM list, and with
+/// `g` `g`'s wait (as long again as the move took) the walk used up its 15 s.
+pub const DOWN_SETTLE_MS: u32 = STEP_MS;
+
+/// `G`'s pace on the ring's row (task B116): `g` `g`'s, with its short
+/// [`DOWN_SETTLE_MS`]. Each batch is one of `G`'s steps of [`STEP_ROWS`]
+/// Downs.
+///
+/// At a load of 85 to 95 on 16 cores Discord drew a frame every 150 to 870
+/// ms, so `G`'s fixed 100 steps (5.8 s) gave it too few frames: the walk
+/// ended a whole screen short of the last DM (B107, and B116's run on
+/// main). Paced on the ring, each batch goes once the last one moved it, so
+/// the walk takes as many frames as the list needs, and ends once the ring
+/// stays on the last DM.
+pub const DOWN_WATCH: Watch = Watch {
+   poll_ms:       UP_POLL_MS,
+   still_ms:      UP_STILL_MS,
+   still_batches: UP_STILL_BATCHES,
+   idle_batches:  UP_IDLE_BATCHES,
+   settle_ms:     DOWN_SETTLE_MS,
+   settle_max_ms: DOWN_SETTLE_MS,
+   max_ms:        UP_MAX_MS,
+};
+
+/// How `g` `g` and `G` pace their batches on the ring's row (tasks B107 and
+/// B116), where `ringed-row` reads it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Watch {
    /// Milliseconds between reads of the ring's row.
@@ -300,8 +329,8 @@ pub struct Pace {
    pub tail_steps: u32,
    /// Milliseconds waited after each tail step.
    pub tail_ms: u32,
-   /// How the walk paces its batches on the ring's row, for `g` `g` (task
-   /// B107), where `ringed-row` reads it; `None`, or a ring it cannot read,
+   /// How the walk paces its batches on the ring's row (tasks B107 and
+   /// B116), where `ringed-row` reads it; `None`, or a ring it cannot read,
    /// walks the steps above.
    pub watch: Option<Watch>,
 }
@@ -354,8 +383,8 @@ impl Walk {
    /// How the walk steps: `G` in small fast steps, then slower ones
    /// ([`TAIL_STEPS`]), `g` `g` in batches with a wait between
    /// ([`UP_STEP_ROWS`]), then batches with longer waits ([`UP_TAIL_STEPS`]);
-   /// where the ring's row can be read, `g` `g` paces its batches on it
-   /// instead ([`UP_WATCH`], [`RingWalk`]).
+   /// where the ring's row can be read, both pace their batches on it
+   /// instead ([`DOWN_WATCH`], [`UP_WATCH`], [`RingWalk`]).
    pub const fn pace(self) -> Pace {
       match self {
          Self::Down => Pace {
@@ -364,7 +393,7 @@ impl Walk {
             steps:      STEPS,
             tail_steps: TAIL_STEPS,
             tail_ms:    TAIL_MS,
-            watch:      None,
+            watch:      Some(DOWN_WATCH),
          },
          Self::Up => Pace {
             rows:       UP_STEP_ROWS,
