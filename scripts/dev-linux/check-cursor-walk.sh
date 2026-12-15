@@ -428,16 +428,35 @@ check_walk_decoy_pick() {
 # (task B104). Returns 0 when the window title names the channel; else
 # says what opened, goes back to $3 and returns 1. $4, when given, is typed
 # instead of $1: a decoy that opens another channel (task T88).
+# CHECK_WALK_BOX_EMPTY holds the empty message box's checksums from before
+# the first try.
 check_walk_switch_to() {
    switch_want="#$1 | $2 - Discord"
    switch_shot=$(check_shot)
+   # The message box once the switcher is up (task T95).
    check_step "Ctrl+K" -M ctrl -k k -m ctrl || exit 1
    check_wait_switcher "$switch_shot" || echo "   the screen did not change in 5 s after Ctrl+K"
+   switch_box=$(check_box_shots)
    switch_shot=$(check_shot)
    check_step "type #name in the quick switcher" "#${4:-$1}" || exit 1
    # The search took over 1.2 s under load.
    check_wait_switcher "$switch_shot" || echo "   the screen did not change in 5 s after typing #name"
    sleep 1
+   # A switcher that a try which opened nothing left open, Escape did not
+   # close, and this Ctrl+K closed instead lets the name land in the message
+   # box, where Return sends it to the channel (seen live, task T95). The
+   # box changed: no Return; empty it and call the try lost.
+   if ! check_shots_meet "$switch_box" "$(check_box_shots)"; then
+      echo "   the name went into the message box, not the quick switcher: no Return, the box emptied"
+      check_keys -M ctrl -k a -m ctrl -s 300 -k BackSpace -s 300 -k Escape
+      sleep 1
+      if ! check_shots_meet "$CHECK_WALK_BOX_EMPTY" "$(check_box_shots)"; then
+         check_fail "the message box did not empty after the name went into it: the check stops before anything is sent"
+         exit 1
+      fi
+      CHECK_WALK_SWITCH_OPENED=box
+      return 1
+   fi
    check_step "open a channel with $CHECK_WALK_LONG_ABOVE messages or more above the newest (Return)" -k Return || exit 1
    # Under load the title can change a while after Return (task B105): up
    # to 5 s.
@@ -457,6 +476,14 @@ check_walk_switch_to() {
       # Nothing opened: the switcher may still be open.
       check_keys -k Escape
       sleep 1
+      # Live, that Escape left the switcher open (task T95): the box still
+      # shows dimmed under it. Ctrl+K closes it; Escape brings vimcord back
+      # to NORMAL.
+      if check_shots_meet "$switch_box" "$(check_box_shots)"; then
+         echo "   Escape left the quick switcher open: Ctrl+K closes it"
+         check_keys -M ctrl -k k -m ctrl -s 800 -k Escape
+         sleep 1
+      fi
    else
       CHECK_WALK_SWITCH_OPENED=other
       echo "   this try opened another channel"
@@ -506,6 +533,7 @@ check_walk_open_long() {
       # the 3 tries.
       long_decoy=""
       long_lose=""
+      CHECK_WALK_BOX_EMPTY=$(check_box_shots)
       if [ "${CHECK_WALK_LOSE_FIRST:-0}" = 1 ]; then
          long_decoy=$(check_walk_decoy_pick "$long_name")
          case "$long_decoy" in
