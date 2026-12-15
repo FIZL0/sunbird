@@ -77,8 +77,13 @@ panels_title_changes() {
 # After a key that may have opened another channel (task B110): says when
 # it is a honeypot. The panels steps press only moves after such a key (the
 # next move, or 1 j Return and the like in the servers pane), and
-# check_honeypot_leave runs before their own keys.
+# check_honeypot_leave runs before their own keys. $1 is the title before
+# the key: under load the title changes late (task B118), and read before it
+# did, it names the place before, so a honeypot would pass as safe. So it
+# first waits up to 5 s for the title to differ from $1 (at once when it
+# already does).
 panels_moved() {
+   check_honeypot_title_moved "$1" || true
    check_honeypot_moved || true
 }
 
@@ -86,7 +91,7 @@ panels_moved() {
 # panels_moved.
 panels_move() {
    panels_title_changes "$@" || return 1
-   panels_moved
+   panels_moved "$title_before"
 }
 
 # check_main_changes, waiting for the change as panels_step does.

@@ -335,6 +335,17 @@ check_look_side() {
    esac
 }
 
+# check_step for a key that opens another place, then waits up to 5 s for
+# the window title to change: under load it changes late (task B118), and
+# read before then it names the place before, so the next look at it (a DM?
+# a server channel? a honeypot?) would be of the wrong place. A title that
+# never changes is no failure here: the callers read it as they did.
+check_look_move() {
+   look_from=$(check_title)
+   check_step "$@" || return 1
+   check_honeypot_title_moved "$look_from" || true
+}
+
 # check_look_side for a DM's profile: when the check is not in a DM, Space `
 # goes to your DMs and J on until a DM is open (J walks Friends, Message
 # Requests, Nitro, Shop and Quests first), and Space ` goes back to the
@@ -346,13 +357,13 @@ check_look_dm_profile() {
          return
          ;;
    esac
-   check_step "Space \`: to your DMs, for a DM's profile" -k space -k grave -s 1500 || return 1
+   check_look_move "Space \`: to your DMs, for a DM's profile" -k space -k grave -s 1500 || return 1
    tries=0
    while [ "$tries" -lt 8 ]; do
       case "$(check_title)" in
          @*) break ;;
       esac
-      check_step "J: the next place, for a DM" -M shift -k j -m shift -s 1500 || return 1
+      check_look_move "J: the next place, for a DM" -M shift -k j -m shift -s 1500 || return 1
       tries=$((tries + 1))
    done
    case "$(check_title)" in
@@ -361,7 +372,7 @@ check_look_dm_profile() {
    esac
    # The server channel it goes back to can be a honeypot (task B110):
    # check_look_side_panels looks, and moves on with g t before its Space m.
-   check_step "Space \`: back to the server" -k space -k grave -s 1500 || return 1
+   check_look_move "Space \`: back to the server" -k space -k grave -s 1500 || return 1
 }
 
 # How many K check_look_friends sends at most: Space ` can land far down a
@@ -380,7 +391,7 @@ check_look_friends() {
    case "$start" in
       @*|Friends*) ;;
       *)
-         check_step "Space \`: to your DMs, for the Friends page" -k space -k grave -s 1500 || return 1
+         check_look_move "Space \`: to your DMs, for the Friends page" -k space -k grave -s 1500 || return 1
          went=1
          ;;
    esac
@@ -399,8 +410,9 @@ check_look_friends() {
       before=$title
       title=$(check_title)
       if [ "$title" = "$before" ]; then
-         # A slow place: one more look before calling it the top.
-         sleep 1
+         # A slow place: up to 5 s more before calling it the top (under
+         # load the title changes late, task B118).
+         check_honeypot_title_moved "$before" || true
          title=$(check_title)
          if [ "$title" = "$before" ]; then
             went=$((went - 1))
@@ -419,11 +431,16 @@ check_look_friends() {
    echo "-- Ctrl-o: back to where the check was"
    back=0
    while [ "$back" -lt "$went" ] && [ "$(check_title)" != "$start" ]; do
+      back_from=$(check_title)
       if ! check_keys -M ctrl -k o -m ctrl -s 700; then
          check_fail "wtype could not send Ctrl-o, back to where the check was"
          return 1
       fi
       back=$((back + 1))
+      # Under load the title changes late (task B118): read before it did,
+      # the loop's test and check_look_walks' honeypot look would read the
+      # place before.
+      check_honeypot_title_moved "$back_from" || true
    done
    sleep 1
    check_snap "Ctrl-o: back to where the check was"
@@ -448,7 +465,7 @@ check_look_side_panels() {
             [ "$honeypot" -eq 0 ] && break
             ;;
       esac
-      check_step "g t: the next server, for a member list" -k g -k t || return 1
+      check_look_move "g t: the next server, for a member list" -k g -k t || return 1
       went=$((went + 1))
       honeypot=0
       check_honeypot_moved && honeypot=1
@@ -464,7 +481,7 @@ check_look_side_panels() {
       *) check_fail "no server channel to show the member list in after $went g t" ;;
    esac
    while [ "$went" -gt 0 ]; do
-      check_step "g T: back where the check was" -k g -M shift -k t -m shift || return 1
+      check_look_move "g T: back where the check was" -k g -M shift -k t -m shift || return 1
       went=$((went - 1))
       # Only moves follow (g T, Space `, K, Ctrl-o); check_look_walks
       # leaves a honeypot before the keys after it.

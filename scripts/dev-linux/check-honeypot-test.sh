@@ -478,6 +478,42 @@ test_area "big_server_hold: the held k onto #do-not-type" "#lobby | Big - Discor
 check_big_pick() { echo "50 20 5 4 2 1 do-not-type news Big"; }
 test_area "big_server_hold: its first channel is #do-not-type" "#do-not-type | Big - Discord" "" check_big_server_hold_run
 
+# The same areas under load (task B118): each title follows its move 3 s
+# late, past the 1.5 s a step waits, so a honeypot check read at once
+# still names the place before and #do-not-type passes as safe.
+TITLE_LAG=30
+test_area "look: Space \` back onto #do-not-type, titles 3 s late" "$GEN" "$FRIENDS
+$PAL
+$HP
+$LOBBY
+$HP
+$FRIENDS
+$HP" check_look_walks
+
+test_area "panels: [u, Space \` and Return onto #do-not-type, titles 3 s late" "$GEN" "$GEN
+$HP
+$HP
+$GEN
+$LOBBY
+$GEN
+$GEN
+$GEN
+#rules | Two - Discord
+$HP
+#rules | Two - Discord
+$GEN
+$LOBBY
+$GEN" check_panels_steps
+
+test_area "list_hold: a server and its j onto #do-not-type, titles 3 s late" "$PAL" "$HP
+#no-posting | Srv - Discord" check_list_hold_server
+
+check_big_pick() { echo "50 20 5 4 2 1 lobby news Big"; }
+test_area "big_server_hold: the held k onto #do-not-type, titles 3 s late" "#lobby | Big - Discord" "#news | Big - Discord
+#tavern | Big - Discord
+#do-not-type | Big - Discord" check_big_server_hold_run
+TITLE_LAG=0
+
 if [ "$TEST_FAILED" -ne 0 ]; then
    echo "check-honeypot-test failed" >&2
    exit 1
