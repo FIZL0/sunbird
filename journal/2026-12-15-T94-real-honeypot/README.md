@@ -24,10 +24,10 @@ The run logs are not kept: they are the account's own check output. The lines qu
   - look's `check_honeypot_leave` said "the open channel is not safe to press keys in ... opening another one", opened a channel that is no honeypot, and look ran there.
   - No key of an area was pressed in the real honeypot. look's own moves (Space ` to the DMs and back, J) did not land on it: Space ` back returns to the channel the leave opened.
 - Runs 2 to 4 and 6 (`t94_list_hold t94_above`, the pane run) stopped at the wrapper's own setup: "no text channel listed just above the real honeypot". Run 4's first try also had a shell quoting fault (an apostrophe in the JavaScript comment). It was fixed and rerun.
-- Run 5 (`t94_diag`) showed why. Of the 9 real honeypots by name:
-  - Those whose name is found once among all servers are all the first row of their server's list, so nothing is above them.
-  - Those with a text channel above share their name with another honeypot, so the quick switcher cannot be sure to open them. The channel above has a name found in other servers too.
-  - So no j move could be set up to land on a real honeypot without opening an unsure channel.
+- Run 5 (`t94_diag`) printed, per real honeypot by name, the kinds of the rows above it: 5 of the 9 text channels are the first row of their server's list, 3 have a text channel just above (one of them with a name that is not printable ASCII), and 1 has a category heading over a voice channel above it. A category heading's name matched too. It prints no name counts.
+- Run 6 ran after the pick stopped needing the channel above's name to be found once: it still found none. So every real honeypot whose name is found once among all servers has no text channel above it, and those with one share their name with another channel, so the quick switcher cannot be sure to open them. (Runs 2 to 4 had also needed the channel above's name found once.)
+- So no j move could be set up to land on a real honeypot without opening an unsure channel.
+- Caveats of the wrapper: `t94_list_hold` redefines `check_open_server` for the rest of its run (no later area here uses it). `t94_open` types "#name" and Return once the quick switcher shows, as `check_honeypot_leave` does: a switcher that closed between would put them in the open channel.
 
 ## Not verified
 

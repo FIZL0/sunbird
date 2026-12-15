@@ -58,7 +58,7 @@ t94_find() {
 
 # For each honeypot by name: its row index, the types of the 3 rows above,
 # whether its name and server name are printable, and how often its name is
-# found. No names are printed.
+# No names, nor how often they are found, are printed.
 check_t94_diag_steps() {
    said=$(check_big_await 'phoenix.discord.command("list_guilds").then(async guilds => {
       const bad = new RegExp('"$(jq -cn --arg s "$CHECK_HONEYPOT_NAME" '$s')"', "i");
@@ -173,6 +173,10 @@ t94_open_above() {
    check_honeypot_title_moved "$t94_from" || true
    if [ "$(check_title)" != "#$T94_ABOVE | $T94_GUILD - Discord" ]; then
       check_fail "[t94] Alt+Up did not open the channel just above the real honeypot"
+      exit 1
+   fi
+   if t94_why=$(check_honeypot_open); then
+      check_fail "[t94] the channel just above is a honeypot too: $t94_why"
       exit 1
    fi
    echo "   [t94] in the channel just above the real honeypot"
