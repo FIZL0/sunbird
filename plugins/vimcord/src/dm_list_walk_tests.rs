@@ -2,7 +2,6 @@
 
 use crate::{
    dm_list_walk::{
-      DOWN_BATCH_ROWS,
       DOWN_SETTLE_MS,
       DOWN_WATCH,
       Next,
@@ -383,7 +382,6 @@ fn big_g_and_gg_both_pace_on_the_ring() {
    // batches and waits.
    assert_eq!(Walk::Down.pace().watch, Some(DOWN_WATCH));
    assert_eq!(Walk::Up.pace().watch, Some(UP_WATCH));
-   assert_eq!((DOWN_WATCH.rows, UP_WATCH.rows), (DOWN_BATCH_ROWS, UP_STEP_ROWS));
 }
 
 /// What `press::walked` does for `G` against `discord`, whose row counts

@@ -580,6 +580,37 @@ check_dm_list_shift() {
    return 0
 }
 
+# The pixels of diff picture $2 (check_list_diff's) outside those that
+# changed by themselves in diff picture $1.
+check_dm_list_changed() {
+   magick "$1" -morphology Dilate Square:6 -negate "$2" \
+      -compose multiply -composite -alpha off -colorspace gray \
+      -format '%[fx:round(mean*w*h)]' info: 2>/dev/null
+}
+
+# Retakes picture $1-c.png until the hover look the wheel's pointer left on
+# a row is gone, 3 s at most: at a load of 85 to 95 Discord had not drawn
+# the row without it 300 ms after the pointer left, and the check counted
+# that row (1244 pixels) as the list scrolling, with the ring on the last
+# DM and the list at its end (task B116). Done once two pictures 0.5 s apart
+# differ by no more than what changes by itself ($1-self.png).
+check_dm_list_hover_gone() {
+   tries=0
+   while [ "$tries" -lt 6 ]; do
+      sleep 0.5
+      grim -g "$CHECK_DM_LIST" "$1-c2.png" 2>/dev/null || break
+      check_list_diff "$1-c.png" "$1-c2.png" "$1-c-moved.png" || break
+      still=$(check_dm_list_changed "$1-self.png" "$1-c-moved.png")
+      mv -f "$1-c2.png" "$1-c.png"
+      case "$still" in
+         '' | *[!0-9]*) break ;;
+      esac
+      [ "$still" -lt 100 ] && break
+      tries=$((tries + 1))
+   done
+   rm -f "$1-c2.png" "$1-c-moved.png"
+}
+
 # Fails unless the DM list is at its end: three notches of the wheel ($1:
 # wheel for down, wheelup for up) over it move fewer than
 # $CHECK_RING_PIXELS pixels, leaving out those that change by themselves in
@@ -607,11 +638,11 @@ check_dm_list_at_end() {
    check_pointer move $((CHECK_W - 2)) 2 wait 300 >/dev/null 2>&1
    grim -g "$CHECK_DM_LIST" "$shots-c.png" 2>/dev/null
    pixels=error
-   if check_list_diff "$shots-a.png" "$shots-b.png" "$shots-self.png" \
-      && check_list_diff "$shots-b.png" "$shots-c.png" "$shots-moved.png"; then
-      pixels=$(magick "$shots-self.png" -morphology Dilate Square:6 -negate "$shots-moved.png" \
-         -compose multiply -composite -alpha off -colorspace gray \
-         -format '%[fx:round(mean*w*h)]' info: 2>/dev/null)
+   if check_list_diff "$shots-a.png" "$shots-b.png" "$shots-self.png"; then
+      check_dm_list_hover_gone "$shots"
+      if check_list_diff "$shots-b.png" "$shots-c.png" "$shots-moved.png"; then
+         pixels=$(check_dm_list_changed "$shots-self.png" "$shots-moved.png")
+      fi
    fi
    shift_px=""
    case "$pixels" in

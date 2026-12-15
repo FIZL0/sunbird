@@ -129,7 +129,6 @@ pub const UP_MAX_MS: u32 = 15_000;
 
 /// `g` `g`'s pace on the ring's row.
 pub const UP_WATCH: Watch = Watch {
-   rows:          UP_STEP_ROWS,
    poll_ms:       UP_POLL_MS,
    still_ms:      UP_STILL_MS,
    still_batches: UP_STILL_BATCHES,
@@ -139,31 +138,26 @@ pub const UP_WATCH: Watch = Watch {
    max_ms:        UP_MAX_MS,
 };
 
-/// Downs `G` sends at once each batch where it paces on the ring's row (task
-/// B116): more than the rows Discord draws below the ring, as `g` `g`'s
-/// [`UP_STEP_ROWS`]. Downs past those rows move nothing.
-///
-/// At a load of 85 to 95 on 16 cores Discord drew a frame every 300 to 870
-/// ms, so `G`'s fixed 100 steps (5.8 s) gave it about ten frames: the walk
-/// ended a few rows to a whole screen short of the last DM in 4 of 4 runs
-/// (B107). Paced on the ring, each batch goes once the last one moved it,
-/// so the walk takes as many frames as the list needs.
-pub const DOWN_BATCH_ROWS: usize = 40;
-
 /// Wait after a batch of `G`'s moved the ring, before the next, whatever
-/// the move took: [`STEP_MS`], as `G`'s fast steps. The frame that moved the
-/// ring scrolled the rows below it into view, so the next batch can go on.
-/// `G`'s Downs never made Discord panic (task B85), so it needs none of
-/// `g` `g`'s longer waits: at load 85 to 95 a batch moved the ring only a
-/// few rows, about 30 batches walked the DM list, and with `g` `g`'s wait
-/// (as long again as the move took) the walk ran out of its 15 s short of
-/// the last DM.
+/// the move took: [`STEP_MS`], as `G`'s fast steps (task B116). The frame
+/// that moved the ring scrolled the rows below it into view, so the next
+/// batch can go on. `G`'s Downs never made Discord panic (task B85), so it
+/// needs none of `g` `g`'s longer waits: at load 85 to 95 a batch moved the
+/// ring only a few rows, 30 to 40 batches walked the DM list, and with
+/// `g` `g`'s wait (as long again as the move took) the walk used up its 15 s.
 pub const DOWN_SETTLE_MS: u32 = STEP_MS;
 
 /// `G`'s pace on the ring's row (task B116): `g` `g`'s, with its short
-/// [`DOWN_SETTLE_MS`] and its batches of [`DOWN_BATCH_ROWS`].
+/// [`DOWN_SETTLE_MS`]. Each batch is one of `G`'s steps of [`STEP_ROWS`]
+/// Downs.
+///
+/// At a load of 85 to 95 on 16 cores Discord drew a frame every 150 to 870
+/// ms, so `G`'s fixed 100 steps (5.8 s) gave it too few frames: the walk
+/// ended a whole screen short of the last DM (B107, and B116's run on
+/// main). Paced on the ring, each batch goes once the last one moved it, so
+/// the walk takes as many frames as the list needs, and ends once the ring
+/// stays on the last DM.
 pub const DOWN_WATCH: Watch = Watch {
-   rows:          DOWN_BATCH_ROWS,
    poll_ms:       UP_POLL_MS,
    still_ms:      UP_STILL_MS,
    still_batches: UP_STILL_BATCHES,
@@ -177,8 +171,6 @@ pub const DOWN_WATCH: Watch = Watch {
 /// B116), where `ringed-row` reads it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Watch {
-   /// Keys sent at once each batch.
-   pub rows:         usize,
    /// Milliseconds between reads of the ring's row.
    pub poll_ms:      u32,
    /// Milliseconds a batch has to move the ring.
@@ -269,11 +261,6 @@ impl RingWalk {
          misses: 0,
          slowest: 0,
       }
-   }
-
-   /// Keys each batch sends ([`Watch::rows`]).
-   pub const fn rows(&self) -> usize {
-      self.watch.rows
    }
 
    /// Notes that a batch went `at` ms into the walk, from the row the last
