@@ -6,7 +6,13 @@ R47 showed R26's group-of-40 write with Down then Up detects a real slot, so the
 small-word write test (words stable per position, different at p0, p1 and p2, back to the p1 value after Up, all three
 values under 65536) in a start where chain A names the slot: is the slot in the set, and does writing it move the ring?
 
-Result, in four starts (three with the slot named at every snapshot):
+The sets here are 639 to 4,933 words, not R26's 5,361: the count depends on the start (R40 saw the same spread), and R26's
+exact set is gone. The probe grew between starts: A and B ran an earlier version (A stopped on a script error after the
+build, B tested only the slot's full group first, neither logged all ring ys or had the p1/p2 y check), C ran with the
+slot-only and slot-less tests but without the y check, D ran the committed script. Chain A named the slot at every
+snapshot in all four starts.
+
+Result, in four starts:
 
 - The slot is in R26's small-word set in the three starts where its values at p0, p1 and p2 all differed
   (704, 3,872 and 4,933 words; the slot sat in the first group of 40 or the second).
@@ -14,8 +20,8 @@ Result, in four starts (three with the slot named at every snapshot):
   all three positions" rule drops it. That is a way R26 can miss, found by accident in the first start.
 - Written alone, the slot moved the ring to p2 in start D (y 493 to 520), the one clean start where the slot alone was
   tested and the ring's p1 and p2 rows differ on screen. Written inside its group of 40, Discord crashed in starts B
-  and D, and in start C the ring could not be told apart (see the table). No other group of 40 moved the ring in start
-  C, the one start that ran all of them (96 groups).
+  and D, and in start C the ring could not be told apart (see the table). In start C, the one start that ran every group,
+  none of the other 96 groups changed the slot's value or the ring's y.
 
 Research only, no product change.
 
@@ -53,9 +59,11 @@ Research only, no product change.
 
 ## So where is R26's miss?
 
-Not the slot's absence from the set in starts B, C, D, and not the group trigger as such. Two things remain:
+Not the slot's absence from the set in starts B, C, D. Whether the group trigger sees it was not shown in this run: the
+group with the slot never moved the ring where the ring could tell (it crashed Discord), and R47's one clean group run
+is the only evidence that it can. Two things remain:
 
-1. Start A's case: if the slot's value at p1 equals its value at p2 (the "kind" word hint: 3 both), R26's
+1. Start A's case: if the slot's value at p1 equals its value at p2, R26's
    "different at all three" rule removes it. Start A's value read the same at p1 and p2 (0xed twice), yet in A the ring y
    at p2 was not logged, so I cannot say whether the ring really sat on a third row.
 2. A group with the slot made Discord exit or abort in 2 of 3 starts. If R26 met that, it logged "no change" for a
@@ -68,8 +76,9 @@ crashes with the slot.
 
 - R26's own start: its snapshots are gone; this is four new starts, one server. I did not repeat R26's float-like
   9,799-word set.
-- Start B: the slot alone and the group without it, because the group order put the full group first. Run D ran the
-  slot-alone and slot-less group tests first.
+- Start B: the slot alone and the group without it, because that version put the full group first. Start A: the ring's
+  y (an early version did not log it) and the write tests.
+- That R26's group-of-40 trigger sees the slot when the group survives: not seen in this run (D crashed, C was clipped).
 - Start D: the other 123 groups, because Discord crashed on the slot's group.
 - Which word in the slot's group crashes Discord when written with the slot; and why the slot-alone in C went to y 576.
 - Whether the p1 == p2 slot value of start A is typical (one start in four).
