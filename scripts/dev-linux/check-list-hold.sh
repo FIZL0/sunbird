@@ -474,8 +474,13 @@ check_open_server() {
          js="$js -k j"
          n=$((n + 1))
       done
+      open_from=$(check_title)
       # shellcheck disable=SC2086 # js is a word list on purpose.
       check_step "1, $rows j, Return" -k 1 $js -k Return || return 1
+      # Under load the title changes late (task B118): read before it did,
+      # it names the place before, so the server's channel (a honeypot,
+      # maybe) would not be seen and the next row's keys pressed there.
+      check_honeypot_title_moved "$open_from" || true
       now_title=$(check_title)
       case "$now_title" in
          "#"*)
@@ -768,7 +773,10 @@ check_list_hold_server() {
    # After j opens a channel the message box has Discord's focus: G must
    # put it back in the list first.
    check_bar_changes "2: the channels pane (a server's list)" -k 2 || exit 1
+   j_from=$(check_title)
    check_title_note "j: the next channel opens, the message box takes the focus" -k j || exit 1
+   # Under load the title changes late (task B118).
+   check_honeypot_title_moved "$j_from" || true
    if check_honeypot_moved; then
       check_honeypot_leave
       check_bar_changes "2: the channels pane (the list of the channel opened instead)" -k 2 || exit 1

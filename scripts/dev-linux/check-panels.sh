@@ -122,11 +122,15 @@ check_panels_steps() {
    # Discord's own panels. ]u needs an unread channel, which the account may
    # not have, so it only says what it saw. Mute, deafen, disconnect and
    # mark-read change the account and are never sent here.
+   # With no unread channel the title stays, and panels_moved waits its 5 s.
+   unread_from=$(check_title)
    check_title_note "]u: next unread channel" -k bracketright -k u || exit 1
-   panels_moved
+   panels_moved "$unread_from"
+   unread_from=$(check_title)
    check_title_note "[u: back to the previous unread channel" -k bracketleft -k u || exit 1
    # [u can open an unread channel ]u did not: never press the panels' keys
-   # in a honeypot (task B110).
+   # in a honeypot (task B110), nor read its title before it changed (B118).
+   check_honeypot_title_moved "$unread_from" || true
    check_honeypot_leave
    panels_main_changes "Space i: the inbox opens" -k space -k i || exit 1
    panels_main_changes "Escape closes the inbox" -k Escape || exit 1
@@ -252,7 +256,7 @@ check_l_opens() {
       return 0
    fi
    echo "   title changed"
-   panels_moved
+   panels_moved "$l_before"
    panels_step title "$PANELS_WAIT" "Ctrl-o: back to the channel before l" -M ctrl -k o -m ctrl || return 1
    if [ "$l_before" = "$(check_title)" ]; then
       echo "   title back to the channel before l"
@@ -406,7 +410,7 @@ check_server_opens() {
       return 0
    fi
    echo "   title changed"
-   panels_moved
+   panels_moved "$before"
    if [ "$rows" -gt 0 ]; then
       check_row_back "$before" || return 1
    fi
@@ -435,7 +439,7 @@ check_row_back() {
       # Space backtick (Discord's previous-server toggle) did not land on
       # the server the walk opened in T13's live run; Ctrl-o (back) does.
       panels_step title "$PANELS_WAIT" "Ctrl-o: back to the server the walk opened" -M ctrl -k o -m ctrl || return 1
-      panels_moved
+      panels_moved "$now_title"
       if [ "$(check_title)" = "$opened_title" ]; then
          echo "   title back to the server the walk opened"
       else
@@ -469,11 +473,11 @@ check_folder_setup() {
          folder_after=1
       elif [ "$folder_after" -eq 1 ]; then
          echo "   title changed: Discord is in a server just below a server folder"
-         panels_moved
+         panels_moved "$folder_before"
          return 0
       else
          echo "   title changed: a server, not below a folder"
-         panels_moved
+         panels_moved "$folder_before"
       fi
    done
    echo "   no server folder in the first $folder_rows rows of the server list: the folder setup is skipped"
