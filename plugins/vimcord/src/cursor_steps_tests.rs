@@ -6,6 +6,7 @@
 //! A key held at 40 repeats a second moves one message per repeat and stops
 //! when it is let go.
 
+use crate::hold_speed::Hold;
 use crate::cursor_steps::{
    Along,
    Landing,
@@ -588,4 +589,16 @@ fn a_wait_whose_row_is_gone_never_goes_the_wrong_way() {
       }
    }
    assert_eq!(landing(&drawn, paged), Some(Landing::Put(305)));
+   // A held key's repeat counts its cursor as on screen (`cursor.rs`
+   // marks its wait seen): only the first press of a hold, or a tap, does
+   // not.
+   let mut hold = Hold::new();
+   hold.press(1_000, false);
+   assert!(!hold.repeating(), "the first press");
+   hold.press(1_025, false);
+   assert!(hold.repeating(), "a key repeat");
+   hold.press(2_000, false);
+   assert!(!hold.repeating(), "a tap a second later");
+   let held = Rows { seen: true, ..paged };
+   assert_eq!(landing(&drawn, held), Some(Landing::Put(290)));
 }

@@ -58,6 +58,12 @@ impl Hold {
       self.speed()
    }
 
+   /// Whether the last press repeats the one before: a held key, which no
+   /// `u` or `d` can come between (task B105).
+   pub const fn repeating(self) -> bool {
+      self.presses > 1
+   }
+
    /// How many messages the last press moves.
    pub const fn speed(self) -> usize {
       if self.presses <= SLOW_PRESSES {

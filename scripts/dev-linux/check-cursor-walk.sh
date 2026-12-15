@@ -151,9 +151,10 @@ check_cursor_walk_bursts() {
    check_cursor_hold_steps
 }
 
-# How many 'message cursor: j|k on' lines the log holds.
+# How many 'message cursor: j|k on' lines the log holds: 0 too, after a
+# channel of one message (grep -c then fails, which would end the check).
 check_walk_moves() {
-   grep -a -c 'message cursor: [jk] on' "$LOG"
+   grep -a -c 'message cursor: [jk] on' "$LOG" || true
 }
 
 # How many messages the 'message cursor: j|k on' lines from line $1 on moved
