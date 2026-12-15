@@ -200,6 +200,20 @@ pub fn waits_on_edge(drawn: &[u64], at: Option<u64>, nudged: Option<u64>, down: 
    here == edge && nudged == Some(view(drawn))
 }
 
+/// Whether a j (`down`) or k's wait that landed the cursor on `id` left it
+/// within [`MARGIN`] of the edge it went to, among the rows `drawn`: the
+/// list then scrolls a nudge after it, as after a move there
+/// ([`Along::Put`]). A held key's wait of several rows can land on the edge
+/// row itself, which may be cut off, and with nothing scrolled after it the
+/// cursor stayed off screen after the hold (task B112).
+pub fn lands_near_edge(drawn: &[u64], id: u64, down: bool) -> bool {
+   let Some(here) = drawn.iter().position(|&row| row == id) else {
+      return false;
+   };
+   let margin = MARGIN.min(drawn.len() / 3);
+   if down { drawn.len() - 1 - here <= margin } else { here <= margin }
+}
+
 /// How a waiting move ends once the list has drawn.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Landing {
