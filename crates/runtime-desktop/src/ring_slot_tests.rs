@@ -299,3 +299,41 @@ fn the_heap_range_is_read_from_the_maps_line() {
    assert_eq!(heap_in_maps(maps), Some(0x55db_d995_7000..0x55db_dc2a_c000));
    assert_eq!(heap_in_maps("7ff460000000-7ff460f9b000 rw-p 00000000 00:00 0\n"), None);
 }
+
+/// T84: the scan over this process's own memory, a buffer the size of the
+/// largest `[heap]` B108 saw (53 MB) with the page near its end, finds the
+/// page, and says how long it took. Run it with `--release --nocapture` for
+/// the time a release build takes; no bound is asserted, as a loaded machine
+/// would break one.
+#[cfg(target_os = "linux")]
+#[test]
+fn the_heap_scan_finds_the_page_in_53_mb_of_live_memory() {
+   const LEN: usize = 53 << 20;
+   // u128 keeps the buffer 16-aligned, as malloc's chunks are.
+   let mut words = vec![0u128; LEN / 16];
+   // Not zeros: a real heap's words are mixed, and an untouched zeroed
+   // buffer could be pages the kernel never mapped.
+   let mut x = 0x9e37_79b9_7f4a_7c15u64;
+   for word in &mut words {
+      x ^= x << 13;
+      x ^= x >> 7;
+      x ^= x << 17;
+      *word = u128::from(x) | (u128::from(x.rotate_left(29)) << 64);
+   }
+   let start = words.as_ptr() as usize;
+   let page = start + LEN - 0x8000;
+   let set = |words: &mut [u128], addr: usize, value: u64| {
+      let i = (addr - start) / 16;
+      let shift = 8 * ((addr - start) % 16);
+      words[i] = (words[i] & !(u128::from(u64::MAX) << shift)) | (u128::from(value) << shift);
+   };
+   set(&mut words, page - 8, 0x4071);
+   set(&mut words, page + SLOT - KIND_BEFORE_ID, KEY);
+   let heap = start..start + LEN;
+   let started = std::time::Instant::now();
+   let found = scan_heap(&Live, heap);
+   let took = started.elapsed();
+   println!("T84: heap scan over {} MB took {:.1} ms", LEN >> 20, took.as_secs_f64() * 1000.0);
+   assert_eq!(found, Ok(page));
+   std::hint::black_box(&words);
+}
