@@ -20,6 +20,7 @@ TEST_FAILED=0
 WALK="#walk | Home - Discord"
 LONG="#long-chat | Srv - Discord"
 OTHER="#dev-announcements | Other - Discord"
+DECOY="#decoy-chat | Other - Discord"
 
 # fake_reset <how many typed names the switcher loses>: the walk's channel
 # open, #dev-announcements the switcher's most recent other channel.
@@ -59,6 +60,7 @@ fake_key() {
             case "$SEARCH" in
                "") fake_open "$PREV" ;;
                "#long-chat") fake_open "$LONG" ;;
+               "#decoy-chat") fake_open "$DECOY" ;;
             esac
          fi
          ;;
@@ -98,7 +100,12 @@ check_shot() { echo "$TITLE $SWITCHER $SEARCH"; }
 check_snap() { :; }
 check_alive() { :; }
 check_wait_switcher() { [ "$SWITCHER" -eq 1 ]; }
-check_big_await() { echo "ok long-chat Srv"; }
+check_big_await() {
+   case "$1" in
+      *"const want"*) echo "ok decoy-chat" ;;
+      *) echo "ok long-chat Srv" ;;
+   esac
+}
 sleep() { :; }
 
 # test_open <what> <names lost> <0 when it must open the long channel, 1
@@ -147,6 +154,21 @@ test_open "the switcher takes the name at once" 0 0
 test_open "the first try's name is lost (T68: #dev-announcements opened)" 1 0
 test_open "the first two tries' names are lost" 2 0
 test_open "every try's name is lost" 5 1
+
+# CHECK_WALK_LOSE_FIRST=1 (task T88): the first try types a decoy's name,
+# opens it, goes back and opens the long channel on try 2.
+CHECK_WALK_LOSE_FIRST=1
+test_open "CHECK_WALK_LOSE_FIRST: the first try opens the decoy" 0 0
+fake_reset 0
+lose_out=$(check_walk_open_long 2>&1)
+for want in "the first try types #decoy-chat" "this try opened another channel" "try 2"; do
+   if ! printf '%s\n' "$lose_out" | grep -q "$want"; then
+      echo "FAIL: CHECK_WALK_LOSE_FIRST: no '$want' line" >&2
+      printf '%s\n' "$lose_out" | sed 's/^/   | /' >&2
+      TEST_FAILED=1
+   fi
+done
+CHECK_WALK_LOSE_FIRST=0
 
 if [ "$TEST_FAILED" -ne 0 ]; then
    echo "check-cursor-walk-test failed" >&2
