@@ -191,7 +191,9 @@ fn focus_servers_first() {
          }
          return;
       };
-      // Only a jump that did not come in time is worth another try.
+      // Failed is a jump that did not come in time, or no servers list on
+      // screen, which the next try finds again within a frame or two; any
+      // other error will not change.
       if tried == SERVERS_FIRST_TRIES || !matches!(err, UiError::Failed) {
          write(
             Level::Warn,

@@ -114,39 +114,43 @@ const OURS_FOR: Duration = Duration::from_secs(10);
 /// The F6s this module pressed that have not reached the jump yet. Under load
 /// one can reach it after its call gave up waiting: Phoenix's own jump would
 /// then move the focus a section on, onto the account panel at times, where
-/// a Return opens the account's popout, which then takes every F6.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// a Return opens the account's popout, which then takes every F6. A user's
+/// F6 that comes while one of these is in flight is taken for it: rare, and
+/// it then does what a late one of these would.
+#[derive(Clone, Debug, PartialEq, Eq)]
 struct InFlight {
-   count: u32,
-   last:  Option<Instant>,
+   /// When each was pressed, oldest first.
+   pressed: Vec<Instant>,
 }
 
 impl InFlight {
    const fn new() -> Self {
-      Self {
-         count: 0,
-         last:  None,
-      }
+      Self { pressed: Vec::new() }
    }
 
-   /// Notes an F6 pressed at `now`.
-   const fn pressed(&mut self, now: Instant) {
-      self.count = self.count.saturating_add(1);
-      self.last = Some(now);
+   /// Notes an F6 about to be pressed at `now`, before it is sent, so one
+   /// that reaches the jump at once is already known.
+   fn pressed(&mut self, now: Instant) {
+      self.pressed.push(now);
+   }
+
+   /// Takes back the last F6 noted, which could not be sent.
+   fn unsent(&mut self) {
+      self.pressed.pop();
    }
 
    /// Whether the F6 reaching the jump at `now` is one of this module's: one
-   /// is in flight, pressed within [`OURS_FOR`]. Older ones are forgotten, so
-   /// an F6 that never came does not take the user's own.
+   /// pressed within [`OURS_FOR`] is in flight. Each older one is forgotten,
+   /// so an F6 that never came takes the user's own only within
+   /// [`OURS_FOR`] of this module's last press.
    fn arrived(&mut self, now: Instant) -> bool {
-      let recent = self
-         .last
-         .is_some_and(|last| now.saturating_duration_since(last) <= OURS_FOR);
-      if self.count == 0 || !recent {
-         *self = Self::new();
+      self
+         .pressed
+         .retain(|&at| now.saturating_duration_since(at) <= OURS_FOR);
+      if self.pressed.is_empty() {
          return false;
       }
-      self.count -= 1;
+      self.pressed.remove(0);
       true
    }
 }
@@ -258,16 +262,14 @@ fn settle(call: u64, outcome: Outcome) {
 
 fn queue_and_press(queued: Queued) -> Result<(), UiRefusal> {
    *QUEUED.lock().unwrap_or_else(PoisonError::into_inner) = Some(queued);
-   crate::shortcuts::linux::send_code(F6, 0)
-      .inspect(|()| {
-         IN_FLIGHT
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .pressed(Instant::now());
-      })
-      .inspect_err(|_| {
-         QUEUED.lock().unwrap_or_else(PoisonError::into_inner).take();
-      })
+   IN_FLIGHT
+      .lock()
+      .unwrap_or_else(PoisonError::into_inner)
+      .pressed(Instant::now());
+   crate::shortcuts::linux::send_code(F6, 0).inspect_err(|_| {
+      IN_FLIGHT.lock().unwrap_or_else(PoisonError::into_inner).unsent();
+      QUEUED.lock().unwrap_or_else(PoisonError::into_inner).take();
+   })
 }
 
 /// The list the F6 reaching the jump at `now` is for, taken off the queue:
@@ -545,6 +547,32 @@ mod tests {
       // Past OURS_FOR: the user's F6, and the count starts over.
       assert!(!in_flight.arrived(then + OURS_FOR + Duration::from_millis(1)));
       assert_eq!(in_flight, InFlight::new());
+   }
+
+   #[test]
+   fn an_f6_that_never_came_is_forgotten_after_the_last_press() {
+      let then = Instant::now();
+      let mut in_flight = InFlight::new();
+      // One that never came, then presses every 2 s whose F6s each come:
+      // which of them never came cannot be told, so one stays counted.
+      in_flight.pressed(then);
+      let mut last = then;
+      for step in 1..=6 {
+         last = then + Duration::from_secs(2 * step);
+         in_flight.pressed(last);
+         assert!(in_flight.arrived(last));
+      }
+      // OURS_FOR after the last press it is forgotten: the user's F6.
+      assert!(!in_flight.arrived(last + OURS_FOR + Duration::from_millis(1)));
+   }
+
+   #[test]
+   fn an_f6_that_could_not_be_sent_is_not_in_flight() {
+      let now = Instant::now();
+      let mut in_flight = InFlight::new();
+      in_flight.pressed(now);
+      in_flight.unsent();
+      assert!(!in_flight.arrived(now));
    }
 
    #[test]
