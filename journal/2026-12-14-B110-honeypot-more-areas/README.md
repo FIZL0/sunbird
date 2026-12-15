@@ -42,7 +42,7 @@ The same test passes: all six cases print "ok", and the run ends with `check-hon
 
 ## Not verified
 
-- shellcheck is not installed here and there is no nix to fetch it. bash -n passes on all five changed scripts.
+- (Done after all) shellcheck through `uvx --from shellcheck-py shellcheck -x`: in the new lines only SC2329 (info) on the first check_big_pick stub of the test, which the first big_server_hold case does call before the second case redefines it. The other findings (CHECK_FAILED unused in the test, SC2089/SC2090 in check_look_palettes, SC2154 `released`) were there before this task.
 - /bin/sh is bash on this machine, with no dash, so POSIX-only shells were not tested.
 - No live vimcord-check run in headless Discord. The account would need a honeypot channel next to the places these areas move to. The offline test is the check here.
 - The help text in vimcord-check.sh still names only box and places as checking each place. That file is outside this task's list.
