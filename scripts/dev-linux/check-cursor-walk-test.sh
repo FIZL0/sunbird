@@ -61,6 +61,10 @@ fake_key() {
                "") fake_open "$PREV" ;;
                "#long-chat") fake_open "$LONG" ;;
                "#decoy-chat") fake_open "$DECOY" ;;
+               # A name no channel has opens nothing, unless
+               # FAKE_UNKNOWN_OPENS says the switcher opens its most
+               # recent channel then (task T95).
+               *) [ "${FAKE_UNKNOWN_OPENS:-0}" = 1 ] && fake_open "$PREV" ;;
             esac
          fi
          ;;
@@ -168,6 +172,33 @@ for want in "the first try types #decoy-chat" "this try opened another channel" 
       TEST_FAILED=1
    fi
 done
+
+# CHECK_WALK_LOSE_FIRST=nothing (task T95): the first try types a name no
+# channel has, opens nothing, presses Escape and opens the long channel on
+# try 2.
+CHECK_WALK_LOSE_FIRST=nothing
+test_open "CHECK_WALK_LOSE_FIRST=nothing: the first try opens nothing" 0 0
+fake_reset 0
+lose_out=$(check_walk_open_long 2>&1)
+for want in "the first try types #zqxjvkzqxjvk" "this try opened nothing" "try 2"; do
+   if ! printf '%s\n' "$lose_out" | grep -q "$want"; then
+      echo "FAIL: CHECK_WALK_LOSE_FIRST=nothing: no '$want' line" >&2
+      printf '%s\n' "$lose_out" | sed 's/^/   | /' >&2
+      TEST_FAILED=1
+   fi
+done
+# A first try that opens another channel instead does not check the
+# branch asked for: the check fails.
+FAKE_UNKNOWN_OPENS=1
+fake_reset 0
+check_walk_open_long >/dev/null 2>&1
+if [ "$CHECK_FAILED" -ne 1 ] || [ "$TITLE" != "$LONG" ]; then
+   echo "FAIL: CHECK_WALK_LOSE_FIRST=nothing: a first try that opened another channel did not fail the check (check failed $CHECK_FAILED)" >&2
+   TEST_FAILED=1
+else
+   echo "ok: CHECK_WALK_LOSE_FIRST=nothing: a first try that opened another channel fails the check"
+fi
+FAKE_UNKNOWN_OPENS=0
 CHECK_WALK_LOSE_FIRST=0
 
 if [ "$TEST_FAILED" -ne 0 ]; then

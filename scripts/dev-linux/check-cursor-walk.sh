@@ -448,13 +448,17 @@ check_walk_switch_to() {
       switch_now=$(check_title)
       switch_tries=$((switch_tries + 1))
    done
+   # What the try opened: long, nothing or other (task T95 reads it).
+   CHECK_WALK_SWITCH_OPENED=long
    [ "$switch_now" = "$switch_want" ] && return 0
    if [ "$switch_now" = "$3" ]; then
+      CHECK_WALK_SWITCH_OPENED=nothing
       echo "   this try opened nothing: the window title did not change"
       # Nothing opened: the switcher may still be open.
       check_keys -k Escape
       sleep 1
    else
+      CHECK_WALK_SWITCH_OPENED=other
       echo "   this try opened another channel"
       # Back to the walk's channel, the switcher's most recent one.
       check_step "back to the channel before (Ctrl+K Return)" -M ctrl -k k -m ctrl -s 800 -k Return || exit 1
@@ -501,11 +505,13 @@ check_walk_open_long() {
       # try, so the retry below runs live (task T88). The decoy uses one of
       # the 3 tries.
       long_decoy=""
+      long_lose=""
       if [ "${CHECK_WALK_LOSE_FIRST:-0}" = 1 ]; then
          long_decoy=$(check_walk_decoy_pick "$long_name")
          case "$long_decoy" in
             "ok "*)
                long_decoy=${long_decoy#ok }
+               long_lose=other
                echo "   CHECK_WALK_LOSE_FIRST: the first try types #$long_decoy"
                ;;
             *)
@@ -515,7 +521,21 @@ check_walk_open_long() {
                ;;
          esac
       fi
+      # CHECK_WALK_LOSE_FIRST=nothing types a name no channel has on the
+      # first try, so the retry after a try that opened nothing runs live
+      # (task T95).
+      if [ "${CHECK_WALK_LOSE_FIRST:-0}" = nothing ]; then
+         long_decoy=zqxjvkzqxjvk
+         long_lose=nothing
+         echo "   CHECK_WALK_LOSE_FIRST=nothing: the first try types #$long_decoy, a name no channel has"
+      fi
       while ! check_walk_switch_to "$long_name" "$long_guild" "$before" ${long_decoy:+"$long_decoy"}; do
+         # Asked for one kind of retry: a first try that took the other
+         # branch does not check it.
+         if [ -n "$long_lose" ] && [ "$CHECK_WALK_SWITCH_OPENED" != "$long_lose" ]; then
+            check_fail "CHECK_WALK_LOSE_FIRST: the first try opened $CHECK_WALK_SWITCH_OPENED, not $long_lose"
+         fi
+         long_lose=""
          long_decoy=""
          if [ "$long_try" -ge 3 ]; then
             check_fail "the long channel did not open in 3 tries: the held k's rate is not checked"
@@ -526,6 +546,9 @@ check_walk_open_long() {
          long_try=$((long_try + 1))
          echo "   try $long_try"
       done
+      if [ -n "$long_lose" ]; then
+         check_fail "CHECK_WALK_LOSE_FIRST: the first try opened the long channel, so no retry ran"
+      fi
       CHECK_WALK_LONG_FROM="$before"
       # A server's first open loads its channel list and members.
       sleep 5
