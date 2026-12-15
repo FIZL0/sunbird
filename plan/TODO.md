@@ -4,7 +4,6 @@ Goal: Fork of Sunbird for vimcord: a slim, upstreamable key-binding API in the d
 
 ### Next
 
-- [ ] **F49** Next try at Merge health: answer which recommended change to queue (the run filed this; its report lists what is off) (R46): File the three tasks from a control session in each project (commands in plan/merge-health.md); also check: queue the three tasks in iFizBox, lumen and agent-runner | files: plan/merge-health.md | after: R46
 - [~] **T69** Next try at Run the check R28 (Find a way to reach the ring slot that survives a restart: its heap offset differs every run (0xe5522c, 0xBF58FC, 0xA0D22C)) skipped: chain on the server channel list slot, other… (T48): Once Discord's next build lands (current one expires about 2026-12-20) and Discord is logged in, run a ring-row read on it; expect failed, then recover chain A's static with R28's graph.py | files: journal/** | after: T48 BLOCKED: (until date:2026-12-21) Discord's next build has not landed (still the Oct 15 build, expires about 2026-12-20) and Discord is logged out; retry on 2026-12-21
 ### Follow-ups
 
