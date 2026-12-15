@@ -12,9 +12,14 @@
 //! The slot sits at a fixed offset inside a 16 KB heap page whose address
 //! changes each run, and R28 found a pointer chain from the binary's data to
 //! that page (chain A in `journal/2026-12-10-R28-ring-slot-survives-restart`).
+//! Chain A reads fixed offsets inside buffers whose contents change per start,
+//! so it misses in some starts (B108: 5 of 5 in T79). On a miss the page is
+//! found by a scan of the heap for the one chunk of its size whose slot holds
+//! a row key, and the page found is kept for the next calls while it still
+//! checks out.
 //! The offsets below are the Linux `discord-phoenix` build R28 measured; on
-//! any other build the chain's checks fail and the call is refused, so the
-//! caller falls back to the keys.
+//! any other build the checks fail and the call is refused, so the caller
+//! falls back to the keys.
 
 #[cfg(target_os = "linux")] use phoenix_runtime::UiRefusal;
 
@@ -41,6 +46,23 @@ const KIND_BEFORE_ID: usize = 4;
 /// The most array bytes read. R28's array was 0x90 bytes; a far bigger one
 /// means the static is something else.
 const MAX_ARRAY: usize = 0x1000;
+/// A chunk of the main arena (the `[heap]` mapping) never has malloc's
+/// `IS_MMAPPED` (2) or `NON_MAIN_ARENA` (4) bit set, so only `PREV_INUSE` may
+/// be: B108 saw a 0x4075 there that was data inside another chunk.
+const MAIN_ARENA_FLAGS: u64 = 1;
+/// The most a row key's kind word holds: kinds seen were 1 to 0x25.
+const MAX_KIND: u32 = 0xffff;
+/// The most a row id holds: ids are per-start counters, seen up to 0x162.
+const MAX_ID: u32 = 0xf_ffff;
+/// A word the page held at [`SIGNATURE_AT`] in R28's starts and in most of
+/// B108's, but not all: after T79's writes and j, B108 saw it zero. So it
+/// only picks between pages the scan finds, and is never required.
+const SIGNATURE: u64 = 0xf09e_f138_a17d_ef23;
+/// Where [`SIGNATURE`] sits past the page's start.
+const SIGNATURE_AT: usize = 0x3fc8;
+/// How many heap bytes the scan reads at once, a multiple of 16 so a chunk's
+/// header pair never straddles two reads.
+const SCAN_STEP: usize = 1 << 20;
 /// Lower addresses are never mapped, so an entry under it is not a pointer.
 const MIN_POINTER: u64 = 0x10000;
 
@@ -54,6 +76,47 @@ pub enum Miss {
    /// Entries led to more than one such page, so which is the list's is not
    /// known.
    ManyPages,
+   /// The heap's range could not be read, so it was not scanned.
+   NoHeap,
+}
+
+/// Which path found the ring page.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Found {
+   Chain(usize),
+   /// Chain A missed for the reason given, and the heap scan found `page`.
+   Scan { chain: Miss, page: usize },
+}
+
+impl Found {
+   const fn page(self) -> usize {
+      match self {
+         Self::Chain(page) | Self::Scan { page, .. } => page,
+      }
+   }
+}
+
+/// The ring page: chain A's walk from the binary mapped at `base`, or when
+/// it misses, the scan of `heap`. On a miss of the chain, logs how far each
+/// array entry got; when both miss, gives both reasons.
+fn find_page(
+   memory: &impl Memory,
+   base: usize,
+   heap: Option<std::ops::Range<usize>>,
+) -> Result<Found, (Miss, Miss)> {
+   let chain = reach(memory, base).and_then(|reached| {
+      slot_of(&reached).inspect_err(|_| {
+         for (i, entry) in reached.iter().enumerate() {
+            log::info!("ring row: entry {i}: {entry}");
+         }
+      })
+   });
+   let chain = match chain {
+      Ok(slot) => return Ok(Found::Chain(slot - SLOT)),
+      Err(why) => why,
+   };
+   let scan = heap.map_or(Err(Miss::NoHeap), |heap| scan_heap(memory, heap));
+   scan.map(|page| Found::Scan { chain, page }).map_err(|scan| (chain, scan))
 }
 
 /// Reads this process's memory, a fake image in tests.
@@ -166,6 +229,70 @@ fn reach_of(memory: &impl Memory, entry: u64) -> Reach {
    reach
 }
 
+/// Whether `header` is the page's header in the main arena.
+const fn is_main_page_header(header: u64) -> bool {
+   header & !MAIN_ARENA_FLAGS == PAGE_SIZE
+}
+
+/// Whether `key` can be a row key: a small kind and an id that names a row.
+fn looks_like_key(key: u64) -> bool {
+   let kind = u32::try_from(key & 0xffff_ffff).unwrap_or(u32::MAX);
+   kind <= MAX_KIND && (1..=MAX_ID).contains(&key_id(key))
+}
+
+/// Whether `page` can be the ring page: a main arena chunk of [`PAGE_SIZE`]
+/// whose slot holds a row key.
+fn is_ring_page(memory: &impl Memory, page: usize) -> bool {
+   page.checked_sub(8).and_then(|at| memory.read_u64(at)).is_some_and(is_main_page_header)
+      && page.checked_add(SLOT).and_then(|slot| key_at(memory, slot)).is_some_and(looks_like_key)
+}
+
+/// Whether `page` holds [`SIGNATURE`].
+fn is_signed(memory: &impl Memory, page: usize) -> bool {
+   page.checked_add(SIGNATURE_AT).and_then(|at| memory.read_u64(at)) == Some(SIGNATURE)
+}
+
+/// The ring page, from a scan of `heap` (the main malloc arena, where every
+/// page R28, R30 and B108 found sat) for the one chunk that
+/// [`is_ring_page`]; between several, the one [`is_signed`]. Chunks start
+/// 16-aligned, so only those headers are read.
+fn scan_heap(memory: &impl Memory, heap: std::ops::Range<usize>) -> Result<usize, Miss> {
+   let pages = ring_pages(memory, heap);
+   match pages[..] {
+      [] => Err(Miss::NoPage),
+      [page] => Ok(page),
+      _ => match pages.iter().filter(|&&page| is_signed(memory, page)).collect::<Vec<_>>()[..] {
+         [&page] => Ok(page),
+         _ => Err(Miss::ManyPages),
+      },
+   }
+}
+
+/// Every chunk in `heap` that [`is_ring_page`].
+fn ring_pages(memory: &impl Memory, heap: std::ops::Range<usize>) -> Vec<usize> {
+   let mut found = Vec::new();
+   let mut at = heap.start.next_multiple_of(16);
+   while at < heap.end {
+      let len = SCAN_STEP.min(heap.end - at) & !15;
+      if len == 0 {
+         break;
+      }
+      // A part that cannot be read (the heap shrank since its range was
+      // read) holds no page to find.
+      if let Some(bytes) = memory.read(at, len) {
+         for (i, pair) in bytes.as_chunks::<16>().0.iter().enumerate() {
+            let header = u64::from_le_bytes(pair[8..].try_into().unwrap_or_default());
+            let page = at + 16 * i + 16;
+            if is_main_page_header(header) && is_ring_page(memory, page) {
+               found.push(page);
+            }
+         }
+      }
+      at += len;
+   }
+   found
+}
+
 /// `value` as an address, when it can be one.
 fn pointer(value: u64) -> Option<usize> {
    usize::try_from(value).ok().filter(|_| value >= MIN_POINTER)
@@ -227,19 +354,32 @@ fn live_slot() -> Result<usize, UiRefusal> {
       Os,
    };
 
-   let image = &phoenix_runtime::state().ok_or(UiRefusal::Failed)?.image;
-   let base = Os::image_base(image);
-   let miss = |miss: Miss| {
-      log::info!("ring row: chain A missed ({miss:?})");
-      UiRefusal::Failed
+   use std::sync::atomic::{
+      AtomicUsize,
+      Ordering,
    };
-   let reached = reach(&Live, base).map_err(miss)?;
-   let slot = slot_of(&reached).map_err(|why| {
-      for (i, entry) in reached.iter().enumerate() {
-         log::info!("ring row: entry {i}: {entry}");
+
+   /// The page the last call found, 0 for none: the page stays put within a
+   /// run (R30), so it saves the walk and the scan while it checks out.
+   static KEPT: AtomicUsize = AtomicUsize::new(0);
+
+   let kept = KEPT.load(Ordering::Relaxed);
+   let page = if kept != 0 && is_ring_page(&Live, kept) {
+      kept
+   } else {
+      let image = &phoenix_runtime::state().ok_or(UiRefusal::Failed)?.image;
+      let base = Os::image_base(image);
+      let found = find_page(&Live, base, main_heap()).map_err(|(chain, scan)| {
+         log::info!("ring row: chain A missed ({chain:?}), and so did the heap scan ({scan:?})");
+         UiRefusal::Failed
+      })?;
+      if let Found::Scan { chain, page } = found {
+         log::info!("ring row: chain A missed ({chain:?}); the heap scan found the page at {page:#x}");
       }
-      miss(why)
-   })?;
+      KEPT.store(found.page(), Ordering::Relaxed);
+      found.page()
+   };
+   let slot = page + SLOT;
    // Discord may have freed the page since the walk: read its header again
    // right before the use, to keep that window as short as it can be.
    if !Live.read_u64(slot - SLOT - 8).is_some_and(is_page_header) {
@@ -247,6 +387,23 @@ fn live_slot() -> Result<usize, UiRefusal> {
       return Err(UiRefusal::Failed);
    }
    Ok(slot)
+}
+
+/// The main malloc arena's range in this process, the `[heap]` line of its
+/// maps.
+#[cfg(target_os = "linux")]
+fn main_heap() -> Option<std::ops::Range<usize>> {
+   let maps = std::fs::read_to_string("/proc/self/maps").ok()?;
+   heap_in_maps(&maps)
+}
+
+/// The `[heap]` range in the text of a maps file.
+fn heap_in_maps(maps: &str) -> Option<std::ops::Range<usize>> {
+   let line = maps.lines().find(|line| line.trim_end().ends_with("[heap]"))?;
+   let (start, end) = line.split_whitespace().next()?.split_once('-')?;
+   let start = usize::from_str_radix(start, 16).ok()?;
+   let end = usize::from_str_radix(end, 16).ok()?;
+   (start < end).then_some(start..end)
 }
 
 /// Writes `value` at `addr` in this process, false when the page is not

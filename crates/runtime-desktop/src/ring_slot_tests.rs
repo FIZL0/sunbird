@@ -169,3 +169,133 @@ fn a_key_with_no_id_names_no_row() {
    assert_eq!(key_id(0), 0);
    assert_eq!(key_at(&Fake::default(), PAGE + SLOT), None);
 }
+
+const HEAP: usize = 0x5600_1000_0000;
+const HEAP_LEN: usize = 0x2_0000;
+
+/// The key B108's held start read on its page: kind 3, id 0xa0.
+const KEY: u64 = 3 | (0xa0 << 32);
+
+/// A zeroed heap holding, at each of `pages` (offset from `HEAP`, header,
+/// the key at the slot, whether it holds the signature), a chunk.
+fn heap(fake: &mut Fake, pages: &[(usize, u64, u64, bool)]) {
+   for at in (HEAP..HEAP + HEAP_LEN).step_by(8) {
+      fake.put(at, 0);
+   }
+   for &(offset, header, key, signed) in pages {
+      let page = HEAP + offset;
+      fake.put(page - 8, header);
+      fake.put(page + SLOT - KIND_BEFORE_ID, key);
+      if signed {
+         fake.put(page + SIGNATURE_AT, SIGNATURE);
+      }
+   }
+}
+
+#[test]
+fn the_heap_scan_finds_the_one_page_with_a_key_in_its_slot() {
+   // B108's held start: the page has no signature, and a 0x4075 header (data
+   // inside another chunk: the main arena never sets bit 2) sits before it.
+   let mut fake = Fake::default();
+   heap(&mut fake, &[(0x10, 0x4075, KEY, false), (0x4090, 0x4071, KEY, false)]);
+   assert_eq!(scan_heap(&fake, HEAP..HEAP + HEAP_LEN), Ok(HEAP + 0x4090));
+   // Run 1's: one signed page.
+   let mut fake = Fake::default();
+   heap(&mut fake, &[(0x4090, 0x4070, 0x1d | (0x35 << 32), true)]);
+   assert_eq!(scan_heap(&fake, HEAP..HEAP + HEAP_LEN), Ok(HEAP + 0x4090));
+}
+
+#[test]
+fn a_chunk_of_the_size_with_no_key_is_not_the_page() {
+   for key in [0, 3, 0x10_0000_0000_0003, 0x1_0000 | (0xa0 << 32), u64::MAX] {
+      let mut fake = Fake::default();
+      heap(&mut fake, &[(0x4090, 0x4071, key, true)]);
+      assert_eq!(scan_heap(&fake, HEAP..HEAP + HEAP_LEN), Err(Miss::NoPage), "{key:#x}");
+   }
+}
+
+#[test]
+fn the_heap_scan_needs_a_main_arena_header_of_the_size() {
+   for header in [0x4080, 0x4072, 0x4074, 0x4075, 0x4060] {
+      let mut fake = Fake::default();
+      heap(&mut fake, &[(0x4090, header, KEY, true)]);
+      assert_eq!(scan_heap(&fake, HEAP..HEAP + HEAP_LEN), Err(Miss::NoPage), "{header:#x}");
+   }
+   // A page that is not 16-aligned is not a malloc chunk.
+   let mut fake = Fake::default();
+   heap(&mut fake, &[(0x18, 0x4071, KEY, true)]);
+   assert_eq!(scan_heap(&fake, HEAP..HEAP + HEAP_LEN), Err(Miss::NoPage));
+}
+
+#[test]
+fn between_two_pages_the_signed_one_is_taken() {
+   let mut fake = Fake::default();
+   heap(&mut fake, &[(0x10, 0x4071, KEY, false), (0x8110, 0x4071, KEY, true)]);
+   assert_eq!(scan_heap(&fake, HEAP..HEAP + HEAP_LEN), Ok(HEAP + 0x8110));
+}
+
+#[test]
+fn two_pages_signed_alike_are_refused() {
+   for signed in [false, true] {
+      let mut fake = Fake::default();
+      heap(&mut fake, &[(0x10, 0x4071, KEY, signed), (0x8110, 0x4071, KEY, signed)]);
+      assert_eq!(scan_heap(&fake, HEAP..HEAP + HEAP_LEN), Err(Miss::ManyPages), "{signed}");
+   }
+}
+
+#[test]
+fn a_heap_part_that_cannot_be_read_is_skipped() {
+   let mut fake = Fake::default();
+   heap(&mut fake, &[(0x4090, 0x4071, KEY, false)]);
+   // The range starts a step before the mapped heap: that step reads as
+   // nothing, and the scan goes on to the next.
+   assert_eq!(scan_heap(&fake, HEAP - SCAN_STEP..HEAP + HEAP_LEN), Ok(HEAP + 0x4090));
+   assert_eq!(scan_heap(&Fake::default(), HEAP..HEAP + HEAP_LEN), Err(Miss::NoPage));
+}
+
+#[test]
+fn a_chain_a_miss_falls_back_to_the_heap_scan() {
+   // T79's starts: no array entry reaches the page (entry 99 is past the
+   // array), but the page is in the heap.
+   let mut fake = image(99, 0x4071);
+   heap(&mut fake, &[(0x4090, 0x4070, KEY, false)]);
+   assert_eq!(
+      find_page(&fake, BASE, Some(HEAP..HEAP + HEAP_LEN)),
+      Ok(Found::Scan { chain: Miss::NoPage, page: HEAP + 0x4090 })
+   );
+   assert_eq!(find_page(&fake, BASE, None), Err((Miss::NoPage, Miss::NoHeap)));
+   let mut fake = image(99, 0x4071);
+   heap(&mut fake, &[]);
+   assert_eq!(
+      find_page(&fake, BASE, Some(HEAP..HEAP + HEAP_LEN)),
+      Err((Miss::NoPage, Miss::NoPage))
+   );
+}
+
+#[test]
+fn a_chain_a_hit_needs_no_scan() {
+   assert_eq!(find_page(&image(8, 0x4071), BASE, None), Ok(Found::Chain(PAGE)));
+}
+
+#[test]
+fn a_kept_page_is_used_only_while_it_checks_out() {
+   let mut fake = Fake::default();
+   heap(&mut fake, &[(0x4090, 0x4071, KEY, false)]);
+   assert!(is_ring_page(&fake, HEAP + 0x4090));
+   // Freed and reused: the slot holds no key, or the size changed.
+   fake.put(HEAP + 0x4090 + SLOT - KIND_BEFORE_ID, 0);
+   assert!(!is_ring_page(&fake, HEAP + 0x4090));
+   fake.put(HEAP + 0x4090 + SLOT - KIND_BEFORE_ID, KEY);
+   fake.put(HEAP + 0x4090 - 8, 0x5071);
+   assert!(!is_ring_page(&fake, HEAP + 0x4090));
+   assert!(!is_ring_page(&Fake::default(), HEAP + 0x4090));
+}
+
+#[test]
+fn the_heap_range_is_read_from_the_maps_line() {
+   let maps = "55db00000000-55db00001000 r--p 00000000 00:1f 123 /opt/discord-phoenix\n\
+               55dbd9957000-55dbdc2ac000 rw-p 00000000 00:00 0                          [heap]\n\
+               7ff460000000-7ff460f9b000 rw-p 00000000 00:00 0 \n";
+   assert_eq!(heap_in_maps(maps), Some(0x55db_d995_7000..0x55db_dc2a_c000));
+   assert_eq!(heap_in_maps("7ff460000000-7ff460f9b000 rw-p 00000000 00:00 0\n"), None);
+}
