@@ -58,10 +58,17 @@ const PAD_Y: f32 = 12.0;
 const MIN_CHARS: usize = 30;
 /// The share of the window's height the box may take at most.
 const MAX_HEIGHT: f32 = 0.8;
+/// Room the box leaves at the window's top, so it starts below the messages
+/// pane's header and the "new messages since ... / Mark As Read" bar Discord
+/// draws under it: both paint over the overlays and hid the box's title
+/// (task B113). At 100% zoom on 2.0.1: the title bar's 32 px, the 48 px
+/// banner a build near its expiry shows, the 48 px channel header, about
+/// 40 px of the bar and [`MARGIN`].
+const TOP_PX: f32 = 176.0;
 /// The lines the column shows at once while the window's height is unknown
 /// (no scroll handle on this build, or before the first frame is laid out):
-/// what fits under [`MAX_HEIGHT`] of an 800 px window with room to spare, 28
-/// lines and the frame taking 586 px of its 640.
+/// what fits an 800 px window, 28 lines and the frame taking 586 px of the
+/// 596 left below [`TOP_PX`] and above the status bar.
 const VIEW_LINES: usize = 28;
 /// The height the frame adds to its lines: padding and border, top and
 /// bottom. The title and hints sit in the borders and add none.
@@ -178,8 +185,8 @@ fn area_px() -> Option<f32> {
 /// How many lines the column shows at once in an overlay area `area_px`
 /// tall (`None` when unknown, which shows [`VIEW_LINES`]) above a status bar
 /// `bar_px` tall: as many as fit, with the frame, under [`MAX_HEIGHT`] of
-/// the area and between the window's top and the status bar, and at least
-/// one.
+/// the area and between [`TOP_PX`] below the window's top and the status
+/// bar, and at least one.
 #[expect(
    clippy::cast_possible_truncation,
    clippy::cast_sign_loss,
@@ -190,7 +197,7 @@ fn fit_lines(area_px: Option<f32>, bar_px: f32) -> usize {
       return VIEW_LINES;
    };
    let room = MAX_HEIGHT * area_px;
-   let room = room.min(2.0f32.mul_add(-MARGIN, area_px - bar_px)) - FRAME_PX;
+   let room = room.min(area_px - bar_px - MARGIN - TOP_PX) - FRAME_PX;
    // A hair under a whole line still counts as one, against rounding.
    ((room + 0.01) / LINE_PX).floor().clamp(1.0, 500.0) as usize
 }
@@ -1007,11 +1014,16 @@ mod tests {
    fn the_view_follows_the_window_height() {
       // Unknown: the lines an 800 px window fits with room to spare.
       assert_eq!(fit_lines(None, BAR_PX), VIEW_LINES);
-      assert!(box_px(VIEW_LINES) <= MAX_HEIGHT.mul_add(800.0, -30.0 - MARGIN));
-      // 80% of the window, less the frame's 26 px, in 20 px lines.
-      assert_eq!(fit_lines(Some(800.0), BAR_PX), 30);
-      assert_eq!(fit_lines(Some(600.0), BAR_PX), 22);
-      assert_eq!(fit_lines(Some(720.0), BAR_PX), 27);
+      assert!(box_px(VIEW_LINES) <= 800.0 - BAR_PX - MARGIN - TOP_PX);
+      // Up to 1050 px the room below TOP_PX, past it 80% of the window, less
+      // the frame's 26 px, in 20 px lines.
+      assert_eq!(fit_lines(Some(800.0), BAR_PX), 28);
+      assert_eq!(fit_lines(Some(600.0), BAR_PX), 18);
+      assert_eq!(fit_lines(Some(720.0), BAR_PX), 24);
+      // T82's 1024x700 and 1024x600 outputs, their windows 30 px shorter
+      // under sway's title bar.
+      assert_eq!(fit_lines(Some(670.0), BAR_PX), 22);
+      assert_eq!(fit_lines(Some(570.0), BAR_PX), 17);
       assert_eq!(fit_lines(Some(1080.0), BAR_PX), 41);
       assert_eq!(fit_lines(Some(1440.0), BAR_PX), 56);
       // A tiny window still shows a line, its box clipped.
@@ -1025,11 +1037,28 @@ mod tests {
          let height = f32::from(height);
          let fit = fit_lines(Some(height), BAR_PX);
          let px = box_px(fit);
-         // Under the box's cap, between the window's top and the status bar,
-         // and one more line would not be.
-         assert!(px <= MAX_HEIGHT * height, "{height} px: {fit} lines, {px} px");
-         assert!(2.0f32.mul_add(MARGIN, px + BAR_PX) <= height, "{height} px: {fit} lines");
-         assert!(box_px(fit + 1) > MAX_HEIGHT * height, "{height} px: {fit} lines");
+         // Under the box's cap, between TOP_PX and the status bar, and one
+         // more line would not be.
+         let below_top = |px: f32| TOP_PX + px + MARGIN + BAR_PX <= height;
+         let fits = |px: f32| px <= MAX_HEIGHT * height && below_top(px);
+         if height >= TOP_PX + box_px(1) + MARGIN + BAR_PX {
+            assert!(fits(px), "{height} px: {fit} lines, {px} px");
+         }
+         assert!(fit == 1 || fits(px), "{height} px: {fit} lines, {px} px");
+         assert!(!fits(box_px(fit + 1)), "{height} px: {fit} lines");
+      }
+   }
+
+   #[test]
+   fn the_box_starts_below_the_messages_header_and_new_messages_bar() {
+      // B113: at 1024x700 on 2.0.1 the box's top was 118 px down the 670 px
+      // window, and Discord's 'new messages' bar, drawn from 129 px down to
+      // about 165 over the overlays, hid its title and first lines. The
+      // box's bottom is the status bar's height and MARGIN up from the
+      // window's bottom.
+      for height in [570.0, 670.0, 770.0, 800.0, 1000.0, 1080.0f32] {
+         let top = height - BAR_PX - MARGIN - box_px(fit_lines(Some(height), BAR_PX));
+         assert!(top >= TOP_PX, "{height} px: the box's top at {top} px");
       }
    }
 

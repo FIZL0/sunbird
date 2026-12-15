@@ -40,10 +40,11 @@ check_box_height() {
 
 # The tallest which-key box Discord's window fits, in px, as fit_lines in
 # crates/runtime-desktop/src/which_key.rs works it out: 80% of the window, or
-# all of it less the 20 px status bar and 8 px either side, less the frame's
-# 26 px, in whole 20 px lines, then the frame again. The window is sway's
-# focused one, some 30 px shorter than the output under sway's title bar and
-# border (at 1024x700: 670 px, a box of 526 px, not 546).
+# all of it less the 20 px status bar, 8 px under it and the 176 px it leaves
+# at the top (task B113), less the frame's 26 px, in whole 20 px lines, then
+# the frame again. The window is sway's focused one, some 30 px shorter than
+# the output under sway's title bar and border (at 1024x700: 670 px, a box
+# of 466 px, not 486).
 check_box_tallest() {
    win_h=$(swaymsg -t get_tree 2>/dev/null \
       | jq -r '[.. | objects | select(.focused? == true) | .window_rect.height // empty][0] // empty')
@@ -52,7 +53,7 @@ check_box_tallest() {
       '' | *[!0-9]*) return 0 ;;
    esac
    room=$((win_h * 8 / 10))
-   [ $((win_h - 36)) -lt "$room" ] && room=$((win_h - 36))
+   [ $((win_h - 204)) -lt "$room" ] && room=$((win_h - 204))
    echo $(((room - 26) / 20 * 20 + 26))
 }
 
@@ -323,4 +324,21 @@ check_dm_steps() {
 # do: an animated avatar in a DM's profile panel changes it every frame.
 check_reply_bar() {
    grim -g "400,704 300x24" - 2>/dev/null | cksum | cut -d ' ' -f 1
+}
+
+# Not in the default areas: VIMCORD_CHECK_AREAS=unread_box opens the next
+# unread channel with ]u and the ? box there, for its screenshot beside
+# Discord's 'new messages since ... / Mark As Read' bar (task B113: the bar
+# hid the box's title). Look at the ? step's screenshot: the box's title and
+# first line show below the bar. With no unread channel the title stays and
+# the step only says so. Mark As Read is never clicked.
+check_unread_box_steps() {
+   unread_from=$(check_title)
+   check_title_note "]u: the next unread channel" -k bracketright -k u || exit 1
+   check_honeypot_title_moved "$unread_from" || true
+   check_honeypot_leave
+   check_corner_changes "?: the which-key box beside the new messages bar" \
+      -M shift -k slash -m shift || exit 1
+   check_all_keys_box_shown "?" || exit 1
+   check_corner_changes "? again hides the box" -M shift -k slash -m shift || exit 1
 }
