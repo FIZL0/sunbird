@@ -21,11 +21,13 @@ Done. A second path finds the page when chain A misses. The fix is in crates/run
 
 ## Why T46's check missed it
 
-T46 ran one start, and chain A hit in that start. Its check was "the ring draws on a server's channel list".
-It did not check "chain A finds the page across starts".
+T46's check was "ring slot in a server channel list" (R24's skipped check). It ran one start, and chain A hit in
+that start. It did not check "chain A finds the page across starts".
 
-The miss happens in about half of starts, so one start cannot show it. T79's 5 of 5 misses were bad luck on a
-roughly 50% miss rate. They were not a change since T46. The build and the code were the same.
+The miss is per start: in B108's 16 starts chain A missed on every read in 7 and hit on every read in 9. One start
+cannot show that. T79's 5 of 5 misses are unlikely at that rate (about 3%, as T79 said), but the build and the code
+were the same as T46's, and B108's starts on the same build hit again, so nothing found points to a change since
+T46.
 
 ## What I did
 
@@ -81,7 +83,8 @@ Misses before the fix, on main's chain A:
 - Six more starts (miss-1 to miss-6, area b108miss, 12 servers each, first version): all read keys. Chain A
   missed in 3 of the 6, and the scan found the page each time.
 
-After the fix (final code), 4 starts in a row (R30_AREA="t79 b108", the tools in after.sh):
+After the fix (final code), 4 starts in a row, run by tools/after.sh: R30's launcher.py with R30_AREA="t79 b108",
+that is T79's own tools/check-t79.sh steps and then the b108 area's DM list reads, with B97's probe pasted in:
 
 - Each start printed "T79 server N: HIT" for 6 of 6 servers.
 - The DM list's ringed_row read 3 keys each time.
@@ -102,7 +105,8 @@ Unit tests: 21 ring_slot tests pass. New tests cover:
 
 ## Before and after
 
-- Before: chain A missed in most starts and no key was read. T79's check could not run.
+- Before: in a start where chain A misses (7 of B108's 16), no key was read on main's code, and T79's check
+  printed "MISS (no key read)" (T79's 5 starts; b108t79-1 from server 3 on).
 - After: chain A or the scan finds the page in every start tested. T79's check printed HIT for all 6 servers
   in each of 4 starts, and the DM list read keys.
 
@@ -117,7 +121,11 @@ Unit tests: 21 ring_slot tests pass. New tests cover:
 
 ## Not verified
 
-- The scan's cost in time. It was not measured. The [heap] range was 41 to 53 MB.
+- The scan's cost in time. It was not measured. The [heap] range was 41 to 53 MB. While the slot holds no key
+  (id 0), the kept page fails its check and every call walks and scans again, and is refused.
+- That Discord never frees the page and reuses its memory for another 0x4070 chunk with key-like words at the
+  slot. The kept page is checked only for its size and a key shape, so such a reuse would get a wrong write.
+  R30 saw the page stay put within a run; nothing showed it moving.
 - Other Discord builds. The constants may differ per build.
 - Windows and macOS. The code is Linux only (F50).
 - Whether the bounds 0xffff and 0xfffff always hold. Kinds seen were 1 to 0x25, and ids went up to 0x162.
