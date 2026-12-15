@@ -200,9 +200,10 @@ impl Key {
    /// after `i` it is not held, so Return types or sends as usual.
    ///
    /// In NORMAL, `finder` says the last key was a finder's Return, which
-   /// leaves the quick switcher open when it opened nothing: NORMAL then
-   /// holds Escape too, so the next Escape goes on to Discord from vimcord
-   /// and closes it (a passed-on Escape left it open, task B123).
+   /// leaves the quick switcher open, its search still typed, when it opened
+   /// nothing: NORMAL then holds Escape too, so the next Escape closes it
+   /// ([`step_in`] sends two; a passed-on one only emptied the search,
+   /// task B123).
    pub fn held_for(mode: Mode, keys_page: bool, finder: bool) -> &'static [Self] {
       match mode {
          Mode::Insert if finder => &Self::ALL[Self::ENTER_AT..],
@@ -644,7 +645,7 @@ pub struct Step {
    /// Discord and comes back to NORMAL. False after `i`, after a reply or an
    /// edit. In NORMAL, whether the last key was that Return, which may have
    /// left the finder open (a search with no hits): Escape is then held and
-   /// goes on to Discord to close it.
+   /// goes on to Discord twice, to empty its search and close it.
    pub finder:  bool,
    /// Whether Discord's reaction picker, which `+` opened, is open, and
    /// whether the keys type into its search box or move its selection.
@@ -747,7 +748,8 @@ impl Step {
 
    /// Return in the quick switcher or search: goes on to Discord to pick a
    /// result and comes back to NORMAL. A search with no hits leaves the
-   /// finder open, so NORMAL holds the next Escape to close it.
+   /// finder open with its search typed, so NORMAL holds the next Escape,
+   /// which sends two: one empties the search, one closes the finder.
    fn picked() -> Self {
       Self {
          finder: true,
@@ -993,9 +995,10 @@ fn step_keys(mode: Mode, pending: Option<Prefix>, opened: bool, finder: bool, ke
       };
    }
    match (pending, key) {
-      // Right after a finder's Return: a switcher it left open takes this
-      // Escape and closes (task B123).
-      (None, Key::Escape) if finder => Step::normal(vec![plain("Escape")]),
+      // Right after a finder's Return: a switcher it left open still holds
+      // the typed search, which Discord's first Escape only empties; the
+      // second closes it (task B123).
+      (None, Key::Escape) if finder => Step::normal(vec![plain("Escape"), plain("Escape")]),
       (Some(Prefix::G), Key::G) => Step::moving(Move::Oldest),
       (Some(Prefix::G), Key::T) => Step::normal(vec![ctrl_alt("Down")]),
       (Some(Prefix::G), Key::ShiftT) => Step::normal(vec![ctrl_alt("Up")]),
@@ -1905,7 +1908,8 @@ mod tests {
    fn escape_after_a_finders_return_closes_what_it_left_open() {
       // A Return on a search with no hits leaves the quick switcher open
       // while vimcord comes back to NORMAL (task B123): NORMAL then holds
-      // Escape, which goes on to Discord and closes it.
+      // Escape, which goes on to Discord twice: the first only empties the
+      // search still typed there, the second closes it.
       for keys in [&[Key::CtrlK][..], &[Key::Space, Key::Space], &[Key::Slash]] {
          let mut sequence = keys.to_vec();
          sequence.extend([Key::J, Key::Enter]);
@@ -1916,7 +1920,11 @@ mod tests {
             "{keys:?}"
          );
          sequence.push(Key::Escape);
-         assert_eq!(run(&sequence), Step::normal(vec![plain("Escape")]), "{keys:?}");
+         assert_eq!(
+            run(&sequence),
+            Step::normal(vec![plain("Escape"), plain("Escape")]),
+            "{keys:?}"
+         );
          // That Escape lets go of it again: a next Escape is not held.
          let closed = run(&sequence);
          assert!(!Key::held_in(Mode::Normal, closed.pane, false, closed.finder).contains(&Key::Escape));
