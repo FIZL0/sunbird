@@ -1308,9 +1308,14 @@ pub mod linux {
             .iter()
             .map(|&(_, at)| at)
             .collect::<Vec<_>>();
-         assert!(times[1] - pressed >= std::time::Duration::from_millis(40), "the delay first");
-         for pair in times[1..].windows(2) {
-            assert!(pair[1] - pair[0] >= std::time::Duration::from_millis(10), "then the rate");
+         // Repeat n comes no sooner than the delay and n - 1 periods after
+         // the press. Not each gap apart (task T92): `fire` notes its time
+         // after the repeater read the clock that schedules the next one,
+         // so a repeat held up under load notes a late time and the gap to
+         // the next, on time, looks short.
+         for (n, &at) in times.iter().enumerate().skip(1) {
+            let earliest = std::time::Duration::from_millis(40 + 10 * (n as u64 - 1));
+            assert!(at - pressed >= earliest, "repeat {n}: the delay, then the rate");
          }
          // A rate of 0 turns repeat off.
          wl_event(REPEAT_INFO, &[0, 40]);
