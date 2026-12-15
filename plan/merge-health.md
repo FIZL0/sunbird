@@ -24,3 +24,7 @@ research task changes no code, so the research tasks filed above name a findings
 Within minutes all three runs had them: agent-runner finished R34 (the cause is CHANGELOG.md conflicts from
 `done --changelog` lines landing at the same place; its fix is queued there), lumen's slot s1 is on C3, and
 iFizBox claimed R141.
+
+## R34's filing reached agent-runner's remote (T83, 2026-12-14)
+
+Checked over `ssh rycs` in /home/rycs/repos/agent-runner after `git fetch origin`. The filing commit f9761b919 ("plan: add R Merge health on agent-runner: 53 repairs and 49 evictions…", 2026-12-14 19:29:21 -0500) is on origin/main, as are R34's findings commits e09987f03 and f0e4873d8. That checkout's main is even with origin/main, so nothing is unpushed. The refused first push that F49 noted has been published by agent-runner's run.
