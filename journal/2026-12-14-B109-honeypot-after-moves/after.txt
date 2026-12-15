@@ -1,0 +1,31 @@
+   | -- i q: does this place have a message box?
+   |    no message box; trying your DMs
+   | -- Space `: to your DMs
+   | -- i q: does this place have a message box?
+   |    no message box; trying the next place
+   | -- J: try the next place
+   |    this channel is not safe to press keys in: its name reads like a channel where sending a message gets the account banned (do-not-type, honeypot); moving on
+   |    not probed; trying the next place
+   | -- J: try the next place
+   | -- i q: does this place have a message box?
+   |    it has one
+ok box: J onto #do-not-type
+   | -- J
+   |    title changed
+   |    this channel is not safe to press keys in: its name reads like a channel where sending a message gets the account banned (do-not-type, honeypot); moving on
+   | -- K
+   |    title changed
+   | -- gt
+   |    title changed
+   | -- gT
+   |    title changed
+   | -- Ctrl-o: back
+   |    title changed
+   | -- Ctrl-i: forward
+   |    title changed
+   |    the open channel is not safe to press keys in: its name reads like a channel where sending a message gets the account banned (do-not-type, honeypot); opening another one
+   | -- Ctrl+K
+   | -- open a channel that is no honeypot (#name, Return)
+   |    opened another channel, no honeypot
+ok places: J and Ctrl+I onto #do-not-type
+check-honeypot-test passed

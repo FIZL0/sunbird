@@ -36,9 +36,11 @@ check_box_place() {
       # dev-linux.sh runs under set -e: keep the probe's answer, not exit.
       found=0
       # Never i q in a server's honeypot channel (task B109): a J can open
-      # one; it counts as a place with no box.
+      # one; the walk moves on from it as from a place with no box.
+      none="no message box"
       if check_honeypot_moved; then
          found=1
+         none="not probed"
       else
          check_box_probe || found=$?
       fi
@@ -54,10 +56,10 @@ check_box_place() {
       if [ "$try" -eq 10 ]; then
          break
       elif [ "$try" -eq 1 ]; then
-         echo "   no message box; trying your DMs"
+         echo "   $none; trying your DMs"
          check_step "Space \`: to your DMs" -k space -k grave -s 1500 || return 1
       else
-         echo "   no message box; trying the next place"
+         echo "   $none; trying the next place"
          check_step "J: try the next place" -M shift -k j -m shift -s 1500 || return 1
       fi
    done

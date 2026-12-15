@@ -1,0 +1,23 @@
+   | -- i q: does this place have a message box?
+   |    no message box; trying your DMs
+   | -- Space `: to your DMs
+   | -- i q: does this place have a message box?
+   |    no message box; trying the next place
+   | -- J: try the next place
+   | -- i q: does this place have a message box?
+   |    it has one
+FAIL box: J onto #do-not-type: keys pressed in #do-not-type: [i] [q] [ctrl+a] [BackSpace]
+   | -- J
+   |    title changed
+   | -- K
+   |    title changed
+   | -- gt
+   |    title changed
+   | -- gT
+   |    title changed
+   | -- Ctrl-o: back
+   |    title changed
+   | -- Ctrl-i: forward
+   |    title changed
+FAIL places: J and Ctrl+I onto #do-not-type: keys pressed in #do-not-type: [i] [q]
+check-honeypot-test failed
