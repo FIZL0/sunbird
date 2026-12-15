@@ -77,12 +77,36 @@ fn a_held_key_keeps_its_speed_through_late_repeats() {
    // then three at once.
    let late = 29 * 25 + 107;
    assert_eq!(presses(&mut hold, late, 0, 3, false), vec![TOP_SPEED; 3]);
+   // With Discord on two busy cores, 206 ms (task B101a).
+   assert_eq!(hold.press(late + 206, false), TOP_SPEED);
    // Partway up to speed, a late repeat neither adds a press nor starts
    // over.
    let mut hold = Hold::new();
    presses(&mut hold, 0, 25, SLOW_PRESSES, true);
    assert_eq!(hold.press(9 * 25 + 120, true), 1);
    assert_eq!(hold.press(9 * 25 + 145, true), 2);
+}
+
+#[test]
+fn a_held_key_whose_repeats_come_late_reaches_its_top_speed_in_time() {
+   // Under load Discord handles about 20 repeats a second (task B101a):
+   // the first ten presses still move one message each, and the press
+   // after them, 500 ms in, moves the top speed, not two.
+   let mut hold = Hold::new();
+   let moves = presses(&mut hold, 0, 50, 15, false);
+   assert_eq!(moves[..SLOW_PRESSES as usize], [1; SLOW_PRESSES as usize]);
+   assert_eq!(moves[SLOW_PRESSES as usize..], [TOP_SPEED; 5]);
+   // 45 ms apart, the 11th comes 450 ms in and moves two; the 12th, 495 ms
+   // in, two; the 13th three.
+   let mut hold = Hold::new();
+   let moves = presses(&mut hold, 0, 45, 13, false);
+   assert_eq!(moves[10..], [2, 2, TOP_SPEED]);
+   // At 40 a second it goes by presses, as before: two after the tenth.
+   let mut hold = Hold::new();
+   let moves = presses(&mut hold, 0, 25, FAST_PRESSES + 1, false);
+   assert_eq!(moves[SLOW_PRESSES as usize], 2);
+   assert_eq!(moves[FAST_PRESSES as usize - 1], 2);
+   assert_eq!(moves[FAST_PRESSES as usize], TOP_SPEED);
 }
 
 #[test]
