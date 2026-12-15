@@ -1,0 +1,214 @@
+stand-in honeypot names added: general
+Headless sway on wayland-20
+   Compiling phoenix-runtime v0.6.7 (/home/ryha/runs/sunbird/s2/crates/runtime)
+   Compiling phoenix-runtime-desktop v0.6.7 (/home/ryha/runs/sunbird/s2/crates/runtime-desktop)
+   Compiling phoenix-loader v0.6.7 (/home/ryha/runs/sunbird/s2/crates/loader)
+    Finished `dev-fast` profile [optimized] target(s) in 9.88s
+   Compiling vimcord v0.1.0 (/home/ryha/runs/sunbird/s2/plugins/vimcord)
+warning: variable does not need to be mutable
+   --> vimcord/src/press.rs:129:12
+    |
+129 |    let mut focused = focus_pane_list(pane, list, false);
+    |        ----^^^^^^^
+    |        |
+    |        help: remove this `mut`
+    |
+    = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+
+warning: function `step` is never used
+   --> vimcord/src/keymap.rs:789:8
+    |
+789 | pub fn step(mode: Mode, pending: Option<Prefix>, opened: bool, key: Key) -> Step {
+    |        ^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `vimcord` (lib) generated 2 warnings (run `cargo fix --lib -p vimcord` to apply 1 suggestion)
+    Finished `release` profile [optimized] target(s) in 3.51s
+Copied vimcord.wasm to /home/ryha/.local/share/discord-phoenix/sunbird/plugins
+Launched /home/ryha/.local/opt/discord-phoenix/bin/discord-phoenix (dev-fast) with /home/ryha/runs/sunbird/s2/target/dev-fast/libphoenix.so (log: /tmp/sunbird-vimcord-check.log)
+Turned vimcord on
+Discord's data folder: /home/[user]/.local/share/discord-phoenix (LIBDISCORD_DATA_DIR=/home/ryha/.local/share/discord-phoenix)
+Discord is signed in
+-- open a channel (Ctrl+K Return)
+   title changed
+-- Colors: the palettes
+   messages background 26 27 38
+   messages background 18 52 86
+   the old switch off: Discord's colors (18 18 20)
+   messages background 20 20 20
+-- 1: the servers frame lights up
+   labels changed
+-- 2: the channels frame lights up
+   labels changed
+-- 3: the messages frame lights up
+   labels changed
+-- 4: the members frame lights up
+   labels changed
+-- Escape: back to the messages frame
+   labels changed
+-- the TUI look setting off: Discord's own layout
+   labels changed
+-- the TUI look setting on again
+   labels as before
+-- Space `: to your DMs, for a DM's profile
+-- J: the next place, for a DM
+-- J: the next place, for a DM
+-- J: the next place, for a DM
+-- J: the next place, for a DM
+-- J: the next place, for a DM
+-- the members frame before Space m (DM profile)
+-- Space m: the DM profile shows or hides
+-- Space m: the DM profile back as it was
+   members frame: shown, then hidden after Space m
+   the members frame follows the DM profile
+-- Space `: back to the server
+-- the members frame before Space m (member list)
+-- Space m: the member list shows or hides
+-- Space m: the member list back as it was
+   members frame: hidden, then shown after Space m
+   the members frame follows the member list
+-- Space `: to your DMs, for the Friends page
+   5 K up the DMs' places
+-- Ctrl-o: back to where the check was
+-- ]u: next unread channel
+   title changed
+   this channel is not safe to press keys in: its name reads like a channel where sending a message gets the account banned (do-not-type, honeypot); moving on
+-- [u: back to the previous unread channel
+   title changed
+-- Space i: the inbox opens
+   screen changed
+-- Escape closes the inbox
+   screen changed
+-- Space n: the inbox opens
+   screen changed
+-- Escape closes the inbox Space n opened
+   screen changed
+-- Space p: the pins open
+   screen changed
+-- Escape closes the pins
+   screen changed
+-- /: search opens
+   screen changed
+   the search box shows a scope (in: this channel)
+-- Escape leaves search
+   screen changed
+-- Space s g: search everywhere opens
+   screen changed
+   the search box has no 'in: <channel>' scope: the whole server
+-- Escape leaves search everywhere
+   screen changed
+-- Space comma: Discord settings open
+   screen changed
+-- Escape closes Discord settings
+   screen changed
+-- Space backtick: the last server
+   title changed
+-- Space backtick: back again
+   title changed
+-- 2: the status bar shows the channels pane
+   status bar changed
+-- j in the channels pane: the next channel opens
+   title changed
+   status bar still names the channels pane
+-- k in the channels pane: the previous channel opens
+   title changed
+   title back to the channel before j
+-- setup, 1 j Return: the next row in the servers pane opens
+   title changed: a server, not below a folder
+-- setup, 1 j Return: the next row in the servers pane opens
+   title changed: a server, not below a folder
+-- setup, 1 j Return: the next row in the servers pane opens
+   title unchanged: a server folder (now open), or the list's end
+-- setup, 1 Return: the folder closes again
+-- setup, 1 j Return: the next row in the servers pane opens
+   title changed: Discord is in a server just below a server folder
+-- 1: the servers pane
+   status bar changed
+-- j in the servers pane: the ring moves, the title stays
+   title unchanged, screen changed
+-- k in the servers pane: the ring moves back
+   title unchanged, screen changed
+-- Return in the servers pane: the ringed row opens
+   title unchanged: the ringed row is a server folder or the open server
+-- 1 j: the ring moves to the next row
+-- Return: the ringed row opens
+   title changed
+-- 1 k Return: the row before the opened server, again
+   title back to the start: the row was the server the check started in
+-- Ctrl-o: back to the server the walk opened
+   title back to the server the walk opened
+-- Space backtick: back to the channel before
+   title changed
+-- Ctrl-o: back toward the channel before the folder setup
+-- Ctrl-o: back toward the channel before the folder setup
+-- Ctrl-o: back toward the channel before the folder setup
+-- Ctrl-o: back toward the channel before the folder setup
+-- Ctrl-o: back toward the channel before the folder setup
+   title back to the channel before the folder setup, after 5 Ctrl-o
+-- Tab: the members pane
+   status bar changed
+-- Escape: back to the messages pane
+   status bar changed
+-- Ctrl-h: the channels pane, left of messages
+   status bar changed
+   status bar names the channels pane, as after 2
+-- Ctrl-l: back to the messages pane
+   status bar changed
+   status bar as before Ctrl-h
+-- Ctrl-l: the members pane, right of messages
+   status bar changed
+-- Ctrl-h: back to the messages pane
+   status bar changed
+   status bar as in the messages pane
+-- 1: the servers pane, for l
+   status bar changed
+-- l in the servers pane: the ringed row opens
+   title changed
+-- Ctrl-o: back to the channel before l
+   title back to the channel before l
+-- 1: the servers pane, for a held j
+   status bar changed
+   the server list changes by itself on 0 pixels, left out of the holds
+-- hold j for 2 s in the servers pane: the ring keeps up
+   held 2010 ms: 17 changes while held, in 17 polls while it moved (first 0 ms after the press, longest still 97 ms, still 694 ms before release), 0 after; the last 0 ms after release (from 0 ms); load 12.43 on 16 cores
+-- G after the held j: the ring is on the last row already
+   the server list stayed as it was: the hold reached the end
+   the server list changes by itself on 0 pixels, left out of the holds
+-- hold k for 2 s in the servers pane: the ring keeps up
+   held 2011 ms: 18 changes while held, in 18 polls while it moved (first 68 ms after the press, longest still 101 ms, still 514 ms before release), 0 after; the last 0 ms after release (from 0 ms); load 13.87 on 16 cores
+-- g g after the held k: the ring is on the first row already
+   the server list stayed as it was: the hold reached the end
+-- G in the servers pane: the ring goes to the last row
+   title unchanged, 23596 pixels changed where nothing changes by itself
+-- g g in the servers pane: the ring goes to the first row
+   title unchanged, 23596 pixels changed where nothing changes by itself
+-- Ctrl-d in the servers pane: the ring goes down half the list
+   title unchanged, 15767 pixels changed where nothing changes by itself
+-- Ctrl-u in the servers pane: the ring goes back up to the first row
+   title unchanged, 15767 pixels changed where nothing changes by itself
+-- g g in the servers pane: the ring stays on the first row
+-- Return: the top row (the DMs) opens
+   title changed
+-- 2: the channels pane (the DM list), for a held j
+   status bar changed
+-- g g in the DM list: the ring goes to Friends (unchecked)
+   the walk ended 3.2 s after the step's wait
+-- Return: Friends opens, so G has rows to walk
+-- 2: the channels pane (the DM list), for G
+-- G in the DM list: the ring goes to the last DM
+   the walk ended 3.1 s after the step's wait
+   title unchanged, 23411 pixels changed where nothing changes by itself
+   the wheel scrolls the DM list no further (0 pixels moved): it shows its end
+-- Return after G in the DM list: the last DM opens
+   title changed
+-- 2: the channels pane (the DM list)
+   status bar changed
+-- g g in the DM list: the ring goes to Friends
+FAIL: panic after 'g g in the DM list: the ring goes to Friends':
+840:2026-12-15T09:07:14.890551Z ERROR                 main panic: thread 'main' panicked at external/+desktop_crates+ld_desktop_src/misc/incubator/libdiscord/desktop/vendor/gpui-pre/src/arena.rs:257:14: attempted to dereference an ArenaRef after its Arena was cleared
+967:thread 'main' (4108775) panicked at external/+desktop_crates+ld_desktop_src/misc/incubator/libdiscord/desktop/vendor/gpui-pre/src/arena.rs:257:14:
+1100:2026-12-15T09:07:14.897252Z ERROR                 main panic: UI thread panicked: crash screen started pid=4150478
+   kept for reading the panic: /home/ryha/.local/state/sunbird/vimcord-check-panics/20261215-040716-log.txt and /home/ryha/.local/state/sunbird/vimcord-check-panics/20261215-040716-maps.txt
+Closing the crash screen Discord left after its panic (pid 4150478)
+Screenshots: /home/ryha/.cache/claude-tmp/claude-1000/s/169084496437/scratchpad/shots (they show your chats: delete them once you have looked)
