@@ -384,20 +384,57 @@ check_walk_long_pick() {
    }).catch(e => { globalThis.__vimcordBig = "error " + e; }); 1' 90
 }
 
+# Picks a decoy for CHECK_WALK_LOSE_FIRST (task T88): a text channel other
+# than #$1, picked as check_walk_long_pick picks (printable ASCII, found
+# once, not inside another name), so "#decoy" Return opens it and not #$1.
+# Prints "ok" and its name, or "none".
+check_walk_decoy_pick() {
+   check_big_await 'phoenix.discord.command("list_guilds").then(async guilds => {
+      const ascii = s => /^[ -~]+$/.test(s || "") && !/\s/.test(s);
+      const seen = {};
+      const names = [];
+      const all = [];
+      for (const g of guilds) {
+         let rows;
+         try { rows = await phoenix.discord.command("list_channels", { guild_id: g.id }); } catch (e) { continue; }
+         if (!Array.isArray(rows)) continue;
+         for (const c of rows) {
+            if (c.type !== 0 && c.type !== 5) continue;
+            seen[c.name] = (seen[c.name] || 0) + 1;
+            names.push(String(c.name || "").toLowerCase());
+            if (c.type === 0 && ascii(c.name)) all.push(c.name);
+         }
+      }
+      const fuzzy = (n, o) => { let i = 0; for (const ch of o) if (ch === n[i]) i++; return i === n.length; };
+      const want = "'"$1"'".toLowerCase();
+      let looked = 0;
+      for (const n of all) {
+         if (++looked % 20 === 0) await phoenix.sleep(0);
+         const l = n.toLowerCase();
+         if (seen[n] !== 1 || l === want || fuzzy(want, l) || fuzzy(l, want)) continue;
+         if (names.some(o => o !== l && fuzzy(l, o))) continue;
+         globalThis.__vimcordBig = "ok " + n;
+         return;
+      }
+      globalThis.__vimcordBig = "none";
+   }).catch(e => { globalThis.__vimcordBig = "error " + e; }); 1' 90
+}
+
 # One try at opening text channel #$1 of server $2 with the quick switcher
 # (# looks for text channels only; Return opens the top hit), from the
 # channel whose window title is $3. Types the name only once the switcher
 # shows, and presses Return only once the search has drawn its hits: a
 # Return before then opens the top of the switcher's Previous Channels
 # (task B104). Returns 0 when the window title names the channel; else
-# says what opened, goes back to $3 and returns 1.
+# says what opened, goes back to $3 and returns 1. $4, when given, is typed
+# instead of $1: a decoy that opens another channel (task T88).
 check_walk_switch_to() {
    switch_want="#$1 | $2 - Discord"
    switch_shot=$(check_shot)
    check_step "Ctrl+K" -M ctrl -k k -m ctrl || exit 1
    check_wait_switcher "$switch_shot" || echo "   the screen did not change in 5 s after Ctrl+K"
    switch_shot=$(check_shot)
-   check_step "type #name in the quick switcher" "#$1" || exit 1
+   check_step "type #name in the quick switcher" "#${4:-$1}" || exit 1
    # The search took over 1.2 s under load.
    check_wait_switcher "$switch_shot" || echo "   the screen did not change in 5 s after typing #name"
    sleep 1
@@ -460,7 +497,26 @@ check_walk_open_long() {
       # the top of its Previous Channels instead (task B104): another try,
       # up to 3.
       long_try=1
-      while ! check_walk_switch_to "$long_name" "$long_guild" "$before"; do
+      # CHECK_WALK_LOSE_FIRST=1 types a decoy channel's name on the first
+      # try, so the retry below runs live (task T88). The decoy uses one of
+      # the 3 tries.
+      long_decoy=""
+      if [ "${CHECK_WALK_LOSE_FIRST:-0}" = 1 ]; then
+         long_decoy=$(check_walk_decoy_pick "$long_name")
+         case "$long_decoy" in
+            "ok "*)
+               long_decoy=${long_decoy#ok }
+               echo "   CHECK_WALK_LOSE_FIRST: the first try types #$long_decoy"
+               ;;
+            *)
+               # Asked for the retry: a run without it must not pass.
+               check_fail "CHECK_WALK_LOSE_FIRST: no decoy channel found: ${long_decoy:-no answer from the debug shell}"
+               long_decoy=""
+               ;;
+         esac
+      fi
+      while ! check_walk_switch_to "$long_name" "$long_guild" "$before" ${long_decoy:+"$long_decoy"}; do
+         long_decoy=""
          if [ "$long_try" -ge 3 ]; then
             check_fail "the long channel did not open in 3 tries: the held k's rate is not checked"
             return 1
