@@ -18,20 +18,22 @@ Research only, no product change.
    - Start 4: the full group of 39 words plus the slot survived three times, then crashed (SIGILL) at the end of the
      fourth write (during the restore after the test's result was read).
    Positions are by address order within the slot's group, and the group's membership differs per start, so a position
-   does not name the same word between starts; but 30..38 surviving in start 3 while crashing in start 2 shows the crash
-   is not a fixed function of the written values. It looks like a chance event on a write of the slot together with
-   other words, with a few repeats of the write cycle (crashes came at the 7th, 5th and, in R48, 1st write with the slot);
-   the slot written alone never crashed (3 of 3 starts, plus R48's start D).
-2. **R26's group of 40 does move the ring when the group survives** (the check R48 skipped). Starts 3 and 4: slot's group
-   with the slot written to its p2 value, Down, Up: the ring went to the p2 row (y 307 to 354; 373 to 407), the slot read
-   its written p2 value, and the ring went back after the restore and a reset. Slot alone did the same. So R26's trigger
-   sees the slot when its group survives; R26's miss is not that.
-3. The slot's value is a usable witness: after Down, Up it holds the value written (p2 value) in every surviving test,
-   while Discord does not overwrite it. It does not distinguish a ring that moved from one that did not by itself, so read
-   it beside the ring's y.
+   does not name the same word between starts: start 2 and 3 wrote different words under the label 30..38, so they do not
+   show that the crash is random. What they show is that no half or quarter of the group crashed twice, and the bisect
+   could not narrow it. The crashes came at the 7th and 5th write cycle with the slot (R48: the 1st); the slot written
+   alone never crashed (3 of 3 starts here; R48's start D alone also survived). Start 5 crashed without the slot (see 5), so
+   the slot is not shown to be needed.
+2. **R26's group of 40 does move the ring when the group survives** (the check R48 skipped), shown by start 4 only: the
+   full group of 40 (slot at its p2 value) three times, Down, Up: the ring went to the p2 row (y 373 to 407, rows distinct),
+   the slot read its written p2 value, and the ring went back after the restore and a reset. In start 3 the slot alone and
+   subsets of at most 9 other words did the same (y 307 to 354). So R26's trigger sees the slot when its group survives;
+   R26's miss is not that.
+3. The slot's value read after Down, Up always equalled the value just written, so it only shows the write held, not
+   that the ring moved; the ring's y is what shows the move (in start 5 the slot read 0xa, a value nobody wrote, beside a
+   ring the finder lost). Read both.
 4. Start 1: the slot's p1 and p2 values were equal (0xd7 twice) and the ring's y did not change either (347 at p1 and p2).
    The slot was not in R26's set ("different at all three"), and here the ring really stayed on one row. Together with
-   R48's start A, that is two starts in six where R26's rule drops the slot.
+   R48's start A, that is two of the nine starts of R48 (A to D) and R51 (1 to 5) where R26's rule drops the slot.
 5. Start 5 (plan: slot alone, then the group without the slot six times, then the group with the slot): after the slot
    alone the ring vanished from the screenshots (ring finder found nothing) and the slot read 0xa, a value neither p1
    nor p2 (0xc9 and 0x36); Discord exited after Down in the third group-without-slot test. This contradicts R48's "the group
@@ -55,8 +57,9 @@ then the group without the slot 20 times, in one start) to tell a crash per writ
 ## Not verified
 
 - Which word makes the group crash: not found; the crash did not repeat on the same subset (start 2 vs 3).
-- Whether the crash depends on the number of writes in a start: three crashes at the 5th to 7th write cycle is a guess,
-  not tested with a count control (slot alone 20 times).
+- Whether the crash depends on the number of writes in a start: crashes at the 5th and 7th write cycle (start 2, 4) are a
+  guess, not tested with a count control (slot alone 20 times).
+- Logs were not kept (they may hold window titles), so the y values and crash points above cannot be rechecked.
 - R26's own start and its 9,799-word set: gone; the sets here were 1,785 to 14,098 words.
 - The group without the slot as a clean control: start 5 mixed it with a broken ring state.
 - Why start 5's slot read 0xa after the slot-alone write, and why the ring vanished.

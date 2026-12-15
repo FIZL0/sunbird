@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""R48 helper: R26's small-word set in a start where chain A names the slot.
+"""R51 helper (R48's set26.py plus write modes): R26's small-word set in a start where chain A names the slot.
+  set51.py write WORK new|old IDX only|skip|sub:LO:HI|nos:LO:HI SLOT_HEX: the slot alone, the group without the slot, the
+      slot plus the group's other words at positions LO..HI-1, or those words without the slot (positions skip the slot).
   set26.py build WORK SLOT_HEX -> reads the eight snapshots (p0a p0b p1a p1b p2a p2b p1c p1d), keeps R26's candidates
       (stable per position, different at all three, back to the p1 value after Up) whose p0, p1 and p2 values are all
       under 65536, writes WORK/set.txt ("addr p1 p2" per line, address order) and prints the count, whether SLOT is
