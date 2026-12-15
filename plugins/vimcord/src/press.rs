@@ -14,7 +14,10 @@ use crate::{
    },
    dm_list_walk::{
       self,
+      Next,
+      RingWalk,
       Walk,
+      WalkEnd,
    },
    help::{
       self,
@@ -202,14 +205,12 @@ pub async fn walked(tag: u32, number: u64) {
          &format!("walk of {} stopped after {step} of {} steps in {took} ms: {why}", walk.key(), pace.all_steps()),
       );
    };
-   // Where the ring is after each step, for g g's walk to end on the first
-   // row and to go on while the ring still moves (task B107).
-   let mut rings = dm_list_walk::Rings::default();
-   if pace.watch.is_some() {
-      rings.note(ringed_row().ok(), 0);
-   }
+   // g g paces its batches on the ring's row where ringed-row reads it: the
+   // next batch goes once the last one moved the ring (task B107).
+   let mut ring_walk = pace.watch.and_then(|watch| ringed_row().ok().map(|ring| RingWalk::new(watch, ring)));
+   let since = || u32::try_from(now().saturating_sub(started)).unwrap_or(u32::MAX);
    let mut step = 0;
-   let end = loop {
+   let end = 'walk: loop {
       if WALKS.get() != number {
          stopped(step, "a newer walk took its place");
          return;
@@ -246,13 +247,25 @@ pub async fn walked(tag: u32, number: u64) {
             return;
          }
       }
-      sleep(pace.wait_after(step)).await;
-      let at = u32::try_from(now().saturating_sub(started)).unwrap_or(u32::MAX);
-      if pace.watch.is_some() {
-         rings.note(ringed_row().ok(), at);
-      }
-      if let Some(end) = pace.end_after(step, at, &rings) {
-         break end;
+      match ring_walk.as_mut() {
+         None => {
+            sleep(pace.wait_after(step)).await;
+            if step + 1 >= pace.all_steps() {
+               break WalkEnd::Steps;
+            }
+         },
+         Some(ring_walk) => {
+            ring_walk.sent(since());
+            // A key or a newer walk between reads stops the walk at the top
+            // of the next round.
+            while WALKS.get() == number && WALK.get().is_some() {
+               match ring_walk.next(ringed_row().ok(), since()) {
+                  Next::Send => break,
+                  Next::Wait(ms) => sleep(ms).await,
+                  Next::End(end) => break 'walk end,
+               }
+            }
+         },
       }
       step += 1;
    };
@@ -261,17 +274,15 @@ pub async fn walked(tag: u32, number: u64) {
       // before it looks at the list (task B83).
       let took = now().saturating_sub(started);
       let steps = step + 1;
-      let ring = if pace.watch.is_some() {
+      let ring = ring_walk.map_or_else(String::new, |ring_walk| {
          format!(
-            "; {}; the ring moved {} times, last {} ms in ({} reads failed)",
+            "; {}; {} of its batches moved the ring, the slowest in {} ms ({} reads failed)",
             end.words(),
-            rings.moves,
-            rings.moved_at,
-            rings.misses
+            ring_walk.moves,
+            ring_walk.slowest,
+            ring_walk.misses
          )
-      } else {
-         String::new()
-      };
+      });
       write(Level::Info, &format!("walked {}: {steps} steps in {took} ms{ring}", walk.key()));
       WALK.set(None);
    }

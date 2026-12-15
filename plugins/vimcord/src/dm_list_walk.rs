@@ -84,47 +84,87 @@ pub const UP_TAIL_STEPS: u32 = 15;
 /// ended 8.6 to 9.4 s into vimcord-check's 15 s wait for its end.
 pub const UP_TAIL_MS: u32 = 500;
 
-/// Milliseconds the ring must stay on one row, after it moved in this walk,
-/// for `g` `g`'s walk to end before its steps run out (task B107): the ring
-/// is on Friends. Ten fast batches, or four of the tail's.
-pub const UP_STILL_MS: u32 = 2_000;
+/// Milliseconds between `g` `g`'s reads of the ring's row while it waits for
+/// a batch to move the ring (task B107).
+///
+/// At a load of 85 to 95 on 16 cores Discord drew a frame every 300 to 580
+/// ms, so batches 200 ms apart came two to a frame: the walk of 12.6 s ended
+/// short of Friends in 2 of 3 runs (T78), and in 3 of 3 runs that reached
+/// it here Discord panicked in the walk ("attempted to dereference an
+/// ArenaRef after its Arena was cleared", the panic paced Ups made in task
+/// B85). Where `ringed-row` reads the ring, `g` `g` sends a batch only after
+/// the one before moved the ring, and Discord had as long again to draw the
+/// rows above it.
+pub const UP_POLL_MS: u32 = 50;
 
-/// Batches in a row that must leave the ring where it was for
-/// [`UP_STILL_MS`] to count: a Discord too busy to run vimcord's waits on
-/// time is too busy to move the ring, and is not done.
-pub const UP_STILL_STEPS: u32 = 4;
+/// Milliseconds `g` `g` waits for a batch to move the ring before it counts
+/// the batch as one that moved nothing: the ring is on Friends, or Discord
+/// dropped the Ups. Under load a batch moved it within a frame of 300 to
+/// 580 ms.
+pub const UP_STILL_MS: u32 = 1_000;
+
+/// Batches in a row that moved nothing, after the ring moved in this walk,
+/// for `g` `g` to end: the ring is on Friends.
+pub const UP_STILL_BATCHES: u32 = 2;
+
+/// Batches in a row that moved nothing, when the ring has not moved in this
+/// walk, for `g` `g` to end: it began on Friends. More than
+/// [`UP_STILL_BATCHES`], as a busy Discord may drop the first batches.
+pub const UP_IDLE_BATCHES: u32 = 4;
+
+/// Shortest wait after a batch moved the ring, before the next: the batches'
+/// wait that never made Discord panic at load 23-37 (task B85).
+pub const UP_SETTLE_MS: u32 = UP_STEP_MS;
+
+/// Longest wait after a batch moved the ring: the wait is as long as the
+/// ring took to move, up to this.
+pub const UP_SETTLE_MAX_MS: u32 = 1_000;
 
 /// Milliseconds into `g` `g`'s walk after which it sends no more batches,
-/// whatever the ring does (task B107). Past its [`UP_STEPS`] and
-/// [`UP_TAIL_STEPS`], it keeps sending tail batches while the ring still
-/// moves, up to this: at a load of 85 to 95 the walk of 12.6 s ended with the
-/// ring short of Friends. vimcord-check's step waits about 5 to 7 s under
-/// load before its 15 s wait for the walk's end starts, so 15 s leaves it
-/// more than 5 s.
+/// whatever the ring does (task B107). vimcord-check's step takes about 5 to
+/// 7 s under load before its 15 s wait for the walk's end starts, so 15 s
+/// leaves it more than 5 s.
 pub const UP_MAX_MS: u32 = 15_000;
 
-/// When the ring's row tells a walk to end ([`Pace::end_after`]).
+/// `g` `g`'s pace on the ring's row.
+pub const UP_WATCH: Watch = Watch {
+   poll_ms:       UP_POLL_MS,
+   still_ms:      UP_STILL_MS,
+   still_batches: UP_STILL_BATCHES,
+   idle_batches:  UP_IDLE_BATCHES,
+   settle_ms:     UP_SETTLE_MS,
+   settle_max_ms: UP_SETTLE_MAX_MS,
+   max_ms:        UP_MAX_MS,
+};
+
+/// How `g` `g` paces its batches on the ring's row (task B107), where
+/// `ringed-row` reads it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Watch {
-   /// Milliseconds the ring stays on one row, after it moved, for the walk
-   /// to end.
-   pub still_ms:    u32,
-   /// Steps in a row that left the ring where it was, for `still_ms` to
-   /// count.
-   pub still_steps: u32,
+   /// Milliseconds between reads of the ring's row.
+   pub poll_ms:      u32,
+   /// Milliseconds a batch has to move the ring.
+   pub still_ms:     u32,
+   /// Batches in a row that moved nothing, after a move, to end.
+   pub still_batches: u32,
+   /// Batches in a row that moved nothing, with no move yet, to end.
+   pub idle_batches: u32,
+   /// Shortest wait after a batch moved the ring.
+   pub settle_ms:    u32,
+   /// Longest wait after a batch moved the ring.
+   pub settle_max_ms: u32,
    /// Milliseconds into the walk after which it ends.
-   pub max_ms:      u32,
+   pub max_ms:       u32,
 }
 
 /// Why a walk ended, for its log line.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WalkEnd {
-   /// It sent all its steps, and the ring had not moved lately (or could not
-   /// be read).
+   /// It sent all its steps (a walk that cannot read the ring).
    Steps,
-   /// The ring stayed on one row after it moved: it is on the list's end.
+   /// Batches in a row moved the ring no further: it is on the list's end.
    Still,
-   /// Its time ran out while the ring still moved.
+   /// Its time ran out.
    Time,
 }
 
@@ -139,40 +179,100 @@ impl WalkEnd {
    }
 }
 
-/// Where the ring was after each step of a walk, as `ringed-row` read it.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Rings {
-   /// The row the ring was on at the last read that worked.
-   last:     Option<u64>,
-   /// Times the ring was seen on another row than at the read before.
-   pub moves: u32,
-   /// Milliseconds into the walk of the last move, or of the walk's start.
-   pub moved_at: u32,
-   /// Steps since the last move (or the walk's start) that left the ring
-   /// where it was.
-   pub still: u32,
-   /// Reads that failed.
-   pub misses: u32,
+/// What a walk paced on the ring does next ([`RingWalk::next`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Next {
+   /// Send the next batch now.
+   Send,
+   /// Wait this many milliseconds, then ask again.
+   Wait(u32),
+   /// The walk is over.
+   End(WalkEnd),
 }
 
-impl Rings {
-   /// Notes where the ring is after a step, `at` ms into the walk: `None`
-   /// when `ringed-row` failed.
-   pub fn note(&mut self, ring: Option<u64>, at: u32) {
-      let Some(ring) = ring else {
-         self.misses += 1;
-         return;
-      };
-      match self.last {
-         Some(last) if last != ring => {
-            self.moves += 1;
-            self.moved_at = at;
-            self.still = 0;
-         },
-         Some(_) => self.still += 1,
-         None => {},
+/// A walk paced on the ring's row (task B107): after each batch it reads the
+/// ring until the batch moved it, waits as long again (between
+/// [`Watch::settle_ms`] and [`Watch::settle_max_ms`]) for Discord to draw
+/// the rows above, and sends the next. Batches that move nothing in
+/// [`Watch::still_ms`] end it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RingWalk {
+   watch:     Watch,
+   /// The row the ring was on when the last batch went.
+   before:    u64,
+   /// Milliseconds into the walk the last batch went.
+   sent_at:   u32,
+   /// Whether the last batch moved the ring and its wait after was asked.
+   settled:   bool,
+   /// Batches in a row that moved nothing.
+   unmoved:   u32,
+   /// Batches that moved the ring.
+   pub moves: u32,
+   /// Batches sent.
+   pub batches: u32,
+   /// Reads of the ring that failed.
+   pub misses: u32,
+   /// The longest a batch took to move the ring, in ms.
+   pub slowest: u32,
+}
+
+impl RingWalk {
+   /// A walk from the row `ring` (as `ringed-row` read it before the first
+   /// batch).
+   pub const fn new(watch: Watch, ring: u64) -> Self {
+      Self {
+         watch,
+         before: ring,
+         sent_at: 0,
+         settled: false,
+         unmoved: 0,
+         moves: 0,
+         batches: 0,
+         misses: 0,
+         slowest: 0,
       }
-      self.last = Some(ring);
+   }
+
+   /// Notes that a batch went `at` ms into the walk, from the row the last
+   /// read saw.
+   pub const fn sent(&mut self, at: u32) {
+      self.sent_at = at;
+      self.settled = false;
+      self.batches += 1;
+   }
+
+   /// What to do `at` ms into the walk, with the ring on row `ring` (`None`
+   /// when `ringed-row` failed), after [`RingWalk::sent`].
+   pub fn next(&mut self, ring: Option<u64>, at: u32) -> Next {
+      if at >= self.watch.max_ms {
+         return Next::End(WalkEnd::Time);
+      }
+      if self.settled {
+         return Next::Send;
+      }
+      let waited = at.saturating_sub(self.sent_at);
+      match ring {
+         Some(ring) if ring != self.before => {
+            self.before = ring;
+            self.moves += 1;
+            self.unmoved = 0;
+            self.slowest = self.slowest.max(waited);
+            self.settled = true;
+            let settle = if waited > self.watch.settle_ms { waited } else { self.watch.settle_ms };
+            Next::Wait(if settle < self.watch.settle_max_ms { settle } else { self.watch.settle_max_ms })
+         },
+         _ => {
+            if ring.is_none() {
+               self.misses += 1;
+            }
+            if waited < self.watch.still_ms {
+               return Next::Wait(self.watch.poll_ms);
+            }
+            self.unmoved += 1;
+            let enough = if self.moves > 0 { self.watch.still_batches } else { self.watch.idle_batches };
+            if self.unmoved >= enough { Next::End(WalkEnd::Still) } else { Next::Send }
+         },
+      }
    }
 }
 
@@ -189,8 +289,9 @@ pub struct Pace {
    pub tail_steps: u32,
    /// Milliseconds waited after each tail step.
    pub tail_ms: u32,
-   /// When the ring's row ends the walk, for `g` `g` (task B107); `None`
-   /// walks all the steps.
+   /// How the walk paces its batches on the ring's row, for `g` `g` (task
+   /// B107), where `ringed-row` reads it; `None`, or a ring it cannot read,
+   /// walks the steps above.
    pub watch: Option<Watch>,
 }
 
@@ -203,35 +304,6 @@ impl Pace {
    /// Milliseconds waited after step `step`, counted from 0.
    pub const fn wait_after(self, step: u32) -> u32 {
       if step < self.steps { self.ms } else { self.tail_ms }
-   }
-
-   /// Whether the walk ends after step `step` (counted from 0) and its wait,
-   /// `at` ms into the walk, with the ring where `rings` saw it; `None` sends
-   /// the next step.
-   ///
-   /// With a [`Watch`], a ring that moved in this walk and then stayed on
-   /// one row for `still_ms` and `still_steps` ends it early: it is on the
-   /// list's end. A ring that moved within `still_ms` when the steps run out
-   /// keeps the walk going, at `tail_ms`, up to `max_ms`: under load Discord
-   /// was still moving it. A ring that never moved (the walk began on the
-   /// end row, or `ringed-row` fails on this build) walks the steps, as
-   /// before the watch.
-   pub const fn end_after(self, step: u32, at: u32, rings: &Rings) -> Option<WalkEnd> {
-      let Some(watch) = self.watch else {
-         return if step + 1 >= self.all_steps() { Some(WalkEnd::Steps) } else { None };
-      };
-      let moved = rings.moves > 0;
-      let still = at.saturating_sub(rings.moved_at) >= watch.still_ms && rings.still >= watch.still_steps;
-      if moved && still {
-         return Some(WalkEnd::Still);
-      }
-      if at >= watch.max_ms {
-         return Some(if moved { WalkEnd::Time } else { WalkEnd::Steps });
-      }
-      if step + 1 >= self.all_steps() && !moved {
-         return Some(WalkEnd::Steps);
-      }
-      None
    }
 }
 
@@ -270,9 +342,9 @@ impl Walk {
 
    /// How the walk steps: `G` in small fast steps, then slower ones
    /// ([`TAIL_STEPS`]), `g` `g` in batches with a wait between
-   /// ([`UP_STEP_ROWS`]), then batches with longer waits ([`UP_TAIL_STEPS`]),
-   /// ending when the ring stays on one row or going on while it moves
-   /// ([`UP_STILL_MS`], [`UP_MAX_MS`]).
+   /// ([`UP_STEP_ROWS`]), then batches with longer waits ([`UP_TAIL_STEPS`]);
+   /// where the ring's row can be read, `g` `g` paces its batches on it
+   /// instead ([`UP_WATCH`], [`RingWalk`]).
    pub const fn pace(self) -> Pace {
       match self {
          Self::Down => Pace {
@@ -289,11 +361,7 @@ impl Walk {
             steps:      UP_STEPS,
             tail_steps: UP_TAIL_STEPS,
             tail_ms:    UP_TAIL_MS,
-            watch:      Some(Watch {
-               still_ms:    UP_STILL_MS,
-               still_steps: UP_STILL_STEPS,
-               max_ms:      UP_MAX_MS,
-            }),
+            watch:      Some(UP_WATCH),
          },
       }
    }

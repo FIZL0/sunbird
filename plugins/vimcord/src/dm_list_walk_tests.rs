@@ -2,24 +2,28 @@
 
 use crate::{
    dm_list_walk::{
+      Next,
       Pace,
+      RingWalk,
       STEP_MS,
       STEP_ROWS,
       STEPS,
       TAIL_MS,
       TAIL_STEPS,
-      Rings,
+      UP_IDLE_BATCHES,
       UP_MAX_MS,
+      UP_SETTLE_MAX_MS,
+      UP_SETTLE_MS,
       UP_STEP_MS,
       UP_STEP_ROWS,
       UP_STEPS,
+      UP_STILL_BATCHES,
       UP_STILL_MS,
-      UP_STILL_STEPS,
       UP_TAIL_MS,
       UP_TAIL_STEPS,
+      UP_WATCH,
       Walk,
       WalkEnd,
-      Watch,
       refocus_rounds,
       take_ends,
    },
@@ -124,11 +128,7 @@ fn gg_keeps_sending_batches_slower_after_its_first_ones() {
       steps:      UP_STEPS,
       tail_steps: UP_TAIL_STEPS,
       tail_ms:    UP_TAIL_MS,
-      watch:      Some(Watch {
-         still_ms:    UP_STILL_MS,
-         still_steps: UP_STILL_STEPS,
-         max_ms:      UP_MAX_MS,
-      }),
+      watch:      Some(UP_WATCH),
    });
    assert!(UP_TAIL_STEPS > 0);
    assert_eq!(up.all_steps(), UP_STEPS + UP_TAIL_STEPS);
@@ -175,132 +175,156 @@ fn big_g_keeps_stepping_slower_after_its_fast_steps() {
    assert!(waits <= 6_000, "{waits} ms");
 }
 
-/// A walk of `walk` as `press::walked` runs it, with `ring(at)` the row the
-/// ring is on `at` ms into the walk (`None`: `ringed-row` failed) and each
-/// wait taking `late` ms more than asked: the steps it sent, the ms it took
-/// and why it ended.
-fn simulate(walk: Walk, late: u32, ring: impl Fn(u32) -> Option<u64>) -> (u32, u32, WalkEnd) {
-   let pace = walk.pace();
-   let mut rings = Rings::default();
-   if pace.watch.is_some() {
-      rings.note(ring(0), 0);
-   }
-   let mut at = 0;
-   let mut step = 0;
-   loop {
-      at += pace.wait_after(step) + late;
-      if pace.watch.is_some() {
-         rings.note(ring(at), at);
-      }
-      if let Some(end) = pace.end_after(step, at, &rings) {
-         return (step + 1, at, end);
-      }
-      step += 1;
-      assert!(step < 1_000, "the walk never ends");
+/// A Discord for [`RingWalk`]: the ring on row `row` (0 is Friends), each
+/// batch handled `frame` ms after it went (a frame under load) and moving
+/// the ring up 15 rows (the rows drawn above it), unless `dropped(batch)`.
+struct Discord<F: Fn(u32) -> bool> {
+   row:     u64,
+   frame:   u32,
+   dropped: F,
+   /// Each batch: when it went, and when Discord handled it.
+   batches: Vec<(u32, u32)>,
+}
+
+impl<F: Fn(u32) -> bool> Discord<F> {
+   /// The ring's row `at` ms in.
+   fn ring(&self, at: u32) -> u64 {
+      let moved = self
+         .batches
+         .iter()
+         .enumerate()
+         .filter(|&(batch, &(_, handled))| handled <= at && !(self.dropped)(batch as u32))
+         .count() as u64;
+      self.row.saturating_sub(moved * 15)
    }
 }
 
-/// A ring that moves up a row every `every` ms from row `from` until it
-/// reaches row 0, Friends.
-fn climbing(from: u64, every: u32) -> impl Fn(u32) -> Option<u64> {
-   move |at| Some(from.saturating_sub(u64::from(at / every)))
+/// What `press::walked` does for `g` `g` against `discord`: the batches it
+/// sent, the ms it took, why it ended and the ring's row then.
+fn walk_on<F: Fn(u32) -> bool>(discord: &mut Discord<F>) -> (u32, u32, WalkEnd, u64) {
+   let mut walk = RingWalk::new(UP_WATCH, discord.ring(0));
+   let mut at = 0;
+   loop {
+      discord.batches.push((at, at + discord.frame));
+      walk.sent(at);
+      loop {
+         match walk.next(Some(discord.ring(at)), at) {
+            Next::Send => break,
+            Next::Wait(ms) => at += ms,
+            Next::End(end) => return (walk.batches, at, end, discord.ring(at)),
+         }
+      }
+      assert!(walk.batches < 1_000, "the walk never ends");
+   }
 }
 
 #[test]
 fn gg_ends_soon_after_the_ring_stays_on_friends() {
-   // On a machine that is not busy, the ring reaches Friends from the
-   // bottom of a DM list of about 150 rows in about 10 batches (2 s): the
-   // walk ends about UP_STILL_MS later, not after its 12.5 s of steps.
-   let (steps, took, end) = simulate(Walk::Up, 0, climbing(150, 2_000 / 150));
-   assert_eq!(end, WalkEnd::Still);
-   assert!(took <= 2_000 + UP_STILL_MS + UP_STEP_MS, "{took} ms, {steps} steps");
-   assert!(steps < UP_STEPS, "{steps} steps");
+   // On a machine that is not busy (a frame in 16 ms), the ring reaches
+   // Friends from the bottom of a DM list of about 150 rows in 10 batches:
+   // the walk ends two still batches later, in about 5 s, not after its
+   // 12.5 s of fixed steps.
+   let mut discord = Discord { row: 150, frame: 16, dropped: |_| false, batches: vec![] };
+   let (batches, took, end, row) = walk_on(&mut discord);
+   assert_eq!((end, row), (WalkEnd::Still, 0));
+   assert_eq!(batches, 10 + UP_STILL_BATCHES);
+   assert!(took <= 10 * (UP_POLL + UP_SETTLE_MS) + UP_STILL_BATCHES * UP_STILL_MS, "{took} ms");
+   assert!(took <= 5_000, "{took} ms");
 }
 
 #[test]
-fn gg_keeps_sending_batches_while_the_ring_still_moves() {
-   // At a load of 85 to 95 the walk of 12.6 s ended with the ring short of
-   // Friends (task B107): a ring Discord still moves 13 s in keeps the walk
-   // going past its steps, at the tail's pace, until it stays put.
-   let (steps, took, end) = simulate(Walk::Up, 0, climbing(130, 100));
-   let up = Walk::Up.pace();
-   assert_eq!(end, WalkEnd::Still, "{took} ms");
-   assert!(steps > up.all_steps(), "{steps} steps");
-   assert!(took >= 13_000 + UP_STILL_MS, "{took} ms");
-   // Discord running vimcord's waits late slows the walk, not its end.
-   let (_, took, end) = simulate(Walk::Up, 150, climbing(110, 100));
-   assert_eq!(end, WalkEnd::Still, "{took} ms");
-   assert!(took <= UP_MAX_MS + UP_TAIL_MS + 150, "{took} ms");
-}
-
-#[test]
-fn gg_ends_in_time_for_vimcord_checks_wait_whatever_the_ring_does() {
-   // A ring that never stops moving (a list longer than the walk reaches)
-   // ends the walk at UP_MAX_MS. vimcord-check waits about 5 to 7 s under
-   // load before its 15 s wait for the walk's end: 15.5 s leaves it room.
-   let (_, took, end) = simulate(Walk::Up, 0, |at| Some(u64::from(1_000_000 - at)));
-   assert_eq!(end, WalkEnd::Time);
-   assert!(took <= UP_MAX_MS + UP_TAIL_MS, "{took} ms");
-   assert!(UP_MAX_MS + UP_TAIL_MS <= 15_500);
-   // The walk's steps alone end before UP_MAX_MS, for the watch to add to.
-   let up = Walk::Up.pace();
-   let waits: u32 = (0..up.all_steps()).map(|step| up.wait_after(step)).sum();
-   assert!(waits < UP_MAX_MS, "{waits} ms");
-}
-
-#[test]
-fn gg_walks_all_its_steps_when_the_ring_does_not_move_or_cannot_be_read() {
-   let up = Walk::Up.pace();
-   let waits: u32 = (0..up.all_steps()).map(|step| up.wait_after(step)).sum();
-   // From Friends, Ups move nothing: the walk sends its steps, as before.
-   assert_eq!(simulate(Walk::Up, 0, |_| Some(7)), (up.all_steps(), waits, WalkEnd::Steps));
-   // ringed-row fails on a Discord build it was not measured on: the same.
-   assert_eq!(simulate(Walk::Up, 0, |_| None), (up.all_steps(), waits, WalkEnd::Steps));
-   // A walk Discord runs so late it passes UP_MAX_MS ends there.
-   let (_, took, end) = simulate(Walk::Up, 400, |_| None);
-   assert_eq!(end, WalkEnd::Steps);
-   assert!(took <= UP_MAX_MS + UP_TAIL_MS + 400, "{took} ms");
-}
-
-#[test]
-fn gg_does_not_end_on_one_late_batch_that_left_the_ring() {
-   // A busy Discord ran vimcord's wait 2.5 s late: one batch left the ring
-   // where it was for longer than UP_STILL_MS, but Discord did not move it
-   // because it ran nothing, so the walk goes on until UP_STILL_STEPS
-   // batches in a row leave it.
-   let mut rings = Rings::default();
-   rings.note(Some(100), 0);
-   rings.note(Some(90), 200);
-   rings.note(Some(90), 2_900);
-   let up = Walk::Up.pace();
-   assert_eq!(up.end_after(2, 2_900, &rings), None);
-   for (step, at) in [(3, 3_100), (4, 3_300)] {
-      rings.note(Some(90), at);
-      assert_eq!(up.end_after(step, at, &rings), None);
+fn gg_sends_no_batch_before_discord_handled_the_last_one() {
+   // At a load of 85 to 95 Discord drew a frame every 300 to 580 ms, and
+   // batches 200 ms apart came two to a frame: the walk fell short of
+   // Friends, and Discord panicked in it (task B107). Paced on the ring, a
+   // batch goes only once the last one moved the ring and Discord had as
+   // long again to draw the rows above.
+   for frame in [300, 450, 580] {
+      let mut discord = Discord { row: 150, frame, dropped: |_| false, batches: vec![] };
+      let (_, took, end, row) = walk_on(&mut discord);
+      assert_eq!((end, row), (WalkEnd::Still, 0), "frame {frame} ms");
+      // Each batch that moved the ring (not the still ones on Friends).
+      for pair in discord.batches.windows(2) {
+         let ((_, handled), (next, _)) = (pair[0], pair[1]);
+         if discord.ring(handled - 1) != discord.ring(handled) {
+            assert!(next >= handled + frame.min(UP_SETTLE_MAX_MS) - UP_POLL, "frame {frame} ms: {pair:?}");
+         }
+      }
+      // And it still ends in time for vimcord-check's wait.
+      assert!(took <= UP_MAX_MS, "frame {frame} ms: {took} ms");
    }
-   rings.note(Some(90), 3_500);
-   assert_eq!(rings.still, UP_STILL_STEPS);
-   assert_eq!(up.end_after(5, 3_500, &rings), Some(WalkEnd::Still));
+}
+
+/// How late a read of the ring can see a move: one poll.
+const UP_POLL: u32 = super::dm_list_walk::UP_POLL_MS;
+
+#[test]
+fn gg_goes_on_past_batches_a_busy_discord_dropped() {
+   // Discord dropped Ups when it was this busy: a dropped batch moves
+   // nothing, and the next one goes after UP_STILL_MS. One dropped batch in
+   // a row does not end the walk.
+   let mut discord = Discord { row: 150, frame: 400, dropped: |batch| batch % 4 == 1, batches: vec![] };
+   let (_, took, end, row) = walk_on(&mut discord);
+   assert_eq!((end, row), (WalkEnd::Still, 0), "{took} ms");
+   // The first batches dropped: the walk has not seen the ring move yet,
+   // and waits for UP_IDLE_BATCHES before it gives up.
+   let mut discord = Discord { row: 150, frame: 400, dropped: |batch| batch < 3, batches: vec![] };
+   let (_, took, end, row) = walk_on(&mut discord);
+   assert!(UP_IDLE_BATCHES > 3);
+   assert_eq!((end, row), (WalkEnd::Still, 0), "{took} ms");
 }
 
 #[test]
-fn rings_count_moves_and_skip_failed_reads() {
-   let mut rings = Rings::default();
-   rings.note(None, 0);
-   rings.note(Some(5), 200);
-   assert_eq!((rings.moves, rings.still, rings.misses), (0, 0, 1));
-   rings.note(Some(4), 400);
-   rings.note(None, 600);
-   rings.note(Some(4), 800);
-   assert_eq!((rings.moves, rings.moved_at, rings.still, rings.misses), (1, 400, 1, 2));
-   rings.note(Some(3), 1_000);
-   assert_eq!((rings.moves, rings.moved_at, rings.still), (2, 1_000, 0));
+fn gg_ends_in_time_for_vimcord_checks_wait_whatever_discord_does() {
+   // vimcord-check's step takes about 5 to 7 s under load before its 15 s
+   // wait for the walk's end starts: UP_MAX_MS leaves it room.
+   assert!(UP_MAX_MS <= 15_000);
+   // A list longer than the walk reaches in UP_MAX_MS ends it there.
+   let mut discord = Discord { row: 100_000, frame: 500, dropped: |_| false, batches: vec![] };
+   let (_, took, end, _) = walk_on(&mut discord);
+   assert_eq!(end, WalkEnd::Time);
+   assert!(took <= UP_MAX_MS + UP_SETTLE_MAX_MS, "{took} ms");
+   // From Friends, Ups move nothing: UP_IDLE_BATCHES batches, and the end.
+   let mut discord = Discord { row: 0, frame: 16, dropped: |_| false, batches: vec![] };
+   let (batches, took, end, _) = walk_on(&mut discord);
+   assert_eq!((batches, end), (UP_IDLE_BATCHES, WalkEnd::Still));
+   assert!(took <= UP_IDLE_BATCHES * UP_STILL_MS + UP_POLL, "{took} ms");
 }
 
 #[test]
-fn big_g_walks_all_its_steps_whatever_the_ring_does() {
-   // G's walk has no watch: B107 changed only g g.
-   let down = Walk::Down.pace();
-   let waits: u32 = (0..down.all_steps()).map(|step| down.wait_after(step)).sum();
-   assert_eq!(simulate(Walk::Down, 0, |at| Some(u64::from(at))), (down.all_steps(), waits, WalkEnd::Steps));
+fn a_ring_walk_waits_as_long_as_the_ring_took_to_move_within_bounds() {
+   let mut walk = RingWalk::new(UP_WATCH, 100);
+   walk.sent(0);
+   assert_eq!(walk.next(Some(100), 0), Next::Wait(UP_POLL));
+   // Moved fast: the shortest wait, which never made Discord panic (B85).
+   assert_eq!(walk.next(Some(85), 50), Next::Wait(UP_SETTLE_MS));
+   assert_eq!(walk.next(Some(85), 250), Next::Send);
+   // Moved in 700 ms: 700 ms more.
+   walk.sent(250);
+   assert_eq!(walk.next(Some(70), 950), Next::Wait(700));
+   assert_eq!(walk.next(Some(70), 1_650), Next::Send);
+   // Moved in 1.4 s: no more than UP_SETTLE_MAX_MS.
+   walk.sent(1_650);
+   assert_eq!(walk.next(Some(55), 3_050), Next::Wait(UP_SETTLE_MAX_MS));
+   assert_eq!((walk.moves, walk.batches, walk.slowest), (3, 3, 1_400));
+   // A read that failed counts, and is waited past like a ring that stayed.
+   walk.next(Some(55), 4_050);
+   walk.sent(4_050);
+   assert_eq!(walk.next(None, 4_100), Next::Wait(UP_POLL));
+   assert_eq!(walk.misses, 1);
+   // A batch that moved nothing in UP_STILL_MS: the next goes, and
+   // UP_STILL_BATCHES of them end the walk.
+   assert_eq!(walk.next(Some(55), 4_050 + UP_STILL_MS), if UP_STILL_BATCHES > 1 {
+      Next::Send
+   } else {
+      Next::End(WalkEnd::Still)
+   });
+}
+
+#[test]
+fn big_g_does_not_pace_on_the_ring() {
+   // G's walk keeps its fixed steps: B107 changed only g g.
+   assert_eq!(Walk::Down.pace().watch, None);
+   assert_eq!(Walk::Up.pace().watch, Some(UP_WATCH));
+   assert!(UP_SETTLE_MS >= UP_STEP_MS);
 }
