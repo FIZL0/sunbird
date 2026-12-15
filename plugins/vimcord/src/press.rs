@@ -156,9 +156,7 @@ fn focus_pane_list(pane: Pane, list: DiscordList, list_held: bool) -> Result<(),
    if ring.is_empty() {
       return focus_list(list);
    }
-   if let Err(err) = focus_list(DiscordList::Servers) {
-      write(Level::Warn, &format!("cannot focus the servers list first: {}", err.name()));
-   }
+   focus_servers_first();
    focus_list(list)?;
    for press in ring {
       let shortcut = Shortcut {
@@ -172,6 +170,39 @@ fn focus_pane_list(pane: Pane, list: DiscordList, list_held: bool) -> Result<(),
       }
    }
    Ok(())
+}
+
+/// How many times [`focus_servers_first`] asks for the servers list. Under
+/// load (100 and up on 16 cores) Discord's main thread stalls 1.3 to 3.2 s
+/// at times, past `focus_list`'s 1.5 s wait, and the focus stays in the
+/// channel list (task B121). Each try asks where the focus is now, so a
+/// try after a late jump starts from where that jump left it.
+const SERVERS_FIRST_TRIES: u32 = 3;
+
+/// Gives the servers list Discord's focus before the channel list's jump,
+/// trying again while it fails. A jump to the channel list from the
+/// channel list does nothing, and the Tabs after it take the focus off the
+/// ringed row: G and g g then move no ring.
+fn focus_servers_first() {
+   for tried in 1..=SERVERS_FIRST_TRIES {
+      let Err(err) = focus_list(DiscordList::Servers) else {
+         if tried > 1 {
+            write(Level::Info, &format!("focused the servers list first on try {tried}"));
+         }
+         return;
+      };
+      // Failed is a jump that did not come in time, or no servers list on
+      // screen, which the next try finds again within a frame or two; any
+      // other error will not change.
+      if tried == SERVERS_FIRST_TRIES || !matches!(err, UiError::Failed) {
+         write(
+            Level::Warn,
+            &format!("cannot focus the servers list first: {} ({tried} tries)", err.name()),
+         );
+         return;
+      }
+      write(Level::Info, &format!("servers list first, try {tried}: {}; trying again", err.name()));
+   }
 }
 
 /// Starts walking the channel list's ring `walk`'s way, replacing a walk under
