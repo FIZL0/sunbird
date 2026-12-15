@@ -26,13 +26,14 @@ B109 skipped its live check. This task ran it. With #do-not-type next in J order
 
 ## Tried and failed
 
+- Run 1 was the scan alone (no box area); it passed.
 - Run 2: `@discord` in the switcher searched only the open server's members, so the DM did not open. Setup stopped on the title check.
 - Run 3: `*` and a short part of the server's name matched another server by fuzzy search. Setup stopped on the title check.
 - Run 4, with the full server name and the plain DM name, reached the layout.
 
 ## Result
 
-- The run as a whole ended with "FAIL: no place of 10 had a message box to type in". Every channel after #do-not-type in that server is read-only for this account. It was never verified. The walk ran out of its 10 tries.
+- The run as a whole ended with "FAIL: no place of 10 had a message box to type in". Every channel after #do-not-type in that server is read-only for this account, which never did the server's verification step (#welcome asks members to verify). The screenshot of #announcements showed "You do not have permission to send messages in this channel" (I did not look at the later ones before deleting them), and box's probe found no box in each channel the walk opened. The walk ran out of its 10 tries.
 - That is the layout, not B109's code. A normal run starts in a channel with a box.
 - Not filed.
 
