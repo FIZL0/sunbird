@@ -8,9 +8,14 @@
 #     so a later move back to it (Space ` in look and panels) lands on one.
 #   list_hold_server: list_hold's server steps alone (its DM-list g g
 #     panics, B115, before it reaches them).
+#
+# Run from the repo's root: sh journal/<this folder>/live-honeypot.sh general
+# with VIMCORD_CHECK_AREAS naming the areas, as vimcord-check takes them.
 set -eu
-eval "$(sed -n '1,97p' /home/ryha/runs/sunbird/s2/scripts/dev-linux.sh)"
-REPO=/home/ryha/runs/sunbird/s2
+REPO=$(pwd)
+# dev-linux.sh's setup: everything before it sources vimcord.sh.
+eval "$(sed '/^# shellcheck source=dev-linux\/vimcord.sh/,$d' "$REPO/scripts/dev-linux.sh")"
+REPO=$(pwd)
 TARGET="${CARGO_TARGET_DIR:-$REPO/target}"
 . "$REPO/scripts/dev-linux/vimcord.sh"
 . "$REPO/scripts/dev-linux/vimcord-check.sh"
