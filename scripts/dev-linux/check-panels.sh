@@ -74,6 +74,21 @@ panels_title_changes() {
    fi
 }
 
+# After a key that may have opened another channel (task B110): says when
+# it is a honeypot. The panels steps press only moves after such a key (the
+# next move, or 1 j Return and the like in the servers pane), and
+# check_honeypot_leave runs before their own keys.
+panels_moved() {
+   check_honeypot_moved || true
+}
+
+# panels_title_changes for a key that opens another channel, then
+# panels_moved.
+panels_move() {
+   panels_title_changes "$@" || return 1
+   panels_moved
+}
+
 # check_main_changes, waiting for the change as panels_step does.
 panels_main_changes() {
    main_what="$1"
@@ -103,7 +118,11 @@ check_panels_steps() {
    # not have, so it only says what it saw. Mute, deafen, disconnect and
    # mark-read change the account and are never sent here.
    check_title_note "]u: next unread channel" -k bracketright -k u || exit 1
+   panels_moved
    check_title_note "[u: back to the previous unread channel" -k bracketleft -k u || exit 1
+   # [u can open an unread channel ]u did not: never press the panels' keys
+   # in a honeypot (task B110).
+   check_honeypot_leave
    panels_main_changes "Space i: the inbox opens" -k space -k i || exit 1
    panels_main_changes "Escape closes the inbox" -k Escape || exit 1
    panels_main_changes "Space n: the inbox opens" -k space -k n || exit 1
@@ -130,8 +149,9 @@ check_panels_steps() {
    check_private_step "Space comma: Discord settings open" -k space -k comma
    check_private_step "Escape closes Discord settings" -k Escape
    # Space backtick goes to the last server (or the DMs) and back again.
-   panels_title_changes "Space backtick: the last server" -k space -k grave || exit 1
-   panels_title_changes "Space backtick: back again" -k space -k grave || exit 1
+   panels_move "Space backtick: the last server" -k space -k grave || exit 1
+   panels_move "Space backtick: back again" -k space -k grave || exit 1
+   check_honeypot_leave
    check_pane_steps
 }
 
@@ -160,8 +180,9 @@ check_pane_steps() {
    check_ring_moves "j in the servers pane: the ring moves, the title stays" -k j || exit 1
    check_ring_moves "k in the servers pane: the ring moves back" -k k || exit 1
    check_server_opens "Return in the servers pane: the ringed row opens" || exit 1
-   panels_title_changes "Space backtick: back to the channel before" -k space -k grave || exit 1
+   panels_move "Space backtick: back to the channel before" -k space -k grave || exit 1
    check_folder_back || exit 1
+   check_honeypot_leave
    panels_bar_changes "Tab: the members pane" -k Tab || exit 1
    panels_bar_changes "Escape: back to the messages pane" -k Escape || exit 1
    check_side_pane_steps
@@ -200,6 +221,9 @@ check_side_pane_steps() {
    check_bar_is "$messages_bar" "Ctrl-h from the members pane" || exit 1
    panels_bar_changes "1: the servers pane, for l" -k 1 || exit 1
    check_l_opens || exit 1
+   # The next area presses its keys where panels leaves Discord: never in a
+   # honeypot (task B110), should Ctrl-o not have gone back.
+   check_honeypot_leave
 }
 
 # l in the servers pane: opens the ringed row. As in check_server_opens, the
@@ -223,6 +247,7 @@ check_l_opens() {
       return 0
    fi
    echo "   title changed"
+   panels_moved
    panels_step title "$PANELS_WAIT" "Ctrl-o: back to the channel before l" -M ctrl -k o -m ctrl || return 1
    if [ "$l_before" = "$(check_title)" ]; then
       echo "   title back to the channel before l"
@@ -317,13 +342,13 @@ check_bar_is() {
 check_channel_keys() {
    channel_start=$(check_title)
    channel_bar=$(check_bar_hints)
-   panels_title_changes "j in the channels pane: the next channel opens" -k j || return 1
+   panels_move "j in the channels pane: the next channel opens" -k j || return 1
    if [ "$(check_bar_hints)" = "$channel_bar" ]; then
       echo "   status bar still names the channels pane"
    else
       echo "   status bar changed after j (a tooltip or toast over it?)"
    fi
-   panels_title_changes "k in the channels pane: the previous channel opens" -k k || return 1
+   panels_move "k in the channels pane: the previous channel opens" -k k || return 1
    if [ "$(check_title)" = "$channel_start" ]; then
       echo "   title back to the channel before j"
    else
@@ -376,6 +401,7 @@ check_server_opens() {
       return 0
    fi
    echo "   title changed"
+   panels_moved
    if [ "$rows" -gt 0 ]; then
       check_row_back "$before" || return 1
    fi
@@ -404,6 +430,7 @@ check_row_back() {
       # Space backtick (Discord's previous-server toggle) did not land on
       # the server the walk opened in T13's live run; Ctrl-o (back) does.
       panels_step title "$PANELS_WAIT" "Ctrl-o: back to the server the walk opened" -M ctrl -k o -m ctrl || return 1
+      panels_moved
       if [ "$(check_title)" = "$opened_title" ]; then
          echo "   title back to the server the walk opened"
       else
@@ -437,9 +464,11 @@ check_folder_setup() {
          folder_after=1
       elif [ "$folder_after" -eq 1 ]; then
          echo "   title changed: Discord is in a server just below a server folder"
+         panels_moved
          return 0
       else
          echo "   title changed: a server, not below a folder"
+         panels_moved
       fi
    done
    echo "   no server folder in the first $folder_rows rows of the server list: the folder setup is skipped"

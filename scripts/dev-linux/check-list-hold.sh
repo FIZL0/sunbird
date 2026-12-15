@@ -748,13 +748,27 @@ check_list_hold_steps() {
    check_hold_key j "hold j for 2 s in the channels pane: how often the chat draws" check_chat_header note 0 check_title_sum
    check_hold_key k "hold k for 2 s in the channels pane: how often the chat draws" check_chat_header note 0 check_title_sum
    check_bar_changes "Escape: back to the messages pane" -k Escape || exit 1
+   check_list_hold_server
+   swaymsg -q 'input type:keyboard repeat_rate 25' 2>/dev/null
+   swaymsg -q 'input type:keyboard repeat_delay 600' 2>/dev/null
+}
+
+# list_hold's last steps, in a server: check_open_server opens one, and the
+# jumps run in its channels pane. Either channel opened can be a honeypot
+# (task B110): check_honeypot_leave then opens another channel, in a server
+# all the same, before 2 (whose message box can have Discord's focus) and
+# before the jumps, after which 2 picks the channels pane again.
+check_list_hold_server() {
    check_open_server || exit 1
+   check_honeypot_leave
    # After j opens a channel the message box has Discord's focus: G must
    # put it back in the list first.
    check_bar_changes "2: the channels pane (a server's list)" -k 2 || exit 1
    check_title_note "j: the next channel opens, the message box takes the focus" -k j || exit 1
+   if check_honeypot_moved; then
+      check_honeypot_leave
+      check_bar_changes "2: the channels pane (the list of the channel opened instead)" -k 2 || exit 1
+   fi
    check_pane_jumps "channels"
    check_bar_changes "Escape: back to the messages pane" -k Escape || exit 1
-   swaymsg -q 'input type:keyboard repeat_rate 25' 2>/dev/null
-   swaymsg -q 'input type:keyboard repeat_delay 600' 2>/dev/null
 }
