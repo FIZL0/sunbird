@@ -106,6 +106,53 @@ struct Queued {
 
 static QUEUED: Mutex<Option<Queued>> = Mutex::new(None);
 
+/// How long after this module's last F6 one reaching the jump is still taken
+/// for one of its own: past the 2.5 to 5 s Discord's main thread stalls at a
+/// load of 100 and up on 16 cores (task B121).
+const OURS_FOR: Duration = Duration::from_secs(10);
+
+/// The F6s this module pressed that have not reached the jump yet. Under load
+/// one can reach it after its call gave up waiting: Phoenix's own jump would
+/// then move the focus a section on, onto the account panel at times, where
+/// a Return opens the account's popout, which then takes every F6.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct InFlight {
+   count: u32,
+   last:  Option<Instant>,
+}
+
+impl InFlight {
+   const fn new() -> Self {
+      Self {
+         count: 0,
+         last:  None,
+      }
+   }
+
+   /// Notes an F6 pressed at `now`.
+   fn pressed(&mut self, now: Instant) {
+      self.count = self.count.saturating_add(1);
+      self.last = Some(now);
+   }
+
+   /// Whether the F6 reaching the jump at `now` is one of this module's: one
+   /// is in flight, pressed within [`OURS_FOR`]. Older ones are forgotten, so
+   /// an F6 that never came does not take the user's own.
+   fn arrived(&mut self, now: Instant) -> bool {
+      let recent = self
+         .last
+         .is_some_and(|last| now.saturating_duration_since(last) <= OURS_FOR);
+      if self.count == 0 || !recent {
+         *self = Self::new();
+         return false;
+      }
+      self.count -= 1;
+      true
+   }
+}
+
+static IN_FLIGHT: Mutex<InFlight> = Mutex::new(InFlight::new());
+
 /// What the jump did for a call: put the focus in its list, or found no
 /// such list on screen.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -211,9 +258,23 @@ fn settle(call: u64, outcome: Outcome) {
 
 fn queue_and_press(queued: Queued) -> Result<(), UiRefusal> {
    *QUEUED.lock().unwrap_or_else(PoisonError::into_inner) = Some(queued);
-   crate::shortcuts::linux::send_code(F6, 0).inspect_err(|_| {
-      QUEUED.lock().unwrap_or_else(PoisonError::into_inner).take();
-   })
+   crate::shortcuts::linux::send_code(F6, 0)
+      .inspect(|()| {
+         IN_FLIGHT
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .pressed(Instant::now());
+      })
+      .inspect_err(|_| {
+         QUEUED.lock().unwrap_or_else(PoisonError::into_inner).take();
+      })
+}
+
+/// The list the F6 reaching the jump at `now` is for, taken off the queue:
+/// for one of this module's own (`ours`), the queued list whatever its age,
+/// as a stalled Discord brings it late; for the user's, only a fresh one.
+fn take_for(queued: &mut Option<Queued>, ours: bool, now: Instant) -> Option<Queued> {
+   if ours { queued.take() } else { take_queued(queued, now) }
 }
 
 /// Presses F6 for `queued` again after `delay`, off Discord's thread, which
@@ -258,12 +319,20 @@ unsafe extern "C" fn jump_detour(forward: bool, window: usize, app: usize) -> bo
    if crate::reactions::picker::on_jump(window, app) || crate::media_viewer::on_jump(window, app) {
       return true;
    }
-   let queued = take_queued(
-      &mut QUEUED.lock().unwrap_or_else(PoisonError::into_inner),
-      Instant::now(),
-   )
-   .filter(|queued| current(queued.call));
+   let now = Instant::now();
+   let ours = IN_FLIGHT
+      .lock()
+      .unwrap_or_else(PoisonError::into_inner)
+      .arrived(now);
+   let queued = take_for(&mut QUEUED.lock().unwrap_or_else(PoisonError::into_inner), ours, now)
+      .filter(|queued| current(queued.call));
    let Some(queued) = queued else {
+      if ours {
+         // A late F6 of a call that gave up, or one whose list an earlier
+         // F6 took: Phoenix's own jump would move the focus on.
+         log::info!("focus list: dropped a late F6 of its own");
+         return true;
+      }
       // SAFETY: the jump's own arguments.
       return unsafe { (found.jump)(forward, window, app) };
    };
@@ -452,6 +521,49 @@ mod tests {
       let mut queued = Some(fresh);
       assert_eq!(take_queued(&mut queued, now), Some(fresh));
       assert_eq!(take_queued(&mut queued, now), None);
+   }
+
+   #[test]
+   fn each_f6_of_its_own_is_known_once() {
+      let then = Instant::now();
+      let mut in_flight = InFlight::new();
+      // The user's F6, with none of its own in flight.
+      assert!(!in_flight.arrived(then));
+      in_flight.pressed(then);
+      in_flight.pressed(then);
+      // Both come after a 5 s stall: still its own.
+      assert!(in_flight.arrived(then + Duration::from_secs(5)));
+      assert!(in_flight.arrived(then + Duration::from_secs(5)));
+      assert!(!in_flight.arrived(then + Duration::from_secs(5)));
+   }
+
+   #[test]
+   fn an_f6_that_never_came_is_forgotten() {
+      let then = Instant::now();
+      let mut in_flight = InFlight::new();
+      in_flight.pressed(then);
+      // Past OURS_FOR: the user's F6, and the count starts over.
+      assert!(!in_flight.arrived(then + OURS_FOR + Duration::from_millis(1)));
+      assert_eq!(in_flight, InFlight::new());
+   }
+
+   #[test]
+   fn a_late_f6_of_its_own_takes_the_list_however_old() {
+      let then = Instant::now();
+      let late = then + Duration::from_secs(3);
+      let list = Queued {
+         call:     4,
+         list:     FocusList::Servers,
+         at:       then,
+         keyboard: false,
+         jumps:    1,
+      };
+      let mut queued = Some(list);
+      assert_eq!(take_for(&mut queued, true, late), Some(list));
+      assert!(queued.is_none());
+      // The user's F6 as late does not steer it.
+      let mut queued = Some(list);
+      assert_eq!(take_for(&mut queued, false, late), None);
    }
 
    #[test]
