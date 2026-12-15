@@ -8,8 +8,12 @@ chain A misses. B108 did not measure what the scan costs in time on the first ca
 
 ## Result
 
-The scan takes about 12 to 20 ms per call on a 53 MB heap here (about 0.4 ms per MB), under load. It runs
-once per run: the kept page saves the walk and the scan after that. A key press waits on it once.
+The scan takes about 12 to 20 ms over a 53 MB test buffer here (about 0.3 ms per MB), and 17 to 21 ms over
+Discord's own 41 to 44 MB heap (about 0.4 ms per MB), all at a load average of 41 to 94. Once the scan finds
+the page, the kept page saves the walk and the scan on later calls, so a key press usually waits on it once
+per run. While the slot holds no key (id 0), every call scans again (see Numbers).
+
+The logged time is the walk's and the scan's together. The walk took 0.0 ms in the probe, so it is the scan's.
 
 - live_slot now times find_page (chain A's walk, then the scan). Two log lines name the time: "ring row:
   chain A missed (...); the heap scan found the page at 0x... in N ms", and "...and so did the heap scan (...)
