@@ -77,8 +77,13 @@ panels_title_changes() {
 # After a key that may have opened another channel (task B110): says when
 # it is a honeypot. The panels steps press only moves after such a key (the
 # next move, or 1 j Return and the like in the servers pane), and
-# check_honeypot_leave runs before their own keys.
+# check_honeypot_leave runs before their own keys. $1 is the title before
+# the key: under load the title changes late (task B118), and read before it
+# did, it names the place before, so a honeypot would pass as safe. So it
+# first waits up to 5 s for the title to differ from $1 (at once when it
+# already does).
 panels_moved() {
+   check_honeypot_title_moved "$1" || true
    check_honeypot_moved || true
 }
 
@@ -86,7 +91,7 @@ panels_moved() {
 # panels_moved.
 panels_move() {
    panels_title_changes "$@" || return 1
-   panels_moved
+   panels_moved "$title_before"
 }
 
 # check_main_changes, waiting for the change as panels_step does.
@@ -117,11 +122,15 @@ check_panels_steps() {
    # Discord's own panels. ]u needs an unread channel, which the account may
    # not have, so it only says what it saw. Mute, deafen, disconnect and
    # mark-read change the account and are never sent here.
+   # With no unread channel the title stays, and panels_moved waits its 5 s.
+   unread_from=$(check_title)
    check_title_note "]u: next unread channel" -k bracketright -k u || exit 1
-   panels_moved
+   panels_moved "$unread_from"
+   unread_from=$(check_title)
    check_title_note "[u: back to the previous unread channel" -k bracketleft -k u || exit 1
    # [u can open an unread channel ]u did not: never press the panels' keys
-   # in a honeypot (task B110).
+   # in a honeypot (task B110), nor read its title before it changed (B118).
+   check_honeypot_title_moved "$unread_from" || true
    check_honeypot_leave
    panels_main_changes "Space i: the inbox opens" -k space -k i || exit 1
    panels_main_changes "Escape closes the inbox" -k Escape || exit 1
@@ -247,7 +256,7 @@ check_l_opens() {
       return 0
    fi
    echo "   title changed"
-   panels_moved
+   panels_moved "$l_before"
    panels_step title "$PANELS_WAIT" "Ctrl-o: back to the channel before l" -M ctrl -k o -m ctrl || return 1
    if [ "$l_before" = "$(check_title)" ]; then
       echo "   title back to the channel before l"
@@ -401,7 +410,7 @@ check_server_opens() {
       return 0
    fi
    echo "   title changed"
-   panels_moved
+   panels_moved "$before"
    if [ "$rows" -gt 0 ]; then
       check_row_back "$before" || return 1
    fi
@@ -430,7 +439,7 @@ check_row_back() {
       # Space backtick (Discord's previous-server toggle) did not land on
       # the server the walk opened in T13's live run; Ctrl-o (back) does.
       panels_step title "$PANELS_WAIT" "Ctrl-o: back to the server the walk opened" -M ctrl -k o -m ctrl || return 1
-      panels_moved
+      panels_moved "$now_title"
       if [ "$(check_title)" = "$opened_title" ]; then
          echo "   title back to the server the walk opened"
       else
@@ -464,11 +473,11 @@ check_folder_setup() {
          folder_after=1
       elif [ "$folder_after" -eq 1 ]; then
          echo "   title changed: Discord is in a server just below a server folder"
-         panels_moved
+         panels_moved "$folder_before"
          return 0
       else
          echo "   title changed: a server, not below a folder"
-         panels_moved
+         panels_moved "$folder_before"
       fi
    done
    echo "   no server folder in the first $folder_rows rows of the server list: the folder setup is skipped"

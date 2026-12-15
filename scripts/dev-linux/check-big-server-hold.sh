@@ -190,11 +190,17 @@ check_big_server_hold_run() {
    esac
    # The holds open channel after channel: one may be a honeypot (task
    # B110). Only the next hold is pressed after one, and
-   # check_honeypot_leave runs before Escape.
+   # check_honeypot_leave runs before Escape. Under load the title changes
+   # late (task B118): each look first waits up to 5 s for the title to
+   # differ from the one before the hold, else it reads the place before.
    check_honeypot_moved || true
+   hold_from=$(check_title)
    check_big_hold j
+   check_honeypot_title_moved "$hold_from" || true
    check_honeypot_moved || true
+   hold_from=$(check_title)
    check_big_hold k
+   check_honeypot_title_moved "$hold_from" || true
    voice_after=$(check_big_in_voice)
    echo "   in a voice channel after the holds: $voice_after"
    if [ "$voice_after" = yes ] && [ "$voice_before" != yes ]; then

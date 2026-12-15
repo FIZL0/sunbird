@@ -362,11 +362,15 @@ check_walks_ended() {
 # still scrolling, and the next key does not stop it. The walk takes about
 # 1.9 s (task B83), longer than check_step's 1.5 s, so the pictures after G
 # came while it ran. Says how long it waited, and when the walk did not end.
+# A panic or exit while it waits fails as check_alive does, keeping the log
+# and maps (task B119): Discord panicked mid-walk (B115), and the step
+# blamed the walk instead.
 check_walk_step() {
    ended=$(check_walks_ended)
    check_step "$@" || return 1
    waited=0
    while [ "$(check_walks_ended)" -le "$ended" ]; do
+      check_alive "$1" || return 1
       if [ "$waited" -ge 150 ]; then
          # A walk that lost the list's focus or could not send ends unlogged.
          check_fail "'$1': vimcord logged no end of the walk in 15 s (it stopped early or never started)"
@@ -470,8 +474,13 @@ check_open_server() {
          js="$js -k j"
          n=$((n + 1))
       done
+      open_from=$(check_title)
       # shellcheck disable=SC2086 # js is a word list on purpose.
       check_step "1, $rows j, Return" -k 1 $js -k Return || return 1
+      # Under load the title changes late (task B118): read before it did,
+      # it names the place before, so the server's channel (a honeypot,
+      # maybe) would not be seen and the next row's keys pressed there.
+      check_honeypot_title_moved "$open_from" || true
       now_title=$(check_title)
       case "$now_title" in
          "#"*)
@@ -764,7 +773,10 @@ check_list_hold_server() {
    # After j opens a channel the message box has Discord's focus: G must
    # put it back in the list first.
    check_bar_changes "2: the channels pane (a server's list)" -k 2 || exit 1
+   j_from=$(check_title)
    check_title_note "j: the next channel opens, the message box takes the focus" -k j || exit 1
+   # Under load the title changes late (task B118).
+   check_honeypot_title_moved "$j_from" || true
    if check_honeypot_moved; then
       check_honeypot_leave
       check_bar_changes "2: the channels pane (the list of the channel opened instead)" -k 2 || exit 1
