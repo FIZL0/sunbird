@@ -14,7 +14,10 @@ use crate::{
    },
    dm_list_walk::{
       self,
+      Next,
+      RingWalk,
       Walk,
+      WalkEnd,
    },
    help::{
       self,
@@ -49,6 +52,7 @@ use crate::{
          add_shortcut,
          current_place,
          focus_list,
+         ringed_row,
          send_key,
       },
    },
@@ -176,6 +180,8 @@ fn start_walk(walk: Walk) {
    WALK.set(Some(walk));
    let number = WALKS.get().wrapping_add(1);
    WALKS.set(number);
+   // g g's walk, where it paces on the ring's row, takes as many steps as
+   // the ring needs: the count is that of the fixed pace it falls back to.
    write(Level::Info, &format!("walking {}: {} steps", walk.key(), walk.pace().all_steps()));
    defer(WALK_TAG, number);
 }
@@ -194,14 +200,18 @@ pub async fn walked(tag: u32, number: u64) {
    let pace = walk.pace();
    // Every early stop logs why, so a walk that never logs its end can be
    // told from one Discord ran too slowly to end in time (task B93).
+   // g g paces its batches on the ring's row where ringed-row reads it: the
+   // next batch goes once the last one moved the ring (task B107).
+   let mut ring_walk = pace.watch.and_then(|watch| ringed_row().ok().map(|ring| RingWalk::new(watch, ring)));
+   // A walk paced on the ring has no fixed number of steps.
+   let of = if ring_walk.is_some() { String::new() } else { format!(" of {}", pace.all_steps()) };
    let stopped = |step: u32, why: &str| {
       let took = now().saturating_sub(started);
-      write(
-         Level::Info,
-         &format!("walk of {} stopped after {step} of {} steps in {took} ms: {why}", walk.key(), pace.all_steps()),
-      );
+      write(Level::Info, &format!("walk of {} stopped after {step}{of} steps in {took} ms: {why}", walk.key()));
    };
-   for step in 0..pace.all_steps() {
+   let since = || u32::try_from(now().saturating_sub(started)).unwrap_or(u32::MAX);
+   let mut step = 0;
+   let end = 'walk: loop {
       if WALKS.get() != number {
          stopped(step, "a newer walk took its place");
          return;
@@ -238,13 +248,43 @@ pub async fn walked(tag: u32, number: u64) {
             return;
          }
       }
-      sleep(pace.wait_after(step)).await;
-   }
+      match ring_walk.as_mut() {
+         None => {
+            sleep(pace.wait_after(step)).await;
+            if step + 1 >= pace.all_steps() {
+               break WalkEnd::Steps;
+            }
+         },
+         Some(ring_walk) => {
+            ring_walk.sent(since());
+            // A key or a newer walk between reads stops the walk at the top
+            // of the next round.
+            while WALKS.get() == number && WALK.get().is_some() {
+               match ring_walk.next(ringed_row().ok(), since()) {
+                  Next::Send => break,
+                  Next::Wait(ms) => sleep(ms).await,
+                  Next::End(end) => break 'walk end,
+               }
+            }
+         },
+      }
+      step += 1;
+   };
    if WALKS.get() == number && WALK.get().is_some() {
       // When a walk left alone ended: vimcord-check waits for this line
       // before it looks at the list (task B83).
       let took = now().saturating_sub(started);
-      write(Level::Info, &format!("walked {}: {} steps in {took} ms", walk.key(), pace.all_steps()));
+      let steps = step + 1;
+      let ring = ring_walk.map_or_else(String::new, |ring_walk| {
+         format!(
+            "; {}; {} of its batches moved the ring, the slowest in {} ms ({} reads failed)",
+            end.words(),
+            ring_walk.moves,
+            ring_walk.slowest,
+            ring_walk.misses
+         )
+      });
+      write(Level::Info, &format!("walked {}: {steps} steps in {took} ms{ring}", walk.key()));
       WALK.set(None);
    }
 }
