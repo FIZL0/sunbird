@@ -77,37 +77,28 @@ test_quiet "every move logged in time" 0
 test_quiet "the burst's last move logged 0.8 s after check_step's wait" 4
 test_quiet "the burst's last move logged just before 1 s of quiet" 5
 
-# test_bar <what> <tick the bar shows at, empty for never> <0 when found>
+# test_bar <what> <tick the bar shows at, empty for never> <the bar's rows
+# at the first look> <what HOLD_BAR_LATE must say>. The bar's column is
+# saved every time; only a bar at the first look passes.
 test_bar() {
    TICK=0
    BAR_AT="$2"
-   rm -f "$SHOT_DIR/k-held-no-bar.png"
-   out=$(check_hold_bar_after k 2>"$WORK/err")
-   if [ "$3" -eq 0 ]; then
-      if [ "$out" != "300 360" ]; then
-         fail "$1: the bar was not found (got '$out')"
-         return
-      fi
-      if [ "$2" -gt 0 ] && ! grep -q 'the bar showed' "$WORK/err"; then
-         fail "$1: no NOTE of the late bar"
-         return
-      fi
+   rm -f "$SHOT_DIR/k-held-after.png"
+   check_hold_bar_after k
+   if [ "$HOLD_BAR_AFTER" != "$3" ]; then
+      fail "$1: the bar at the first look was '$HOLD_BAR_AFTER', not '$3'"
+   elif [ "$HOLD_BAR_LATE" != "$4" ]; then
+      fail "$1: said '$HOLD_BAR_LATE', not '$4'"
+   elif [ ! -f "$SHOT_DIR/k-held-after.png" ] || [ "$HOLD_BAR_SHOT" != "$SHOT_DIR/k-held-after.png" ]; then
+      fail "$1: the bar's column was not saved where the check says"
    else
-      if [ -n "$out" ]; then
-         fail "$1: found a bar that never showed"
-         return
-      fi
-      if [ ! -f "$SHOT_DIR/k-held-no-bar.png" ]; then
-         fail "$1: the bar's column was not saved"
-         return
-      fi
+      echo "ok: $1"
    fi
-   echo "ok: $1"
 }
 
-test_bar "the bar on screen at once" 0 0
-test_bar "the bar drawn 1 s after the first look" 4 0
-test_bar "no bar in 3 s" "" 1
+test_bar "the bar on screen at once" 0 "300 360" ""
+test_bar "the bar drawn 1 s after the first look" 4 "" "showed 1000 ms later"
+test_bar "no bar in 3 s" "" "" "none in 3 s more"
 
 # A log that never goes quiet: a new cursor line every tick. The wait ends
 # after 5 s and says the check may miss moves.

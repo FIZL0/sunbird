@@ -148,7 +148,7 @@ impl List {
          None => {},
          Some(Landing::Put(id)) => {
             self.put(id);
-            let down = wait.rows > 0;
+            let down = wait.rows >= 0;
             if wait.rows != 0 && lands_near_edge(drawn, id, down) && self.nudged != Some(view(drawn)) {
                self.nudge(drawn, down);
             }

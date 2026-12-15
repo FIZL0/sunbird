@@ -188,27 +188,31 @@ check_walk_quiet() {
    fi
 }
 
-# The cursor's bar after a hold of key $1 (task B112): looks again every
-# 0.25 s for up to 3 s, so a list that draws the last move's row late
-# (a tall row of history just loaded) is told apart from one that never
-# scrolled to it, and says when the bar came late. Prints
-# check_cursor_bar's rows, or nothing; when the bar never shows, saves the
-# bar's column (check_cursor_bar's strip only, no messages in full) to
-# SHOT_DIR, to look at afterwards.
+# The cursor's bar after a hold of key $1 (task B112). Saves the bar's
+# column (check_cursor_bar's strip only, no messages in full) as
+# $1-held-after.png in SHOT_DIR, and sets HOLD_BAR_AFTER to the bar's rows
+# at this first look, or empty. Without a bar it looks again every 0.25 s
+# for up to 3 s, so a list that drew the row late is told apart from one
+# that never scrolled to it: HOLD_BAR_LATE says which ("showed N ms
+# later" or "none in 3 s more"). A late bar still fails the check.
 check_hold_bar_after() {
+   HOLD_BAR_SHOT="${SHOT_DIR:-${CHECK_DIR:-/tmp}}/$1-held-after.png"
+   HOLD_BAR_AFTER=$(check_cursor_bar)
+   grim -g "$CHECK_BAR_STRIP" "$HOLD_BAR_SHOT" 2>/dev/null || true
+   HOLD_BAR_LATE=""
+   [ -n "$HOLD_BAR_AFTER" ] && return 0
    after_tries=0
-   after_bar=$(check_cursor_bar)
+   after_bar=""
    while [ -z "$after_bar" ] && [ "$after_tries" -lt 12 ]; do
       sleep 0.25
       after_bar=$(check_cursor_bar)
       after_tries=$((after_tries + 1))
    done
-   if [ -z "$after_bar" ]; then
-      grim -g "$CHECK_BAR_STRIP" "${SHOT_DIR:-${CHECK_DIR:-/tmp}}/$1-held-no-bar.png" 2>/dev/null || true
-   elif [ "$after_tries" -gt 0 ]; then
-      echo "   NOTE: the bar showed $((after_tries * 250)) ms after the first look, after the held $1" >&2
+   if [ -n "$after_bar" ]; then
+      HOLD_BAR_LATE="showed $((after_tries * 250)) ms later"
+   else
+      HOLD_BAR_LATE="none in 3 s more"
    fi
-   printf '%s\n' "$after_bar"
 }
 
 # How many messages the 'message cursor: j|k on' lines from line $1 on moved
@@ -259,7 +263,7 @@ check_cursor_hold_key() {
    wait "$bar_pid"
    bar_held=$(cat "$CHECK_DIR/hold-bar" 2>/dev/null)
    rm -f "$CHECK_DIR/hold-bar"
-   bar_after=$(check_hold_bar_after "$key")
+   check_hold_bar_after "$key"
    repeats=$((1 + (released - start - delay) * rate / 1000))
    echo "   held $key $((released - start)) ms: about $repeats repeats, the cursor moved $held messages in $moves moves, $after moves after release"
    # The last repeat's own move may land once the list draws, up to a few
@@ -277,8 +281,8 @@ check_cursor_hold_key() {
    if [ -z "$bar_held" ]; then
       check_fail "$key held: no cursor bar on screen 1.2 s into the hold (the list did not keep up)"
    fi
-   if [ -z "$bar_after" ]; then
-      check_fail "$key held: no cursor bar on screen in 3 s after the hold (its column: $key-held-no-bar.png)"
+   if [ -z "$HOLD_BAR_AFTER" ]; then
+      check_fail "$key held: no cursor bar on screen after the hold ($HOLD_BAR_LATE; its column: $HOLD_BAR_SHOT)"
    fi
    # Always the same way: each k older, each j newer. A held key skips
    # messages once it speeds up, so j need not visit k's messages.
