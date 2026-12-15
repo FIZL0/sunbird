@@ -17,8 +17,8 @@ check_far_left() {
 }
 
 # The which-key box's height in px, measured down a column of its right
-# padding (6 px left of its right border, 8 px in from the window's right
-# edge), which shows only the box's background from its top border to its
+# padding 15 px in from the screen's right edge (the box's right border is
+# at about 11 px in: 8 px of margin and sway's border), which shows only the box's background from its top border to its
 # bottom one: from a row ~60 px above the window's bottom, walks up and down
 # while the pixel keeps that row's colour (task B103). Prints nothing when no
 # box shows there.
@@ -37,13 +37,20 @@ check_box_height() {
       }'
 }
 
-# The tallest which-key box this window fits, in px, as fit_lines in
+# The tallest which-key box Discord's window fits, in px, as fit_lines in
 # crates/runtime-desktop/src/which_key.rs works it out: 80% of the window, or
 # all of it less the 20 px status bar and 8 px either side, less the frame's
-# 26 px, in whole 20 px lines, then the frame again.
+# 26 px, in whole 20 px lines, then the frame again. The window is sway's
+# focused one, some 30 px shorter than the output under sway's title bar and
+# border (at 1024x700: 670 px, a box of 526 px, not 546).
 check_box_tallest() {
-   room=$((CHECK_H * 8 / 10))
-   [ $((CHECK_H - 36)) -lt "$room" ] && room=$((CHECK_H - 36))
+   win_h=$(swaymsg -t get_tree 2>/dev/null \
+      | jq -r '[.. | objects | select(.focused? == true) | .window_rect.height // empty][0] // empty')
+   case "$win_h" in
+      '' | *[!0-9]*) win_h=$CHECK_H ;;
+   esac
+   room=$((win_h * 8 / 10))
+   [ $((win_h - 36)) -lt "$room" ] && room=$((win_h - 36))
    echo $(((room - 26) / 20 * 20 + 26))
 }
 
