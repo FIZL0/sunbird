@@ -15,7 +15,10 @@ use crate::cursor_steps::{
    along,
    drew,
    landing,
+   RENUDGES,
+   may_nudge_again,
    nearest,
+   nearest_toward,
    view,
 };
 
@@ -142,11 +145,18 @@ impl List {
    fn land(&mut self, drawn: &[u64], wait: Rows) {
       match landing(drawn, wait) {
          None => {},
-         Some(Landing::Put(id)) => self.put(id),
+         Some(Landing::Put(id)) => {
+            if Some(id) == wait.from {
+               self.nudged = None;
+            }
+            self.put(id);
+         },
          Some(Landing::Further(id, left)) => {
             self.put(id);
             self.pending = Some(left);
-            self.nudge(drawn, left.rows > 0);
+            if Some(id) != wait.from || may_nudge_again(left.stalls) {
+               self.nudge(drawn, left.rows > 0);
+            }
          },
          Some(Landing::Recheck(again)) => self.pending = Some(again),
       }
@@ -555,4 +565,70 @@ fn a_frame_of_fewer_rows_ends_a_wait_once_the_row_past_the_cursor_is_drawn() {
    // With the row above not drawn yet it still waits.
    let dropped = [300, 310, 320];
    assert!(!drew(&dropped, wait));
+}
+
+#[test]
+fn stalled_waits_do_not_stack_nudges() {
+   // Seen in vimcord-check (task B105): a k on the top row nudged the list,
+   // the list was slow to draw, and each wait that ran out nudged again, so
+   // the nudges added up and the list ran off past the cursor's row. A wait
+   // nudges again at most RENUDGES times.
+   let mut list = List::new(20, 20);
+   list.press(false);
+   for _ in 0..usize::from(STALLS) - 1 {
+      list.settle();
+   }
+   let most = NUDGE * (1 + isize::from(RENUDGES));
+   assert_eq!(list.asked, -most, "a few nudges until the list draws");
+   list.draw();
+   assert!(!list.lost, "the cursor's row went off screen");
+   list.rest();
+   list.assert_in_order(false, "k on the top row of a slow list");
+   assert_eq!(list.row(), 19);
+}
+
+#[test]
+fn a_wait_that_gives_up_lets_the_next_press_nudge() {
+   // At the channel's oldest message the nudges never draw, so the wait
+   // gives up where it began; the next press nudges at once, as it must
+   // where Discord was still loading older messages (task B105).
+   let mut list = List::new(0, 0);
+   list.press(false);
+   list.rest();
+   assert_eq!(list.row(), 0);
+   assert_eq!(list.nudged, None, "a wait that gave up forgets its nudge");
+   let drawn = list.drawn();
+   assert!(matches!(along(&drawn, list.at, None, list.nudged, false), Along::Wait(_)));
+}
+
+#[test]
+fn a_wait_whose_row_is_gone_never_goes_the_wrong_way() {
+   // Seen in vimcord-check's slow walk (task B102): a k whose row was not
+   // drawn after its looks took the nearest row by time, a newer one.
+   // The newer row is nearer by time than the older one.
+   let drawn = [100, 290, 305, 320];
+   let mut wait = Rows::new(Some(300), -1, &[300, 310]);
+   for _ in 1..RECHECKS {
+      match landing(&drawn, wait) {
+         Some(Landing::Recheck(again)) => wait = again,
+         other => panic!("looks again first, not {other:?}"),
+      }
+   }
+   assert_eq!(landing(&drawn, wait), Some(Landing::Put(290)), "k: the nearest older row");
+   assert_eq!(nearest_toward(&drawn, Some(300), true), 305, "j: the nearest newer row");
+   assert_eq!(nearest_toward(&drawn, Some(300), false), 290);
+   // With no row drawn that way the cursor stays.
+   assert_eq!(nearest_toward(&[310, 320], Some(300), false), 300);
+   assert_eq!(nearest_toward(&[100, 200], Some(300), true), 300);
+   assert_eq!(nearest_toward(&[100, 200], None, true), 200);
+   // A cursor already off screen when the key came (u or d paged it off)
+   // takes the nearest row, whichever way.
+   let mut paged = Rows::new(Some(300), -1, &[310, 320]);
+   for _ in 1..RECHECKS {
+      match landing(&drawn, paged) {
+         Some(Landing::Recheck(again)) => paged = again,
+         other => panic!("looks again first, not {other:?}"),
+      }
+   }
+   assert_eq!(landing(&drawn, paged), Some(Landing::Put(305)));
 }
