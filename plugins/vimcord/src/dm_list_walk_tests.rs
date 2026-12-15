@@ -322,6 +322,22 @@ fn a_ring_walk_waits_as_long_as_the_ring_took_to_move_within_bounds() {
 }
 
 #[test]
+fn a_ring_walk_counts_a_move_from_where_the_ring_was_when_the_batch_went() {
+   // Discord handled a batch over two frames: the ring moved again during
+   // the wait after its first move. The next batch's move is one from where
+   // the ring was when it went, not the one before (fix5's live run sent
+   // every batch 200 ms after the last, as each counted as moved at once).
+   let mut walk = RingWalk::new(UP_WATCH, 100);
+   walk.sent(0);
+   assert_eq!(walk.next(Some(90), 400), Next::Wait(400));
+   assert_eq!(walk.next(Some(85), 800), Next::Send);
+   walk.sent(800);
+   assert_eq!(walk.next(Some(85), 800), Next::Wait(UP_POLL));
+   assert_eq!(walk.next(Some(85), 1_100), Next::Wait(UP_POLL));
+   assert_eq!(walk.next(Some(70), 1_200), Next::Wait(400));
+}
+
+#[test]
 fn big_g_does_not_pace_on_the_ring() {
    // G's walk keeps its fixed steps: B107 changed only g g.
    assert_eq!(Walk::Down.pace().watch, None);

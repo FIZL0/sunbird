@@ -248,6 +248,11 @@ impl RingWalk {
          return Next::End(WalkEnd::Time);
       }
       if self.settled {
+         // The ring may have moved on during the wait, as Discord handled
+         // the rest of the batch: the next batch's move counts from here.
+         if let Some(ring) = ring {
+            self.before = ring;
+         }
          return Next::Send;
       }
       let waited = at.saturating_sub(self.sent_at);
