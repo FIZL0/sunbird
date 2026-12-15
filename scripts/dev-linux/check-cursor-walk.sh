@@ -544,6 +544,10 @@ check_walk_open_long() {
          check_fail "CHECK_WALK_LOSE_FIRST: the long channel is open and Ctrl+K Return did not leave it"
          return 1
       fi
+      # The place it opened still loads (live, a DM's profile panel): its
+      # message box changed under the first try's switcher, and the box
+      # guard called the try lost.
+      sleep 5
    fi
    if [ "$before" = "#$long_name | $long_guild - Discord" ]; then
       echo "   a channel with $CHECK_WALK_LONG_ABOVE messages or more above the newest is open already"
