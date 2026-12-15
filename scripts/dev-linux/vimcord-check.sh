@@ -146,6 +146,10 @@ HELP
 }
 
 vimcord_check_cleanup() {
+   # dev-linux.sh runs with set -e: without this, the first step that fails
+   # here (a kill of a Discord that already panicked) ended the cleanup, and
+   # left its crash screen, sway and wtype running (task B120).
+   set +e
    # An area stopped between installing its plugin and removing it.
    [ "${CHECK_DOUBLE_CLICK_INSTALLED:-0}" = 1 ] && check_double_click_uninstall
    if [ "${VIMCORD_CHECK_LAUNCHED:-0}" = 1 ]; then
@@ -207,6 +211,7 @@ vimcord_check_lock() {
 vimcord_check_await_quit() {
    quit_s=${VIMCORD_CHECK_QUIT_WAIT:-30}
    quit_end=$(($(date +%s) + quit_s))
+   vimcord_check_close_crash_screens
    while { [ -n "$1" ] && kill -0 "$1" 2>/dev/null; } || vimcord_check_discord_up; do
       if [ "$(date +%s)" -ge "$quit_end" ]; then
          echo "Discord still runs $quit_s s after it was told to quit" >&2
@@ -218,6 +223,23 @@ vimcord_check_await_quit() {
          return 0
       fi
       sleep 0.5
+      vimcord_check_close_crash_screens
+   done
+   return 0
+}
+
+# Closes, by pid, each crash screen this check's Discord left: after a panic
+# Discord relaunches itself as 'discord-phoenix --ui-crashed' with a new pid,
+# which the kill of DISCORD_PID misses and the next check then refused on
+# as 'Discord Phoenix is running' (task B120). Only a crash screen whose
+# environment carries this check's SUNBIRD_LOG is closed, so the person's
+# own Discord and another checkout's are left alone.
+vimcord_check_close_crash_screens() {
+   for crash_pid in $(pgrep -x discord-phoenix 2>/dev/null); do
+      tr '\0' '\n' 2>/dev/null <"/proc/$crash_pid/cmdline" | grep -qx -- '--ui-crashed' || continue
+      tr '\0' '\n' 2>/dev/null <"/proc/$crash_pid/environ" | grep -qxF "SUNBIRD_LOG=$LOG" || continue
+      echo "Closing the crash screen Discord left after its panic (pid $crash_pid)" >&2
+      kill "$crash_pid" 2>/dev/null || true
    done
    return 0
 }
@@ -369,6 +391,10 @@ vimcord_check() {
    # it to exit before the lock frees.
    VIMCORD_CHECK_LAUNCHED=1
    LOG="${SUNBIRD_LOG:-/tmp/sunbird-vimcord-check.log}"
+   # In Discord's environment, and so in its crash screen's, for
+   # vimcord_check_close_crash_screens to know them by.
+   SUNBIRD_LOG="$LOG"
+   export SUNBIRD_LOG
    CHECK_FAILED=0
    CHECK_DIR=$(mktemp -d "${TMPDIR:-/tmp}/vimcord-check.XXXXXX")
    SHOT_DIR="${VIMCORD_CHECK_SHOTS:-}"
