@@ -362,11 +362,15 @@ check_walks_ended() {
 # still scrolling, and the next key does not stop it. The walk takes about
 # 1.9 s (task B83), longer than check_step's 1.5 s, so the pictures after G
 # came while it ran. Says how long it waited, and when the walk did not end.
+# A panic or exit while it waits fails as check_alive does, keeping the log
+# and maps (task B119): Discord panicked mid-walk (B115), and the step
+# blamed the walk instead.
 check_walk_step() {
    ended=$(check_walks_ended)
    check_step "$@" || return 1
    waited=0
    while [ "$(check_walks_ended)" -le "$ended" ]; do
+      check_alive "$1" || return 1
       if [ "$waited" -ge 150 ]; then
          # A walk that lost the list's focus or could not send ends unlogged.
          check_fail "'$1': vimcord logged no end of the walk in 15 s (it stopped early or never started)"
