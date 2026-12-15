@@ -428,16 +428,42 @@ check_walk_decoy_pick() {
 # (task B104). Returns 0 when the window title names the channel; else
 # says what opened, goes back to $3 and returns 1. $4, when given, is typed
 # instead of $1: a decoy that opens another channel (task T88).
+# CHECK_WALK_BOX_EMPTY holds the empty message box's checksums from before
+# the first try.
 check_walk_switch_to() {
    switch_want="#$1 | $2 - Discord"
    switch_shot=$(check_shot)
+   # The message box once the switcher is up (task T95).
    check_step "Ctrl+K" -M ctrl -k k -m ctrl || exit 1
    check_wait_switcher "$switch_shot" || echo "   the screen did not change in 5 s after Ctrl+K"
+   switch_box=$(check_box_shots)
    switch_shot=$(check_shot)
    check_step "type #name in the quick switcher" "#${4:-$1}" || exit 1
    # The search took over 1.2 s under load.
    check_wait_switcher "$switch_shot" || echo "   the screen did not change in 5 s after typing #name"
    sleep 1
+   # A switcher that a try which opened nothing left open, Escape did not
+   # close, and this Ctrl+K closed instead lets the name land in the message
+   # box, where Return sends it to the channel (seen live, task T95). The
+   # box changed: no Return; empty it and call the try lost.
+   if ! check_shots_meet "$switch_box" "$(check_box_shots)"; then
+      echo "   the name went into the message box, not the quick switcher: no Return, the box emptied"
+      # One BackSpace per typed letter: a draft already there stays.
+      switch_typed="#${4:-$1}"
+      switch_left=${#switch_typed}
+      while [ "$switch_left" -gt 0 ]; do
+         check_keys -k BackSpace
+         switch_left=$((switch_left - 1))
+      done
+      check_keys -s 300 -k Escape
+      sleep 1
+      if ! check_shots_meet "$CHECK_WALK_BOX_EMPTY" "$(check_box_shots)"; then
+         check_fail "the message box did not empty after the name went into it: the check stops before anything is sent"
+         exit 1
+      fi
+      CHECK_WALK_SWITCH_OPENED=box
+      return 1
+   fi
    check_step "open a channel with $CHECK_WALK_LONG_ABOVE messages or more above the newest (Return)" -k Return || exit 1
    # Under load the title can change a while after Return (task B105): up
    # to 5 s.
@@ -448,13 +474,25 @@ check_walk_switch_to() {
       switch_now=$(check_title)
       switch_tries=$((switch_tries + 1))
    done
+   # What the try opened: long, nothing or other (task T95 reads it).
+   CHECK_WALK_SWITCH_OPENED=long
    [ "$switch_now" = "$switch_want" ] && return 0
    if [ "$switch_now" = "$3" ]; then
+      CHECK_WALK_SWITCH_OPENED=nothing
       echo "   this try opened nothing: the window title did not change"
       # Nothing opened: the switcher may still be open.
       check_keys -k Escape
       sleep 1
+      # Live, that Escape left the switcher open (task T95): the box still
+      # shows dimmed under it. Ctrl+K closes it; Escape brings vimcord back
+      # to NORMAL.
+      if check_shots_meet "$switch_box" "$(check_box_shots)"; then
+         echo "   Escape left the quick switcher open: Ctrl+K closes it"
+         check_keys -M ctrl -k k -m ctrl -s 800 -k Escape
+         sleep 1
+      fi
    else
+      CHECK_WALK_SWITCH_OPENED=other
       echo "   this try opened another channel"
       # Back to the walk's channel, the switcher's most recent one.
       check_step "back to the channel before (Ctrl+K Return)" -M ctrl -k k -m ctrl -s 800 -k Return || exit 1
@@ -501,11 +539,14 @@ check_walk_open_long() {
       # try, so the retry below runs live (task T88). The decoy uses one of
       # the 3 tries.
       long_decoy=""
+      long_lose=""
+      CHECK_WALK_BOX_EMPTY=$(check_box_shots)
       if [ "${CHECK_WALK_LOSE_FIRST:-0}" = 1 ]; then
          long_decoy=$(check_walk_decoy_pick "$long_name")
          case "$long_decoy" in
             "ok "*)
                long_decoy=${long_decoy#ok }
+               long_lose=other
                echo "   CHECK_WALK_LOSE_FIRST: the first try types #$long_decoy"
                ;;
             *)
@@ -515,7 +556,21 @@ check_walk_open_long() {
                ;;
          esac
       fi
+      # CHECK_WALK_LOSE_FIRST=nothing types a name no channel has on the
+      # first try, so the retry after a try that opened nothing runs live
+      # (task T95).
+      if [ "${CHECK_WALK_LOSE_FIRST:-0}" = nothing ]; then
+         long_decoy=zqxjvkzqxjvk
+         long_lose=nothing
+         echo "   CHECK_WALK_LOSE_FIRST=nothing: the first try types #$long_decoy, a name no channel has"
+      fi
       while ! check_walk_switch_to "$long_name" "$long_guild" "$before" ${long_decoy:+"$long_decoy"}; do
+         # Asked for one kind of retry: a first try that took the other
+         # branch does not check it.
+         if [ -n "$long_lose" ] && [ "$CHECK_WALK_SWITCH_OPENED" != "$long_lose" ]; then
+            check_fail "CHECK_WALK_LOSE_FIRST: the first try opened $CHECK_WALK_SWITCH_OPENED, not $long_lose"
+         fi
+         long_lose=""
          long_decoy=""
          if [ "$long_try" -ge 3 ]; then
             check_fail "the long channel did not open in 3 tries: the held k's rate is not checked"
@@ -526,6 +581,9 @@ check_walk_open_long() {
          long_try=$((long_try + 1))
          echo "   try $long_try"
       done
+      if [ -n "$long_lose" ]; then
+         check_fail "CHECK_WALK_LOSE_FIRST: the first try opened the long channel, so no retry ran"
+      fi
       CHECK_WALK_LONG_FROM="$before"
       # A server's first open loads its channel list and members.
       sleep 5
