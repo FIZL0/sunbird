@@ -1015,7 +1015,7 @@ mod tests {
       // Unknown: the lines an 800 px window fits with room to spare.
       assert_eq!(fit_lines(None, BAR_PX), VIEW_LINES);
       assert!(box_px(VIEW_LINES) <= 800.0 - BAR_PX - MARGIN - TOP_PX);
-      // Up to 1050 px the room below TOP_PX, past it 80% of the window, less
+      // Up to 1020 px the room below TOP_PX, past it 80% of the window, less
       // the frame's 26 px, in 20 px lines.
       assert_eq!(fit_lines(Some(800.0), BAR_PX), 28);
       assert_eq!(fit_lines(Some(600.0), BAR_PX), 18);
