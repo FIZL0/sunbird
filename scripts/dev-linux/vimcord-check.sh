@@ -52,8 +52,8 @@ log or when Discord exits. It opens the most recent channel with Ctrl+K and
 Return first, and types INSERT text only into the quick switcher, so nothing
 is ever sent. When that channel is a honeypot (named like do-not-type or
 honeypot, or its topic says not to send or that senders are banned), it says
-why and opens another one, or stops there when it finds none. Where it can, it checks the effect: the window title for J, K,
-gt and gT, a screenshot for j, k, G, gg and Space Space. Titles are never
+why and opens another one, or stops there when it finds none. Where it
+can, it checks the effect: the window title for J, K, gt and gT, a screenshot for j, k, G, gg and Space Space. Titles are never
 printed. It types abc into the message box (never sent, emptied after) to
 show NORMAL's keys leave the box alone, and saves a screenshot after each
 step in VIMCORD_CHECK_SHOTS (default: a new /tmp/vimcord-shots.* folder) to

@@ -63,8 +63,9 @@ check_honeypot_open() {
          ;;
       ok) return 1 ;;
    esac
-   echo "   NOTE: the open channel's topic could not be read (${hp_said:-no answer from the debug shell}); its name is not a honeypot's" >&2
-   return 1
+   # Unread, it may say not to send: leave it as a honeypot would be left.
+   echo "its topic could not be read (${hp_said:-no answer from the debug shell}), so it may say not to send messages there"
+   return 0
 }
 
 # Picks a server text channel that is no honeypot by name or topic, from
@@ -117,7 +118,18 @@ check_honeypot_leave() {
    picked=${picked#ok }
    hp_to=${picked%% *}
    hp_to_guild=${picked#* }
-   check_step "Ctrl+K" -M ctrl -k k -m ctrl || exit 1
+   # The name is typed only once the quick switcher shows: typed before,
+   # it would land in the honeypot's message box.
+   echo "-- Ctrl+K"
+   hp_shot=$(check_shot)
+   if ! check_keys -M ctrl -k k -m ctrl; then
+      check_fail "wtype could not send Ctrl+K"
+      exit 1
+   fi
+   if ! check_wait_switcher "$hp_shot"; then
+      check_fail "the open channel is a honeypot and the quick switcher did not show in 5 s after Ctrl+K"
+      exit 1
+   fi
    check_step "open a channel that is no honeypot (#name, Return)" "#$hp_to" -s 3000 -k Return || exit 1
    # Under load the title can change a while after Return (task B105).
    tries=0
