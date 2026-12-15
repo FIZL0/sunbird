@@ -18,16 +18,19 @@ Done for (1) and (2). (3) still has no code to run.
     - It moved to the written row by itself in 2 starts: once by +1.3 s, once between +1.3 s and +5 s.
   - The second write, after `j`: only 2 of 5 starts had the ring still on the channel list after `j`.
     - One stayed through +10 s, one drew between +1.3 s and +5 s.
-    - In the other 3, ring.py found the ring outside the channel list column (x 310-699), so that test did not run
-      on the list there.
+    - In the other 3, ring.py found the ring outside the channel list column (x from 374-390 to 699; the list is
+      x 84-352), so the wait reads of that test did not see the list there.
   - Without a pointer move, a single Down after a write always moved the ring to the row below the written row:
-    10 of 10 writes.
+    10 of 10 writes. That counts the 3 after-`j` writes made while the ring was off the list: their Down brought
+    the ring back to the channel list, on the row below the written one.
   - So the written row is the cursor even when it is not drawn yet, and the next key draws it.
 - (2) Other servers: done.
   - On servers 2-6 of each start (T46's pointer test): 24 tests. One of 25 had no ring found on screen
     (B108 start after-2, server 2), so it is left out.
   - After the pointer moved over the list, the ring sat on the written row in 24 of 24.
-  - In 8 of 24 it had already drawn by itself within 1.3 s.
+  - Before the pointer moved, these tests read the ring at +0.3 s and +1.3 s with no list update. In 8 of 24 it
+    had already drawn by itself; in 16 of 24 it was still on the old row at +1.3 s. The longer waits (+5 s,
+    +10 s) ran on server 1 only.
   - Down then stepped from the written row in 23 of 24.
   - In the other one (my start, server 2), Down left the ring and the slot where they were (slot 0x87), likely the
     last row of that list. Not looked into.
@@ -67,7 +70,10 @@ Server 1, ring y ranges in px, at 1280x800:
 
 - after-1: open 245-280, below 292-323, 2 above 189-220.
   - Write 1 stayed 189-220 at +0.3, +1.3, +5 and +10 s. Down 319-354.
-  - After `j` the ring was off the list (702-767, x 378-699).
+  - The 47 px step from open to below, where rows are about 34 px apart, is likely a category heading between
+    them (screenshots not looked at). Down still moved one row.
+  - After `j` the ring was off the list (702-767, x 378-699; 2 Up then 315-348, x 374-699).
+  - Write 2 after `j`: stayed at 315-348 through +10 s. Down 319-354, the row below the written one.
 - after-2: open 215-250, below 249-284, 2 above 188-219.
   - Write 1 stayed at +0.3 and +1.3 s, and was on 249-284 at +5 s. Down 283-318.
   - After `j` the ring stayed on 249-284.
@@ -77,11 +83,16 @@ Server 1, ring y ranges in px, at 1280x800:
   - Write 2 after `j`: stayed at +1.3 s, on 373-408 at +5 s. Down 407-442.
 - after-4: open 279-314, below 313-348, 2 above 189-220.
   - Write 1 stayed through +10 s. Down 347-382.
-  - After `j` the ring was off the list.
+  - After `j` the ring was off the list (702-767, x 378-699; 2 Up then 553-561, x 390-699, an 8 px shape that is
+    no list row).
+  - Write 2 after `j`: stayed at 553-561 through +10 s. Down 347-382, the row below the written one.
 - mine: open 279-314 (slot 0xa2), below 313-348 (slot 0x38), 2 above 189-220 (slot 0xbe).
   - The slot read 0x38 at once after the write, but the ring stayed at 189-220 through +10 s.
   - Down: slot 0x82, ring 347-382.
-  - After `j` the ring was off the list (702-767, then 613-621).
+  - After `j` the ring was off the list (702-767, x 378-699; 2 Up then 613-621, x 390-699, an 8 px shape that is
+    no list row).
+  - Write 2 after `j`: stayed at 613-621 through +10 s. Down: slot 0x82, ring 347-382, the row below the written
+    one.
 - Other servers that drew by themselves within 1.3 s:
   - B108 after-1, servers 5 and 6.
   - B108 after-2, servers 3 and 5.
@@ -94,7 +105,8 @@ Server 1, ring y ranges in px, at 1280x800:
 - Probe lines in ring_slot.rs and lib.rs reverted.
 - The source line in scripts/dev-linux/vimcord-check.sh reverted.
 - /tmp/sunbird-vimcord-check.log deleted.
-- Screenshots not looked at (they show private chats and channel names). They are left in the scratch folder to be
+- Screenshots not looked at (they show private chats and channel names). My start's were deleted. B108's four
+  starts' are in that session's scratch folder, which this task does not own; B108's journal says they will be
   deleted.
 - Git status is clean apart from the journal.
 - The installed vimcord.wasm is a dev pack of this branch. Its plugin code is the same as main.
@@ -110,6 +122,10 @@ Server 1, ring y ranges in px, at 1280x800:
 - Other Discord builds.
 - The user's own window size (only 1280x800 headless).
 - Why Down did not move on my server 2.
+- Waits past +1.3 s with no list update on servers 2-6. Only server 1 had the +5 s and +10 s reads.
+- What the 8 px shapes ring.py found after `j` are. They are outside the channel list column.
+- The honeypot guard is kept although no honeypot channel was met: B110 made it the rule for any check that
+  presses keys in a server's channels.
 
 ## First attempt (before B108)
 
