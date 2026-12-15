@@ -100,6 +100,15 @@ check_honeypot_pick() {
    }, e => { globalThis.__vimcordBig = "error " + e; }); 1' 90
 }
 
+# Run after a key that opens another place (J, K, Space `; task B109): when
+# the place now open is a honeypot, says so and returns 0, so the caller
+# presses no keys of its own there and moves on with its next move key.
+# Returns 1 when it is safe.
+check_honeypot_moved() {
+   hp_why=$(check_honeypot_open) || return 1
+   echo "   this channel is not safe to press keys in: $hp_why; moving on"
+}
+
 # Run right after check_open_channel: when the channel it opened is a
 # honeypot, says why and opens another one with the quick switcher. Exits
 # the check when it cannot leave it: no area may press keys there.

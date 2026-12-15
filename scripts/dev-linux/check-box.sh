@@ -35,7 +35,13 @@ check_box_place() {
    for try in 1 2 3 4 5 6 7 8 9 10; do
       # dev-linux.sh runs under set -e: keep the probe's answer, not exit.
       found=0
-      check_box_probe || found=$?
+      # Never i q in a server's honeypot channel (task B109): a J can open
+      # one; it counts as a place with no box.
+      if check_honeypot_moved; then
+         found=1
+      else
+         check_box_probe || found=$?
+      fi
       case $found in
          0)
             echo "   it has one"
