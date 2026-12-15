@@ -198,9 +198,15 @@ impl Key {
    /// whether it came from the quick switcher or search (`finder`). There
    /// INSERT holds Return too, which picks a result and comes back to NORMAL;
    /// after `i` it is not held, so Return types or sends as usual.
+   ///
+   /// In NORMAL, `finder` says the last key was a finder's Return, which
+   /// leaves the quick switcher open when it opened nothing: NORMAL then
+   /// holds Escape too, so the next Escape goes on to Discord from vimcord
+   /// and closes it (a passed-on Escape left it open, task B123).
    pub fn held_for(mode: Mode, keys_page: bool, finder: bool) -> &'static [Self] {
       match mode {
          Mode::Insert if finder => &Self::ALL[Self::ENTER_AT..],
+         Mode::Normal if finder => &Self::ALL,
          _ => Self::held_with_keys_page(mode, keys_page),
       }
    }
@@ -636,7 +642,9 @@ pub struct Step {
    /// In INSERT, whether what vimcord opened is the quick switcher or
    /// search, where Return picks a result: Return is then held, goes on to
    /// Discord and comes back to NORMAL. False after `i`, after a reply or an
-   /// edit, and in NORMAL.
+   /// edit. In NORMAL, whether the last key was that Return, which may have
+   /// left the finder open (a search with no hits): Escape is then held and
+   /// goes on to Discord to close it.
    pub finder:  bool,
    /// Whether Discord's reaction picker, which `+` opened, is open, and
    /// whether the keys type into its search box or move its selection.
@@ -734,6 +742,16 @@ impl Step {
       Self {
          finder: true,
          ..Self::insert(sends)
+      }
+   }
+
+   /// Return in the quick switcher or search: goes on to Discord to pick a
+   /// result and comes back to NORMAL. A search with no hits leaves the
+   /// finder open, so NORMAL holds the next Escape to close it.
+   fn picked() -> Self {
+      Self {
+         finder: true,
+         ..Self::normal(vec![plain("Enter")])
       }
    }
 
@@ -966,7 +984,7 @@ fn step_keys(mode: Mode, pending: Option<Prefix>, opened: bool, finder: bool, ke
       return match key {
          Key::Escape if opened => Step::normal(vec![plain("Escape")]),
          Key::Escape => Step::normal(Vec::new()),
-         Key::Enter if finder => Step::normal(vec![plain("Enter")]),
+         Key::Enter if finder => Step::picked(),
          _ => Step {
             opened,
             finder,
@@ -975,6 +993,9 @@ fn step_keys(mode: Mode, pending: Option<Prefix>, opened: bool, finder: bool, ke
       };
    }
    match (pending, key) {
+      // Right after a finder's Return: a switcher it left open takes this
+      // Escape and closes (task B123).
+      (None, Key::Escape) if finder => Step::normal(vec![plain("Escape")]),
       (Some(Prefix::G), Key::G) => Step::moving(Move::Oldest),
       (Some(Prefix::G), Key::T) => Step::normal(vec![ctrl_alt("Down")]),
       (Some(Prefix::G), Key::ShiftT) => Step::normal(vec![ctrl_alt("Up")]),
@@ -1451,7 +1472,7 @@ mod tests {
       // INSERT is always in the messages pane, and comes back there.
       assert_eq!(run(&[Key::Two, Key::I]).pane, Pane::Messages);
       assert_eq!(run(&[Key::Two, Key::Slash, Key::Escape]), Step::normal(vec![plain("Escape")]));
-      assert_eq!(run(&[Key::Two, Key::CtrlK, Key::Enter]), Step::normal(vec![plain("Enter")]));
+      assert_eq!(run(&[Key::Two, Key::CtrlK, Key::Enter]), Step::picked());
    }
 
    #[test]
@@ -1862,7 +1883,7 @@ mod tests {
          // Typed letters keep it, then Return goes on to Discord.
          let mut sequence = keys.to_vec();
          sequence.extend([Key::J, Key::Unbound, Key::Enter]);
-         assert_eq!(run(&sequence), Step::normal(vec![plain("Enter")]), "{keys:?}");
+         assert_eq!(run(&sequence), Step::picked(), "{keys:?}");
          // Back in NORMAL, j moves the cursor again.
          sequence.push(Key::J);
          assert_eq!(run(&sequence), Step::moving(Move::Down), "{keys:?}");
@@ -1878,6 +1899,37 @@ mod tests {
       assert!(Key::held_for(Mode::Normal, false, false).contains(&Key::Enter));
       // What was opened is forgotten once back in NORMAL.
       assert!(!run(&[Key::Slash, Key::Escape, Key::I]).finder);
+   }
+
+   #[test]
+   fn escape_after_a_finders_return_closes_what_it_left_open() {
+      // A Return on a search with no hits leaves the quick switcher open
+      // while vimcord comes back to NORMAL (task B123): NORMAL then holds
+      // Escape, which goes on to Discord and closes it.
+      for keys in [&[Key::CtrlK][..], &[Key::Space, Key::Space], &[Key::Slash]] {
+         let mut sequence = keys.to_vec();
+         sequence.extend([Key::J, Key::Enter]);
+         let picked = run(&sequence);
+         assert_eq!(picked.mode, Mode::Normal, "{keys:?}");
+         assert!(
+            Key::held_in(Mode::Normal, picked.pane, false, picked.finder).contains(&Key::Escape),
+            "{keys:?}"
+         );
+         sequence.push(Key::Escape);
+         assert_eq!(run(&sequence), Step::normal(vec![plain("Escape")]), "{keys:?}");
+         // That Escape lets go of it again: a next Escape is not held.
+         let closed = run(&sequence);
+         assert!(!Key::held_in(Mode::Normal, closed.pane, false, closed.finder).contains(&Key::Escape));
+         // Any other key lets go of it too, as the finder closed after all.
+         sequence.pop();
+         sequence.push(Key::J);
+         let moved = run(&sequence);
+         assert_eq!(moved, Step::moving(Move::Down), "{keys:?}");
+         assert!(!Key::held_in(Mode::Normal, moved.pane, false, moved.finder).contains(&Key::Escape));
+      }
+      // NORMAL with nothing picked still lets Escape through.
+      assert!(!Key::held_in(Mode::Normal, Pane::Messages, false, false).contains(&Key::Escape));
+      assert_eq!(run(&[Key::Escape]), Step::normal(Vec::new()));
    }
 
    #[test]
@@ -1911,7 +1963,7 @@ mod tests {
       // Letters then type into it; Escape closes it, Return picks a result.
       assert_eq!(run(&[Key::Space, Key::F, Key::J]).mode, Mode::Insert);
       assert_eq!(run(&[Key::Space, Key::F, Key::Escape]), Step::normal(vec![plain("Escape")]));
-      assert_eq!(run(&[Key::Space, Key::F, Key::Enter]), Step::normal(vec![plain("Enter")]));
+      assert_eq!(run(&[Key::Space, Key::F, Key::Enter]), Step::picked());
       // Plain f still forwards.
       assert_eq!(run(&[Key::F]), Step::acting(Act::Forward));
       assert!(has_binding("Space f"));
@@ -2275,7 +2327,7 @@ mod tests {
       );
       assert_eq!(
          run(&[Key::Space, Key::S, Key::G, Key::Enter]),
-         Step::normal(vec![plain("Enter")])
+         Step::picked()
       );
       // g alone still waits for its own next key.
       assert_eq!(run(&[Key::G]), Step::wait(Prefix::G));
@@ -2348,7 +2400,7 @@ mod tests {
       // In a finder it still picks the result, and after i it types.
       for finder in [Key::Slash, Key::CtrlK] {
          let step = run(&[finder, Key::Enter]);
-         assert_eq!(step, Step::normal(vec![plain("Enter")]), "{finder:?}");
+         assert_eq!(step, Step::picked(), "{finder:?}");
          assert_eq!(step.act, None, "{finder:?}");
       }
       assert_eq!(run(&[Key::I, Key::Enter]).act, None);
