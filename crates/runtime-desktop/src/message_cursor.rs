@@ -39,8 +39,11 @@ use crate::gpui::{
 
 /// Row renders closer together than this belong to one frame. A frame draws
 /// its rows within a millisecond or two, and frames come 16 ms apart at most
-/// 60 per second.
-const FRAME_GAP: Duration = Duration::from_millis(5);
+/// 60 per second. Under load the drawing thread can stop for a few
+/// milliseconds partway through a frame: with 5 ms here its two halves were
+/// two frames, and half the rows were taken for the rows on screen (task
+/// B101).
+const FRAME_GAP: Duration = Duration::from_millis(10);
 
 /// How long after a page scroll or a whole redraw the frames draw every row:
 /// a forced redraw waits up to 100 ms for the one before it.
@@ -105,11 +108,42 @@ impl Frames {
       // between frames, never while one draws.
       self.finish();
       self.settle(now);
+      self.keep_pending();
       self.whole = Some((now, now + WHOLE));
       self.whole_most = 0;
       self.whole_before = self.shown.len();
       self.whole_pending = None;
       self.whole_seen.clear();
+   }
+
+   /// Notes that the whole window is being redrawn at `now`, with the rows
+   /// where they were (a cursor shown): it waits for a whole frame like a
+   /// scroll, unless a scroll's wait is on. Restarting that wait dropped
+   /// the frame it held, so with a held key showing the cursor on every
+   /// repeat the rows on screen stayed the same while the list scrolled on
+   /// (task B101).
+   fn redrawn(&mut self, now: Instant) {
+      self.finish();
+      if self.whole.is_some_and(|(_, until)| now <= until) {
+         return;
+      }
+      self.moved(now);
+   }
+
+   /// Takes the frame a wait cut short by another scroll held, the biggest
+   /// it saw, as the rows on screen when it is part of the list on screen
+   /// before: two rows or more, one of them on screen already. Under slow
+   /// drawing a held key scrolls again before the wait ends, and a tall row
+   /// makes a whole frame hold fewer than half the rows before it, so
+   /// dropping it kept the rows on screen the same for good (task B101). A
+   /// frame of only the rows the scroll brought in shares none of them, and
+   /// a lone row drawn alone (a hover, an animation) is only one.
+   fn keep_pending(&mut self) {
+      if let Some(rows) = self.whole_pending.take()
+         && rows.len() >= 2
+         && rows.iter().any(|id| self.shown.contains(id))
+      {         self.shown = rows;
+      }
    }
 
    /// Whether frame `rows`, drawn just after a scroll or a whole redraw,
@@ -279,7 +313,11 @@ pub fn show(mount: u64, message: u64, argb: u32) {
       message,
       argb,
    });
-   redraw();
+   FRAMES
+      .lock()
+      .unwrap_or_else(PoisonError::into_inner)
+      .redrawn(Instant::now());
+   crate::accessories::invalidate_discord_windows();
 }
 
 /// Takes the cursor down if mount `mount` is the one shown.
@@ -495,6 +533,78 @@ mod tests {
    }
 
    #[test]
+   fn scrolls_in_a_row_keep_the_frame_the_one_before_drew() {
+      let start = Instant::now();
+      let mut frames = Frames::new();
+      frame(&mut frames, start, 0, &[10, 20, 30, 40, 50, 60]);
+      // A held k nudges up every 60 ms under slow drawing, and a tall link
+      // preview fills the list: each nudge draws two rows, fewer than half
+      // the six before, and the next nudge comes before the window ends
+      // (task B101). The rows the last nudge drew are the rows on screen.
+      frames.moved(at(start, 400));
+      frame(&mut frames, start, 440, &[8, 10]);
+      frames.moved(at(start, 460));
+      assert_eq!(frames.drawn(at(start, 470)), vec![8, 10]);
+      frame(&mut frames, start, 500, &[7, 8]);
+      frames.moved(at(start, 520));
+      frame(&mut frames, start, 560, &[6, 7]);
+      assert_eq!(frames.drawn(at(start, 580)), vec![6, 7]);
+   }
+
+   #[test]
+   fn a_frame_the_drawing_thread_paused_in_is_one_frame() {
+      let start = Instant::now();
+      let mut frames = Frames::new();
+      frame(&mut frames, start, 0, &[10, 20, 30, 40, 50, 60, 70, 80, 90]);
+      // A scroll, then its whole frame drawn in two halves 8 ms apart under
+      // load (task B101): the first half is not the rows on screen.
+      frames.moved(at(start, 400));
+      frame(&mut frames, start, 420, &[5, 10, 20, 30, 40]);
+      frame(&mut frames, start, 428, &[50, 60, 70, 80]);
+      assert_eq!(frames.drawn(at(start, 450)), vec![5, 10, 20, 30, 40, 50, 60, 70, 80]);
+   }
+
+   #[test]
+   fn a_cursor_shown_during_a_scroll_keeps_its_wait() {
+      let start = Instant::now();
+      let mut frames = Frames::new();
+      frame(&mut frames, start, 0, &[10, 20, 30, 40, 50, 60]);
+      // A nudge, its whole frame of two tall rows, then the cursor shown
+      // again on the next repeat: the wait goes on with the frame it holds,
+      // which is the rows on screen once it ends (task B101).
+      frames.moved(at(start, 400));
+      frame(&mut frames, start, 440, &[8, 10]);
+      frames.redrawn(at(start, 450));
+      frame(&mut frames, start, 470, &[8, 10]);
+      assert_eq!(frames.drawn(at(start, 660)), vec![8, 10]);
+   }
+
+   #[test]
+   fn a_cursor_shown_with_no_scroll_waits_for_a_whole_frame() {
+      let start = Instant::now();
+      let mut frames = Frames::new();
+      frame(&mut frames, start, 0, &[10, 20, 30, 40]);
+      // The list got shorter while no wait was on: the whole frame after
+      // the cursor is shown is the rows on screen.
+      frames.redrawn(at(start, 400));
+      frame(&mut frames, start, 410, &[20, 30]);
+      assert_eq!(frames.drawn(at(start, 700)), vec![20, 30]);
+   }
+
+   #[test]
+   fn a_scroll_before_the_whole_list_drew_keeps_the_rows_on_screen() {
+      let start = Instant::now();
+      let mut frames = Frames::new();
+      frame(&mut frames, start, 0, &[10, 20, 30, 40, 50]);
+      // Only the row the nudge brought in drew before the next nudge: it
+      // is not the rows on screen.
+      frames.moved(at(start, 400));
+      frame(&mut frames, start, 405, &[60]);
+      frames.moved(at(start, 460));
+      assert_eq!(frames.drawn(at(start, 470)), vec![10, 20, 30, 40, 50]);
+   }
+
+   #[test]
    fn a_frame_of_another_channel_in_a_redraw_window_is_the_rows_on_screen() {
       let start = Instant::now();
       let mut frames = Frames::new();
@@ -534,7 +644,7 @@ mod tests {
       let mut frames = Frames::new();
       frame(&mut frames, start, 0, &[10, 20, 10, 30]);
       // The second frame, 10 and 30, has a new row beside a kept one.
-      assert_eq!(frames.drawn(at(start, 10)), vec![10, 30]);
+      assert_eq!(frames.drawn(at(start, 20)), vec![10, 30]);
    }
 
    #[test]

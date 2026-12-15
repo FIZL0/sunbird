@@ -4,7 +4,7 @@
 use crate::hold_speed::{
    FAST_PRESSES,
    Hold,
-   REPEAT_GAP_MS,
+   LATE_REPEAT_MS,
    SLOW_PRESSES,
    TOP_SPEED,
 };
@@ -64,8 +64,33 @@ fn letting_go_or_turning_back_starts_slow_again() {
    // The other way at once: a new run.
    assert_eq!(hold.press(30 * 25, false), 1);
    presses(&mut hold, 1_000, 25, 30, false);
-   // A gap longer than a repeat's: let go and pressed again.
-   assert_eq!(hold.press(1_000 + 29 * 25 + REPEAT_GAP_MS + 1, false), 1);
+   // A gap longer than a late repeat's: let go and pressed again.
+   assert_eq!(hold.press(1_000 + 29 * 25 + LATE_REPEAT_MS + 1, false), 1);
+}
+
+#[test]
+fn a_held_key_keeps_its_speed_through_late_repeats() {
+   let mut hold = Hold::new();
+   presses(&mut hold, 0, 25, 30, false);
+   assert_eq!(hold.speed(), TOP_SPEED);
+   // Under load the repeats come late and in bunches (task B101): 107 ms,
+   // then three at once.
+   let late = 29 * 25 + 107;
+   assert_eq!(presses(&mut hold, late, 0, 3, false), vec![TOP_SPEED; 3]);
+   // Partway up to speed, a late repeat neither adds a press nor starts
+   // over.
+   let mut hold = Hold::new();
+   presses(&mut hold, 0, 25, SLOW_PRESSES, true);
+   assert_eq!(hold.press(9 * 25 + 120, true), 1);
+   assert_eq!(hold.press(9 * 25 + 145, true), 2);
+}
+
+#[test]
+fn slow_taps_never_keep_a_speed() {
+   let mut hold = Hold::new();
+   // Taps by hand 150 ms apart, inside a late repeat's gap: each starts
+   // over, as none came within a repeat's gap of the one before.
+   assert!(presses(&mut hold, 0, 150, 30, true).iter().all(|&n| n == 1));
 }
 
 #[test]

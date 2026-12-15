@@ -16,6 +16,15 @@
 /// by hand come 100 ms or more apart.
 pub const REPEAT_GAP_MS: u64 = 80;
 
+/// A press at most this many milliseconds after a held key's last repeat,
+/// the same way, is a repeat that came late: under load Discord handles
+/// repeats late and in bunches, 100 to 130 ms apart, and starting the held
+/// key over at one message a press then lost it the speed it had (task
+/// B101). It keeps the presses counted so far without adding to them, so
+/// taps by hand, which never start a held key, never speed up. A press
+/// later than this after letting go starts over.
+pub const LATE_REPEAT_MS: u64 = 180;
+
 /// Presses of a held key that move one message each, the first press
 /// included: vimcord-check's quick bursts of 10 taps stay one message per
 /// press. At 40 repeats a second after 250 ms, the 10th comes about 0.5 s
@@ -49,11 +58,15 @@ impl Hold {
    /// Takes a press at `at` milliseconds, down (`j`) or up (`k`): how many
    /// messages it moves the cursor.
    pub fn press(&mut self, at: u64, down: bool) -> usize {
-      let repeat = matches!(
-         self.last,
-         Some((last, was_down)) if was_down == down && at.saturating_sub(last) <= REPEAT_GAP_MS
-      );
-      self.presses = if repeat { self.presses.saturating_add(1) } else { 1 };
+      let gap = match self.last {
+         Some((last, was_down)) if was_down == down => Some(at.saturating_sub(last)),
+         _ => None,
+      };
+      self.presses = match gap {
+         Some(gap) if gap <= REPEAT_GAP_MS => self.presses.saturating_add(1),
+         Some(gap) if gap <= LATE_REPEAT_MS && self.presses > 1 => self.presses,
+         _ => 1,
+      };
       self.last = Some((at, down));
       self.speed()
    }
