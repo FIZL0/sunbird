@@ -133,10 +133,12 @@ check_cursor_walk_bursts() {
    from=$(($(wc -l <"$LOG") + 1))
    # shellcheck disable=SC2046 # one -k k per press on purpose.
    check_step "k k k...: a fast burst up" $(printf -- '-k k %.0s' $(seq "$CHECK_WALK_FAST")) || exit 1
+   check_walk_quiet "the fast burst up"
    ks=$(check_walk_ids k "$from")
    from=$(($(wc -l <"$LOG") + 1))
    # shellcheck disable=SC2046 # one -k j per press on purpose.
    check_step "j j j...: as many j fast" $(printf -- '-k j %.0s' $(seq "$CHECK_WALK_FAST")) || exit 1
+   check_walk_quiet "the fast burst down"
    js=$(check_walk_ids j "$from")
    if [ -z "$ks" ]; then
       check_fail "k: the fast burst did not move the cursor"
@@ -155,6 +157,62 @@ check_cursor_walk_bursts() {
 # channel of one message (grep -c then fails, which would end the check).
 check_walk_moves() {
    grep -a -c 'message cursor: [jk] on' "$LOG" || true
+}
+
+# Waits until no new 'message cursor' line came for 1 s, up to 5 s, so the
+# moves of $1 (the keys check_step sent) are all in the log before the
+# check reads them: under load Discord can freeze for a second (task
+# B114). Says so when one came after check_step's wait, and when the log
+# was still busy after 5 s.
+check_walk_quiet() {
+   quiet_was=$(check_walk_moves)
+   quiet_first="$quiet_was"
+   quiet_still=0
+   quiet_tries=0
+   while [ "$quiet_still" -lt 5 ] && [ "$quiet_tries" -lt 25 ]; do
+      sleep 0.2
+      quiet_now=$(check_walk_moves)
+      if [ "$quiet_now" = "$quiet_was" ]; then
+         quiet_still=$((quiet_still + 1))
+      else
+         quiet_still=0
+         quiet_was="$quiet_now"
+      fi
+      quiet_tries=$((quiet_tries + 1))
+   done
+   if [ "$quiet_was" != "$quiet_first" ]; then
+      echo "   NOTE: $1 moved the cursor $((quiet_was - quiet_first)) more times after check_step's wait: Discord took the keys late"
+   fi
+   if [ "$quiet_still" -lt 5 ]; then
+      echo "   NOTE: the cursor still moved 5 s after $1's wait: what the check reads next may miss moves"
+   fi
+}
+
+# The cursor's bar after a hold of key $1 (task B112). Saves the bar's
+# column (check_cursor_bar's strip only, no messages in full) as
+# $1-held-after.png in SHOT_DIR, and sets HOLD_BAR_AFTER to the bar's rows
+# at this first look, or empty. Without a bar it looks again every 0.25 s
+# for up to 3 s, so a list that drew the row late is told apart from one
+# that never scrolled to it: HOLD_BAR_LATE says which ("showed N ms
+# later" or "none in 3 s more"). A late bar still fails the check.
+check_hold_bar_after() {
+   HOLD_BAR_SHOT="${SHOT_DIR:-${CHECK_DIR:-/tmp}}/$1-held-after.png"
+   HOLD_BAR_AFTER=$(check_cursor_bar)
+   grim -g "$CHECK_BAR_STRIP" "$HOLD_BAR_SHOT" 2>/dev/null || true
+   HOLD_BAR_LATE=""
+   [ -n "$HOLD_BAR_AFTER" ] && return 0
+   after_tries=0
+   after_bar=""
+   while [ -z "$after_bar" ] && [ "$after_tries" -lt 12 ]; do
+      sleep 0.25
+      after_bar=$(check_cursor_bar)
+      after_tries=$((after_tries + 1))
+   done
+   if [ -n "$after_bar" ]; then
+      HOLD_BAR_LATE="showed $((after_tries * 250)) ms later"
+   else
+      HOLD_BAR_LATE="none in 3 s more"
+   fi
 }
 
 # How many messages the 'message cursor: j|k on' lines from line $1 on moved
@@ -205,7 +263,7 @@ check_cursor_hold_key() {
    wait "$bar_pid"
    bar_held=$(cat "$CHECK_DIR/hold-bar" 2>/dev/null)
    rm -f "$CHECK_DIR/hold-bar"
-   bar_after=$(check_cursor_bar)
+   check_hold_bar_after "$key"
    repeats=$((1 + (released - start - delay) * rate / 1000))
    echo "   held $key $((released - start)) ms: about $repeats repeats, the cursor moved $held messages in $moves moves, $after moves after release"
    # The last repeat's own move may land once the list draws, up to a few
@@ -223,8 +281,8 @@ check_cursor_hold_key() {
    if [ -z "$bar_held" ]; then
       check_fail "$key held: no cursor bar on screen 1.2 s into the hold (the list did not keep up)"
    fi
-   if [ -z "$bar_after" ]; then
-      check_fail "$key held: no cursor bar on screen after the hold"
+   if [ -z "$HOLD_BAR_AFTER" ]; then
+      check_fail "$key held: no cursor bar on screen after the hold ($HOLD_BAR_LATE; its column: $HOLD_BAR_SHOT)"
    fi
    # Always the same way: each k older, each j newer. A held key skips
    # messages once it speeds up, so j need not visit k's messages.
@@ -298,10 +356,17 @@ check_walk_long_pick() {
       // come in order in another channel'"'"'s name is left out too.
       const fuzzy = (n, o) => { let i = 0; for (const ch of o) if (ch === n[i]) i++; return i === n.length; };
       const inside = n => names.some(o => o !== n && fuzzy(n, o));
-      const once = all.filter(c => seen[c.name] === 1 && !inside(c.name.toLowerCase()));
+      // Each name is looked for in every other one only when its turn
+      // comes, a few at a time between waits: all at once ran past the
+      // runtime'"'"'s 1 s for one promise job under load, which stops the
+      // job, and the check never got an answer (task B114).
+      const once = all.filter(c => seen[c.name] === 1);
       let asked = 0;
+      let looked = 0;
       for (const c of once) {
          if (asked >= 20) break;
+         if (++looked % 20 === 0) await phoenix.sleep(0);
+         if (inside(c.name.toLowerCase())) continue;
          asked++;
          let got;
          try {
@@ -315,8 +380,8 @@ check_walk_long_pick() {
          }
          await phoenix.sleep(250);
       }
-      globalThis.__vimcordBig = "none (" + once.length + " channels to pick from, " + asked + " asked)";
-   }, e => { globalThis.__vimcordBig = "error " + e; }); 1' 90
+      globalThis.__vimcordBig = "none (" + once.length + " channel names found once, " + asked + " asked)";
+   }).catch(e => { globalThis.__vimcordBig = "error " + e; }); 1' 90
 }
 
 # One try at opening text channel #$1 of server $2 with the quick switcher

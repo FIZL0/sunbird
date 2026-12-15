@@ -16,6 +16,7 @@ use crate::cursor_steps::{
    along,
    drew,
    landing,
+   lands_near_edge,
    nearest,
    nearest_toward,
    view,
@@ -145,7 +146,13 @@ impl List {
    fn land(&mut self, drawn: &[u64], wait: Rows) {
       match landing(drawn, wait) {
          None => {},
-         Some(Landing::Put(id)) => self.put(id),
+         Some(Landing::Put(id)) => {
+            self.put(id);
+            let down = wait.rows >= 0;
+            if wait.rows != 0 && lands_near_edge(drawn, id, down) && self.nudged != Some(view(drawn)) {
+               self.nudge(drawn, down);
+            }
+         },
          Some(Landing::Further(id, left)) => {
             self.put(id);
             self.pending = Some(left);
@@ -624,3 +631,24 @@ fn a_cursor_on_the_edge_row_waits_for_a_nudge_only_while_it_draws() {
    assert!(!waits_on_edge(&drawn, None, asked, false), "no cursor");
    assert!(!waits_on_edge(&[], Some(100), asked, false), "no rows");
 }
+
+#[test]
+fn a_wait_that_lands_by_the_edge_scrolls_after_it() {
+   // Task B112 (Discord 2.0.1 under load): a held j's last wait, 3 rows
+   // from the third of 6 rows at its top speed, landed on the bottom row,
+   // which may be cut off, and nothing scrolled after it: no bar on screen
+   // after the hold. It lands there, and the list then scrolls a nudge.
+   let drawn = [100, 110, 120, 130, 140, 150];
+   let wait = Rows { seen: true, ..Rows::new(Some(120), 3, &drawn) };
+   assert_eq!(landing(&drawn, wait), Some(Landing::Put(150)));
+   assert!(lands_near_edge(&drawn, 150, true), "j on the bottom row");
+   assert!(lands_near_edge(&drawn, 130, true), "j two rows from the bottom");
+   assert!(lands_near_edge(&drawn, 100, false), "k on the top row");
+   // As a plain move ([`Along::Put`]): not further in than the margin, and
+   // only at the edge the key went to.
+   assert!(!lands_near_edge(&drawn, 120, true), "j mid screen");
+   assert!(!lands_near_edge(&drawn, 150, false), "k on the bottom row");
+   assert!(!lands_near_edge(&drawn, 90, true), "a row not drawn");
+   assert!(!lands_near_edge(&[], 150, true), "no rows");
+}
+

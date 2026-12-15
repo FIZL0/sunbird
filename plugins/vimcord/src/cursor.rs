@@ -22,6 +22,7 @@ use crate::{
       MARGIN,
       Rows,
       landing,
+      lands_near_edge,
       nearest,
       view,
    },
@@ -547,6 +548,14 @@ fn land(drawn: &[u64], wait: Rows) {
       Some(Landing::Put(id)) => {
          if Some(id) != AT.get() || SHOWN.with_borrow(Option::is_none) {
             moved(down, drawn, id);
+         }
+         // Its row by the edge may be cut off: the list scrolls after it,
+         // unless a nudge for these rows is on its way (task B112).
+         if wait.rows != 0
+            && lands_near_edge(drawn, id, down)
+            && NUDGED.get() != Some(view(drawn))
+         {
+            nudge_list(drawn, down);
          }
       },
       // A held key's wait of several rows that moved some of them ends
