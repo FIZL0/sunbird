@@ -150,12 +150,17 @@ pub const UP_WATCH: Watch = Watch {
 /// so the walk takes as many frames as the list needs.
 pub const DOWN_BATCH_ROWS: usize = 40;
 
-/// Shortest wait after a batch of `G`'s moved the ring, before the next: a
-/// frame under a light load, as [`TAIL_MS`]. `G`'s Downs never made Discord
-/// panic (task B85), so it needs no longer wait than that.
-pub const DOWN_SETTLE_MS: u32 = TAIL_MS;
+/// Wait after a batch of `G`'s moved the ring, before the next, whatever
+/// the move took: [`STEP_MS`], as `G`'s fast steps. The frame that moved the
+/// ring scrolled the rows below it into view, so the next batch can go on.
+/// `G`'s Downs never made Discord panic (task B85), so it needs none of
+/// `g` `g`'s longer waits: at load 85 to 95 a batch moved the ring only a
+/// few rows, about 30 batches walked the DM list, and with `g` `g`'s wait
+/// (as long again as the move took) the walk ran out of its 15 s short of
+/// the last DM.
+pub const DOWN_SETTLE_MS: u32 = STEP_MS;
 
-/// `G`'s pace on the ring's row (task B116): `g` `g`'s, with its shorter
+/// `G`'s pace on the ring's row (task B116): `g` `g`'s, with its short
 /// [`DOWN_SETTLE_MS`] and its batches of [`DOWN_BATCH_ROWS`].
 pub const DOWN_WATCH: Watch = Watch {
    rows:          DOWN_BATCH_ROWS,
@@ -164,7 +169,7 @@ pub const DOWN_WATCH: Watch = Watch {
    still_batches: UP_STILL_BATCHES,
    idle_batches:  UP_IDLE_BATCHES,
    settle_ms:     DOWN_SETTLE_MS,
-   settle_max_ms: UP_SETTLE_MAX_MS,
+   settle_max_ms: DOWN_SETTLE_MS,
    max_ms:        UP_MAX_MS,
 };
 

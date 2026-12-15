@@ -408,6 +408,14 @@ fn big_g_reaches_the_last_dm_when_discord_draws_a_frame_every_300_to_580_ms() {
       assert!(end == WalkEnd::Still || (frame == 580 && end == WalkEnd::Time), "frame {frame} ms: {end:?}");
       // In time for vimcord-check's 15 s wait for the walk's end.
       assert!(took <= UP_MAX_MS, "frame {frame} ms: {took} ms");
+      // A batch that moved the ring is followed within a read and G's short
+      // wait, not g g's wait as long again (fix2 ran out of time with it).
+      for pair in discord.batches.windows(2) {
+         let ((_, handled), (next, _)) = (pair[0], pair[1]);
+         if discord.ring(handled - 1) != discord.ring(handled) {
+            assert!(next <= handled + UP_POLL + DOWN_SETTLE_MS, "frame {frame} ms: {pair:?}");
+         }
+      }
    }
 }
 
