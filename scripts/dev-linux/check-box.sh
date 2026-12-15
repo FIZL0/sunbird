@@ -38,6 +38,14 @@ check_box_place() {
       # Never i q in a server's honeypot channel (task B109): a J can open
       # one; the walk moves on from it as from a place with no box.
       none="no message box"
+      # Under load the title changes late (task B117): read before it
+      # did, it names the place before, and a honeypot passes as safe. A
+      # move whose title never changes fails the walk: the place open
+      # cannot be named, so no i q.
+      if [ "$try" -gt 1 ] && ! check_honeypot_title_moved "$was"; then
+         check_fail "'$moved' left the window title as it was, so the place it opened could not be checked for a honeypot"
+         return 1
+      fi
       if check_honeypot_moved; then
          found=1
          none="not probed"
@@ -57,9 +65,13 @@ check_box_place() {
          break
       elif [ "$try" -eq 1 ]; then
          echo "   $none; trying your DMs"
+         was=$(check_title)
+         moved="Space \`"
          check_step "Space \`: to your DMs" -k space -k grave -s 1500 || return 1
       else
          echo "   $none; trying the next place"
+         was=$(check_title)
+         moved="J"
          check_step "J: try the next place" -M shift -k j -m shift -s 1500 || return 1
       fi
    done

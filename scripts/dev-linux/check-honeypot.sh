@@ -100,6 +100,19 @@ check_honeypot_pick() {
    }, e => { globalThis.__vimcordBig = "error " + e; }); 1' 90
 }
 
+# Waits up to 5 s for the window title to differ from $1, the title before a
+# move key (task B117): under load it changes well after the 1.5 s a step
+# waits, and read before then it names the place before, so a honeypot
+# would pass as safe. Returns 1 when it never changed.
+check_honeypot_title_moved() {
+   hp_tries=0
+   while [ "$(check_title)" = "$1" ] && [ "$hp_tries" -lt 25 ]; do
+      sleep 0.2
+      hp_tries=$((hp_tries + 1))
+   done
+   [ "$(check_title)" != "$1" ]
+}
+
 # Run after a key that opens another place (J, K, Space `; task B109): when
 # the place now open is a honeypot, says so and returns 0, so the caller
 # presses no keys of its own there and moves on with its next move key.

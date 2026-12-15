@@ -36,9 +36,13 @@ CHECK_FAILED=0
 # --- The stand-in Discord -------------------------------------------------
 
 # fake_reset <first title> <places with no message box> <titles each move
-# opens>, one title a line.
+# opens>, one title a line. PLACE is the place open, TITLE the window
+# title: under load the title follows a move TITLE_LAG tenths of a second
+# late (task B117), counted by the stand-in sleep; 0 shows it at once.
 fake_reset() {
+   PLACE=$1
    TITLE=$1
+   LAG_LEFT=0
    NOBOX=$2
    MOVES=$3
    SWITCHER=0
@@ -77,15 +81,25 @@ fake_open() {
 }
 
 fake_honeypot() {
-   case "$TITLE" in
-      "#"*" | "*) printf '%s' "${TITLE%% | *}" | grep -Eqi "$CHECK_HONEYPOT_NAME" ;;
+   case "$PLACE" in
+      "#"*" | "*) printf '%s' "${PLACE%% | *}" | grep -Eqi "$CHECK_HONEYPOT_NAME" ;;
       *) return 1 ;;
    esac
 }
 
+# Opens a place; the title follows it TITLE_LAG tenths of a second later.
+fake_show() {
+   PLACE=$1
+   if [ "$TITLE_LAG" -eq 0 ]; then
+      TITLE=$1
+   else
+      LAG_LEFT=$TITLE_LAG
+   fi
+}
+
 # The next scripted title.
 fake_move() {
-   TITLE=$(printf '%s\n' "$MOVES" | head -n 1)
+   fake_show "$(printf '%s\n' "$MOVES" | head -n 1)"
    MOVES=$(printf '%s\n' "$MOVES" | tail -n +2)
 }
 
@@ -98,7 +112,7 @@ fake_key() {
       case "$1" in
          text:*) SWITCH_TO=${1#text:\#} ;;
          Return)
-            TITLE="#$SWITCH_TO | Srv - Discord"
+            fake_show "#$SWITCH_TO | Srv - Discord"
             SWITCHER=0
             PANE=messages
             HELD=""
@@ -214,12 +228,13 @@ check_keys() {
 }
 
 check_title() { echo "$TITLE"; }
-check_shot() { echo "$TITLE $SWITCHER"; }
+# The screen shows the place open, whatever the title says.
+check_shot() { echo "$PLACE $SWITCHER"; }
 check_snap() { :; }
 check_alive() { :; }
 check_wait_switcher() { [ "$SWITCHER" -eq 1 ]; }
 check_box_shots() {
-   if printf '%s\n' "$NOBOX" | grep -Fqx "$TITLE"; then
+   if printf '%s\n' "$NOBOX" | grep -Fqx "$PLACE"; then
       echo still
    else
       echo "box:$BOXTEXT"
@@ -232,13 +247,20 @@ check_big_await() {
       *) echo ok ;;
    esac
 }
-sleep() { :; }
+# Time passes only here: a late title shows once TITLE_LAG has passed.
+sleep() {
+   [ "$LAG_LEFT" -gt 0 ] || return 0
+   LAG_LEFT=$((LAG_LEFT - $(echo "$1" | awk '{ printf "%d", $1 * 10 }')))
+   [ "$LAG_LEFT" -gt 0 ] || TITLE=$PLACE
+   return 0
+}
+TITLE_LAG=0
 # The status bar and the screen change with every key; the bar's hints
 # name the pane.
-check_bar() { echo "$PANE $TITLE $KEYS"; }
+check_bar() { echo "$PANE $PLACE $KEYS"; }
 check_bar_hints() { echo "$PANE"; }
 check_bar_is() { :; }
-check_main() { echo "$TITLE $KEYS"; }
+check_main() { echo "$PLACE $KEYS"; }
 check_search_label() { echo "search $KEYS"; }
 check_search_everywhere() { :; }
 # Every ring move moves the ring.
@@ -307,21 +329,21 @@ LOBBY="#lobby | Two - Discord"
 
 # Box: the first place has no message box (#rules), Space ` lands on
 # Friends (none either), and the first J opens #do-not-type.
-NOBOX="#rules | Srv - Discord
+BOX_NOBOX="#rules | Srv - Discord
 Friends - Discord"
-fake_reset "#rules | Srv - Discord" "$NOBOX" "Friends - Discord
+fake_reset "#rules | Srv - Discord" "$BOX_NOBOX" "Friends - Discord
 $HP
 $GEN"
 out=$( (check_box_place) 2>&1) || true
 echo "$out" | sed 's/^/   | /'
 # The subshell's world is gone: run it again here for the keys.
-fake_reset "#rules | Srv - Discord" "$NOBOX" "Friends - Discord
+fake_reset "#rules | Srv - Discord" "$BOX_NOBOX" "Friends - Discord
 $HP
 $GEN"
 check_box_place >/dev/null 2>&1 || true
 said=ok
 case "$out" in *"not safe to press keys in"*) ;; *) said="never said #do-not-type is not safe" ;; esac
-[ "$TITLE" = "$GEN" ] || said="the walk ended on another place than #general"
+[ "$PLACE" = "$GEN" ] || said="the walk ended on another place than #general"
 test_case "box: J onto #do-not-type" "$said"
 
 # Places: J opens #do-not-type, and Ctrl+I, the last move, opens it again;
@@ -341,6 +363,55 @@ check_keys -k i -k q -s 300 -k Escape
 said=ok
 case "$out" in *"not safe to press keys in"*) ;; *) said="never said #do-not-type is not safe" ;; esac
 test_case "places: J and Ctrl+I onto #do-not-type" "$said"
+
+# Under load (task B117) the title follows each move 3 s late, past the
+# 1.5 s a step waits: read too early, it still names the place before and
+# #do-not-type passes as safe. Box's walk and places' moves must wait for
+# it, and fail no move whose title did change.
+TITLE_LAG=30
+fake_reset "#rules | Srv - Discord" "$BOX_NOBOX" "Friends - Discord
+$HP
+$GEN"
+out=$( (check_box_place) 2>&1) || true
+echo "$out" | sed 's/^/   | /'
+fake_reset "#rules | Srv - Discord" "$BOX_NOBOX" "Friends - Discord
+$HP
+$GEN"
+check_box_place >/dev/null 2>&1 || true
+said=ok
+case "$out" in *"not safe to press keys in"*) ;; *) said="never said #do-not-type is not safe" ;; esac
+case "$out" in *"FAIL"*) said="a move failed: $(echo "$out" | grep FAIL | head -n 1)" ;; esac
+[ "$PLACE" = "$GEN" ] || said="the walk ended on another place than #general"
+test_case "box: J onto #do-not-type, its title 3 s late" "$said"
+
+fake_reset "$GEN" "" "$places_moves"
+out=$( (check_places_steps) 2>&1) || true
+echo "$out" | sed 's/^/   | /'
+fake_reset "$GEN" "" "$places_moves"
+check_places_steps >/dev/null 2>&1 || true
+check_keys -k i -k q -s 300 -k Escape
+said=ok
+case "$out" in *"not safe to press keys in"*) ;; *) said="never said #do-not-type is not safe" ;; esac
+case "$out" in *"FAIL"*) said="a move failed: $(echo "$out" | grep FAIL | head -n 1)" ;; esac
+test_case "places: J and Ctrl+I onto #do-not-type, titles 3 s late" "$said"
+
+# A move whose title never changes: box's walk fails rather than probe a
+# place it cannot name (the title could still change after the i).
+fake_reset "#rules | Srv - Discord" "$BOX_NOBOX" "Friends - Discord
+$HP
+$GEN"
+TITLE_LAG=1000
+out=$( (check_box_place) 2>&1) || true
+echo "$out" | sed 's/^/   | /'
+fake_reset "#rules | Srv - Discord" "$BOX_NOBOX" "Friends - Discord
+$HP
+$GEN"
+check_box_place >/dev/null 2>&1 || true
+said=ok
+case "$out" in *"FAIL"*) ;; *) said="the walk went on after a move left the title as it was" ;; esac
+case "$out" in *"it has one"*) said="the walk probed a place whose title never changed" ;; esac
+test_case "box: a move whose title never changes" "$said"
+TITLE_LAG=0
 
 FRIENDS="Friends - Discord"
 PAL="@pal - Discord"
