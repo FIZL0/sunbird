@@ -162,7 +162,8 @@ check_walk_moves() {
 # Waits until no new 'message cursor' line came for 1 s, up to 5 s, so the
 # moves of $1 (the keys check_step sent) are all in the log before the
 # check reads them: under load Discord can freeze for a second (task
-# B114). Says so when one came after check_step's 1.5 s.
+# B114). Says so when one came after check_step's wait, and when the log
+# was still busy after 5 s.
 check_walk_quiet() {
    quiet_was=$(check_walk_moves)
    quiet_first="$quiet_was"
@@ -180,7 +181,10 @@ check_walk_quiet() {
       quiet_tries=$((quiet_tries + 1))
    done
    if [ "$quiet_was" != "$quiet_first" ]; then
-      echo "   NOTE: $1 moved the cursor $((quiet_was - quiet_first)) more times after 1.5 s: Discord took the keys late"
+      echo "   NOTE: $1 moved the cursor $((quiet_was - quiet_first)) more times after check_step's wait: Discord took the keys late"
+   fi
+   if [ "$quiet_still" -lt 5 ]; then
+      echo "   NOTE: the cursor still moved 5 s after $1's wait: what the check reads next may miss moves"
    fi
 }
 
