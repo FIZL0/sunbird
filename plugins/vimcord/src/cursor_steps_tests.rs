@@ -6,6 +6,7 @@
 //! A key held at 40 repeats a second moves one message per repeat and stops
 //! when it is let go.
 
+use crate::hold_speed::Hold;
 use crate::cursor_steps::{
    Along,
    Landing,
@@ -16,6 +17,7 @@ use crate::cursor_steps::{
    drew,
    landing,
    nearest,
+   nearest_toward,
    view,
 };
 
@@ -555,4 +557,48 @@ fn a_frame_of_fewer_rows_ends_a_wait_once_the_row_past_the_cursor_is_drawn() {
    // With the row above not drawn yet it still waits.
    let dropped = [300, 310, 320];
    assert!(!drew(&dropped, wait));
+}
+
+#[test]
+fn a_wait_whose_row_is_gone_never_goes_the_wrong_way() {
+   // Seen in vimcord-check's slow walk (task B102): a k whose row was not
+   // drawn after its looks took the nearest row by time, a newer one.
+   // The newer row is nearer by time than the older one.
+   let drawn = [100, 290, 305, 320];
+   let mut wait = Rows::new(Some(300), -1, &[300, 310]);
+   for _ in 1..RECHECKS {
+      match landing(&drawn, wait) {
+         Some(Landing::Recheck(again)) => wait = again,
+         other => panic!("looks again first, not {other:?}"),
+      }
+   }
+   assert_eq!(landing(&drawn, wait), Some(Landing::Put(290)), "k: the nearest older row");
+   assert_eq!(nearest_toward(&drawn, Some(300), true), 305, "j: the nearest newer row");
+   assert_eq!(nearest_toward(&drawn, Some(300), false), 290);
+   // With no row drawn that way the cursor stays.
+   assert_eq!(nearest_toward(&[310, 320], Some(300), false), 300);
+   assert_eq!(nearest_toward(&[100, 200], Some(300), true), 300);
+   assert_eq!(nearest_toward(&[100, 200], None, true), 200);
+   // A cursor already off screen when the key came (u or d paged it off)
+   // takes the nearest row, whichever way.
+   let mut paged = Rows::new(Some(300), -1, &[310, 320]);
+   for _ in 1..RECHECKS {
+      match landing(&drawn, paged) {
+         Some(Landing::Recheck(again)) => paged = again,
+         other => panic!("looks again first, not {other:?}"),
+      }
+   }
+   assert_eq!(landing(&drawn, paged), Some(Landing::Put(305)));
+   // A held key's repeat counts its cursor as on screen (`cursor.rs`
+   // marks its wait seen): only the first press of a hold, or a tap, does
+   // not.
+   let mut hold = Hold::new();
+   hold.press(1_000, false);
+   assert!(!hold.repeating(), "the first press");
+   hold.press(1_025, false);
+   assert!(hold.repeating(), "a key repeat");
+   hold.press(2_000, false);
+   assert!(!hold.repeating(), "a tap a second later");
+   let held = Rows { seen: true, ..paged };
+   assert_eq!(landing(&drawn, held), Some(Landing::Put(290)));
 }

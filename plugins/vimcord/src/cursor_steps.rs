@@ -43,12 +43,16 @@ pub struct Rows {
    /// The rows on screen when the wait began ([`view`]): the list has
    /// drawn since once they differ.
    pub view:   u64,
+   /// Whether the row it counts from was on screen when the wait began:
+   /// then a row past it the other way is never taken ([`nearest_toward`]).
+   pub seen:   bool,
 }
 
 impl Rows {
    /// A new wait `rows` on from `from`, with `drawn` on screen.
    pub fn new(from: Option<u64>, rows: i32, drawn: &[u64]) -> Self {
-      Self { from, rows, stalls: 0, looks: 0, view: view(drawn) }
+      let seen = from.is_some_and(|id| drawn.contains(&id));
+      Self { from, rows, stalls: 0, looks: 0, view: view(drawn), seen }
    }
 
    const fn looked(self, view: u64) -> Self {
@@ -207,7 +211,10 @@ pub fn landing(drawn: &[u64], wait: Rows) -> Option<Landing> {
       if wait.from.is_some() && wait.looks + 1 < RECHECKS {
          return Some(Landing::Recheck(wait.looked(now)));
       }
-      return Some(Landing::Put(nearest(drawn, wait.from)));
+      if !wait.seen {
+         return Some(Landing::Put(nearest(drawn, wait.from)));
+      }
+      return Some(Landing::Put(nearest_toward(drawn, wait.from, wait.rows >= 0)));
    };
    let to = i64::try_from(here).unwrap_or(i64::MAX) + i64::from(wait.rows);
    let at = to.clamp(0, i64::try_from(last).unwrap_or(i64::MAX));
@@ -220,7 +227,7 @@ pub fn landing(drawn: &[u64], wait: Rows) -> Option<Landing> {
    if stalls >= STALLS {
       return Some(Landing::Put(id));
    }
-   Some(Landing::Further(id, Rows { from: Some(id), rows: left, stalls, looks: 0, view: now }))
+   Some(Landing::Further(id, Rows { from: Some(id), rows: left, stalls, looks: 0, view: now, seen: true }))
 }
 
 /// The row nearest to message `id` by time, or the newest row without one.
@@ -228,4 +235,24 @@ pub fn nearest(drawn: &[u64], id: Option<u64>) -> u64 {
    let newest = drawn.last().copied().unwrap_or_default();
    id.and_then(|id| drawn.iter().copied().min_by_key(|row| row.abs_diff(id)))
       .unwrap_or(newest)
+}
+
+/// For a wait whose row `id` was on screen when it began and is not drawn
+/// now: the row nearest to it the way the key goes, newer for a j (`down`)
+/// and older for a k; `id` itself, where the cursor stays, when no row is
+/// drawn that way; and the newest row without one. Taking the nearest row
+/// by time put a k on a newer message, the wrong way, in vimcord-check's
+/// slow walk (task B102): after a scroll the host can report a frame of
+/// only some rows. A cursor that `u` or `d` paged off screen still takes
+/// the nearest row, whichever way.
+pub fn nearest_toward(drawn: &[u64], id: Option<u64>, down: bool) -> u64 {
+   let Some(id) = id else {
+      return nearest(drawn, None);
+   };
+   let toward = if down {
+      drawn.iter().copied().filter(|&row| row > id).min()
+   } else {
+      drawn.iter().copied().filter(|&row| row < id).max()
+   };
+   toward.unwrap_or(id)
 }

@@ -278,7 +278,14 @@ fn along(down: bool) {
                page(down, 1);
             }
          },
-         Along::Recheck(rows) => look_again(&drawn, scaled(rows)),
+         // A held key's cursor was on screen a repeat ago: its row is
+         // missing from a frame that drew only some rows, not paged off by
+         // `u` or `d`, so the wait never takes a row the other way (task
+         // B105).
+         Along::Recheck(rows) => {
+            let rows = Rows { seen: rows.seen || hold.repeating(), ..rows };
+            look_again(&drawn, scaled(rows));
+         },
          // The settle under way takes the row too, when it wakes: at most
          // the held key's speed either way, so nothing queues.
          Along::Count(rows) => {

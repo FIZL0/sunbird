@@ -50,8 +50,15 @@ check_cursor_walk_steps() {
    check_step "k: the cursor one message up" -k k || exit 1
    start=$(check_walk_at "$from")
    if [ -z "$start" ]; then
-      echo "   no 'message cursor' line in the log: no message cursor on this build? walk skipped"
-      return 0
+      # A channel of one message: k from the newest has nowhere to go. The
+      # holds still run, in a long channel of their own (task B105).
+      if grep -a -q 'no message cursor on this build' "$LOG"; then
+         echo "   no message cursor on this build: walk skipped"
+         return 0
+      fi
+      echo "   no 'message cursor' line in the log: a channel of one message; the slow walk and the bursts skipped"
+      check_cursor_hold_steps
+      return
    fi
    ups=$(check_walk_slow k "$start" "$CHECK_WALK_SLOW") || exit 1
    # A channel shorter than the walk: k stays on its oldest message, so the
@@ -144,9 +151,10 @@ check_cursor_walk_bursts() {
    check_cursor_hold_steps
 }
 
-# How many 'message cursor: j|k on' lines the log holds.
+# How many 'message cursor: j|k on' lines the log holds: 0 too, after a
+# channel of one message (grep -c then fails, which would end the check).
 check_walk_moves() {
-   grep -a -c 'message cursor: [jk] on' "$LOG"
+   grep -a -c 'message cursor: [jk] on' "$LOG" || true
 }
 
 # How many messages the 'message cursor: j|k on' lines from line $1 on moved
@@ -334,7 +342,15 @@ check_walk_open_long() {
       # the top one. The search took over 1.2 s under load.
       check_step "Ctrl+K" -M ctrl -k k -m ctrl || exit 1
       check_step "open a channel with $CHECK_WALK_LONG_ABOVE messages or more above the newest (#name, Return)" "#$long_name" -s 3000 -k Return || exit 1
+      # Under load the title can change a while after Return (task B105):
+      # up to 5 s.
+      tries=0
       now=$(check_title)
+      while [ "$now" != "#$long_name | $long_guild - Discord" ] && [ "$tries" -lt 25 ]; do
+         sleep 0.2
+         now=$(check_title)
+         tries=$((tries + 1))
+      done
       if [ "$now" != "#$long_name | $long_guild - Discord" ]; then
          echo "   the long channel did not open: the window title does not name it"
          if [ "$now" = "$before" ]; then
