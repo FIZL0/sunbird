@@ -498,7 +498,8 @@ check_walk_open_long() {
       # up to 3.
       long_try=1
       # CHECK_WALK_LOSE_FIRST=1 types a decoy channel's name on the first
-      # try, so the retry below runs live (task T88).
+      # try, so the retry below runs live (task T88). The decoy uses one of
+      # the 3 tries.
       long_decoy=""
       if [ "${CHECK_WALK_LOSE_FIRST:-0}" = 1 ]; then
          long_decoy=$(check_walk_decoy_pick "$long_name")
@@ -508,7 +509,8 @@ check_walk_open_long() {
                echo "   CHECK_WALK_LOSE_FIRST: the first try types #$long_decoy"
                ;;
             *)
-               echo "   CHECK_WALK_LOSE_FIRST: no decoy channel found: ${long_decoy:-no answer from the debug shell}"
+               # Asked for the retry: a run without it must not pass.
+               check_fail "CHECK_WALK_LOSE_FIRST: no decoy channel found: ${long_decoy:-no answer from the debug shell}"
                long_decoy=""
                ;;
          esac
