@@ -272,8 +272,8 @@ CHECK_WALK_LONG_ABOVE=80
 # and found once among all the servers, and not inside another channel's
 # name (task T57), so "#name" in the quick switcher finds that one; then up to 20 of them asked for their last 100 messages
 # through Discord's API, as the account. Prints "ok", the channel's name and
-# the server's, or "none" (or what went wrong). Never printed by the check
-# itself: the window title is compared with them.
+# the server's, or "none" (or what went wrong). The check prints the
+# channel's name (task B104) and compares the window title with both.
 check_walk_long_pick() {
    check_big_await 'phoenix.discord.command("list_guilds").then(async guilds => {
       const ascii = s => /^[ -~]+$/.test(s || "") && !/\s/.test(s);
@@ -316,6 +316,55 @@ check_walk_long_pick() {
    }, e => { globalThis.__vimcordBig = "error " + e; }); 1' 90
 }
 
+# One try at opening text channel #$1 of server $2 with the quick switcher
+# (# looks for text channels only; Return opens the top hit), from the
+# channel whose window title is $3. Types the name only once the switcher
+# shows, and presses Return only once the search has drawn its hits: a
+# Return before then opens the top of the switcher's Previous Channels
+# (task B104). Returns 0 when the window title names the channel; else
+# says what opened, goes back to $3 and returns 1.
+check_walk_switch_to() {
+   switch_want="#$1 | $2 - Discord"
+   switch_shot=$(check_shot)
+   check_step "Ctrl+K" -M ctrl -k k -m ctrl || exit 1
+   check_wait_switcher "$switch_shot" || echo "   the screen did not change in 5 s after Ctrl+K"
+   switch_shot=$(check_shot)
+   check_step "type #name in the quick switcher" "#$1" || exit 1
+   # The search took over 1.2 s under load.
+   check_wait_switcher "$switch_shot" || echo "   the screen did not change in 5 s after typing #name"
+   sleep 1
+   check_step "open a channel with $CHECK_WALK_LONG_ABOVE messages or more above the newest (Return)" -k Return || exit 1
+   # Under load the title can change a while after Return (task B105): up
+   # to 5 s.
+   switch_tries=0
+   switch_now=$(check_title)
+   while [ "$switch_now" != "$switch_want" ] && [ "$switch_tries" -lt 25 ]; do
+      sleep 0.2
+      switch_now=$(check_title)
+      switch_tries=$((switch_tries + 1))
+   done
+   [ "$switch_now" = "$switch_want" ] && return 0
+   if [ "$switch_now" = "$3" ]; then
+      echo "   the long channel did not open: the window title did not change"
+      # Nothing opened: the switcher may still be open.
+      check_keys -k Escape
+      sleep 1
+   else
+      echo "   the long channel did not open: another channel opened instead"
+      # Back to the walk's channel, the switcher's most recent one.
+      check_step "back to the channel before (Ctrl+K Return)" -M ctrl -k k -m ctrl -s 800 -k Return || exit 1
+      switch_tries=0
+      while [ "$(check_title)" != "$3" ] && [ "$switch_tries" -lt 25 ]; do
+         sleep 0.2
+         switch_tries=$((switch_tries + 1))
+      done
+      if [ "$(check_title)" != "$3" ]; then
+         check_fail "Ctrl+K Return did not open the channel the walk ran in again"
+      fi
+   fi
+   return 1
+}
+
 # Opens a channel with at least CHECK_WALK_LONG_ABOVE messages above the
 # newest with the quick switcher, for the held k (task T56), and puts the
 # cursor on its newest message. Sets CHECK_WALK_LONG_FROM to the window
@@ -334,38 +383,25 @@ check_walk_open_long() {
    picked=${picked#ok }
    long_name=${picked%% *}
    long_guild=${picked#* }
+   echo "   the long channel: #$long_name"
    before=$(check_title)
    if [ "$before" = "#$long_name | $long_guild - Discord" ]; then
       echo "   a channel with $CHECK_WALK_LONG_ABOVE messages or more above the newest is open already"
    else
-      # # in the quick switcher looks for text channels only; Return opens
-      # the top one. The search took over 1.2 s under load.
-      check_step "Ctrl+K" -M ctrl -k k -m ctrl || exit 1
-      check_step "open a channel with $CHECK_WALK_LONG_ABOVE messages or more above the newest (#name, Return)" "#$long_name" -s 3000 -k Return || exit 1
-      # Under load the title can change a while after Return (task B105):
-      # up to 5 s.
-      tries=0
-      now=$(check_title)
-      while [ "$now" != "#$long_name | $long_guild - Discord" ] && [ "$tries" -lt 25 ]; do
-         sleep 0.2
-         now=$(check_title)
-         tries=$((tries + 1))
-      done
-      if [ "$now" != "#$long_name | $long_guild - Discord" ]; then
-         echo "   the long channel did not open: the window title does not name it"
-         if [ "$now" = "$before" ]; then
-            # Nothing opened: the switcher may still be open.
-            check_keys -k Escape
-         else
-            # Another channel opened: back to the walk's, the switcher's
-            # most recent one.
-            check_step "back to the channel before (Ctrl+K Return)" -M ctrl -k k -m ctrl -s 800 -k Return || exit 1
-            if [ "$(check_title)" != "$before" ]; then
-               check_fail "Ctrl+K Return did not open the channel the walk ran in again"
-            fi
+      # A Return that reached the switcher before the typed name did opened
+      # the top of its Previous Channels instead (task B104): another try,
+      # up to 3.
+      long_try=1
+      while ! check_walk_switch_to "$long_name" "$long_guild" "$before"; do
+         if [ "$long_try" -ge 3 ]; then
+            check_fail "the long channel did not open in 3 tries: the held k's rate is not checked"
+            return 1
          fi
-         return 1
-      fi
+         # Not back in the walk's channel: a next try would leave the wrong one.
+         [ "$(check_title)" = "$before" ] || return 1
+         long_try=$((long_try + 1))
+         echo "   try $long_try"
+      done
       CHECK_WALK_LONG_FROM="$before"
       # A server's first open loads its channel list and members.
       sleep 5

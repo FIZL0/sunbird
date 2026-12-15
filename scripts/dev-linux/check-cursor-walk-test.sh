@@ -1,0 +1,149 @@
+# shellcheck shell=sh
+# Offline test of how vimcord-check's cursor_walk opens its long channel for
+# the held k (task B104), with no Discord: wtype, the window title,
+# screenshots and the debug shell are stand-ins. The stand-in quick
+# switcher can lose the typed "#name" on its first tries, as a switcher
+# that is not ready yet does: Return then opens the top of its Previous
+# Channels, as in T68's run (#dev-announcements opened). The check must try
+# again and open the long channel, or fail after 3 tries, and end back in
+# the walk's channel when it gives up.
+# Run: sh scripts/dev-linux/check-cursor-walk-test.sh
+# CHECK_WALK_FILE runs it against another copy of check-cursor-walk.sh.
+
+REPO=$(cd "$(dirname "$0")/../.." && pwd)
+# shellcheck source=check-lib.sh
+. "$REPO/scripts/dev-linux/check-lib.sh"
+# shellcheck source=check-cursor-walk.sh
+. "${CHECK_WALK_FILE:-$REPO/scripts/dev-linux/check-cursor-walk.sh}"
+
+TEST_FAILED=0
+WALK="#walk | Home - Discord"
+LONG="#long-chat | Srv - Discord"
+OTHER="#dev-announcements | Other - Discord"
+
+# fake_reset <how many typed names the switcher loses>: the walk's channel
+# open, #dev-announcements the switcher's most recent other channel.
+fake_reset() {
+   TITLE=$WALK
+   PREV=$OTHER
+   SWITCHER=0
+   SEARCH=""
+   LOSE=$1
+   CHECK_FAILED=0
+}
+
+# Opens title $1; the one open before becomes the most recent.
+fake_open() {
+   PREV=$TITLE
+   TITLE=$1
+}
+
+fake_key() {
+   case "$1" in
+      ctrl+k)
+         SWITCHER=1
+         SEARCH=""
+         ;;
+      text:*)
+         if [ "$SWITCHER" -eq 1 ]; then
+            if [ "$LOSE" -gt 0 ]; then
+               LOSE=$((LOSE - 1))
+            else
+               SEARCH=${1#text:}
+            fi
+         fi
+         ;;
+      Return)
+         if [ "$SWITCHER" -eq 1 ]; then
+            SWITCHER=0
+            case "$SEARCH" in
+               "") fake_open "$PREV" ;;
+               "#long-chat") fake_open "$LONG" ;;
+            esac
+         fi
+         ;;
+      Escape) SWITCHER=0 ;;
+   esac
+}
+
+check_keys() {
+   mods=""
+   while [ $# -gt 0 ]; do
+      case "$1" in
+         -M)
+            mods="$mods$2+"
+            shift 2
+            ;;
+         -m)
+            mods=""
+            shift 2
+            ;;
+         -k)
+            fake_key "$mods$2"
+            shift 2
+            ;;
+         -s | -d)
+            shift 2
+            ;;
+         *)
+            fake_key "text:$1"
+            shift
+            ;;
+      esac
+   done
+}
+
+check_title() { echo "$TITLE"; }
+check_shot() { echo "$TITLE $SWITCHER $SEARCH"; }
+check_snap() { :; }
+check_alive() { :; }
+check_wait_switcher() { [ "$SWITCHER" -eq 1 ]; }
+check_big_await() { echo "ok long-chat Srv"; }
+sleep() { :; }
+
+# test_open <what> <names lost> <0 when it must open the long channel, 1
+# when it must give up>
+test_open() {
+   fake_reset "$2"
+   out=$(check_walk_open_long 2>&1)
+   status=$?
+   # The subshell's state is lost: run it again here for the title.
+   fake_reset "$2"
+   check_walk_open_long >/dev/null 2>&1
+   case "$3" in
+      0)
+         if [ "$status" -ne 0 ] || [ "$TITLE" != "$LONG" ] || [ "$CHECK_FAILED" -ne 0 ] \
+            || [ "$CHECK_WALK_LONG_FROM" != "$WALK" ]; then
+            echo "FAIL: $1: the long channel did not open (status $status, check failed $CHECK_FAILED)" >&2
+            printf '%s\n' "$out" | sed 's/^/   | /' >&2
+            TEST_FAILED=1
+            return
+         fi
+         ;;
+      1)
+         if [ "$status" -eq 0 ] || [ "$TITLE" != "$WALK" ] || [ "$CHECK_FAILED" -ne 1 ]; then
+            echo "FAIL: $1: did not give up, back in the walk's channel, with the check failed (status $status, check failed $CHECK_FAILED)" >&2
+            printf '%s\n' "$out" | sed 's/^/   | /' >&2
+            TEST_FAILED=1
+            return
+         fi
+         ;;
+   esac
+   if ! printf '%s\n' "$out" | grep -q 'the long channel: #long-chat'; then
+      echo "FAIL: $1: the picked channel's name is not printed" >&2
+      TEST_FAILED=1
+      return
+   fi
+   echo "ok: $1"
+}
+
+test_open "the switcher takes the name at once" 0 0
+test_open "the first try's name is lost (T68: #dev-announcements opened)" 1 0
+test_open "the first two tries' names are lost" 2 0
+test_open "every try's name is lost" 5 1
+
+if [ "$TEST_FAILED" -ne 0 ]; then
+   echo "check-cursor-walk-test failed" >&2
+   exit 1
+fi
+echo "check-cursor-walk-test passed"
