@@ -142,7 +142,8 @@ impl Frames {
       if let Some(rows) = self.whole_pending.take()
          && rows.len() >= 2
          && rows.iter().any(|id| self.shown.contains(id))
-      {         self.shown = rows;
+      {
+         self.shown = rows;
       }
    }
 
