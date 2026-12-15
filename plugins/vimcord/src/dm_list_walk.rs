@@ -84,6 +84,98 @@ pub const UP_TAIL_STEPS: u32 = 15;
 /// ended 8.6 to 9.4 s into vimcord-check's 15 s wait for its end.
 pub const UP_TAIL_MS: u32 = 500;
 
+/// Milliseconds the ring must stay on one row, after it moved in this walk,
+/// for `g` `g`'s walk to end before its steps run out (task B107): the ring
+/// is on Friends. Ten fast batches, or four of the tail's.
+pub const UP_STILL_MS: u32 = 2_000;
+
+/// Batches in a row that must leave the ring where it was for
+/// [`UP_STILL_MS`] to count: a Discord too busy to run vimcord's waits on
+/// time is too busy to move the ring, and is not done.
+pub const UP_STILL_STEPS: u32 = 4;
+
+/// Milliseconds into `g` `g`'s walk after which it sends no more batches,
+/// whatever the ring does (task B107). Past its [`UP_STEPS`] and
+/// [`UP_TAIL_STEPS`], it keeps sending tail batches while the ring still
+/// moves, up to this: at a load of 85 to 95 the walk of 12.6 s ended with the
+/// ring short of Friends. vimcord-check's step waits about 5 to 7 s under
+/// load before its 15 s wait for the walk's end starts, so 15 s leaves it
+/// more than 5 s.
+pub const UP_MAX_MS: u32 = 15_000;
+
+/// When the ring's row tells a walk to end ([`Pace::end_after`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Watch {
+   /// Milliseconds the ring stays on one row, after it moved, for the walk
+   /// to end.
+   pub still_ms:    u32,
+   /// Steps in a row that left the ring where it was, for `still_ms` to
+   /// count.
+   pub still_steps: u32,
+   /// Milliseconds into the walk after which it ends.
+   pub max_ms:      u32,
+}
+
+/// Why a walk ended, for its log line.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WalkEnd {
+   /// It sent all its steps, and the ring had not moved lately (or could not
+   /// be read).
+   Steps,
+   /// The ring stayed on one row after it moved: it is on the list's end.
+   Still,
+   /// Its time ran out while the ring still moved.
+   Time,
+}
+
+impl WalkEnd {
+   /// The words of the walk's log line.
+   pub const fn words(self) -> &'static str {
+      match self {
+         Self::Steps => "its steps ran out",
+         Self::Still => "the ring stayed on one row",
+         Self::Time => "its time ran out",
+      }
+   }
+}
+
+/// Where the ring was after each step of a walk, as `ringed-row` read it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Rings {
+   /// The row the ring was on at the last read that worked.
+   last:     Option<u64>,
+   /// Times the ring was seen on another row than at the read before.
+   pub moves: u32,
+   /// Milliseconds into the walk of the last move, or of the walk's start.
+   pub moved_at: u32,
+   /// Steps since the last move (or the walk's start) that left the ring
+   /// where it was.
+   pub still: u32,
+   /// Reads that failed.
+   pub misses: u32,
+}
+
+impl Rings {
+   /// Notes where the ring is after a step, `at` ms into the walk: `None`
+   /// when `ringed-row` failed.
+   pub fn note(&mut self, ring: Option<u64>, at: u32) {
+      let Some(ring) = ring else {
+         self.misses += 1;
+         return;
+      };
+      match self.last {
+         Some(last) if last != ring => {
+            self.moves += 1;
+            self.moved_at = at;
+            self.still = 0;
+         },
+         Some(_) => self.still += 1,
+         None => {},
+      }
+      self.last = Some(ring);
+   }
+}
+
 /// How a walk steps.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Pace {
@@ -97,6 +189,9 @@ pub struct Pace {
    pub tail_steps: u32,
    /// Milliseconds waited after each tail step.
    pub tail_ms: u32,
+   /// When the ring's row ends the walk, for `g` `g` (task B107); `None`
+   /// walks all the steps.
+   pub watch: Option<Watch>,
 }
 
 impl Pace {
@@ -108,6 +203,35 @@ impl Pace {
    /// Milliseconds waited after step `step`, counted from 0.
    pub const fn wait_after(self, step: u32) -> u32 {
       if step < self.steps { self.ms } else { self.tail_ms }
+   }
+
+   /// Whether the walk ends after step `step` (counted from 0) and its wait,
+   /// `at` ms into the walk, with the ring where `rings` saw it; `None` sends
+   /// the next step.
+   ///
+   /// With a [`Watch`], a ring that moved in this walk and then stayed on
+   /// one row for `still_ms` and `still_steps` ends it early: it is on the
+   /// list's end. A ring that moved within `still_ms` when the steps run out
+   /// keeps the walk going, at `tail_ms`, up to `max_ms`: under load Discord
+   /// was still moving it. A ring that never moved (the walk began on the
+   /// end row, or `ringed-row` fails on this build) walks the steps, as
+   /// before the watch.
+   pub const fn end_after(self, step: u32, at: u32, rings: &Rings) -> Option<WalkEnd> {
+      let Some(watch) = self.watch else {
+         return if step + 1 >= self.all_steps() { Some(WalkEnd::Steps) } else { None };
+      };
+      let moved = rings.moves > 0;
+      let still = at.saturating_sub(rings.moved_at) >= watch.still_ms && rings.still >= watch.still_steps;
+      if moved && still {
+         return Some(WalkEnd::Still);
+      }
+      if at >= watch.max_ms {
+         return Some(if moved { WalkEnd::Time } else { WalkEnd::Steps });
+      }
+      if step + 1 >= self.all_steps() && !moved {
+         return Some(WalkEnd::Steps);
+      }
+      None
    }
 }
 
@@ -146,7 +270,9 @@ impl Walk {
 
    /// How the walk steps: `G` in small fast steps, then slower ones
    /// ([`TAIL_STEPS`]), `g` `g` in batches with a wait between
-   /// ([`UP_STEP_ROWS`]), then batches with longer waits ([`UP_TAIL_STEPS`]).
+   /// ([`UP_STEP_ROWS`]), then batches with longer waits ([`UP_TAIL_STEPS`]),
+   /// ending when the ring stays on one row or going on while it moves
+   /// ([`UP_STILL_MS`], [`UP_MAX_MS`]).
    pub const fn pace(self) -> Pace {
       match self {
          Self::Down => Pace {
@@ -155,6 +281,7 @@ impl Walk {
             steps:      STEPS,
             tail_steps: TAIL_STEPS,
             tail_ms:    TAIL_MS,
+            watch:      None,
          },
          Self::Up => Pace {
             rows:       UP_STEP_ROWS,
@@ -162,6 +289,11 @@ impl Walk {
             steps:      UP_STEPS,
             tail_steps: UP_TAIL_STEPS,
             tail_ms:    UP_TAIL_MS,
+            watch:      Some(Watch {
+               still_ms:    UP_STILL_MS,
+               still_steps: UP_STILL_STEPS,
+               max_ms:      UP_MAX_MS,
+            }),
          },
       }
    }

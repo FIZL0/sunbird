@@ -49,6 +49,7 @@ use crate::{
          add_shortcut,
          current_place,
          focus_list,
+         ringed_row,
          send_key,
       },
    },
@@ -201,7 +202,14 @@ pub async fn walked(tag: u32, number: u64) {
          &format!("walk of {} stopped after {step} of {} steps in {took} ms: {why}", walk.key(), pace.all_steps()),
       );
    };
-   for step in 0..pace.all_steps() {
+   // Where the ring is after each step, for g g's walk to end on the first
+   // row and to go on while the ring still moves (task B107).
+   let mut rings = dm_list_walk::Rings::default();
+   if pace.watch.is_some() {
+      rings.note(ringed_row().ok(), 0);
+   }
+   let mut step = 0;
+   let end = loop {
       if WALKS.get() != number {
          stopped(step, "a newer walk took its place");
          return;
@@ -239,12 +247,32 @@ pub async fn walked(tag: u32, number: u64) {
          }
       }
       sleep(pace.wait_after(step)).await;
-   }
+      let at = u32::try_from(now().saturating_sub(started)).unwrap_or(u32::MAX);
+      if pace.watch.is_some() {
+         rings.note(ringed_row().ok(), at);
+      }
+      if let Some(end) = pace.end_after(step, at, &rings) {
+         break end;
+      }
+      step += 1;
+   };
    if WALKS.get() == number && WALK.get().is_some() {
       // When a walk left alone ended: vimcord-check waits for this line
       // before it looks at the list (task B83).
       let took = now().saturating_sub(started);
-      write(Level::Info, &format!("walked {}: {} steps in {took} ms", walk.key(), pace.all_steps()));
+      let steps = step + 1;
+      let ring = if pace.watch.is_some() {
+         format!(
+            "; {}; the ring moved {} times, last {} ms in ({} reads failed)",
+            end.words(),
+            rings.moves,
+            rings.moved_at,
+            rings.misses
+         )
+      } else {
+         String::new()
+      };
+      write(Level::Info, &format!("walked {}: {steps} steps in {took} ms{ring}", walk.key()));
       WALK.set(None);
    }
 }
