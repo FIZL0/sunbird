@@ -52,6 +52,9 @@ check_big_await() {
 check_big_pick() {
    check_big_await 'phoenix.discord.command("list_guilds").then(async guilds => {
       const ascii = s => /^[ -~]+$/.test(s || "") && !/\s/.test(s);
+      const bad = new RegExp('"$(jq -cn --arg s "$CHECK_HONEYPOT_NAME" '$s')"', "i");
+      const badTopic = new RegExp('"$(jq -cn --arg s "$CHECK_HONEYPOT_TOPIC" '$s')"', "i");
+      const honeypot = c => bad.test(c.name || "") || badTopic.test(String(c.topic || ""));
       let best = null;
       for (const g of guilds) {
          if (!/^[ -~]+$/.test(g.name || "")) continue;
@@ -68,6 +71,8 @@ check_big_pick() {
             while (j < rows.length && (rows[j].type === 2 || rows[j].type === 4)) j++;
             if (j >= rows.length || rows[j].type !== 0) continue;
             if (!ascii(rows[i].name) || !ascii(rows[j].name) || !once(rows[i].name) || !once(rows[j].name)) continue;
+            // Never a honeypot to start in or to land on (task B110).
+            if (honeypot(rows[i]) || honeypot(rows[j])) continue;
             const between = rows.slice(i + 1, j);
             best = { rows: rows.length, text: n(0), voice: n(2), cats: n(4),
                crossVoice: between.filter(c => c.type === 2).length,
@@ -149,8 +154,13 @@ check_big_server_hold_run() {
    # did nothing.
    sleep 5
    check_alive "the big server loaded" || return 1
-   # A honeypot as the first channel: 2 and j only move on from it.
-   check_honeypot_moved || true
+   # check_big_pick leaves honeypots out by name and topic; one it could
+   # not tell (task B110) is left before any key of this area.
+   if check_honeypot_moved; then
+      check_honeypot_leave
+      check_fail "the big server's text channel above the voice channels is a honeypot: no key pressed there"
+      return 1
+   fi
    check_bar_changes "2: the channels pane (the big server's list)" -k 2 || return 1
    echo "   j sent at $(date -u +%T.%3N) UTC"
    check_step "j: past the voice channels to the next text channel" -k j || return 1

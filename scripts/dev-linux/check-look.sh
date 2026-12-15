@@ -466,6 +466,9 @@ check_look_side_panels() {
    while [ "$went" -gt 0 ]; do
       check_step "g T: back where the check was" -k g -M shift -k t -m shift || return 1
       went=$((went - 1))
+      # Only moves follow (g T, Space `, K, Ctrl-o); check_look_walks
+      # leaves a honeypot before the keys after it.
+      check_honeypot_moved || true
    done
 }
 

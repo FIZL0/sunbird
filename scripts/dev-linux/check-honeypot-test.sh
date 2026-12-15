@@ -172,6 +172,11 @@ fake_key() {
       esac
    fi
    fake_bad "$1"
+   case "$PANE $1" in
+      *" Tab" | "messages ctrl+l") PANE=members ;;
+      "messages ctrl+h") PANE=channels ;;
+      "channels ctrl+l" | "members ctrl+h") PANE=messages ;;
+   esac
    case "$1" in
       i) [ "$INSERT" -eq 1 ] && BOXTEXT="${BOXTEXT}i" || INSERT=1 ;;
       BackSpace) BOXTEXT="" ;;
@@ -382,6 +387,11 @@ check_big_pick() { echo "50 20 5 4 2 1 lobby news Big"; }
 test_area "big_server_hold: the held k onto #do-not-type" "#lobby | Big - Discord" "#news | Big - Discord
 #tavern | Big - Discord
 #do-not-type | Big - Discord" check_big_server_hold_run
+
+# big_server_hold: the text channel above the voice channels is
+# #do-not-type (its pick leaves honeypots out, but one it cannot tell).
+check_big_pick() { echo "50 20 5 4 2 1 do-not-type news Big"; }
+test_area "big_server_hold: its first channel is #do-not-type" "#do-not-type | Big - Discord" "" check_big_server_hold_run
 
 if [ "$TEST_FAILED" -ne 0 ]; then
    echo "check-honeypot-test failed" >&2

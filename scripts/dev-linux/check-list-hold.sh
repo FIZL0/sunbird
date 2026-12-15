@@ -755,12 +755,12 @@ check_list_hold_steps() {
 
 # list_hold's last steps, in a server: check_open_server opens one, and the
 # jumps run in its channels pane. Either channel opened can be a honeypot
-# (task B110): 2 and j only move on from the first, and before the jumps
-# check_honeypot_leave opens another channel, whose channels pane 2 picks
-# again.
+# (task B110): check_honeypot_leave then opens another channel, in a server
+# all the same, before 2 (whose message box can have Discord's focus) and
+# before the jumps, after which 2 picks the channels pane again.
 check_list_hold_server() {
    check_open_server || exit 1
-   check_honeypot_moved || true
+   check_honeypot_leave
    # After j opens a channel the message box has Discord's focus: G must
    # put it back in the list first.
    check_bar_changes "2: the channels pane (a server's list)" -k 2 || exit 1

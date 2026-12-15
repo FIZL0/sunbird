@@ -28,10 +28,17 @@ The test failed:
 
 The same test passes: all six cases print "ok", and the run ends with `check-honeypot-test passed`.
 
-## Review
+## Tried, and fixed on the way
 
 - The first version of the stand-in read "Space s g" as "space s" then "g Escape". It now reads the three keys.
-- The stand-in's status bar does not model Tab or the Ctrl-h and Ctrl-l panes. The panels case therefore prints two FAIL lines from check_side_pane_steps' bar compares. They are not asserted: the case checks only the keys pressed in #do-not-type and that the area said so.
+
+## Review (spec review subagent), fixed
+
+- look's g T steps back got no check_honeypot_moved: added after each. The Friends page's Ctrl-o loop (up to 80 keys) is covered by the check_honeypot_leave at the end of check_look_walks instead, as only moves are pressed between.
+- The passing panels case printed two FAIL lines (the stand-in had no Tab, Ctrl-h, Ctrl-l panes): the stand-in now models them, and they are gone.
+- list_hold pressed 2 in a honeypot server channel before j moved on, with the message box possibly focused: it now runs check_honeypot_leave right after check_open_server.
+- big_server_hold: check_big_pick now leaves out honeypot channels (name or topic) as the start and landing channel, and a first channel that still reads as a honeypot is left with check_honeypot_leave and fails the area before any key. New test case "big_server_hold: its first channel is #do-not-type"; its one FAIL line in the output is that intended failure.
+- Final run: all seven cases ok, `check-honeypot-test passed` (after.txt).
 
 ## Not verified
 

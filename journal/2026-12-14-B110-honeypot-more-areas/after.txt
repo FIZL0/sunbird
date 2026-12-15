@@ -38,6 +38,7 @@ ok places: J and Ctrl+I onto #do-not-type
    | -- Space m: the member list shows or hides
    | -- Space m: the member list back as it was
    | -- g T: back where the check was
+   |    this channel is not safe to press keys in: its name reads like a channel where sending a message gets the account banned (do-not-type, honeypot); moving on
    | -- Space `: to your DMs, for the Friends page
    |    0 K up the DMs' places
    | -- Ctrl-o: back to where the check was
@@ -77,10 +78,8 @@ ok look: Space ` back onto #do-not-type
    |    screen changed
    | -- Space comma: Discord settings open
    |    screen changed
-   | /home/ryha/runs/sunbird/s2/scripts/dev-linux/check-panels.sh: line 501: printf: : invalid number
    | -- Escape closes Discord settings
    |    screen changed
-   | /home/ryha/runs/sunbird/s2/scripts/dev-linux/check-panels.sh: line 501: printf: : invalid number
    | -- Space backtick: the last server
    |    title changed
    |    this channel is not safe to press keys in: its name reads like a channel where sending a message gets the account banned (do-not-type, honeypot); moving on
@@ -113,20 +112,19 @@ ok look: Space ` back onto #do-not-type
    | -- Ctrl-o: back toward the channel before the folder setup
    |    title back to the channel before the folder setup, after 1 Ctrl-o
    | -- Tab: the members pane
-   | FAIL: 'Tab: the members pane' left the status bar as it was
+   |    status bar changed
    | -- Escape: back to the messages pane
-   | FAIL: 'Escape: back to the messages pane' left the status bar as it was
+   |    status bar changed
    | -- Ctrl-h: the channels pane, left of messages
-   | FAIL: 'Ctrl-h: the channels pane, left of messages' left the status bar as it was
-   | FAIL: 'Ctrl-h' from the messages pane left the status bar unlike the channels pane's after 2
+   |    status bar changed
+   |    status bar names the channels pane, as after 2
    | -- Ctrl-l: back to the messages pane
-   | FAIL: 'Ctrl-l: back to the messages pane' left the status bar as it was
+   |    status bar changed
    |    status bar as before Ctrl-h
    | -- Ctrl-l: the members pane, right of messages
-   | FAIL: 'Ctrl-l: the members pane, right of messages' left the status bar as it was
-   | FAIL: 'Ctrl-l' from the messages pane showed the channels pane
+   |    status bar changed
    | -- Ctrl-h: back to the messages pane
-   | FAIL: 'Ctrl-h: back to the messages pane' left the status bar as it was
+   |    status bar changed
    | -- 1: the servers pane, for l
    |    status bar changed
    | -- l in the servers pane: the ringed row opens
@@ -137,7 +135,10 @@ ok panels: [u, Space ` and Return onto #do-not-type
    | -- 1, j's, Return: open the first server below the DMs
    | -- 1, 1 j, Return
    |    a server's channel opened on row 1
-   |    this channel is not safe to press keys in: its name reads like a channel where sending a message gets the account banned (do-not-type, honeypot); moving on
+   |    the open channel is not safe to press keys in: its name reads like a channel where sending a message gets the account banned (do-not-type, honeypot); opening another one
+   | -- Ctrl+K
+   | -- open a channel that is no honeypot (#name, Return)
+   |    opened another channel, no honeypot
    | -- 2: the channels pane (a server's list)
    |    status bar changed
    | -- j: the next channel opens, the message box takes the focus
@@ -168,7 +169,7 @@ ok list_hold: a server and its j onto #do-not-type
    |    the first text channel is open already
    | -- 2: the channels pane (the big server's list)
    |    status bar changed
-   |    j sent at 03:14:59.072 UTC
+   |    j sent at 03:17:55.142 UTC
    | -- j: past the voice channels to the next text channel
    |    the next text channel opened (2 voice channels and 1 categories skipped)
    |    in a voice channel after the holds: no
@@ -178,4 +179,16 @@ ok list_hold: a server and its j onto #do-not-type
    | -- open a channel that is no honeypot (#name, Return)
    |    opened another channel, no honeypot
 ok big_server_hold: the held k onto #do-not-type
+   | -- pick the server with the most channels, with voice channels and categories
+   |    50 rows: 20 text channels, 5 voice channels, 4 categories
+   |    starts on a text channel with 2 voice channels and 1 categories below it before the next text channel
+   |    in a voice channel before: no
+   |    the first text channel is open already
+   |    this channel is not safe to press keys in: its name reads like a channel where sending a message gets the account banned (do-not-type, honeypot); moving on
+   |    the open channel is not safe to press keys in: its name reads like a channel where sending a message gets the account banned (do-not-type, honeypot); opening another one
+   | -- Ctrl+K
+   | -- open a channel that is no honeypot (#name, Return)
+   |    opened another channel, no honeypot
+   | FAIL: the big server's text channel above the voice channels is a honeypot: no key pressed there
+ok big_server_hold: its first channel is #do-not-type
 check-honeypot-test passed
