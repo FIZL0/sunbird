@@ -218,13 +218,17 @@ vimcord_check_await_quit() {
          if [ -n "$1" ]; then
             echo "   killing pid $1" >&2
             kill -KILL "$1" 2>/dev/null || true
-            sleep 1
          fi
+         vimcord_check_close_crash_screens -KILL
+         sleep 1
          return 0
       fi
       sleep 0.5
       vimcord_check_close_crash_screens
    done
+   # A crash screen that started just as the loop saw no Discord.
+   sleep 1
+   vimcord_check_close_crash_screens
    return 0
 }
 
@@ -233,13 +237,15 @@ vimcord_check_await_quit() {
 # which the kill of DISCORD_PID misses and the next check then refused on
 # as 'Discord Phoenix is running' (task B120). Only a crash screen whose
 # environment carries this check's SUNBIRD_LOG is closed, so the person's
-# own Discord and another checkout's are left alone.
+# own Discord and another checkout's are left alone. $1: the signal
+# (default TERM; -KILL once the wait for Discord to quit has run out).
 vimcord_check_close_crash_screens() {
+   crash_sig=${1:--TERM}
    for crash_pid in $(pgrep -x discord-phoenix 2>/dev/null); do
       tr '\0' '\n' 2>/dev/null <"/proc/$crash_pid/cmdline" | grep -qx -- '--ui-crashed' || continue
       tr '\0' '\n' 2>/dev/null <"/proc/$crash_pid/environ" | grep -qxF "SUNBIRD_LOG=$LOG" || continue
       echo "Closing the crash screen Discord left after its panic (pid $crash_pid)" >&2
-      kill "$crash_pid" 2>/dev/null || true
+      kill "$crash_sig" "$crash_pid" 2>/dev/null || true
    done
    return 0
 }

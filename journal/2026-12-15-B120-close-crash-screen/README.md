@@ -32,7 +32,24 @@ I ran the same command with the fix (`SUNBIRD_LOG=<scratch>/after.log`) at about
 
 My first try at the after run refused with "Discord Phoenix is running; close it first". It had waited on another slot's list_hold check, which still ran main's code. That check left its crash screen (pid 3367243, `SUNBIRD_LOG=.../rr1.log`), so this was the bug again, from another slot. I closed that screen by pid and ran again.
 
+## Review fixes
+
+The spec review found two gaps:
+
+- A crash screen that ignores TERM would still be left running.
+- A crash screen that starts just as the wait loop ends would be missed.
+
+Now, when the 30 s wait runs out, matched crash screens get `-KILL`. After the loop ends, the check waits 1 s and looks once more.
+
+I tested both offline. The stand-ins were copies of python3 named `discord-phoenix`, run with `--ui-crashed`:
+
+- One stand-in had my log and one had another log. Only mine was closed.
+- One stand-in ignored SIGTERM. The plain close left it running, and `-KILL` closed it.
+
 ## Not verified
+
+- I did not try a run on the default log, with no SUNBIRD_LOG set. Both live runs set their own log. The new export gives the default log to Discord the same way.
+- I did not run the live check again after the review fixes. The offline stand-ins cover the new lines.
 
 - shellcheck is not installed on this machine. I checked the syntax with `sh -n` only.
 - I did not run the gate's cargo tests for this script change. `done` runs them.
