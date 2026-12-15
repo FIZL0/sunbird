@@ -133,10 +133,12 @@ check_cursor_walk_bursts() {
    from=$(($(wc -l <"$LOG") + 1))
    # shellcheck disable=SC2046 # one -k k per press on purpose.
    check_step "k k k...: a fast burst up" $(printf -- '-k k %.0s' $(seq "$CHECK_WALK_FAST")) || exit 1
+   check_walk_quiet "the fast burst up"
    ks=$(check_walk_ids k "$from")
    from=$(($(wc -l <"$LOG") + 1))
    # shellcheck disable=SC2046 # one -k j per press on purpose.
    check_step "j j j...: as many j fast" $(printf -- '-k j %.0s' $(seq "$CHECK_WALK_FAST")) || exit 1
+   check_walk_quiet "the fast burst down"
    js=$(check_walk_ids j "$from")
    if [ -z "$ks" ]; then
       check_fail "k: the fast burst did not move the cursor"
@@ -155,6 +157,31 @@ check_cursor_walk_bursts() {
 # channel of one message (grep -c then fails, which would end the check).
 check_walk_moves() {
    grep -a -c 'message cursor: [jk] on' "$LOG" || true
+}
+
+# Waits until no new 'message cursor' line came for 1 s, up to 5 s, so the
+# moves of $1 (the keys check_step sent) are all in the log before the
+# check reads them: under load Discord can freeze for a second (task
+# B114). Says so when one came after check_step's 1.5 s.
+check_walk_quiet() {
+   quiet_was=$(check_walk_moves)
+   quiet_first="$quiet_was"
+   quiet_still=0
+   quiet_tries=0
+   while [ "$quiet_still" -lt 5 ] && [ "$quiet_tries" -lt 25 ]; do
+      sleep 0.2
+      quiet_now=$(check_walk_moves)
+      if [ "$quiet_now" = "$quiet_was" ]; then
+         quiet_still=$((quiet_still + 1))
+      else
+         quiet_still=0
+         quiet_was="$quiet_now"
+      fi
+      quiet_tries=$((quiet_tries + 1))
+   done
+   if [ "$quiet_was" != "$quiet_first" ]; then
+      echo "   NOTE: $1 moved the cursor $((quiet_was - quiet_first)) more times after 1.5 s: Discord took the keys late"
+   fi
 }
 
 # How many messages the 'message cursor: j|k on' lines from line $1 on moved
@@ -298,10 +325,17 @@ check_walk_long_pick() {
       // come in order in another channel'"'"'s name is left out too.
       const fuzzy = (n, o) => { let i = 0; for (const ch of o) if (ch === n[i]) i++; return i === n.length; };
       const inside = n => names.some(o => o !== n && fuzzy(n, o));
-      const once = all.filter(c => seen[c.name] === 1 && !inside(c.name.toLowerCase()));
+      // Each name is looked for in every other one only when its turn
+      // comes, a few at a time between waits: all at once ran past the
+      // runtime'"'"'s 1 s for one promise job under load, which stops the
+      // job, and the check never got an answer (task B114).
+      const once = all.filter(c => seen[c.name] === 1);
       let asked = 0;
+      let looked = 0;
       for (const c of once) {
          if (asked >= 20) break;
+         if (++looked % 20 === 0) await phoenix.sleep(0);
+         if (inside(c.name.toLowerCase())) continue;
          asked++;
          let got;
          try {
@@ -315,8 +349,8 @@ check_walk_long_pick() {
          }
          await phoenix.sleep(250);
       }
-      globalThis.__vimcordBig = "none (" + once.length + " channels to pick from, " + asked + " asked)";
-   }, e => { globalThis.__vimcordBig = "error " + e; }); 1' 90
+      globalThis.__vimcordBig = "none (" + once.length + " channel names found once, " + asked + " asked)";
+   }).catch(e => { globalThis.__vimcordBig = "error " + e; }); 1' 90
 }
 
 # One try at opening text channel #$1 of server $2 with the quick switcher
