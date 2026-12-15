@@ -244,6 +244,28 @@ if [ "$SENT" -ne 0 ] || [ "$TITLE" != "$LONG" ] || [ "$CHECK_FAILED" -ne 0 ] \
 else
    echo "ok: CHECK_WALK_LOSE_FIRST=nothing, Escape keeps the switcher: Ctrl+K closes it, the long channel opens"
 fi
+FAKE_ESCAPE_KEEPS=0
+
+# The long channel open already (task B123): the asked retry still runs,
+# from the switcher's most recent other channel, and the walk ends there.
+fake_reset 0
+TITLE=$LONG
+PREV=$WALK
+open_out=$(check_walk_open_long 2>&1)
+fake_reset 0
+TITLE=$LONG
+PREV=$WALK
+check_walk_open_long >/dev/null 2>&1
+if [ "$TITLE" != "$LONG" ] || [ "$CHECK_FAILED" -ne 0 ] || [ "$CHECK_WALK_LONG_FROM" != "$WALK" ] \
+   || ! printf '%s\n' "$open_out" | grep -q "this try opened nothing" \
+   || printf '%s\n' "$open_out" | grep -q "open already"; then
+   echo "FAIL: CHECK_WALK_LOSE_FIRST=nothing, the long channel open already: check failed $CHECK_FAILED, from '$CHECK_WALK_LONG_FROM'" >&2
+   printf '%s\n' "$open_out" | sed 's/^/   | /' >&2
+   TEST_FAILED=1
+else
+   echo "ok: CHECK_WALK_LOSE_FIRST=nothing, the long channel open already: it leaves it, then the retry runs"
+fi
+FAKE_ESCAPE_KEEPS=1
 CHECK_WALK_LOSE_FIRST=0
 
 # A try that starts with the switcher still open: Ctrl+K closes it and the
