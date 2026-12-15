@@ -999,6 +999,11 @@ fn step_keys(mode: Mode, pending: Option<Prefix>, opened: bool, finder: bool, ke
       // the typed search, which Discord's first Escape only empties; the
       // second closes it (task B123).
       (None, Key::Escape) if finder => Step::normal(vec![plain("Escape"), plain("Escape")]),
+      // Ctrl+K there would close that switcher, not open one, and leave the
+      // message box to type into: close it first, then open a new one.
+      (None, Key::CtrlK) if finder => {
+         Step::finder(vec![plain("Escape"), plain("Escape"), ctrl("K")])
+      },
       (Some(Prefix::G), Key::G) => Step::moving(Move::Oldest),
       (Some(Prefix::G), Key::T) => Step::normal(vec![ctrl_alt("Down")]),
       (Some(Prefix::G), Key::ShiftT) => Step::normal(vec![ctrl_alt("Up")]),
@@ -1935,6 +1940,12 @@ mod tests {
          assert_eq!(moved, Step::moving(Move::Down), "{keys:?}");
          assert!(!Key::held_in(Mode::Normal, moved.pane, false, moved.finder).contains(&Key::Escape));
       }
+      // Ctrl+K right after it closes what the Return left open, then opens
+      // the quick switcher again; later it only opens it.
+      let again = run(&[Key::CtrlK, Key::J, Key::Enter, Key::CtrlK]);
+      assert_eq!(again.sends, vec![plain("Escape"), plain("Escape"), ctrl("K")]);
+      assert!(again.mode == Mode::Insert && again.finder);
+      assert_eq!(run(&[Key::CtrlK, Key::J, Key::Enter, Key::J, Key::CtrlK]), run(&[Key::CtrlK]));
       // NORMAL with nothing picked still lets Escape through.
       assert!(!Key::held_in(Mode::Normal, Pane::Messages, false, false).contains(&Key::Escape));
       assert_eq!(run(&[Key::Escape]), Step::normal(Vec::new()));
