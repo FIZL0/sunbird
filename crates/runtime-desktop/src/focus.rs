@@ -130,7 +130,7 @@ impl InFlight {
    }
 
    /// Notes an F6 pressed at `now`.
-   fn pressed(&mut self, now: Instant) {
+   const fn pressed(&mut self, now: Instant) {
       self.count = self.count.saturating_add(1);
       self.last = Some(now);
    }
