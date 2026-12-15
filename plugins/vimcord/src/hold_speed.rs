@@ -76,8 +76,12 @@ impl Hold {
          _ => None,
       };
       (self.presses, self.held) = match gap {
-         Some(gap) if gap <= REPEAT_GAP_MS => (self.presses.saturating_add(1), self.held + gap),
-         Some(gap) if gap <= LATE_REPEAT_MS && self.presses > 1 => (self.presses, self.held + gap),
+         Some(gap) if gap <= REPEAT_GAP_MS => {
+            (self.presses.saturating_add(1), self.held.saturating_add(gap))
+         },
+         Some(gap) if gap <= LATE_REPEAT_MS && self.presses > 1 => {
+            (self.presses, self.held.saturating_add(gap))
+         },
          _ => (1, 0),
       };
       self.last = Some((at, down));
