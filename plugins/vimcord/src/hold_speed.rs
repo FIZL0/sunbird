@@ -22,8 +22,10 @@ pub const REPEAT_GAP_MS: u64 = 80;
 /// key over at one message a press then lost it the speed it had (task
 /// B101). It keeps the presses counted so far without adding to them, so
 /// taps by hand, which never start a held key, never speed up. A press
-/// later than this after letting go starts over.
-pub const LATE_REPEAT_MS: u64 = 180;
+/// later than this after letting go starts over. With Discord on two busy
+/// cores a repeat came 206 ms late, and the held k went back to one message
+/// a press for its next ten (task B101a).
+pub const LATE_REPEAT_MS: u64 = 250;
 
 /// Presses of a held key that move one message each, the first press
 /// included: vimcord-check's quick bursts of 10 taps stay one message per
@@ -34,6 +36,15 @@ pub const SLOW_PRESSES: u32 = 10;
 /// Presses of a held key that move at most two messages each; the ones after
 /// move [`TOP_SPEED`].
 pub const FAST_PRESSES: u32 = 20;
+
+/// Milliseconds into a held key, from the first press of its run, after
+/// which a press past [`SLOW_PRESSES`] moves [`TOP_SPEED`] even before
+/// [`FAST_PRESSES`]: at 40 repeats a second the one after them comes 500 ms
+/// after the first repeat (the run starts there, after the repeat delay),
+/// so there nothing changes. Under load Discord handles only about 20
+/// repeats a second, and counting presses alone took a held k 1.3 s to
+/// reach its top speed (task B101a).
+pub const FAST_MS: u64 = 500;
 
 /// Messages each press moves once a held key is up to speed: more rows
 /// than that per repeat would outrun a list of a few tall rows.
@@ -47,12 +58,14 @@ pub struct Hold {
    last:    Option<(u64, bool)>,
    /// Presses in a row of the held key, the first included.
    presses: u32,
+   /// Milliseconds from the held key's first press to its last.
+   held:    u64,
 }
 
 impl Hold {
    /// No presses yet.
    pub const fn new() -> Self {
-      Self { last: None, presses: 0 }
+      Self { last: None, presses: 0, held: 0 }
    }
 
    /// Takes a press at `at` milliseconds, down (`j`) or up (`k`): how many
@@ -62,10 +75,10 @@ impl Hold {
          Some((last, was_down)) if was_down == down => Some(at.saturating_sub(last)),
          _ => None,
       };
-      self.presses = match gap {
-         Some(gap) if gap <= REPEAT_GAP_MS => self.presses.saturating_add(1),
-         Some(gap) if gap <= LATE_REPEAT_MS && self.presses > 1 => self.presses,
-         _ => 1,
+      (self.presses, self.held) = match gap {
+         Some(gap) if gap <= REPEAT_GAP_MS => (self.presses.saturating_add(1), self.held + gap),
+         Some(gap) if gap <= LATE_REPEAT_MS && self.presses > 1 => (self.presses, self.held + gap),
+         _ => (1, 0),
       };
       self.last = Some((at, down));
       self.speed()
@@ -81,7 +94,7 @@ impl Hold {
    pub const fn speed(self) -> usize {
       if self.presses <= SLOW_PRESSES {
          1
-      } else if self.presses <= FAST_PRESSES {
+      } else if self.presses <= FAST_PRESSES && self.held < FAST_MS {
          2
       } else {
          TOP_SPEED

@@ -186,6 +186,20 @@ pub fn along(
    }
 }
 
+/// Whether a j (`down`) or k with the cursor on `at` waits on the list's
+/// edge row for a nudge that has not drawn yet: `nudged` is the [`view`] of
+/// the rows on screen when that nudge was asked, as for [`along`]. Under
+/// load a nudge takes about 75 ms to draw, three repeats of a held key,
+/// and the cursor of a sped-up key reaches the edge row long before it
+/// draws (task B101a): the list can then scroll a second nudge ahead.
+pub fn waits_on_edge(drawn: &[u64], at: Option<u64>, nudged: Option<u64>, down: bool) -> bool {
+   let Some(here) = at.and_then(|at| drawn.iter().position(|&row| row == at)) else {
+      return false;
+   };
+   let edge = if down { drawn.len() - 1 } else { 0 };
+   here == edge && nudged == Some(view(drawn))
+}
+
 /// How a waiting move ends once the list has drawn.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Landing {

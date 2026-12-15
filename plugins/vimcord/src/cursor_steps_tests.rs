@@ -19,6 +19,7 @@ use crate::cursor_steps::{
    nearest,
    nearest_toward,
    view,
+   waits_on_edge,
 };
 
 /// Messages in the channel, rows on screen, and rows a nudge scrolls.
@@ -601,4 +602,25 @@ fn a_wait_whose_row_is_gone_never_goes_the_wrong_way() {
    assert!(!hold.repeating(), "a tap a second later");
    let held = Rows { seen: true, ..paged };
    assert_eq!(landing(&drawn, held), Some(Landing::Put(290)));
+}
+
+#[test]
+fn a_cursor_on_the_edge_row_waits_for_a_nudge_only_while_it_draws() {
+   // Task B101a: a held k on the top row while the nudge it asked for has
+   // not drawn may scroll a second nudge ahead; j the same on the bottom row.
+   let drawn = [100, 110, 120, 130, 140];
+   let asked = Some(view(&drawn));
+   assert!(waits_on_edge(&drawn, Some(100), asked, false), "k on the top row");
+   assert!(waits_on_edge(&drawn, Some(140), asked, true), "j on the bottom row");
+   // Not on the edge row the key goes, or no nudge on its way.
+   assert!(!waits_on_edge(&drawn, Some(110), asked, false), "k a row below the top");
+   assert!(!waits_on_edge(&drawn, Some(100), asked, true), "j on the top row");
+   assert!(!waits_on_edge(&drawn, Some(100), None, false), "no nudge asked");
+   // Once the nudge drew, the rows differ: the cursor goes on instead.
+   let after = [80, 90, 100, 110, 120];
+   assert!(!waits_on_edge(&after, Some(80), asked, false), "the nudge drew");
+   // Its row not drawn, or no cursor: a frame of only some rows.
+   assert!(!waits_on_edge(&drawn, Some(90), asked, false), "row not drawn");
+   assert!(!waits_on_edge(&drawn, None, asked, false), "no cursor");
+   assert!(!waits_on_edge(&[], Some(100), asked, false), "no rows");
 }

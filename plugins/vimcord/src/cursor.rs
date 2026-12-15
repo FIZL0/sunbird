@@ -75,6 +75,11 @@ const NUDGE_ROWS: f64 = 1.5;
 /// screen (task B94).
 const MOST_NUDGE_PAGES: f64 = 0.5;
 
+/// The most a nudge and the nudge ahead of it scroll together, in Page
+/// Down's steps, from a cursor on the edge row: less than the page, so its
+/// row stays on screen (task B101a).
+const MOST_AHEAD_PAGES: f64 = 0.8;
+
 /// Pages that reach the top or bottom of any list.
 const END_PAGES: f64 = 1e6;
 
@@ -124,6 +129,10 @@ thread_local! {
    /// The rows on screen ([`view`]) when j or k last asked for a nudge:
    /// while they stay the same, the nudge has not drawn yet.
    static NUDGED: Cell<Option<u64>> = const { Cell::new(None) };
+   /// The pages the last nudge scrolled, down when above zero.
+   static NUDGE: Cell<f64> = const { Cell::new(0.0) };
+   /// [`NUDGED`] when a nudge ahead of it was asked: one per nudge.
+   static AHEAD: Cell<Option<u64>> = const { Cell::new(None) };
    /// The presses of j and k so far, for a held key's speed (task B94).
    static HOLD: Cell<Hold> = const { Cell::new(Hold::new()) };
    /// Messages the last j or k moves: more than one once a held key sped
@@ -283,6 +292,9 @@ fn along(down: bool) {
          // `u` or `d`, so the wait never takes a row the other way (task
          // B105).
          Along::Recheck(rows) => {
+            if hold.repeating() {
+               nudge_ahead(&drawn, down);
+            }
             let rows = Rows { seen: rows.seen || hold.repeating(), ..rows };
             look_again(&drawn, scaled(rows));
          },
@@ -316,14 +328,36 @@ fn along(down: bool) {
 /// B69). Showing the cursor again redraws every row, so the next frame
 /// holds them all.
 fn nudge_list(drawn: &[u64], down: bool) -> bool {
-   if !scroll(nudge_pages(down, drawn.len())) {
+   let pages = nudge_pages(down, drawn.len());
+   if !scroll(pages) {
       return false;
    }
    NUDGED.set(Some(view(drawn)));
+   NUDGE.set(pages);
    if let Some(at) = AT.get() {
       put(at);
    }
    true
+}
+
+/// For a held j (`down`) or k whose cursor waits on the edge row of the
+/// rows `drawn` while the last nudge draws (task B101a): the list scrolls
+/// once more the same way, so the rows the next repeats take are on their
+/// way, up to [`MOST_AHEAD_PAGES`] with the nudge, and no more than it.
+/// Once per nudge: the cursor goes on once the list drew.
+fn nudge_ahead(drawn: &[u64], down: bool) {
+   let nudged = NUDGED.get();
+   if AHEAD.get() == nudged || !crate::cursor_steps::waits_on_edge(drawn, AT.get(), nudged, down) {
+      return;
+   }
+   let nudge = NUDGE.get();
+   if (nudge > 0.0) != down {
+      return;
+   }
+   let pages = (MOST_AHEAD_PAGES - nudge.abs()).min(nudge.abs());
+   if pages > 0.0 && scroll(if down { pages } else { -pages }) {
+      AHEAD.set(nudged);
+   }
 }
 
 /// A nudge's pages down, or up, with `rows` rows on screen: a fifth of a
