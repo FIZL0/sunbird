@@ -35,6 +35,7 @@ use crate::{
       RawDiv,
       argb_to_hsla,
       gpui_px,
+      gpui_rems,
    },
    mana_theme::{
       color_to_argb,
@@ -63,8 +64,13 @@ const MAX_HEIGHT: f32 = 0.8;
 /// draws under it: both paint over the overlays and hid the box's title
 /// (task B113). At 100% zoom on 2.0.1: the title bar's 32 px, the 48 px
 /// banner a build near its expiry shows, the 48 px channel header, about
-/// 40 px of the bar and [`MARGIN`].
+/// 40 px of the bar and [`MARGIN`]. Discord's zoom scales the window's rem
+/// size and that band with it (task T93), so the box keeps clear of
+/// [`TOP_PX`] in rems, read off [`band_div`] each frame; this many px is the
+/// fallback where that cannot be read.
 const TOP_PX: f32 = 176.0;
+/// GPUI's rem at 100% zoom, which Discord's zoom scales.
+const REM: f32 = 16.0;
 /// The lines the column shows at once while the window's height is unknown
 /// (no scroll handle on this build, or before the first frame is laid out):
 /// what fits an 800 px window, 28 lines and the frame taking 586 px of the
@@ -121,16 +127,21 @@ fn fit() -> MutexGuard<'static, usize> {
    FIT.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// The overlay area's measure: our scroll handle's `Rc` pointer, one
-/// reference ours for good, and the area's height the last frame read.
+/// The overlay area's measure: our scroll handles' `Rc` pointers, one
+/// reference each ours for good, one for the area and one for the band at
+/// its top ([`band_div`]), and the heights the last frame read.
 struct Area {
-   handle: Option<usize>,
-   px:     Option<f32>,
+   handle:  Option<usize>,
+   px:      Option<f32>,
+   band:    Option<usize>,
+   band_px: Option<f32>,
 }
 
 static AREA: Mutex<Area> = Mutex::new(Area {
-   handle: None,
-   px:     None,
+   handle:  None,
+   px:      None,
+   band:    None,
+   band_px: None,
 });
 
 fn area() -> MutexGuard<'static, Area> {
@@ -141,14 +152,38 @@ fn area() -> MutexGuard<'static, Area> {
 /// so its layout notes the area's height, or `None` where GPUI's scroll
 /// handle was not found. It has no listener, so clicks pass through it.
 fn area_div() -> Option<RawDiv> {
+   tracked_div(|area| &mut area.handle, |s| {
+      s.lengths(&s.at.inset, gpui_px(0.0));
+   })
+}
+
+/// An invisible div at the overlay area's top left, [`TOP_PX`] tall at 100%
+/// zoom and set in rems, so its layout notes how tall the band the box keeps
+/// clear of is at Discord's zoom now. One px wide; it takes no clicks.
+fn band_div() -> Option<RawDiv> {
+   tracked_div(|area| &mut area.band, |s| {
+      s.length(s.at.inset[0], gpui_px(0.0));
+      s.length(s.at.inset[3], gpui_px(0.0));
+      s.length(s.at.size[0], gpui_px(1.0));
+      s.length(s.at.size[1], gpui_rems(TOP_PX / REM));
+   })
+}
+
+/// An invisible absolute div styled by `style`, which tracks the scroll
+/// handle `slot` picks (made on first use) so its layout notes its bounds,
+/// or `None` where GPUI's scroll handle was not found.
+fn tracked_div(
+   slot: fn(&mut Area) -> &mut Option<usize>,
+   style: impl FnOnce(&gpui::Style),
+) -> Option<RawDiv> {
    let layout = crate::row_place::layout()?;
    let mut div = gpui::raw_div()?;
    gpui::style_div(&mut div, |s| {
       s.set(s.at.position, POSITION_ABSOLUTE);
-      s.lengths(&s.at.inset, gpui_px(0.0));
+      style(s);
    });
    let interactivity = crate::modal::interactivity(&mut div)?;
-   let handle = *area().handle.get_or_insert_with(|| {
+   let handle = *slot(&mut area()).get_or_insert_with(|| {
       // SAFETY: `sigs` checked `new` takes nothing and returns the `Rc`.
       unsafe { std::mem::transmute::<usize, ScrollNewFn>(layout.new)() }
    });
@@ -170,8 +205,19 @@ fn area_div() -> Option<RawDiv> {
 /// or `None` before then or where it cannot be read. Read on the UI thread,
 /// as the overlays render, before this frame's layout.
 fn area_px() -> Option<f32> {
+   tracked_px(area().handle?)
+}
+
+/// The band [`band_div`] measures, in window pixels as the last frame laid
+/// it out: [`TOP_PX`] at Discord's zoom. `None` as [`area_px`].
+fn band_px() -> Option<f32> {
+   tracked_px(area().band?)
+}
+
+/// The height of the div that tracks scroll handle `handle`, as the last
+/// frame laid it out.
+fn tracked_px(handle: usize) -> Option<f32> {
    let layout = crate::row_place::layout()?;
-   let handle = area().handle?;
    // SAFETY: our handle's `Rc` allocation lives for good; its `RefCell` is
    // read only while nothing borrows it, at the offsets `sigs` decoded.
    let bounds = unsafe {
@@ -185,19 +231,19 @@ fn area_px() -> Option<f32> {
 /// How many lines the column shows at once in an overlay area `area_px`
 /// tall (`None` when unknown, which shows [`VIEW_LINES`]) above a status bar
 /// `bar_px` tall: as many as fit, with the frame, under [`MAX_HEIGHT`] of
-/// the area and between [`TOP_PX`] below the window's top and the status
-/// bar, and at least one.
+/// the area and between `top_px` (the band [`TOP_PX`] at Discord's zoom)
+/// below the window's top and the status bar, and at least one.
 #[expect(
    clippy::cast_possible_truncation,
    clippy::cast_sign_loss,
    reason = "clamped to a few hundred lines first"
 )]
-fn fit_lines(area_px: Option<f32>, bar_px: f32) -> usize {
+fn fit_lines(area_px: Option<f32>, bar_px: f32, top_px: f32) -> usize {
    let Some(area_px) = area_px else {
       return VIEW_LINES;
    };
    let room = MAX_HEIGHT * area_px;
-   let room = room.min(area_px - bar_px - MARGIN - TOP_PX) - FRAME_PX;
+   let room = room.min(area_px - bar_px - MARGIN - top_px) - FRAME_PX;
    // A hair under a whole line still counts as one, against rounding.
    ((room + 0.01) / LINE_PX).floor().clamp(1.0, 500.0) as usize
 }
@@ -588,17 +634,27 @@ const fn dock(bar_px: f32) -> [Option<f32>; 4] {
 /// known before it opens; or the box alone, or `None`, where the area
 /// cannot be measured.
 pub fn build() -> Option<RawDiv> {
-   let measure = area_div();
+   let measure = match (area_div(), band_div()) {
+      (Some(measure), Some(band)) => Some(gpui::push_div(measure, band)),
+      (measure, _) => measure,
+   };
    let px = area_px();
-   let changed = std::mem::replace(&mut area().px, px) != px;
+   let band = band_px();
+   let changed = {
+      let mut area = area();
+      let changed = area.px != px || area.band_px != band;
+      area.px = px;
+      area.band_px = band;
+      changed
+   };
    let bar_px = crate::status_bar::height();
-   *fit() = fit_lines(px, bar_px);
+   *fit() = fit_lines(px, bar_px, band.unwrap_or(TOP_PX));
    let Some(layer) = build_box(bar_px) else {
       return measure;
    };
    if changed {
       // This frame's lines follow the last frame's layout: one more frame
-      // fits them to a window that was just resized.
+      // fits them to a window that was just resized or zoomed.
       crate::modal::force_redraw();
    }
    Some(match measure {
@@ -859,7 +915,7 @@ mod tests {
       // tall, the hints drawn fit, the box no wider than the widest column.
       for lines in [34, 60, 150] {
          for height in (200..1500u16).step_by(10) {
-            let fit = fit_lines(Some(f32::from(height)), BAR_PX);
+            let fit = fit_lines(Some(f32::from(height)), BAR_PX, TOP_PX);
             let grid = grid(&[part(lines)]).expect("a grid").fitting_hints(fit);
             assert!(grid.line_chars() <= MAX_CHARS);
             for top in 0..=lines.saturating_sub(fit) {
@@ -1013,29 +1069,29 @@ mod tests {
    #[test]
    fn the_view_follows_the_window_height() {
       // Unknown: the lines an 800 px window fits with room to spare.
-      assert_eq!(fit_lines(None, BAR_PX), VIEW_LINES);
+      assert_eq!(fit_lines(None, BAR_PX, TOP_PX), VIEW_LINES);
       assert!(box_px(VIEW_LINES) <= 800.0 - BAR_PX - MARGIN - TOP_PX);
       // Up to 1020 px the room below TOP_PX, past it 80% of the window, less
       // the frame's 26 px, in 20 px lines.
-      assert_eq!(fit_lines(Some(800.0), BAR_PX), 28);
-      assert_eq!(fit_lines(Some(600.0), BAR_PX), 18);
-      assert_eq!(fit_lines(Some(720.0), BAR_PX), 24);
+      assert_eq!(fit_lines(Some(800.0), BAR_PX, TOP_PX), 28);
+      assert_eq!(fit_lines(Some(600.0), BAR_PX, TOP_PX), 18);
+      assert_eq!(fit_lines(Some(720.0), BAR_PX, TOP_PX), 24);
       // T82's 1024x700 and 1024x600 outputs, their windows 30 px shorter
       // under sway's title bar.
-      assert_eq!(fit_lines(Some(670.0), BAR_PX), 22);
-      assert_eq!(fit_lines(Some(570.0), BAR_PX), 17);
-      assert_eq!(fit_lines(Some(1080.0), BAR_PX), 41);
-      assert_eq!(fit_lines(Some(1440.0), BAR_PX), 56);
+      assert_eq!(fit_lines(Some(670.0), BAR_PX, TOP_PX), 22);
+      assert_eq!(fit_lines(Some(570.0), BAR_PX, TOP_PX), 17);
+      assert_eq!(fit_lines(Some(1080.0), BAR_PX, TOP_PX), 41);
+      assert_eq!(fit_lines(Some(1440.0), BAR_PX, TOP_PX), 56);
       // A tiny window still shows a line, its box clipped.
-      assert_eq!(fit_lines(Some(100.0), BAR_PX), 1);
-      assert_eq!(fit_lines(Some(10.0), BAR_PX), 1);
+      assert_eq!(fit_lines(Some(100.0), BAR_PX, TOP_PX), 1);
+      assert_eq!(fit_lines(Some(10.0), BAR_PX, TOP_PX), 1);
    }
 
    #[test]
    fn the_view_and_frame_fit_every_window_from_200_px() {
       for height in 200..2000u16 {
          let height = f32::from(height);
-         let fit = fit_lines(Some(height), BAR_PX);
+         let fit = fit_lines(Some(height), BAR_PX, TOP_PX);
          let px = box_px(fit);
          // Under the box's cap, between TOP_PX and the status bar, and one
          // more line would not be.
@@ -1057,9 +1113,28 @@ mod tests {
       // box's bottom is the status bar's height and MARGIN up from the
       // window's bottom.
       for height in [570.0, 670.0, 770.0, 800.0, 1000.0, 1080.0f32] {
-         let top = height - BAR_PX - MARGIN - box_px(fit_lines(Some(height), BAR_PX));
+         let top = height - BAR_PX - MARGIN - box_px(fit_lines(Some(height), BAR_PX, TOP_PX));
          assert!(top >= TOP_PX, "{height} px: the box's top at {top} px");
       }
+   }
+
+   #[test]
+   fn the_box_keeps_clear_of_the_band_at_every_zoom() {
+      // T93: Discord's zoom scales the rem, and the header and bar with it,
+      // so at 110% the band is 193.6 px, which 176 px fell 17.6 px short of.
+      // The band is set in rems of what it measures at 100%, and its height
+      // read off the layout (`band_px`, live only: no GPUI here); this takes
+      // the zoomed band as that read gives it.
+      assert_eq!(gpui_rems(TOP_PX / REM), gpui_rems(11.0));
+      for zoom in [1.0, 1.1, 1.25, 1.5f32] {
+         let band = TOP_PX * zoom;
+         for height in [570.0, 670.0, 800.0, 1000.0, 1080.0f32] {
+            let top = height - BAR_PX - MARGIN - box_px(fit_lines(Some(height), BAR_PX, band));
+            assert!(top >= band, "{zoom}x, {height} px: the box's top at {top} px");
+         }
+      }
+      // T82's 1024x700 window at 110%: 21 lines where 100% shows 22.
+      assert_eq!(fit_lines(Some(670.0), BAR_PX, TOP_PX * 1.1), 21);
    }
 
    #[test]

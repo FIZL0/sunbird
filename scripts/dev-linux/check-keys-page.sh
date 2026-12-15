@@ -342,3 +342,19 @@ check_unread_box_steps() {
    check_all_keys_box_shown "?" || exit 1
    check_corner_changes "? again hides the box" -M shift -k slash -m shift || exit 1
 }
+
+# Not in the default areas: VIMCORD_CHECK_AREAS=unread_box_zoom runs the
+# unread_box steps at Discord's 110% zoom (task T93: the band the box keeps
+# clear of is set in rems, so it grows with the header and bar). Ctrl+=
+# zooms in a step and Ctrl+- puts it back, even after a failed step. Look at
+# the ? step's screenshot as for unread_box.
+check_unread_box_zoom_steps() {
+   check_step "Ctrl+=: Discord's zoom to 110%" -M ctrl -k equal -m ctrl || exit 1
+   # In a subshell, so an exit there still reaches Ctrl+-; its failures
+   # come back as its status.
+   (
+      check_unread_box_steps
+      [ "${CHECK_FAILED:-0}" != 1 ]
+   ) || CHECK_FAILED=1
+   check_step "Ctrl+-: Discord's zoom back to 100%" -M ctrl -k minus -m ctrl || exit 1
+}
