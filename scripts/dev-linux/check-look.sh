@@ -176,6 +176,8 @@ check_look_palettes() {
 }
 
 check_look_steps() {
+   # Never press look's keys in a honeypot channel (task B110).
+   check_honeypot_leave
    check_look_palettes
    check_snap "look: four labelled panels, the messages one lit"
    check_look_changes "1: the servers frame lights up" -k 1 || exit 1
@@ -210,10 +212,19 @@ check_look_steps() {
    else
       echo "   labels as before"
    fi
+   check_look_walks
+}
+
+# The steps of look that open other places: the side panels in a DM and a
+# server channel, then the Friends page. Last in look: walking back to the
+# DM can leave its message box focused, where the keys of the steps above
+# would type.
+check_look_walks() {
    check_look_side_panels
-   # Last: walking back to the DM can leave its message box focused, where
-   # the keys of the steps above would type.
    check_look_friends
+   # Ctrl-o may not get back where look started, and the next step presses
+   # its keys where this one leaves Discord: never in a honeypot (task B110).
+   check_honeypot_leave
 }
 
 # The left edge, in screen x, of a side panel that many px wide at the
@@ -348,6 +359,8 @@ check_look_dm_profile() {
       @*) check_look_side "DM profile" 322 ;;
       *) check_fail "no DM open after Space \` and $tries J, for a DM's profile" ;;
    esac
+   # The server channel it goes back to can be a honeypot (task B110):
+   # check_look_side_panels looks, and moves on with g t before its Space m.
    check_step "Space \`: back to the server" -k space -k grave -s 1500 || return 1
 }
 
@@ -422,19 +435,32 @@ check_look_friends() {
 
 # check_look_dm_profile, then check_look_side for the member list in a
 # server channel: g t goes to the next server until one is open, and g T as
-# many times goes back after.
+# many times goes back after. A server channel that is a honeypot (task
+# B110) is moved on from with g t too: Space m is never pressed there.
 check_look_side_panels() {
    check_look_dm_profile || return 1
    went=0
+   honeypot=0
+   check_honeypot_moved && honeypot=1
    while [ "$went" -lt 4 ]; do
       case "$(check_title)" in
-         *" | "*) break ;;
+         *" | "*)
+            [ "$honeypot" -eq 0 ] && break
+            ;;
       esac
       check_step "g t: the next server, for a member list" -k g -k t || return 1
       went=$((went + 1))
+      honeypot=0
+      check_honeypot_moved && honeypot=1
    done
    case "$(check_title)" in
-      *" | "*) check_look_side "member list" 265 ;;
+      *" | "*)
+         if [ "$honeypot" -eq 0 ]; then
+            check_look_side "member list" 265
+         else
+            check_fail "no server channel to show the member list in after $went g t, but honeypots"
+         fi
+         ;;
       *) check_fail "no server channel to show the member list in after $went g t" ;;
    esac
    while [ "$went" -gt 0 ]; do
@@ -452,13 +478,14 @@ check_look_side_panels() {
 # (this build has no Ctrl+0), even after a failed step, and the labels must
 # be back as before.
 check_look_zoom_steps() {
+   # Never press its keys in a honeypot channel (task B110).
+   check_honeypot_leave
    # Not "before": the steps below set that one.
    unzoomed=$(check_look_shot)
    check_snap "look zoom: before, at 100%"
    check_look_changes "Ctrl+=: Discord's zoom to 110%" -M ctrl -k equal -m ctrl || exit 1
    CHECK_LOOK_ZOOM=110
-   check_look_side_panels
-   check_look_friends
+   check_look_walks
    CHECK_LOOK_ZOOM=100
    check_step "Ctrl+-: Discord's zoom back to 100%" -M ctrl -k minus -m ctrl || exit 1
    if [ "$unzoomed" != "$(check_look_shot)" ]; then

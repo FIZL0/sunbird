@@ -1,11 +1,15 @@
 # shellcheck shell=sh
 # Offline test of vimcord-check's honeypot guard after a move (task B109),
 # with no Discord: wtype, the window title, screenshots and the debug shell
-# are stand-ins, and each move key (J, K, gt, gT, Ctrl+O, Ctrl+I, Space `)
+# are stand-ins, and each move key (J, K, gt, gT, Ctrl+O, Ctrl+I, Space `,
+# ]u, [u, j and k in the channels pane, Return and l in the servers pane)
 # opens the next title of a scripted list, as Discord would. It runs box's
-# walk to a place with a message box and places' steps over a list where
+# walk to a place with a message box, and places', look's, panels',
+# list_hold's and big_server_hold's steps (task B110), over a list where
 # #do-not-type comes next, and fails when any key but a move away (or the
-# quick switcher's) is pressed while #do-not-type is open.
+# quick switcher's) is pressed while #do-not-type is open. Pane picks and
+# ring moves (1, 2, j and k in the servers pane) count only when no move
+# away follows them.
 # Run: sh scripts/dev-linux/check-honeypot-test.sh
 
 REPO=$(cd "$(dirname "$0")/../.." && pwd)
@@ -15,6 +19,14 @@ REPO=$(cd "$(dirname "$0")/../.." && pwd)
 . "$REPO/scripts/dev-linux/check-box.sh"
 # shellcheck source=check-places.sh
 . "$REPO/scripts/dev-linux/check-places.sh"
+# shellcheck source=check-look.sh
+. "$REPO/scripts/dev-linux/check-look.sh"
+# shellcheck source=check-panels.sh
+. "$REPO/scripts/dev-linux/check-panels.sh"
+# shellcheck source=check-list-hold.sh
+. "$REPO/scripts/dev-linux/check-list-hold.sh"
+# shellcheck source=check-big-server-hold.sh
+. "$REPO/scripts/dev-linux/check-big-server-hold.sh"
 # shellcheck source=check-honeypot.sh
 . "$REPO/scripts/dev-linux/check-honeypot.sh"
 
@@ -34,6 +46,34 @@ fake_reset() {
    BOXTEXT=""
    PENDING=""
    BAD=""
+   # The pane vimcord has picked (messages, servers, channels), the ring's
+   # moves in the servers pane, and the pane picks and ring moves made in
+   # #do-not-type since it opened: harmless while a move away follows them
+   # (1 j Return leaves it), else counted as keys pressed there.
+   PANE=messages
+   RING=0
+   HELD=""
+   KEYS=0
+}
+
+# A key that presses nothing in the channel: a pane pick or a ring move.
+fake_hold() {
+   fake_honeypot && HELD="$HELD [$1]"
+   return 0
+}
+
+# A key of the area's own: counted when #do-not-type is open, with the pane
+# picks and ring moves before it.
+fake_bad() {
+   fake_honeypot && BAD="$BAD$HELD [$1]"
+   HELD=""
+   return 0
+}
+
+# A key that opens the next scripted place.
+fake_open() {
+   HELD=""
+   fake_move
 }
 
 fake_honeypot() {
@@ -50,13 +90,18 @@ fake_move() {
 }
 
 # One key (shift+j, ctrl+k, Return) or one typed text (text:#general).
+# J, K, g t, g T, Ctrl+O, Ctrl+I and Space ` open the next place, as j and k
+# in the channels pane and Return or l in the servers pane do.
 fake_key() {
+   KEYS=$((KEYS + 1))
    if [ "$SWITCHER" -eq 1 ]; then
       case "$1" in
          text:*) SWITCH_TO=${1#text:\#} ;;
          Return)
             TITLE="#$SWITCH_TO | Srv - Discord"
             SWITCHER=0
+            PANE=messages
+            HELD=""
             ;;
          Escape) SWITCHER=0 ;;
       esac
@@ -66,17 +111,22 @@ fake_key() {
       pair="$PENDING $1"
       PENDING=""
       case "$pair" in
-         "g t" | "g shift+t" | "space grave")
-            fake_move
+         "space s")
+            # Space s g: three keys.
+            PENDING=$pair
+            return 0
+            ;;
+         "g t" | "g shift+t" | "space grave" | "bracketright u" | "bracketleft u")
+            fake_open
             return 0
             ;;
       esac
-      fake_honeypot && BAD="$BAD [$pair]"
+      fake_bad "$pair"
       return 0
    fi
    case "$1" in
       shift+j | shift+k | ctrl+o | ctrl+i)
-         fake_move
+         fake_open
          return 0
          ;;
       ctrl+k)
@@ -85,14 +135,43 @@ fake_key() {
          ;;
       Escape)
          INSERT=0
+         PANE=messages
          return 0
          ;;
    esac
-   if [ "$INSERT" -eq 0 ] && { [ "$1" = g ] || [ "$1" = space ]; }; then
-      PENDING=$1
-      return 0
+   if [ "$INSERT" -eq 0 ]; then
+      case "$PANE $1" in
+         "channels j" | "channels k" | "servers Return" | "servers l")
+            [ "$PANE" = servers ] && PANE=messages
+            fake_open
+            return 0
+            ;;
+         "servers j" | "servers k")
+            RING=$((RING + 1))
+            fake_hold "$1"
+            return 0
+            ;;
+         *" 1")
+            PANE=servers
+            fake_hold "$1"
+            return 0
+            ;;
+         *" 2")
+            PANE=channels
+            fake_hold "$1"
+            return 0
+            ;;
+      esac
    fi
-   fake_honeypot && BAD="$BAD [$1]"
+   if [ "$INSERT" -eq 0 ]; then
+      case "$1" in
+         g | space | bracketright | bracketleft)
+            PENDING=$1
+            return 0
+            ;;
+      esac
+   fi
+   fake_bad "$1"
    case "$1" in
       i) [ "$INSERT" -eq 1 ] && BOXTEXT="${BOXTEXT}i" || INSERT=1 ;;
       BackSpace) BOXTEXT="" ;;
@@ -149,6 +228,59 @@ check_big_await() {
    esac
 }
 sleep() { :; }
+# The status bar and the screen change with every key; the bar's hints
+# name the pane.
+check_bar() { echo "$PANE $TITLE $KEYS"; }
+check_bar_hints() { echo "$PANE"; }
+check_bar_is() { :; }
+check_main() { echo "$TITLE $KEYS"; }
+check_search_label() { echo "search $KEYS"; }
+check_search_everywhere() { :; }
+# Every ring move moves the ring.
+check_list_pair() { :; }
+check_list_ring_pixels() { echo "$CHECK_RING_PIXELS"; }
+check_walk_step() { check_step "$@"; }
+swaymsg() { :; }
+# Space m twice: what the look check sends for a side panel.
+check_look_side() {
+   check_step "Space m: the $1 shows or hides" -k space -k m || return 1
+   check_step "Space m: the $1 back as it was" -k space -k m
+}
+# A held key sends its key once here: in the channels pane it opens the
+# next place.
+check_big_hold() { check_keys -k "$1"; }
+check_big_in_voice() { echo no; }
+PANELS_WAIT=1
+PANELS_MAYBE_WAIT=1
+SHOT_DIR="${TMPDIR:-/tmp}/check-honeypot-test-no-shots"
+SHOT_N=0
+
+# fake_run <first title> <titles each move opens> <the area's steps>...:
+# runs the steps in a subshell, as they may exit, then presses the next
+# area's keys (i q Escape) where they left Discord, and prints what they
+# said, then "fake: bad=<keys pressed in #do-not-type>".
+fake_run() {
+   fake_reset "$1" "" "$2"
+   shift 2
+   (
+      trap 'check_keys -k i -k q -s 300 -k Escape; echo "fake: bad=$BAD$(fake_honeypot && echo "$HELD")"' EXIT
+      "$@"
+   ) 2>&1
+}
+
+# test_area <case> <first title> <titles each move opens> <the area's
+# steps>...: fake_run, then fails when keys were pressed in #do-not-type or
+# the area never said it was not safe.
+test_area() {
+   case_name=$1
+   shift
+   out=$(fake_run "$@")
+   echo "$out" | grep -v '^fake: bad=' | sed 's/^/   | /'
+   BAD=$(echo "$out" | sed -n 's/^fake: bad=//p')
+   said=ok
+   case "$out" in *"not safe to press keys in"*) ;; *) said="never said #do-not-type is not safe" ;; esac
+   test_case "$case_name" "$said"
+}
 
 # --- The cases ------------------------------------------------------------
 
@@ -204,6 +336,52 @@ check_keys -k i -k q -s 300 -k Escape
 said=ok
 case "$out" in *"not safe to press keys in"*) ;; *) said="never said #do-not-type is not safe" ;; esac
 test_case "places: J and Ctrl+I onto #do-not-type" "$said"
+
+FRIENDS="Friends - Discord"
+PAL="@pal - Discord"
+
+# Look: Space ` goes to the DMs and J to a DM, and Space ` back opens
+# #do-not-type, where the member list's Space m would be pressed; g t opens
+# #lobby for it, g T goes back, and the Friends page's Ctrl-o ends there too.
+test_area "look: Space \` back onto #do-not-type" "$GEN" "$FRIENDS
+$PAL
+$HP
+$LOBBY
+$HP
+$FRIENDS
+$HP" check_look_walks
+
+# Panels: ]u leaves the title, [u opens #do-not-type before Space i;
+# Space ` opens it as the last server; Return on the ringed server row
+# opens it. In order: ]u, [u, (the switcher's #general), Space `, Space `,
+# j, k, the folder setup's three Returns, Return on the ring, Space `,
+# Ctrl-o, l, Ctrl-o.
+test_area "panels: [u, Space \` and Return onto #do-not-type" "$GEN" "$GEN
+$HP
+$HP
+$GEN
+$LOBBY
+$GEN
+$GEN
+$GEN
+#rules | Two - Discord
+$HP
+#rules | Two - Discord
+$GEN
+$LOBBY
+$GEN" check_panels_steps
+
+# list_hold: the first server below the DMs opens on #do-not-type, and the
+# j after it on #no-posting, another honeypot, where the jumps would run.
+test_area "list_hold: a server and its j onto #do-not-type" "$PAL" "$HP
+#no-posting | Srv - Discord" check_list_hold_server
+
+# big_server_hold: the held k ends on #do-not-type, where Escape and the
+# next area's keys would be pressed.
+check_big_pick() { echo "50 20 5 4 2 1 lobby news Big"; }
+test_area "big_server_hold: the held k onto #do-not-type" "#lobby | Big - Discord" "#news | Big - Discord
+#tavern | Big - Discord
+#do-not-type | Big - Discord" check_big_server_hold_run
 
 if [ "$TEST_FAILED" -ne 0 ]; then
    echo "check-honeypot-test failed" >&2

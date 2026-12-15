@@ -149,6 +149,8 @@ check_big_server_hold_run() {
    # did nothing.
    sleep 5
    check_alive "the big server loaded" || return 1
+   # A honeypot as the first channel: 2 and j only move on from it.
+   check_honeypot_moved || true
    check_bar_changes "2: the channels pane (the big server's list)" -k 2 || return 1
    echo "   j sent at $(date -u +%T.%3N) UTC"
    check_step "j: past the voice channels to the next text channel" -k j || return 1
@@ -176,7 +178,12 @@ check_big_server_hold_run() {
          echo "   NOTE: j opened a page with no channel in the title (the server's guide?), not the next text channel"
          ;;
    esac
+   # The holds open channel after channel: one may be a honeypot (task
+   # B110). Only the next hold is pressed after one, and
+   # check_honeypot_leave runs before Escape.
+   check_honeypot_moved || true
    check_big_hold j
+   check_honeypot_moved || true
    check_big_hold k
    voice_after=$(check_big_in_voice)
    echo "   in a voice channel after the holds: $voice_after"
@@ -185,7 +192,13 @@ check_big_server_hold_run() {
    elif [ "$voice_after" != yes ] && [ "$voice_after" != no ]; then
       check_fail "cannot tell whether the account is in a voice channel (${voice_after:-no answer})"
    fi
-   check_bar_changes "Escape: back to the messages pane" -k Escape || return 1
+   if check_honeypot_moved; then
+      # Its Escape goes back to the messages pane, and the quick switcher
+      # opens another channel.
+      check_honeypot_leave
+   else
+      check_bar_changes "Escape: back to the messages pane" -k Escape || return 1
+   fi
 }
 
 # Holds $1 for 2 s in the channels pane and says how often the chat drew and
