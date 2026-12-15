@@ -1,5 +1,5 @@
 # shellcheck shell=sh
-# T79 probe steps (only the source line and the probe thread were never merged): does ring-row draw with no list
+# T79 probe steps (sourced through a temporary line; the probe thread is never merged): does ring-row draw with no list
 # update after the write, and does it draw on a second server's channel list.
 # Run under R30's launcher.py with R30_AREA=t79, signed in (LIBDISCORD_DATA_DIR=~/.local/share/discord-phoenix);
 # sourced through a temporary line in vimcord-check.sh. Needs B97's probe thread
