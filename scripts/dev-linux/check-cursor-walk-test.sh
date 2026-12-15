@@ -86,7 +86,7 @@ fake_key() {
             BOX=""
          fi
          ;;
-      BackSpace) [ "$SWITCHER" -eq 1 ] || BOX="" ;;
+      BackSpace) [ "$SWITCHER" -eq 1 ] || BOX=${BOX%?} ;;
       # FAKE_ESCAPE_KEEPS=1: Escape leaves the switcher open, as live after
       # a Return that opened nothing (task T95).
       Escape) [ "${FAKE_ESCAPE_KEEPS:-0}" = 1 ] || SWITCHER=0 ;;
@@ -265,6 +265,18 @@ if [ "$guard_status" -ne 1 ] || [ "$SENT" -ne 0 ] || [ -n "$BOX" ] || [ "$CHECK_
    TEST_FAILED=1
 else
    echo "ok: a name typed into the message box is not sent, and the box is emptied"
+fi
+# A draft in the box stays: only the typed name is taken out.
+fake_reset 0
+BOX=draft
+CHECK_WALK_BOX_EMPTY=$(check_box_shots)
+SWITCHER=1
+check_walk_switch_to long-chat Srv "$WALK" >/dev/null 2>&1
+if [ "$SENT" -ne 0 ] || [ "$BOX" != draft ] || [ "$CHECK_FAILED" -ne 0 ]; then
+   echo "FAIL: a draft in the message box: sent $SENT, box '$BOX', check failed $CHECK_FAILED" >&2
+   TEST_FAILED=1
+else
+   echo "ok: a draft in the message box stays when the typed name is taken out"
 fi
 FAKE_ESCAPE_KEEPS=0
 

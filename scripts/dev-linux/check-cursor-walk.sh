@@ -448,7 +448,14 @@ check_walk_switch_to() {
    # box changed: no Return; empty it and call the try lost.
    if ! check_shots_meet "$switch_box" "$(check_box_shots)"; then
       echo "   the name went into the message box, not the quick switcher: no Return, the box emptied"
-      check_keys -M ctrl -k a -m ctrl -s 300 -k BackSpace -s 300 -k Escape
+      # One BackSpace per typed letter: a draft already there stays.
+      switch_typed="#${4:-$1}"
+      switch_left=${#switch_typed}
+      while [ "$switch_left" -gt 0 ]; do
+         check_keys -k BackSpace
+         switch_left=$((switch_left - 1))
+      done
+      check_keys -s 300 -k Escape
       sleep 1
       if ! check_shots_meet "$CHECK_WALK_BOX_EMPTY" "$(check_box_shots)"; then
          check_fail "the message box did not empty after the name went into it: the check stops before anything is sent"
