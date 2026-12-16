@@ -785,8 +785,9 @@ check_ring_scrolls() {
       check_fail "vimcord could not scroll the DM list for its ring $refused times (scroll-at refused)"
       return 1
    fi
-   if [ "$scrolled" -lt 1 ]; then
-      check_fail "vimcord never scrolled the DM list for its ring"
+   tops=$(($(check_log_count 'scrolling the channel list to its Top for its ring') - CHECK_RING_TOPS))
+   if [ "$scrolled" -lt 1 ] || [ "$tops" -lt 1 ]; then
+      check_fail "vimcord never scrolled the DM list to its Top for its ring ($scrolled scrolls)"
       return 1
    fi
 }
@@ -800,6 +801,7 @@ check_list_hold_steps() {
    # The ring scrolls' log lines so far, for check_ring_scrolls.
    CHECK_RING_REFUSED=$(check_log_count 'cannot scroll the channel list')
    CHECK_RING_SCROLLED=$(check_log_count 'scrolling the channel list to its')
+   CHECK_RING_TOPS=$(check_log_count 'scrolling the channel list to its Top for its ring')
    # Keys repeat as Omarchy sets them (40 a second after 250 ms), not at
    # sway's 25 after 600 ms; set back after.
    swaymsg -q 'input type:keyboard repeat_rate 40' 2>/dev/null

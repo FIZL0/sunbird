@@ -142,12 +142,7 @@ pub fn saw_wheel(event: *const u8) {
    }
    let mut template = TEMPLATE.lock().unwrap_or_else(PoisonError::into_inner);
    if template.is_none() {
-      // A wheel's delta, place and modifiers: nothing private.
-      log::info!(
-         "window dispatch: wheel input tag {:#x}, bytes {}",
-         read_u32(&copy, 0),
-         hex(&copy)
-      );
+      log::info!("window dispatch: wheel input tag {:#x}", read_u32(&copy, 0));
       if let Some(&tag) = SCROLL_TAG.get()
          && tag != read_u32(&copy, 0)
       {
@@ -206,14 +201,6 @@ fn built(tag: u32) -> [u8; INPUT_SIZE] {
    template[..4].copy_from_slice(&tag.to_le_bytes());
    template[TOUCH_PHASE] = TOUCH_PHASE_MOVED;
    template
-}
-
-fn hex(bytes: &[u8]) -> String {
-   use std::fmt::Write as _;
-   bytes.iter().fold(String::new(), |mut out, byte| {
-      let _ = write!(out, "{byte:02x}");
-      out
-   })
 }
 
 const fn read_u32(bytes: &[u8; INPUT_SIZE], at: usize) -> u32 {
