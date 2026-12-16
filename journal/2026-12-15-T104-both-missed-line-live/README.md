@@ -22,8 +22,8 @@ In the forced start all 6 walks logged the line in Discord. Verbatim, first walk
 The six walks, in order: 46 MB in 10.3 ms, 46 MB in 9.8 ms, 48 MB in 14.9 ms, 56 MB in 11.9 ms,
 57 MB in 12.4 ms, 58 MB in 12.1 ms.
 
-A full scan that finds nothing costs about the same as one that finds the page. That is about 0.2 ms per MB,
-or 10 to 15 ms per scan. The heap grew from 46 MB to 58 MB during the start.
+A full scan that finds nothing costs about as much as one that finds the page: 0.21 to 0.31 ms per MB, or
+10 to 15 ms per scan (the found scans in starts 2 and 7 were 0.21 ms per MB). The heap grew from 46 MB to 58 MB during the start.
 
 vimcord-check still passed with both paths missing. The servers-pane steps do not use this ring read. The
 DM-list step "g g in the DM list: the ring goes to Friends" is marked (unchecked) in list_hold, so the check
@@ -47,7 +47,8 @@ did not catch the refused call. There was no panic.
   - start 7: `ring row: chain A missed (NoPage); the heap scan found the page at 0x55a46280f9c0 over 42 MB in 8.8 ms`
 - Those two lines are about 0.21 ms per MB. T97 had 45 MB in 9.9 ms, about 0.22 ms per MB, so they agree.
 - No natural start had both paths miss.
-- Forced start 101: the both-missed line, six times, as in Result.
+- Forced start 101 (`starts.sh 101 101`, numbered apart from the natural starts): the both-missed line, six
+  times, as in Result.
 
 Across B108, T90, T97 and T104, the heap scan has never missed after a chain A miss. A natural both-missed
 start may never come.
