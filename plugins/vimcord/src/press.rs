@@ -104,7 +104,7 @@ thread_local! {
    /// ([`crate::channel_open`]).
    static OPENS: Cell<Pacer> = const { Cell::new(Pacer::new()) };
    /// Where vimcord's ring keys left the channels pane's ring (task B79).
-   static RING_PLACE: Cell<RingPlace> = const { Cell::new(RingPlace::unknown()) };
+   static RING_PLACE: Cell<RingPlace> = const { Cell::new(RingPlace::start()) };
 }
 
 /// Whether the channel open `open` goes now: once the channel the last open

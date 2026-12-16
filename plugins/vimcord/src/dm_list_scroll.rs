@@ -65,6 +65,12 @@ impl RingPlace {
       Self { end: None, rows: 0 }
    }
 
+   /// Where a fresh Discord keeps the ring: on Friends, the DM list's first
+   /// row, which its first Tab into the list rings (tasks B75, B79).
+   pub const fn start() -> Self {
+      Self { end: Some(RingEnd::Top), rows: 0 }
+   }
+
    /// The end a walk of the ring went to.
    pub const fn walked(walk: Walk) -> Self {
       let end = match walk {

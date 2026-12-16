@@ -32,6 +32,11 @@ fn an_unknown_ring_scrolls_nothing() {
 }
 
 #[test]
+fn a_fresh_discord_scrolls_to_the_top() {
+   assert_eq!(RingPlace::start().lines(), Some(-END_LINES));
+}
+
+#[test]
 fn g_scrolls_to_the_bottom_and_g_g_to_the_top() {
    assert_eq!(RingPlace::walked(Walk::Down).lines(), Some(END_LINES));
    assert_eq!(RingPlace::walked(Walk::Up).lines(), Some(-END_LINES));
