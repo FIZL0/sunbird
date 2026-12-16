@@ -542,7 +542,8 @@ pub fn press(key: Key) -> Option<Act> {
    let mut ring_keys_go = !pane.is_list() || LIST_FOCUSED.get();
    let list_held = pane.is_list() && LIST_FOCUSED.get();
    let picker = PICKER.get();
-   let next = step_at(pane, mode, PENDING.get(), OPENED.get(), FINDER.get(), picker, key);
+   let finder = FINDER.get();
+   let next = step_at(pane, mode, PENDING.get(), OPENED.get(), finder, picker, key);
    if !ring_keys_go && next.sends.iter().any(keymap::list_key) {
       ring_keys_go = refocus_list(pane);
    }
@@ -552,8 +553,13 @@ pub fn press(key: Key) -> Option<Act> {
    PICKER.set(next.picker);
    PANE.set(next.pane);
    // A list pane holds Escape, the messages pane does not; moving in the
-   // reaction picker holds it, NORMAL after it does not.
-   if next.mode != mode || next.pane.is_list() != pane.is_list() || next.picker != picker {
+   // reaction picker holds it, NORMAL after it does not; NORMAL right after a
+   // finder's Return holds it, the key after lets it go (task B123).
+   if next.mode != mode
+      || next.pane.is_list() != pane.is_list()
+      || next.picker != picker
+      || (next.mode == Mode::Normal && next.finder != finder)
+   {
       hold(next.mode);
    }
    redraw(MODE.get(), PANE.get(), PENDING.get());

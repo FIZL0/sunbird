@@ -528,6 +528,27 @@ check_walk_open_long() {
    long_guild=${picked#* }
    echo "   the long channel: #$long_name"
    before=$(check_title)
+   # A retry asked for (CHECK_WALK_LOSE_FIRST) runs only on a try from
+   # another channel: with the long channel open already, the run left it
+   # untested and passed (task B123). Ctrl+K Return opens the switcher's
+   # most recent other channel first.
+   if [ "$before" = "#$long_name | $long_guild - Discord" ] && [ "${CHECK_WALK_LOSE_FIRST:-0}" != 0 ]; then
+      check_step "leave the long channel, so the asked retry runs (Ctrl+K Return)" -M ctrl -k k -m ctrl -s 800 -k Return || exit 1
+      leave_tries=0
+      while [ "$(check_title)" = "$before" ] && [ "$leave_tries" -lt 25 ]; do
+         sleep 0.2
+         leave_tries=$((leave_tries + 1))
+      done
+      before=$(check_title)
+      if [ "$before" = "#$long_name | $long_guild - Discord" ]; then
+         check_fail "CHECK_WALK_LOSE_FIRST: the long channel is open and Ctrl+K Return did not leave it"
+         return 1
+      fi
+      # The place it opened still loads (live, a DM's profile panel): its
+      # message box changed under the first try's switcher, and the box
+      # guard called the try lost.
+      sleep 5
+   fi
    if [ "$before" = "#$long_name | $long_guild - Discord" ]; then
       echo "   a channel with $CHECK_WALK_LONG_ABOVE messages or more above the newest is open already"
    else
