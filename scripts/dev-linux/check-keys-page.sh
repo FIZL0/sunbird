@@ -358,3 +358,69 @@ check_unread_box_zoom_steps() {
    ) || CHECK_FAILED=1
    check_step "Ctrl+-: Discord's zoom back to 100%" -M ctrl -k minus -m ctrl || exit 1
 }
+
+# Runs swaymsg command $1 in the headless sway, waits for Discord to draw
+# the new size and saves a screenshot named $2. Fails the check when sway
+# refuses the command.
+check_sway_size() {
+   echo "-- $2"
+   if ! swaymsg "$1" >/dev/null 2>&1; then
+      check_fail "sway refused '$1'"
+      return 1
+   fi
+   sleep 1.5
+   check_snap "$2"
+   check_alive "$2"
+}
+
+# The lines the which-key box shows, from its height in px (check_box_height):
+# a 26 px frame around 20 px lines. Prints nothing when no box shows.
+check_box_lines() {
+   lines_px=$(check_box_height)
+   [ -n "$lines_px" ] && echo $(((lines_px - 26) / 20))
+}
+
+# Not in the default areas: VIMCORD_CHECK_AREAS=which_key_resize (task T110:
+# the ? box follows the window's size, F44). A 300 px gap at the top of the
+# workspace makes Discord's window short, keeping its right and bottom edges
+# where check_box_height looks; ? opens the box there. Then sway's
+# fullscreen makes the window the whole output in one jump, Ctrl-u (the box
+# is at its top already, so it scrolls nothing) is the key pressed after,
+# and the box must show more lines than before. Escape closes it, and the
+# fullscreen and the gap are undone even after a failed step. Look at the
+# two ? steps' screenshots: the box is taller in the second.
+check_which_key_resize_steps() {
+   check_sway_size "gaps top current set 300" "a 300 px gap at the top: a short window" || exit 1
+   # In a subshell, so an exit there still reaches the undoing below; its
+   # failures come back as its status.
+   (
+      check_corner_changes "?: the which-key box in the short window" \
+         -M shift -k slash -m shift || exit 1
+      check_all_keys_box_shown "?" || exit 1
+      short_lines=$(check_box_lines)
+      short_fits=$(check_box_tallest)
+      if [ -z "$short_lines" ]; then
+         check_fail "no ? box found at the window's bottom right to measure"
+         exit 1
+      fi
+      echo "   the box shows $short_lines lines (this window fits a box of ${short_fits:-?} px)"
+      check_sway_size "fullscreen enable" "fullscreen: the window the whole output in one jump" || exit 1
+      check_step "Ctrl-u: a key with the ? box open after the resize" -M ctrl -k u -m ctrl || exit 1
+      tall_lines=$(check_box_lines)
+      tall_fits=$(check_box_tallest)
+      if [ -z "$tall_lines" ]; then
+         check_fail "no ? box found at the window's bottom right after the resize"
+      elif [ "$tall_lines" -gt "$short_lines" ]; then
+         echo "   the box shows $tall_lines lines, more than $short_lines (this window fits a box of ${tall_fits:-?} px)"
+      else
+         check_fail "the ? box shows $tall_lines lines after the resize, not more than the $short_lines before"
+      fi
+      check_corner_changes "Escape hides the box ? opened" -k Escape || exit 1
+      [ "${CHECK_FAILED:-0}" != 1 ]
+   ) || CHECK_FAILED=1
+   # The subshell's screenshots counted SHOT_N up in it only: go on after
+   # them, not over them.
+   SHOT_N=$(ls "$SHOT_DIR" 2>/dev/null | awk -F- -v n="$SHOT_N" '$1 + 0 > n { n = $1 + 0 } END { print n }')
+   check_sway_size "fullscreen disable" "fullscreen off" || exit 1
+   check_sway_size "gaps top current set 0" "the top gap gone: the window as before" || exit 1
+}

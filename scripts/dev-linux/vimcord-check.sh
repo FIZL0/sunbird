@@ -130,6 +130,11 @@ screenshot to look at: the box's title shows below Discord's 'new messages /
 Mark As Read' bar, which shows when the first unread message is above view.
 Only when named (VIMCORD_CHECK_AREAS=unread_box_zoom): the same at Discord's
 110% zoom, Ctrl+= first and Ctrl+- after, even after a failed step.
+Only when named (VIMCORD_CHECK_AREAS=which_key_resize): a 300 px gap at the
+top makes Discord's window short and ? opens the which-key box; sway's
+fullscreen then makes the window the whole output in one jump, Ctrl-u is
+pressed, and the box must show more lines than before. The fullscreen and
+the gap are undone after, even after a failed step.
 
 Needs sway, swaymsg, wtype, grim and jq, and Discord Phoenix logged in (it
 fails at once on Discord's login screen, naming an OS keychain that did not
