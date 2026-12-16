@@ -100,7 +100,8 @@ check_look_omarchy_home_cleanup() {
 }
 
 # The Colors pick list: the settings page lists the palettes, Tokyo Night,
-# Omarchy (the sample theme of check_look_omarchy_home) and system24 each draw the messages on their own background, and an older
+# Catppuccin Mocha, Catppuccin Latte, Omarchy (the sample theme of
+# check_look_omarchy_home) and system24 each draw the messages on their own background, and an older
 # vimcord's "system24 colors" switch saved off moves over to Discord's colors.
 check_look_palettes() {
    echo "-- Colors: the palettes"
@@ -112,7 +113,8 @@ check_look_palettes() {
          *) check_fail "the Colors pick list has no $value" ;;
       esac
    done
-   for pick in '"tokyo-night" 26 27 38' "\"omarchy\" $CHECK_LOOK_OMARCHY_BG" 'false' \
+   for pick in '"tokyo-night" 26 27 38' '"catppuccin-mocha" 30 30 46' \
+      '"catppuccin-latte" 239 241 245' "\"omarchy\" $CHECK_LOOK_OMARCHY_BG" 'false' \
       '"system24" 20 20 20'; do
       # shellcheck disable=SC2086 # split into the value and the color
       set -- $pick
