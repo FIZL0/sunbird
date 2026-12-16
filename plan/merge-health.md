@@ -28,3 +28,15 @@ iFizBox claimed R141.
 ## R34's filing reached agent-runner's remote (T83, 2026-12-14)
 
 Checked over `ssh rycs` in /home/rycs/repos/agent-runner after `git fetch origin`. The filing commit f9761b919 ("plan: add R Merge health on agent-runner: 53 repairs and 49 evictions…", 2026-12-14 19:29:21 -0500) is on origin/main, as are R34's findings commits e09987f03 and f0e4873d8. That checkout's main is even with origin/main, so nothing is unpushed. The refused first push that F49 noted has been published by agent-runner's run.
+
+## R57 (2026-12-15): second report, which change to queue
+
+The run's new merge health report found two things off:
+
+- iFizBox (omarchy-desktop): 4 repairs and 2 evictions from the merge queue in a day.
+- sunbird (omarchy-desktop): 99 repairs and 15 evictions from the merge queue in a day.
+
+No person was there to answer, so R57 decided:
+
+- It queued R58 (research, normal) for sunbird, since that is this project and by far the larger count. Its findings go in `plan/merge-health-sunbird.md`. The saved option listed `agent_runner/merge_queue.py` as `--files`, which does not exist in sunbird, so R58 names a findings file instead. A research task changes no code.
+- It did not queue the iFizBox one. That belongs to iFizBox's plan, and iFizBox's R141 already looked into its merges on 2026-12-14. If the 4 repairs stay, a control session can file a new research task in iFizBox.
