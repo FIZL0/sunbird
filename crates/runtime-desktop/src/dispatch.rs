@@ -52,7 +52,8 @@ const POSITION_Y: usize = EVENT + 16;
 const MATCHED: usize = 20;
 /// The modifier bools, cleared so a template taken with Ctrl held never zooms.
 const MODIFIERS: std::ops::Range<usize> = EVENT + 20..EVENT + 26;
-/// `TouchPhase`, after the modifiers, and its `Moved`.
+/// `TouchPhase`, after the modifiers, and its `Moved`: a real Linux wheel's
+/// input on build 459899112 held 1 there and 0 in the last byte.
 const TOUCH_PHASE: usize = MODIFIERS.end;
 const TOUCH_PHASE_MOVED: u8 = 1;
 /// `ScrollDelta::Lines`.

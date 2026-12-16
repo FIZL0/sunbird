@@ -768,7 +768,8 @@ check_dm_list_after_holds() {
 
 # How many lines of the log hold $1.
 check_log_count() {
-   count=$(grep -a -c -- "$1" "$LOG" 2>/dev/null)
+   # grep -c exits 1 when it counts none, which set -e would stop on.
+   count=$(grep -a -c -- "$1" "$LOG" 2>/dev/null || true)
    echo "${count:-0}"
 }
 
