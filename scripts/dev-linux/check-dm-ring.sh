@@ -100,5 +100,16 @@ check_dm_ring_steps() {
       exit 1
    fi
    check_dm_ring_opens "k after 2: back to the DM restored at the start" -k k || exit 1
+   # Five more rows down, so that at least one move is likely between two
+   # plain DM rows (no badge, not the restored row): the smallest move, 430
+   # to 899 pixels in task T107's runs, which CHECK_DM_RING_PIXELS must still
+   # catch. Which move that is depends on the DM order and on which DM
+   # Discord restored.
+   check_dm_ring_opens "j: one row down from the restored DM" -k j || exit 1
+   check_dm_ring_opens "j: two rows down" -k j || exit 1
+   check_dm_ring_opens "j: three rows down" -k j || exit 1
+   check_dm_ring_opens "j: four rows down" -k j || exit 1
+   check_dm_ring_opens "j: five rows down" -k j || exit 1
+   check_dm_ring_opens "k: back to four rows down" -k k || exit 1
    check_bar_changes "Escape: back to the messages pane" -k Escape || exit 1
 }
