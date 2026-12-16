@@ -191,8 +191,8 @@ fn focus_pane_list(pane: Pane, list: DiscordList, list_held: bool) -> Result<(),
 /// at, so the row Discord's Tab enters the list on is drawn (task B79):
 /// with it scrolled out of view the Tab skips the list and rings no row.
 /// The scroll runs on Discord's next input, the focus jump's F6. Nothing
-/// when where the ring is is not known, or before a wheel has scrolled the
-/// chat (`scroll-at` fails then): the Tab goes as before.
+/// when where the ring is is not known, or when `scroll-at` fails (a build
+/// whose wheel input it cannot build): the Tab goes as before.
 fn scroll_to_ring() {
    let place = RING_PLACE.get();
    let (Some(lines), Some(end)) = (place.lines(), place.end()) else {

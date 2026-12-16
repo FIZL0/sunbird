@@ -745,23 +745,51 @@ check_dm_list_jumps() {
 # scroll the list, which can take the row Discord rang last, where its Tab
 # enters the list, out of view; with no row rung, G moved nothing. vimcord
 # scrolls the DM list back to where its ring keys left the ring, through
-# the runtime's scroll-at, which works once a real wheel has scrolled the
-# chat: a wheel over the chat first, down and back up. The holds open a DM
-# or two at times (each repeat waits for the open before), which leaves
-# Ctrl-d's row in view, so the wheel then takes it out of view: 10 notches
-# down the DM list, as B79's probe 4 did with 7.
+# the runtime's scroll-at, which works from Discord's start with no wheel
+# over the chat first (task F52): the list_hold area wheels only the DM
+# list, and only after its first G. The holds open a DM or two at times
+# (each repeat waits for the open before), which leaves Ctrl-d's row in
+# view, so the wheel then takes it out of view: 10 notches down the DM
+# list, as B79's probe 4 did with 7. Fails when vimcord logged that it
+# could not scroll the list for its ring since the area began, or never
+# logged that it did.
 check_dm_list_after_holds() {
-   check_pointer move $((CHECK_W * 3 / 5)) $((CHECK_H / 2)) wait 300 \
-      wheelup 1 wait 300 wheel 1 wait 300 \
-      move "$CHECK_DM_LIST_X" "$CHECK_DM_LIST_Y" wait 300 wheel 10 wait 800 \
+   check_pointer move "$CHECK_DM_LIST_X" "$CHECK_DM_LIST_Y" wait 300 wheel 10 wait 800 \
       move $((CHECK_W - 2)) 2 wait 300 || {
-      check_fail "the virtual pointer could not wheel the chat and the DM list before G after the holds"
+      check_fail "the virtual pointer could not wheel the DM list before G after the holds"
       return 1
    }
    check_list_ring_moves --walk "G in the DM list after the holds: the ring goes to the last DM" -M shift -k g -m shift || return 1
    check_dm_list_at_end wheel "G in the DM list after the holds" || return 1
    check_title_changes "Return after G in the DM list after the holds: the last DM opens" -k Return || return 1
    check_bar_changes "2: the channels pane (the DM list) after the holds' G" -k 2 || return 1
+   check_ring_scrolls || return 1
+}
+
+# How many lines of the log hold $1.
+check_log_count() {
+   # grep -c exits 1 when it counts none, which set -e would stop on.
+   count=$(grep -a -c -- "$1" "$LOG" 2>/dev/null || true)
+   echo "${count:-0}"
+}
+
+# Fails unless every scroll of the DM list for its ring (vimcord's
+# scroll-at before its focus jump) since check_list_hold_steps began worked,
+# and there was one.
+check_ring_scrolls() {
+   refused=$(($(check_log_count 'cannot scroll the channel list') - CHECK_RING_REFUSED))
+   scrolled=$(($(check_log_count 'scrolling the channel list to its') - CHECK_RING_SCROLLED))
+   echo "   ring scrolls of the DM list: $scrolled scrolled, $refused refused"
+   if [ "$refused" -gt 0 ]; then
+      grep -a 'cannot scroll the channel list' "$LOG" | tail -n 1 | cut -c1-200
+      check_fail "vimcord could not scroll the DM list for its ring $refused times (scroll-at refused)"
+      return 1
+   fi
+   tops=$(($(check_log_count 'scrolling the channel list to its Top for its ring') - CHECK_RING_TOPS))
+   if [ "$scrolled" -lt 1 ] || [ "$tops" -lt 1 ]; then
+      check_fail "vimcord never scrolled the DM list to its Top for its ring ($scrolled scrolls)"
+      return 1
+   fi
 }
 
 # In the servers pane a held j moves the ring down and a held k back up,
@@ -770,6 +798,10 @@ check_dm_list_after_holds() {
 # check_open_server then opens a server, whose channel list the jumps are
 # checked in.
 check_list_hold_steps() {
+   # The ring scrolls' log lines so far, for check_ring_scrolls.
+   CHECK_RING_REFUSED=$(check_log_count 'cannot scroll the channel list')
+   CHECK_RING_SCROLLED=$(check_log_count 'scrolling the channel list to its')
+   CHECK_RING_TOPS=$(check_log_count 'scrolling the channel list to its Top for its ring')
    # Keys repeat as Omarchy sets them (40 a second after 250 ms), not at
    # sway's 25 after 600 ms; set back after.
    swaymsg -q 'input type:keyboard repeat_rate 40' 2>/dev/null

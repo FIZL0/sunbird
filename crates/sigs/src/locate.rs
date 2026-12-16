@@ -840,6 +840,22 @@ pub const LOCATORS: &[Locator] = &[
    },
    #[cfg(desktop_locators)]
    Locator {
+      name:     "scroll input tag",
+      families: DESKTOP,
+      run:      |ix| {
+         if ix.image.format == phoenix_hook::image::Format::Elf
+            && matches!(ix.isa, crate::index::Isa::X86_64 { .. })
+         {
+            wheel::dispatch(ix)
+               .and_then(|found| wheel::scroll_tag(ix, found))
+               .map(|tag| format!("{tag:#x}"))
+         } else {
+            Ok(wheel::LINUX_ONLY.to_owned())
+         }
+      },
+   },
+   #[cfg(desktop_locators)]
+   Locator {
       name:     "page scroll",
       families: DESKTOP,
       run:      |ix| {
