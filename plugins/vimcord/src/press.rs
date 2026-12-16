@@ -12,6 +12,12 @@ use crate::{
       Pacer,
       Sent,
    },
+   dm_list_scroll::{
+      self,
+      LIST_X,
+      LIST_Y,
+      RingPlace,
+   },
    dm_list_walk::{
       self,
       Next,
@@ -53,6 +59,7 @@ use crate::{
          current_place,
          focus_list,
          ringed_row,
+         scroll_at,
          send_key,
       },
    },
@@ -96,6 +103,8 @@ thread_local! {
    /// The last channel open sent, which a held `j` or `k` waits on
    /// ([`crate::channel_open`]).
    static OPENS: Cell<Pacer> = const { Cell::new(Pacer::new()) };
+   /// Where vimcord's ring keys left the channels pane's ring (task B79).
+   static RING_PLACE: Cell<RingPlace> = const { Cell::new(RingPlace::start()) };
 }
 
 /// Whether the channel open `open` goes now: once the channel the last open
@@ -154,8 +163,14 @@ fn refocus_list(pane: Pane) -> bool {
 fn focus_pane_list(pane: Pane, list: DiscordList, list_held: bool) -> Result<(), UiError> {
    let ring = keymap::ring_row_after_focus(pane, list_held);
    if ring.is_empty() {
+      // The servers pane's own focus (1) stalls under load as the servers
+      // list before the channel list does (task B122).
+      if matches!(list, DiscordList::Servers) {
+         return focus_servers_tries("servers pane");
+      }
       return focus_list(list);
    }
+   scroll_to_ring();
    focus_servers_first();
    focus_list(list)?;
    for press in ring {
@@ -172,6 +187,26 @@ fn focus_pane_list(pane: Pane, list: DiscordList, list_held: bool) -> Result<(),
    Ok(())
 }
 
+/// Scrolls the channel list to the end vimcord's ring keys left its ring
+/// at, so the row Discord's Tab enters the list on is drawn (task B79):
+/// with it scrolled out of view the Tab skips the list and rings no row.
+/// The scroll runs on Discord's next input, the focus jump's F6. Nothing
+/// when where the ring is is not known, or before a wheel has scrolled the
+/// chat (`scroll-at` fails then): the Tab goes as before.
+fn scroll_to_ring() {
+   let place = RING_PLACE.get();
+   let (Some(lines), Some(end)) = (place.lines(), place.end()) else {
+      return;
+   };
+   match scroll_at(LIST_X, LIST_Y, lines) {
+      Ok(()) => write(Level::Info, &format!("scrolling the channel list to its {end:?} for its ring")),
+      Err(err) => write(
+         Level::Info,
+         &format!("cannot scroll the channel list to its {end:?} for its ring: {}", err.name()),
+      ),
+   }
+}
+
 /// How many times [`focus_servers_first`] asks for the servers list. Under
 /// load (100 and up on 16 cores) Discord's main thread stalls 1.3 to 3.2 s
 /// at times, past `focus_list`'s 1.5 s wait, and the focus stays in the
@@ -184,30 +219,38 @@ const SERVERS_FIRST_TRIES: u32 = 3;
 /// channel list does nothing, and the Tabs after it take the focus off the
 /// ringed row: G and g g then move no ring.
 fn focus_servers_first() {
-   for tried in 1..=SERVERS_FIRST_TRIES {
+   if let Err(err) = focus_servers_tries("servers list first") {
+      write(Level::Warn, &format!("cannot focus the servers list first: {}", err.name()));
+   }
+}
+
+/// Gives the servers list Discord's focus, up to [`SERVERS_FIRST_TRIES`]
+/// times while it fails with `Failed`; `why` names the caller in the log.
+fn focus_servers_tries(why: &str) -> Result<(), UiError> {
+   let mut tried = 1;
+   loop {
       let Err(err) = focus_list(DiscordList::Servers) else {
          if tried > 1 {
-            write(Level::Info, &format!("focused the servers list first on try {tried}"));
+            write(Level::Info, &format!("{why}: focused the servers list on try {tried}"));
          }
-         return;
+         return Ok(());
       };
       // Failed is a jump that did not come in time, or no servers list on
       // screen, which the next try finds again within a frame or two; any
       // other error will not change.
       if tried == SERVERS_FIRST_TRIES || !matches!(err, UiError::Failed) {
-         write(
-            Level::Warn,
-            &format!("cannot focus the servers list first: {} ({tried} tries)", err.name()),
-         );
-         return;
+         return Err(err);
       }
-      write(Level::Info, &format!("servers list first, try {tried}: {}; trying again", err.name()));
+      write(Level::Info, &format!("{why}, try {tried}: {}; trying again", err.name()));
+      tried += 1;
    }
 }
 
 /// Starts walking the channel list's ring `walk`'s way, replacing a walk under
 /// way.
 fn start_walk(walk: Walk) {
+   // Known again once the walk reaches its end.
+   RING_PLACE.set(RingPlace::unknown());
    WALK.set(Some(walk));
    let number = WALKS.get().wrapping_add(1);
    WALKS.set(number);
@@ -317,6 +360,10 @@ pub async fn walked(tag: u32, number: u64) {
       });
       write(Level::Info, &format!("walked {}: {steps} steps in {took} ms{ring}", walk.key()));
       WALK.set(None);
+      // A walk whose time ran out may have stopped short of the end.
+      if end != WalkEnd::Time {
+         RING_PLACE.set(RingPlace::walked(walk));
+      }
    }
 }
 
@@ -592,6 +639,16 @@ pub fn press(key: Key) -> Option<Act> {
    } else {
       (next.sends, None)
    };
+   // Another server's channel list rings a row of its own: where vimcord's
+   // keys left the ring is not known there.
+   if (next.pane == Pane::Servers && pane != Pane::Servers)
+      || (next.finder && !finder)
+      || sends.iter().any(dm_list_scroll::leaves_list)
+   {
+      RING_PLACE.set(RingPlace::unknown());
+   } else if next.pane == Pane::Channels && ring_keys_go {
+      RING_PLACE.set(RING_PLACE.get().after(&sends));
+   }
    if let Some(walk) = walk {
       if ring_keys_go {
          start_walk(walk);

@@ -741,6 +741,29 @@ check_dm_list_jumps() {
    check_bar_changes "2: the channels pane (the DM list), for the holds" -k 2 || return 1
 }
 
+# G in the DM list after the channels pane's holds (task B79): their opens
+# scroll the list, which can take the row Discord rang last, where its Tab
+# enters the list, out of view; with no row rung, G moved nothing. vimcord
+# scrolls the DM list back to where its ring keys left the ring, through
+# the runtime's scroll-at, which works once a real wheel has scrolled the
+# chat: a wheel over the chat first, down and back up. The holds open a DM
+# or two at times (each repeat waits for the open before), which leaves
+# Ctrl-d's row in view, so the wheel then takes it out of view: 10 notches
+# down the DM list, as B79's probe 4 did with 7.
+check_dm_list_after_holds() {
+   check_pointer move $((CHECK_W * 3 / 5)) $((CHECK_H / 2)) wait 300 \
+      wheelup 1 wait 300 wheel 1 wait 300 \
+      move "$CHECK_DM_LIST_X" "$CHECK_DM_LIST_Y" wait 300 wheel 10 wait 800 \
+      move $((CHECK_W - 2)) 2 wait 300 || {
+      check_fail "the virtual pointer could not wheel the chat and the DM list before G after the holds"
+      return 1
+   }
+   check_list_ring_moves --walk "G in the DM list after the holds: the ring goes to the last DM" -M shift -k g -m shift || return 1
+   check_dm_list_at_end wheel "G in the DM list after the holds" || return 1
+   check_title_changes "Return after G in the DM list after the holds: the last DM opens" -k Return || return 1
+   check_bar_changes "2: the channels pane (the DM list) after the holds' G" -k 2 || return 1
+}
+
 # In the servers pane a held j moves the ring down and a held k back up,
 # to the top row, Discord's home (the DMs), which Return opens: the DM list
 # is long enough to hold j in, where a server may have three text channels.
@@ -787,6 +810,7 @@ check_list_hold_steps() {
    # title, which changes once per open (task T17).
    check_hold_key j "hold j for 2 s in the channels pane: how often the chat draws" check_chat_header note 0 check_title_sum
    check_hold_key k "hold k for 2 s in the channels pane: how often the chat draws" check_chat_header note 0 check_title_sum
+   check_dm_list_after_holds || exit 1
    check_bar_changes "Escape: back to the messages pane" -k Escape || exit 1
    check_list_hold_server
    swaymsg -q 'input type:keyboard repeat_rate 25' 2>/dev/null
