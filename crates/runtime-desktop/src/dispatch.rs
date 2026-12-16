@@ -8,11 +8,12 @@
 //! thread, before that call's own input: calling it from another thread, or
 //! from inside a handler, was never shown safe (R20).
 //!
-//! `PlatformInput`'s tag is a niche that can differ per build, so the input is
-//! a copy of a real one: when the wheel handlers ([`crate::wheel`]) get the
-//! `ScrollWheelEvent` of the input this dispatch call carries, that input is
-//! kept as the template. Until a wheel has scrolled the message list once,
-//! a scroll fails.
+//! `PlatformInput`'s tag is a niche that can differ per build, so it is read
+//! from the dispatch's own head ([`wheel::scroll_tag`]), and the input built
+//! around it: a scroll works from Discord's start, before any wheel. When the
+//! wheel handlers ([`crate::wheel`]) get the `ScrollWheelEvent` of the input
+//! this dispatch call carries, that input is kept as the template instead, a
+//! real wheel's bytes; with no tag read, a scroll fails until then.
 
 use std::{
    cell::Cell,
@@ -51,6 +52,9 @@ const POSITION_Y: usize = EVENT + 16;
 const MATCHED: usize = 20;
 /// The modifier bools, cleared so a template taken with Ctrl held never zooms.
 const MODIFIERS: std::ops::Range<usize> = EVENT + 20..EVENT + 26;
+/// `TouchPhase`, after the modifiers, and its `Moved`.
+const TOUCH_PHASE: usize = MODIFIERS.end;
+const TOUCH_PHASE_MOVED: u8 = 1;
 /// `ScrollDelta::Lines`.
 const DELTA_LINES: u32 = 1;
 
@@ -62,6 +66,8 @@ const STALE: Duration = Duration::from_secs(2);
 const MOST_LINES: f32 = 10_000.0;
 
 static ORIGINAL: OnceLock<DispatchFn> = OnceLock::new();
+/// `PlatformInput::ScrollWheel`'s tag on this build, read from the dispatch.
+static SCROLL_TAG: OnceLock<u32> = OnceLock::new();
 /// A real wheel input, as dispatched.
 static TEMPLATE: Mutex<Option<[u8; INPUT_SIZE]>> = Mutex::new(None);
 static QUEUE: Mutex<VecDeque<Scroll>> = Mutex::new(VecDeque::new());
@@ -89,6 +95,14 @@ pub fn install(image: &Image<'static>, ix: &crate::located::LazyIndex<'_>) {
          return;
       },
    };
+   // Read before the hook writes its jump over the head it reads.
+   match crate::located::get("wheel::scroll_tag", || wheel::scroll_tag(ix, found)) {
+      Ok(tag) => {
+         let _ = SCROLL_TAG.set(tag);
+         log::info!("window dispatch: scroll input tag {tag:#x}");
+      },
+      Err(err) => log::warn!("window dispatch: {err}, scroll-at waits for a wheel"),
+   }
    // SAFETY: runs before Discord's threads, and the detour passes every
    // argument register and the return register through.
    match unsafe { image.hook_entry(found, detour as *const () as usize) } {
@@ -127,7 +141,17 @@ pub fn saw_wheel(event: *const u8) {
    }
    let mut template = TEMPLATE.lock().unwrap_or_else(PoisonError::into_inner);
    if template.is_none() {
-      log::info!("window dispatch: wheel input tag {:#x}", read_u32(&copy, 0));
+      // A wheel's delta, place and modifiers: nothing private.
+      log::info!(
+         "window dispatch: wheel input tag {:#x}, bytes {}",
+         read_u32(&copy, 0),
+         hex(&copy)
+      );
+      if let Some(&tag) = SCROLL_TAG.get()
+         && tag != read_u32(&copy, 0)
+      {
+         log::warn!("window dispatch: the tag read from the binary was {tag:#x}, the wheel's is kept");
+      }
    }
    *template = Some(copy);
    drop(template);
@@ -143,15 +167,16 @@ pub fn scroll_at(x: f32, y: f32, lines: f32) -> Result<(), UiRefusal> {
    {
       return Err(UiRefusal::Invalid);
    }
-   if ORIGINAL.get().is_none() || !crate::wheel::hooked() {
+   if ORIGINAL.get().is_none() {
       return Err(UiRefusal::NotFoundInThisBuild);
    }
-   if TEMPLATE
-      .lock()
-      .unwrap_or_else(PoisonError::into_inner)
-      .is_none()
-   {
-      return Err(UiRefusal::Failed);
+   if template().is_none() {
+      // With the wheel handlers hooked, a wheel gives the template later.
+      return Err(if crate::wheel::hooked() {
+         UiRefusal::Failed
+      } else {
+         UiRefusal::NotFoundInThisBuild
+      });
    }
    QUEUE
       .lock()
@@ -163,6 +188,31 @@ pub fn scroll_at(x: f32, y: f32, lines: f32) -> Result<(), UiRefusal> {
          at: Instant::now(),
       });
    Ok(())
+}
+
+/// The input a scroll is built on: a real wheel's when one was seen, else one
+/// built around the tag read from the binary.
+fn template() -> Option<[u8; INPUT_SIZE]> {
+   let learned = *TEMPLATE.lock().unwrap_or_else(PoisonError::into_inner);
+   learned.or_else(|| SCROLL_TAG.get().map(|&tag| built(tag)))
+}
+
+/// A wheel input with `tag` and nothing else in it: [`input`] writes the
+/// delta, the place and the modifiers, and the rest of a real wheel's
+/// (its touch phase) is `Moved` there, as GPUI's Linux wheels send.
+fn built(tag: u32) -> [u8; INPUT_SIZE] {
+   let mut template = [0; INPUT_SIZE];
+   template[..4].copy_from_slice(&tag.to_le_bytes());
+   template[TOUCH_PHASE] = TOUCH_PHASE_MOVED;
+   template
+}
+
+fn hex(bytes: &[u8]) -> String {
+   use std::fmt::Write as _;
+   bytes.iter().fold(String::new(), |mut out, byte| {
+      let _ = write!(out, "{byte:02x}");
+      out
+   })
 }
 
 const fn read_u32(bytes: &[u8; INPUT_SIZE], at: usize) -> u32 {
@@ -202,15 +252,14 @@ extern "C" fn detour(window: usize, event: usize, app: usize, d: usize, e: usize
    // runs.
    let original = *ORIGINAL.wait();
    let scrolls = due(Instant::now());
-   if !scrolls.is_empty() {
-      let template = *TEMPLATE.lock().unwrap_or_else(PoisonError::into_inner);
-      if let Some(template) = template {
-         for scroll in scrolls {
-            let input = input(&template, &scroll);
-            // SAFETY: the dispatch with this call's window and app, and a
-            // wheel input built from a real one, which outlives the call.
-            unsafe { original(window, input.as_ptr() as usize, app, d, e, f) };
-         }
+   if !scrolls.is_empty()
+      && let Some(template) = template()
+   {
+      for scroll in scrolls {
+         let input = input(&template, &scroll);
+         // SAFETY: the dispatch with this call's window and app, and a wheel
+         // input with this build's tag, which outlives the call.
+         unsafe { original(window, input.as_ptr() as usize, app, d, e, f) };
       }
    }
    let outer = CURRENT.with(|current| current.replace(event));
@@ -247,6 +296,24 @@ mod tests {
       assert_eq!(read_u32(&built, POSITION_Y), bits(450.0));
       assert!(built[MODIFIERS].iter().all(|&byte| byte == 0));
       assert!(built[MODIFIERS.end..].iter().all(|&byte| byte == 0xAA));
+   }
+
+   #[test]
+   fn a_built_input_holds_the_tag_and_the_scroll() {
+      let scroll = Scroll {
+         x:     10.0,
+         y:     20.0,
+         lines: -3.0,
+         at:    Instant::now(),
+      };
+      let built = input(&built(0xF), &scroll);
+      assert_eq!(read_u32(&built, 0), 0xF);
+      assert_eq!(read_u32(&built, DELTA_TAG), DELTA_LINES);
+      assert_eq!(read_u32(&built, DELTA_Y), bits(3.0));
+      assert_eq!(read_u32(&built, POSITION_X), bits(10.0));
+      assert_eq!(read_u32(&built, POSITION_Y), bits(20.0));
+      assert!(built[MODIFIERS].iter().all(|&byte| byte == 0));
+      assert_eq!(built[TOUCH_PHASE], TOUCH_PHASE_MOVED);
    }
 
    #[test]
