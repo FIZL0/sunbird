@@ -154,6 +154,11 @@ fn refocus_list(pane: Pane) -> bool {
 fn focus_pane_list(pane: Pane, list: DiscordList, list_held: bool) -> Result<(), UiError> {
    let ring = keymap::ring_row_after_focus(pane, list_held);
    if ring.is_empty() {
+      // The servers pane's own focus (1) stalls under load as the servers
+      // list before the channel list does (task B122).
+      if matches!(list, DiscordList::Servers) {
+         return focus_servers_tries("servers pane");
+      }
       return focus_list(list);
    }
    focus_servers_first();
@@ -184,24 +189,30 @@ const SERVERS_FIRST_TRIES: u32 = 3;
 /// channel list does nothing, and the Tabs after it take the focus off the
 /// ringed row: G and g g then move no ring.
 fn focus_servers_first() {
-   for tried in 1..=SERVERS_FIRST_TRIES {
+   if let Err(err) = focus_servers_tries("servers list first") {
+      write(Level::Warn, &format!("cannot focus the servers list first: {}", err.name()));
+   }
+}
+
+/// Gives the servers list Discord's focus, up to [`SERVERS_FIRST_TRIES`]
+/// times while it fails with `Failed`; `why` names the caller in the log.
+fn focus_servers_tries(why: &str) -> Result<(), UiError> {
+   let mut tried = 1;
+   loop {
       let Err(err) = focus_list(DiscordList::Servers) else {
          if tried > 1 {
-            write(Level::Info, &format!("focused the servers list first on try {tried}"));
+            write(Level::Info, &format!("{why}: focused the servers list on try {tried}"));
          }
-         return;
+         return Ok(());
       };
       // Failed is a jump that did not come in time, or no servers list on
       // screen, which the next try finds again within a frame or two; any
       // other error will not change.
       if tried == SERVERS_FIRST_TRIES || !matches!(err, UiError::Failed) {
-         write(
-            Level::Warn,
-            &format!("cannot focus the servers list first: {} ({tried} tries)", err.name()),
-         );
-         return;
+         return Err(err);
       }
-      write(Level::Info, &format!("servers list first, try {tried}: {}; trying again", err.name()));
+      write(Level::Info, &format!("{why}, try {tried}: {}; trying again", err.name()));
+      tried += 1;
    }
 }
 
