@@ -24,9 +24,17 @@ check_dm_ring_pair() {
    grim -g "$CHECK_DM_LIST" "$1-b.png" 2>/dev/null
 }
 
+# The DM list's own bar for a moved open row (task T103). The list ring's
+# CHECK_RING_PIXELS (1000) is too high here: moving the open row's look
+# between two plain DM rows changes only 430 to 899 pixels (task T98), a move
+# onto or off a row with a badge or the restored row 3600 to 12000. A
+# timer's digit changing on the minute is about 100, so 300 still tells a
+# moved row from none.
+CHECK_DM_RING_PIXELS=300
+
 # Fails unless key $2 (wtype commands after $1, what it is) opens another
 # channel, moves the open row's look in the DM list (at least
-# $CHECK_RING_PIXELS pixels change there outside what changes by itself),
+# $CHECK_DM_RING_PIXELS pixels change there outside what changes by itself),
 # and leaves the status bar's pane and mode as they were, so the pane is
 # still the channels pane and the mode NORMAL: a key that fell to Escape
 # moves the bar to "3 messages", one typed into the message box opens
@@ -57,8 +65,8 @@ check_dm_ring_opens() {
          return 1
          ;;
    esac
-   if [ "$pixels" -lt "$CHECK_RING_PIXELS" ]; then
-      check_fail "'$what' changed $pixels pixels of the DM list (at least $CHECK_RING_PIXELS): no row moved"
+   if [ "$pixels" -lt "$CHECK_DM_RING_PIXELS" ]; then
+      check_fail "'$what' changed $pixels pixels of the DM list (at least $CHECK_DM_RING_PIXELS): no row moved"
       return 1
    fi
    echo "   title changed, still the channels pane, $pixels pixels of the DM list moved"
