@@ -373,6 +373,13 @@ check_sway_size() {
    check_alive "$2"
 }
 
+# A subshell's screenshots counted SHOT_N up in it only: sets SHOT_N to the
+# highest number in SHOT_DIR, so the next screenshot goes on after them, not
+# over them.
+check_shot_n_after_subshell() {
+   SHOT_N=$(ls "$SHOT_DIR" 2>/dev/null | awk -F- -v n="$SHOT_N" '$1 + 0 > n { n = $1 + 0 } END { print n }')
+}
+
 # The lines the which-key box shows, from its height in px (check_box_height):
 # a 26 px frame around 20 px lines. Prints nothing when no box shows.
 check_box_lines() {
@@ -381,7 +388,7 @@ check_box_lines() {
 }
 
 # Not in the default areas: VIMCORD_CHECK_AREAS=which_key_resize (task T110:
-# the ? box follows the window's size, F44). A 300 px gap at the top of the
+# the ? box follows the window's size, F44). A gap at the top of the
 # workspace makes Discord's window short, keeping its right and bottom edges
 # where check_box_height looks; ? opens the box there. Then sway's
 # fullscreen makes the window the whole output in one jump, Ctrl-u (the box
@@ -390,7 +397,10 @@ check_box_lines() {
 # fullscreen and the gap are undone even after a failed step. Look at the
 # two ? steps' screenshots: the box is taller in the second.
 check_which_key_resize_steps() {
-   check_sway_size "gaps top current set 300" "a 300 px gap at the top: a short window" || exit 1
+   # 300 px at 800 high: a gap that scales with VIMCORD_CHECK_H leaves a
+   # box over the 100 px check_box_height needs on shorter outputs too.
+   resize_gap=$((CHECK_H * 3 / 8))
+   check_sway_size "gaps top current set $resize_gap" "a $resize_gap px gap at the top: a short window" || exit 1
    # In a subshell, so an exit there still reaches the undoing below; its
    # failures come back as its status.
    (
@@ -404,23 +414,27 @@ check_which_key_resize_steps() {
          exit 1
       fi
       echo "   the box shows $short_lines lines (this window fits a box of ${short_fits:-?} px)"
-      check_sway_size "fullscreen enable" "fullscreen: the window the whole output in one jump" || exit 1
-      check_step "Ctrl-u: a key with the ? box open after the resize" -M ctrl -k u -m ctrl || exit 1
-      tall_lines=$(check_box_lines)
-      tall_fits=$(check_box_tallest)
-      if [ -z "$tall_lines" ]; then
-         check_fail "no ? box found at the window's bottom right after the resize"
-      elif [ "$tall_lines" -gt "$short_lines" ]; then
-         echo "   the box shows $tall_lines lines, more than $short_lines (this window fits a box of ${tall_fits:-?} px)"
-      else
-         check_fail "the ? box shows $tall_lines lines after the resize, not more than the $short_lines before"
-      fi
+      # In a subshell too, so the box ? opened is closed even after a
+      # failed step here.
+      (
+         check_sway_size "fullscreen enable" "fullscreen: the window the whole output in one jump" || exit 1
+         check_step "Ctrl-u: a key with the ? box open after the resize" -M ctrl -k u -m ctrl || exit 1
+         tall_lines=$(check_box_lines)
+         tall_fits=$(check_box_tallest)
+         if [ -z "$tall_lines" ]; then
+            check_fail "no ? box found at the window's bottom right after the resize"
+         elif [ "$tall_lines" -gt "$short_lines" ]; then
+            echo "   the box shows $tall_lines lines, more than $short_lines (this window fits a box of ${tall_fits:-?} px)"
+         else
+            check_fail "the ? box shows $tall_lines lines after the resize, not more than the $short_lines before"
+         fi
+         [ "${CHECK_FAILED:-0}" != 1 ]
+      ) || CHECK_FAILED=1
+      check_shot_n_after_subshell
       check_corner_changes "Escape hides the box ? opened" -k Escape || exit 1
       [ "${CHECK_FAILED:-0}" != 1 ]
    ) || CHECK_FAILED=1
-   # The subshell's screenshots counted SHOT_N up in it only: go on after
-   # them, not over them.
-   SHOT_N=$(ls "$SHOT_DIR" 2>/dev/null | awk -F- -v n="$SHOT_N" '$1 + 0 > n { n = $1 + 0 } END { print n }')
+   check_shot_n_after_subshell
    check_sway_size "fullscreen disable" "fullscreen off" || exit 1
    check_sway_size "gaps top current set 0" "the top gap gone: the window as before" || exit 1
 }
