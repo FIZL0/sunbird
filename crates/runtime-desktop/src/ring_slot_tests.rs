@@ -20,6 +20,13 @@ impl Memory for Fake {
    }
 }
 
+/// The layout the tests' fake images are built for: R28's build.
+const L: Layout = G66C2368;
+const CHAIN: Chain = G66C2368.chain.unwrap();
+const SLOT: usize = L.slot;
+const SIGNATURE_AT: usize = 0x3fc8;
+const SIGNATURE: u64 = 0xf09e_f138_a17d_ef23;
+
 const BASE: usize = 0x5500_0000_0000;
 const ARRAY: usize = 0x5600_0000_1000;
 const PAGE: usize = 0x5600_0010_0000;
@@ -29,7 +36,7 @@ const PAGE: usize = 0x5600_0010_0000;
 /// to objects with no page pointer.
 fn image(hit: usize, header: u64) -> Fake {
    let mut fake = Fake::default();
-   fake.put(BASE + ROOT, ARRAY as u64);
+   fake.put(BASE + CHAIN.root, ARRAY as u64);
    fake.put(ARRAY - 8, 0x91);
    for i in 0..17 {
       let value: usize = match i {
@@ -41,11 +48,11 @@ fn image(hit: usize, header: u64) -> Fake {
       fake.put(ARRAY + 8 * i, value as u64);
       if i != hit && value as u64 >= MIN_POINTER {
          // An object whose next pointer leads nowhere readable.
-         fake.put(value + ENTRY_NEXT, 0x5700_0000_0000);
+         fake.put(value + CHAIN.entry_next, 0x5700_0000_0000);
       }
    }
-   fake.put(0x5600_0002_0000 + ENTRY_NEXT, 0x5600_0004_0000);
-   fake.put(0x5600_0004_0000 + PAGE_POINTER, PAGE as u64 + PAGE_POINTER_SKEW);
+   fake.put(0x5600_0002_0000 + CHAIN.entry_next, 0x5600_0004_0000);
+   fake.put(0x5600_0004_0000 + CHAIN.page_pointer, PAGE as u64 + PAGE_POINTER_SKEW);
    fake.put(PAGE - 8, header);
    fake
 }
@@ -53,14 +60,14 @@ fn image(hit: usize, header: u64) -> Fake {
 #[test]
 fn the_chain_finds_the_slot_through_any_array_entry() {
    for hit in [2, 8, 12, 16] {
-      assert_eq!(find_slot(&image(hit, 0x4071), BASE), Ok(PAGE + 0x3fdc), "entry {hit}");
+      assert_eq!(find_slot(&image(hit, 0x4071), &L, BASE), Ok(PAGE + 0x3fdc), "entry {hit}");
    }
 }
 
 #[test]
 fn a_page_with_another_header_is_no_hit() {
    for header in [0x4081, 0x4078, 0x4060, 0x91, 0] {
-      assert_eq!(find_slot(&image(12, header), BASE), Err(Miss::NoPage), "{header:#x}");
+      assert_eq!(find_slot(&image(12, header), &L, BASE), Err(Miss::NoPage), "{header:#x}");
    }
 }
 
@@ -69,14 +76,14 @@ fn the_page_header_passes_with_its_flag_bits_either_way() {
    // R30 saw one page's header read 0x4071 and 0x4070 within a run: the
    // chunk's PREV_INUSE bit flips, the size stays 0x4070.
    for header in [0x4070, 0x4071, 0x4072, 0x4074, 0x4077] {
-      assert_eq!(find_slot(&image(12, header), BASE), Ok(PAGE + 0x3fdc), "{header:#x}");
+      assert_eq!(find_slot(&image(12, header), &L, BASE), Ok(PAGE + 0x3fdc), "{header:#x}");
    }
 }
 
 #[test]
 fn no_entry_that_passes_is_a_miss() {
    // Entry 99 is past the array, so every entry is a dead end.
-   assert_eq!(find_slot(&image(99, 0x4071), BASE), Err(Miss::NoPage));
+   assert_eq!(find_slot(&image(99, 0x4071), &L, BASE), Err(Miss::NoPage));
 }
 
 #[test]
@@ -84,48 +91,48 @@ fn two_pages_that_pass_are_refused() {
    let mut fake = image(12, 0x4071);
    let other = 0x5600_0020_0000_usize;
    fake.put(0x5600_0005_0000, 0x5600_0006_0000);
-   fake.put(ARRAY + 8 * 3, 0x5600_0005_0000 - ENTRY_NEXT as u64);
-   fake.put(0x5600_0006_0000 + PAGE_POINTER, other as u64 + PAGE_POINTER_SKEW);
+   fake.put(ARRAY + 8 * 3, 0x5600_0005_0000 - CHAIN.entry_next as u64);
+   fake.put(0x5600_0006_0000 + CHAIN.page_pointer, other as u64 + PAGE_POINTER_SKEW);
    fake.put(other - 8, 0x4071);
-   assert_eq!(find_slot(&fake, BASE), Err(Miss::ManyPages));
+   assert_eq!(find_slot(&fake, &L, BASE), Err(Miss::ManyPages));
 }
 
 #[test]
 fn entries_naming_the_same_page_twice_pass() {
    let mut fake = image(12, 0x4071);
    fake.put(ARRAY + 8 * 5, 0x5600_0002_0000);
-   assert_eq!(find_slot(&fake, BASE), Ok(PAGE + 0x3fdc));
+   assert_eq!(find_slot(&fake, &L, BASE), Ok(PAGE + 0x3fdc));
 }
 
 #[test]
 fn an_unreadable_or_odd_array_is_a_miss() {
-   assert_eq!(find_slot(&Fake::default(), BASE), Err(Miss::NoArray));
+   assert_eq!(find_slot(&Fake::default(), &L, BASE), Err(Miss::NoArray));
    // The static on another build: a small number, not a pointer.
    let mut fake = image(12, 0x4071);
-   fake.put(BASE + ROOT, 0x42);
-   assert_eq!(find_slot(&fake, BASE), Err(Miss::NoArray));
+   fake.put(BASE + CHAIN.root, 0x42);
+   assert_eq!(find_slot(&fake, &L, BASE), Err(Miss::NoArray));
    // A chunk header far too big for R28's array.
    let mut fake = image(12, 0x4071);
    fake.put(ARRAY - 8, 0x10_0001);
-   assert_eq!(find_slot(&fake, BASE), Err(Miss::NoArray));
+   assert_eq!(find_slot(&fake, &L, BASE), Err(Miss::NoArray));
    // The array's header says more than can be read.
    let mut fake = image(12, 0x4071);
    fake.put(ARRAY - 8, 0x201);
-   assert_eq!(find_slot(&fake, BASE), Err(Miss::NoArray));
+   assert_eq!(find_slot(&fake, &L, BASE), Err(Miss::NoArray));
 }
 
 #[test]
 fn the_check_before_the_write_masks_the_flag_bits_too() {
-   assert!(is_page_header(0x4070));
-   assert!(is_page_header(0x4071));
+   assert!(is_page_header(0x4070, L.page_size));
+   assert!(is_page_header(0x4071, L.page_size));
    for header in [0x4081, 0x4078, 0x4060, 0x91, 0] {
-      assert!(!is_page_header(header), "{header:#x}");
+      assert!(!is_page_header(header, L.page_size), "{header:#x}");
    }
 }
 
 #[test]
 fn reach_says_how_far_each_entry_got() {
-   let reached = reach(&image(12, 0x4070), BASE).unwrap();
+   let reached = reach(&image(12, 0x4070), &L, BASE).unwrap();
    assert_eq!(reached.len(), 17);
    assert_eq!(reached[0], Reach { y: 0, z: None, page_pointer: None, header: None });
    assert_eq!(reached[1], Reach { y: 7, z: None, page_pointer: None, header: None });
@@ -147,7 +154,7 @@ fn reach_says_how_far_each_entry_got() {
       "Y 0x560000020000, Z 0x560000040000, page pointer 0x560000100010, header 0x4070"
    );
    assert_eq!(reached[0].to_string(), "Y 0x0, Z -, page pointer -, header -");
-   assert_eq!(reach(&Fake::default(), BASE), Err(Miss::NoArray));
+   assert_eq!(reach(&Fake::default(), &L, BASE), Err(Miss::NoArray));
 }
 
 #[test]
@@ -159,7 +166,7 @@ fn a_row_key_is_the_kind_word_then_the_id_word() {
    assert_eq!(key_at(&fake, slot), Some(3 | (1 << 32)));
    assert_eq!(key_id(3 | (1 << 32)), 1);
    fake.put(slot - 4, 1 | (0x60 << 32));
-   assert_eq!(key_at(&fake, find_slot(&fake, BASE).unwrap()), Some(1 | (0x60 << 32)));
+   assert_eq!(key_at(&fake, find_slot(&fake, &L, BASE).unwrap()), Some(1 | (0x60 << 32)));
    assert_eq!(key_id(1 | (0x60 << 32)), 0x60);
 }
 
@@ -198,11 +205,11 @@ fn the_heap_scan_finds_the_one_page_with_a_key_in_its_slot() {
    // inside another chunk: the main arena never sets bit 2) sits before it.
    let mut fake = Fake::default();
    heap(&mut fake, &[(0x10, 0x4075, KEY, false), (0x4090, 0x4071, KEY, false)]);
-   assert_eq!(scan_heap(&fake, HEAP..HEAP + HEAP_LEN), Ok(HEAP + 0x4090));
+   assert_eq!(scan_heap(&fake, &L, HEAP..HEAP + HEAP_LEN), Ok(HEAP + 0x4090));
    // Run 1's: one signed page.
    let mut fake = Fake::default();
    heap(&mut fake, &[(0x4090, 0x4070, 0x1d | (0x35 << 32), true)]);
-   assert_eq!(scan_heap(&fake, HEAP..HEAP + HEAP_LEN), Ok(HEAP + 0x4090));
+   assert_eq!(scan_heap(&fake, &L, HEAP..HEAP + HEAP_LEN), Ok(HEAP + 0x4090));
 }
 
 #[test]
@@ -210,7 +217,7 @@ fn a_chunk_of_the_size_with_no_key_is_not_the_page() {
    for key in [0, 3, 0x10_0000_0000_0003, 0x1_0000 | (0xa0 << 32), u64::MAX] {
       let mut fake = Fake::default();
       heap(&mut fake, &[(0x4090, 0x4071, key, true)]);
-      assert_eq!(scan_heap(&fake, HEAP..HEAP + HEAP_LEN), Err(Miss::NoPage), "{key:#x}");
+      assert_eq!(scan_heap(&fake, &L, HEAP..HEAP + HEAP_LEN), Err(Miss::NoPage), "{key:#x}");
    }
 }
 
@@ -219,19 +226,19 @@ fn the_heap_scan_needs_a_main_arena_header_of_the_size() {
    for header in [0x4080, 0x4072, 0x4074, 0x4075, 0x4060] {
       let mut fake = Fake::default();
       heap(&mut fake, &[(0x4090, header, KEY, true)]);
-      assert_eq!(scan_heap(&fake, HEAP..HEAP + HEAP_LEN), Err(Miss::NoPage), "{header:#x}");
+      assert_eq!(scan_heap(&fake, &L, HEAP..HEAP + HEAP_LEN), Err(Miss::NoPage), "{header:#x}");
    }
    // A page that is not 16-aligned is not a malloc chunk.
    let mut fake = Fake::default();
    heap(&mut fake, &[(0x18, 0x4071, KEY, true)]);
-   assert_eq!(scan_heap(&fake, HEAP..HEAP + HEAP_LEN), Err(Miss::NoPage));
+   assert_eq!(scan_heap(&fake, &L, HEAP..HEAP + HEAP_LEN), Err(Miss::NoPage));
 }
 
 #[test]
 fn between_two_pages_the_signed_one_is_taken() {
    let mut fake = Fake::default();
    heap(&mut fake, &[(0x10, 0x4071, KEY, false), (0x8110, 0x4071, KEY, true)]);
-   assert_eq!(scan_heap(&fake, HEAP..HEAP + HEAP_LEN), Ok(HEAP + 0x8110));
+   assert_eq!(scan_heap(&fake, &L, HEAP..HEAP + HEAP_LEN), Ok(HEAP + 0x8110));
 }
 
 #[test]
@@ -239,7 +246,7 @@ fn two_pages_signed_alike_are_refused() {
    for signed in [false, true] {
       let mut fake = Fake::default();
       heap(&mut fake, &[(0x10, 0x4071, KEY, signed), (0x8110, 0x4071, KEY, signed)]);
-      assert_eq!(scan_heap(&fake, HEAP..HEAP + HEAP_LEN), Err(Miss::ManyPages), "{signed}");
+      assert_eq!(scan_heap(&fake, &L, HEAP..HEAP + HEAP_LEN), Err(Miss::ManyPages), "{signed}");
    }
 }
 
@@ -249,8 +256,8 @@ fn a_heap_part_that_cannot_be_read_is_skipped() {
    heap(&mut fake, &[(0x4090, 0x4071, KEY, false)]);
    // The range starts a step before the mapped heap: that step reads as
    // nothing, and the scan goes on to the next.
-   assert_eq!(scan_heap(&fake, HEAP - SCAN_STEP..HEAP + HEAP_LEN), Ok(HEAP + 0x4090));
-   assert_eq!(scan_heap(&Fake::default(), HEAP..HEAP + HEAP_LEN), Err(Miss::NoPage));
+   assert_eq!(scan_heap(&fake, &L, HEAP - SCAN_STEP..HEAP + HEAP_LEN), Ok(HEAP + 0x4090));
+   assert_eq!(scan_heap(&Fake::default(), &L, HEAP..HEAP + HEAP_LEN), Err(Miss::NoPage));
 }
 
 #[test]
@@ -260,35 +267,35 @@ fn a_chain_a_miss_falls_back_to_the_heap_scan() {
    let mut fake = image(99, 0x4071);
    heap(&mut fake, &[(0x4090, 0x4070, KEY, false)]);
    assert_eq!(
-      find_page(&fake, BASE, Some(HEAP..HEAP + HEAP_LEN)),
+      find_page(&fake, &L, BASE,Some(HEAP..HEAP + HEAP_LEN)),
       Ok(Found::Scan { chain: Miss::NoPage, page: HEAP + 0x4090 })
    );
-   assert_eq!(find_page(&fake, BASE, None), Err((Miss::NoPage, Miss::NoHeap)));
+   assert_eq!(find_page(&fake, &L, BASE,None), Err((Miss::NoPage, Miss::NoHeap)));
    let mut fake = image(99, 0x4071);
    heap(&mut fake, &[]);
    assert_eq!(
-      find_page(&fake, BASE, Some(HEAP..HEAP + HEAP_LEN)),
+      find_page(&fake, &L, BASE,Some(HEAP..HEAP + HEAP_LEN)),
       Err((Miss::NoPage, Miss::NoPage))
    );
 }
 
 #[test]
 fn a_chain_a_hit_needs_no_scan() {
-   assert_eq!(find_page(&image(8, 0x4071), BASE, None), Ok(Found::Chain(PAGE)));
+   assert_eq!(find_page(&image(8, 0x4071), &L, BASE, None), Ok(Found::Chain(PAGE)));
 }
 
 #[test]
 fn a_kept_page_is_used_only_while_it_checks_out() {
    let mut fake = Fake::default();
    heap(&mut fake, &[(0x4090, 0x4071, KEY, false)]);
-   assert!(is_ring_page(&fake, HEAP + 0x4090));
+   assert!(is_ring_page(&fake, &L,HEAP + 0x4090));
    // Freed and reused: the slot holds no key, or the size changed.
    fake.put(HEAP + 0x4090 + SLOT - KIND_BEFORE_ID, 0);
-   assert!(!is_ring_page(&fake, HEAP + 0x4090));
+   assert!(!is_ring_page(&fake, &L,HEAP + 0x4090));
    fake.put(HEAP + 0x4090 + SLOT - KIND_BEFORE_ID, KEY);
    fake.put(HEAP + 0x4090 - 8, 0x5071);
-   assert!(!is_ring_page(&fake, HEAP + 0x4090));
-   assert!(!is_ring_page(&Fake::default(), HEAP + 0x4090));
+   assert!(!is_ring_page(&fake, &L,HEAP + 0x4090));
+   assert!(!is_ring_page(&Fake::default(), &L,HEAP + 0x4090));
 }
 
 #[test]
@@ -331,9 +338,77 @@ fn the_heap_scan_finds_the_page_in_53_mb_of_live_memory() {
    set(&mut words, page + SLOT - KIND_BEFORE_ID, KEY);
    let heap = start..start + LEN;
    let started = std::time::Instant::now();
-   let found = scan_heap(&Live, heap);
+   let found = scan_heap(&Live, &L, heap);
    let took = started.elapsed();
    println!("T84: heap scan over {} MB took {:.1} ms", LEN >> 20, took.as_secs_f64() * 1000.0);
    assert_eq!(found, Ok(page));
    std::hint::black_box(&words);
+}
+
+/// B124: the build ID picks the build's own layout; an unknown build gets
+/// every layout with no chain, for the heap scan only.
+#[test]
+fn the_build_id_picks_the_layout() {
+   // The hex is what `BuildId`'s Display gives, which `live_slot` passes.
+   let installed = phoenix_hook::image::BuildId::from_bytes(&[
+      0xd6, 0x31, 0x69, 0xef, 0xf1, 0x2b, 0xb3, 0xb2, 0xd5, 0x58, 0xd4, 0x31, 0x23, 0x08, 0x59, 0xba, 0x1d, 0x53,
+      0x91, 0xa4,
+   ])
+   .unwrap()
+   .to_string();
+   assert_eq!(layouts_for(Some(&installed)), vec![G66C2368]);
+   assert_eq!(layouts_for(Some(GD033504.build)), vec![GD033504]);
+   for unknown in [None, Some("abababababababababababababababababababab")] {
+      let layouts = layouts_for(unknown);
+      assert_eq!(layouts.len(), LAYOUTS.len());
+      assert!(layouts.iter().all(|layout| layout.chain.is_none()));
+      assert_eq!(layouts.iter().map(|layout| layout.slot).collect::<Vec<_>>(), [0x3de4, 0x3fdc]);
+   }
+}
+
+/// A zeroed heap holding one 2.0.1 page: a 0x3e70 chunk at `HEAP + 0x4090`
+/// with the key B124's probe read (kind 1, id 0xca) at its slot.
+fn heap_2_0_1(fake: &mut Fake) -> usize {
+   heap(fake, &[]);
+   let page = HEAP + 0x4090;
+   fake.put(page - 8, 0x3e71);
+   fake.put(page + 0x3de4 - KIND_BEFORE_ID, 1 | (0xca << 32));
+   page
+}
+
+#[test]
+fn the_heap_scan_finds_a_2_0_1_page_under_its_own_layout_only() {
+   let mut fake = Fake::default();
+   let page = heap_2_0_1(&mut fake);
+   assert_eq!(scan_heap(&fake, &GD033504, HEAP..HEAP + HEAP_LEN), Ok(page));
+   assert_eq!(scan_heap(&fake, &G66C2368, HEAP..HEAP + HEAP_LEN), Err(Miss::NoPage));
+   assert!(is_ring_page(&fake, &GD033504, page));
+   assert!(!is_ring_page(&fake, &G66C2368, page));
+}
+
+#[test]
+fn a_build_with_no_chain_goes_straight_to_the_heap_scan() {
+   let mut fake = Fake::default();
+   let page = heap_2_0_1(&mut fake);
+   let range = Some(HEAP..HEAP + HEAP_LEN);
+   assert_eq!(
+      find_page(&fake, &GD033504, BASE, range.clone()),
+      Ok(Found::Scan { chain: Miss::NoChain, page })
+   );
+   // An unknown build: the layouts are tried in turn, and the one whose
+   // scan finds the page is the one kept.
+   let layouts = layouts_for(None);
+   assert_eq!(
+      find_page_in(&fake, &layouts, BASE, range.as_ref()),
+      Ok((Found::Scan { chain: Miss::NoChain, page }, layouts[0]))
+   );
+   let mut fake = Fake::default();
+   heap(&mut fake, &[(0x4090, 0x4071, KEY, false)]);
+   assert_eq!(
+      find_page_in(&fake, &layouts, BASE, range.as_ref()),
+      Ok((Found::Scan { chain: Miss::NoChain, page: HEAP + 0x4090 }, layouts[1]))
+   );
+   let mut fake = Fake::default();
+   heap(&mut fake, &[]);
+   assert_eq!(find_page_in(&fake, &layouts, BASE, range.as_ref()), Err((Miss::NoChain, Miss::NoPage)));
 }
