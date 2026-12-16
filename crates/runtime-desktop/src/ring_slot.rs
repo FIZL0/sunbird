@@ -233,8 +233,8 @@ fn reach(memory: &impl Memory, layout: &Layout, base: usize) -> Result<Vec<Reach
 
 /// What one array entry reached: R28's `Y` (the entry), `Z` (the pointer at
 /// `Y + entry_next`), the page pointer at `Z + page_pointer` and the page's
-/// header. A step
-/// that could not be read, or that is not a pointer, ends it with `None`s.
+/// header. A step that could not be read, or that is not a pointer, ends it
+/// with `None`s.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Reach {
    y: u64,

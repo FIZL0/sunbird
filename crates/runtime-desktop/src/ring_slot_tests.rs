@@ -24,8 +24,8 @@ impl Memory for Fake {
 const L: Layout = G66C2368;
 const CHAIN: Chain = G66C2368.chain.unwrap();
 const SLOT: usize = L.slot;
-const SIGNATURE_AT: usize = 0x3fc8;
-const SIGNATURE: u64 = 0xf09e_f138_a17d_ef23;
+const SIGNATURE_AT: usize = G66C2368.signature.unwrap().0;
+const SIGNATURE: u64 = G66C2368.signature.unwrap().1;
 
 const BASE: usize = 0x5500_0000_0000;
 const ARRAY: usize = 0x5600_0000_1000;
@@ -267,14 +267,14 @@ fn a_chain_a_miss_falls_back_to_the_heap_scan() {
    let mut fake = image(99, 0x4071);
    heap(&mut fake, &[(0x4090, 0x4070, KEY, false)]);
    assert_eq!(
-      find_page(&fake, &L, BASE,Some(HEAP..HEAP + HEAP_LEN)),
+      find_page(&fake, &L, BASE, Some(HEAP..HEAP + HEAP_LEN)),
       Ok(Found::Scan { chain: Miss::NoPage, page: HEAP + 0x4090 })
    );
-   assert_eq!(find_page(&fake, &L, BASE,None), Err((Miss::NoPage, Miss::NoHeap)));
+   assert_eq!(find_page(&fake, &L, BASE, None), Err((Miss::NoPage, Miss::NoHeap)));
    let mut fake = image(99, 0x4071);
    heap(&mut fake, &[]);
    assert_eq!(
-      find_page(&fake, &L, BASE,Some(HEAP..HEAP + HEAP_LEN)),
+      find_page(&fake, &L, BASE, Some(HEAP..HEAP + HEAP_LEN)),
       Err((Miss::NoPage, Miss::NoPage))
    );
 }
@@ -288,14 +288,14 @@ fn a_chain_a_hit_needs_no_scan() {
 fn a_kept_page_is_used_only_while_it_checks_out() {
    let mut fake = Fake::default();
    heap(&mut fake, &[(0x4090, 0x4071, KEY, false)]);
-   assert!(is_ring_page(&fake, &L,HEAP + 0x4090));
+   assert!(is_ring_page(&fake, &L, HEAP + 0x4090));
    // Freed and reused: the slot holds no key, or the size changed.
    fake.put(HEAP + 0x4090 + SLOT - KIND_BEFORE_ID, 0);
-   assert!(!is_ring_page(&fake, &L,HEAP + 0x4090));
+   assert!(!is_ring_page(&fake, &L, HEAP + 0x4090));
    fake.put(HEAP + 0x4090 + SLOT - KIND_BEFORE_ID, KEY);
    fake.put(HEAP + 0x4090 - 8, 0x5071);
-   assert!(!is_ring_page(&fake, &L,HEAP + 0x4090));
-   assert!(!is_ring_page(&Fake::default(), &L,HEAP + 0x4090));
+   assert!(!is_ring_page(&fake, &L, HEAP + 0x4090));
+   assert!(!is_ring_page(&Fake::default(), &L, HEAP + 0x4090));
 }
 
 #[test]
