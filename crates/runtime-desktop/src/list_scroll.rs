@@ -99,6 +99,10 @@ pub fn install(image: &Image<'static>, ix: &crate::located::LazyIndex<'_>) {
    }
 }
 
+/// The most of Page Down's step that counts as a nudge: some of the rows on
+/// screen stay on it.
+const NUDGE: f64 = 0.8;
+
 /// Scrolls the list Page Down scrolls by `pages` of its step, up when
 /// negative.
 pub fn scroll(pages: f64) -> Result<(), UiRefusal> {
@@ -199,7 +203,9 @@ unsafe extern "C" fn page_scroll_detour(
       Some(Share::Align { message, spot }) => direction * align_share(handle, message, spot),
       None => direction,
    };
-   crate::message_cursor::list_moved();
+   // A share of a page leaves rows of the screen before on it.
+   let nudge = matches!(share, Some(Share::Pages(share)) if share <= NUDGE);
+   crate::message_cursor::list_moved(nudge);
    let original = *ORIGINAL.get().expect("the detour only runs once ORIGINAL is set");
    // SAFETY: the page scroll's own arguments, `direction` scaled.
    unsafe { original(list, handle, animate, window, app, direction) }

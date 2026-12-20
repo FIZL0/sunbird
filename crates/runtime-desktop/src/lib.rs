@@ -50,6 +50,7 @@ mod modal;
 #[cfg(x86_desktop)]
 mod node_row_place;
 mod notices;
+mod nudge_rows;
 mod onboarding;
 mod pane_frames;
 mod os;
