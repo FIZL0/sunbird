@@ -49,7 +49,7 @@ The same command on 2.0.1 (the pinned Linux build, run from a scratch folder wit
 
 - Signed in. The channel and the long channel opened, and the hold was reached: held k 68 messages in 34 moves, held j 118 in 52.
 - It exits 1. The held keys miss repeats here too (k 34 of 72, j 52 of 72), with no cursor bar after either hold: B126b.
-- Two more steps failed, only on 2.0.1: after the single k presses and after the fast burst, j did not walk back over the same messages. Both passed on the installed build. This was seen in one run and the cause was not looked for. It is filed as a follow-up.
+- Two more steps failed, only on 2.0.1: after the single k presses and after the fast burst, j did not walk back over the same messages. Both passed on the installed build. This was seen in one run and the cause was not looked for. It is filed as R67.
 
 ## sigscan check on the pinned builds
 
@@ -74,7 +74,8 @@ Misses that were there before and stay:
 
 ## Tests
 
-- 5 new unit tests in crates/sigs/src/locate/build_expiry.rs: 4 on the machine code at the start of the function on Linux, Intel macOS, Windows and arm64, and 1 that the neighbour is not taken.
+- 5 new unit tests in crates/sigs/src/locate/build_expiry.rs: 4 on the machine code at the start of the function on Linux, Intel macOS, Windows and arm64, and 1 that the neighbour is not taken (Linux and Intel macOS).
+- `cargo test --locked --workspace` passes.
 - clippy is clean on phoenix-sigs.
 
 ## Not verified

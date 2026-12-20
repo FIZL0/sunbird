@@ -234,7 +234,7 @@ fn tail(
       {
          (None, at - 1)
       },
-      // `expiry` only passes stores of a register holding zero.
+      // `rewrite` only passes stores of a register holding zero.
       (Some(Op::Branch(_)), Op::Store { .. }) if straight(&steps[..at - 1]) => {
          (Some(steps[at - 1].at), at)
       },
@@ -378,5 +378,21 @@ mod tests {
          0xC3,
       ];
       assert_eq!(rewritten(SYSV, &code, false), None);
+
+      // The same on macOS x86-64, in a frame.
+      let framed = [
+         0x55, // push rbp
+         0x48, 0x89, 0xE5, // mov rbp, rsp
+         0x80, 0x7F, 0x11, 0x00, // cmp byte [rdi+11h], 0
+         0x74, 0x04, // je past the return
+         0x31, 0xC0, // xor eax, eax
+         0x5D, // pop rbp
+         0xC3, // ret
+         0x0F, 0xB6, 0x4F, 0x12, // movzx ecx, byte [rdi+12h]
+         0x31, 0xC0, // xor eax, eax
+         0x5D, // pop rbp
+         0xC3,
+      ];
+      assert_eq!(rewritten(SYSV, &framed, true), None);
    }
 }
