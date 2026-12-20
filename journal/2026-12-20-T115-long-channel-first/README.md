@@ -34,12 +34,17 @@ All three runs still exited 1, and only on the held key steps:
 
 The repeat rate is open as task B126b. It is not part of this task.
 
+## After the spec review
+
+- The review found that the pick (check_walk_long_pick) could choose a honeypot, and the check then stopped instead of trying the next channel. The pick now passes over honeypots by name and topic, for the held keys too. The offline test runs the pick's own JavaScript in node against a stand-in Discord with two honeypots.
+- One more live run with that change, on the installed Discord and a fresh copy of the data folder. It moved from another channel to the long one, and the slow walk and the fast bursts passed. It exited 1 on the held key rates only: held k moved on 53 of 72 repeats, held j on 62 of 72 (B126b).
+
 ## Put back
 
 The downloaded build, the data copy, the logs and the screenshots were deleted. The person's own data folder was only read.
 
 ## Not verified
 
-- The installed Discord build with the setting was not run live. Only 2.0.1 was.
+- The pick that passes over honeypots was not run on 2.0.1. The three runs there came before it.
 - The setting with areas other than cursor_walk was not run live.
 - The stops for no long channel and for a honeypot were tested offline only.
