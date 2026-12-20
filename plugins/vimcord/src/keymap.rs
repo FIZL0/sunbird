@@ -1116,6 +1116,25 @@ fn step_keys(mode: Mode, pending: Option<Prefix>, opened: bool, finder: bool, ke
    }
 }
 
+/// Where a message key's act goes, by whether the message cursor is on screen.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Target {
+   /// The act runs on this message.
+   Message(u64),
+   /// No message cursor: the key goes on to Discord, with no toast.
+   Discord(Press),
+   /// No message cursor: a toast asks for one.
+   NoCursor,
+}
+
+/// Where `act` goes with the message cursor on message `cursor`, or on none.
+pub fn target(_act: Act, cursor: Option<u64>) -> Target {
+   match cursor {
+      Some(id) => Target::Message(id),
+      None => Target::NoCursor,
+   }
+}
+
 /// Every binding in NORMAL, for the page `?` opens: its keys as typed, and
 /// what it does.
 pub const BINDINGS: &[(&str, &str)] = &[
@@ -2428,6 +2447,38 @@ mod tests {
       assert_eq!(run(&[Key::G, Key::Enter]), Step::normal(Vec::new()));
       // It is on the keys page.
       assert!(BINDINGS.iter().any(|(keys, _)| *keys == "Return"));
+   }
+
+   #[test]
+   fn return_with_no_message_cursor_goes_on_to_discord() {
+      let act = run(&[Key::Enter]).act.expect("Return acts on the message");
+      // With no cursor on screen Discord gets a plain Enter, which sends the
+      // message in its box, and no toast shows.
+      assert_eq!(target(act, None), Target::Discord(plain("Enter")));
+      // With a cursor it still opens the message's image, video or link.
+      assert_eq!(act, Act::Open);
+      assert_eq!(target(act, Some(7)), Target::Message(7));
+   }
+
+   #[test]
+   fn the_other_message_keys_still_ask_for_a_cursor() {
+      for act in [
+         Act::Reply { ping: true },
+         Act::Reply { ping: false },
+         Act::Edit,
+         Act::Delete,
+         Act::CopyText,
+         Act::CopyLink,
+         Act::CopyId,
+         Act::React,
+         Act::Pin,
+         Act::Forward,
+         Act::MarkUnread,
+         Act::GoToReplied,
+      ] {
+         assert_eq!(target(act, None), Target::NoCursor, "{act:?}");
+         assert_eq!(target(act, Some(7)), Target::Message(7), "{act:?}");
+      }
    }
 
    /// Runs `keys` from `state`, with Discord's reaction picker open or not.
