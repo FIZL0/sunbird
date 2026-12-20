@@ -266,7 +266,9 @@ while time.monotonic() < end:
 # Reads the stamped moves of key $2 in file $1 (check_hold_stamps) for a
 # hold pressed at $3 and let go at $4, in milliseconds, with $5 repeats a
 # second after $6 ms. Prints four numbers: the presses (the first, and each
-# repeat due while held), the moves from the press to 100 ms after release,
+# repeat due by the clock while held: Discord's log does not say when one
+# fired, and a trace found as many fired, within one), the moves from the
+# press to 100 ms after release,
 # the longest time the cursor stood still from the first repeat to the
 # release, and how far into the hold that began. The time from the press to
 # its first repeat is the repeat delay, not a gap.
@@ -292,7 +294,7 @@ check_hold_count() {
 # when fewer than CHECK_HOLD_MOVES_IN_10 in 10 did or the cursor stood still
 # longer than CHECK_HOLD_GAP_MS. $2 to $5: check_hold_count's numbers.
 check_hold_judge() {
-   echo "   held $1: $2 key repeats (the press included), $3 moves, longest gap between moves $4 ms, $5 ms into the hold (load $(cut -d ' ' -f 1 /proc/loadavg 2>/dev/null))"
+   echo "   held $1: $2 key repeats due (the press included), $3 moves, longest gap between moves $4 ms, $5 ms into the hold (load $(cut -d ' ' -f 1 /proc/loadavg 2>/dev/null))"
    if [ $(($3 * 10)) -lt $(($2 * CHECK_HOLD_MOVES_IN_10)) ]; then
       check_fail "$1 held: only $3 of $2 key repeats moved the cursor (fewer than $CHECK_HOLD_MOVES_IN_10 in 10)"
    fi
@@ -360,13 +362,13 @@ check_cursor_hold_key() {
       check_fail "$key held: the cursor moved $after more times after the key was let go"
    fi
    if [ "$judge" = repeats ]; then
-      if [ -s "$CHECK_DIR/hold-stamps" ]; then
+      if [ -e "$CHECK_DIR/hold-stamps" ]; then
          # wtype holds the key 2000 ms by its own clock and then exits, so
          # the press is counted back from there: its start takes a while.
          # shellcheck disable=SC2046 # four numbers, four words.
          check_hold_judge "$key" $(check_hold_count "$CHECK_DIR/hold-stamps" "$key" $((released - 2000)) "$released" "$rate" "$delay")
       else
-         check_fail "$key held: no move was timed, so the key repeats are not checked (needs python3)"
+         check_fail "$key held: the moves could not be timed, so the key repeats are not checked (needs python3)"
       fi
    fi
    rm -f "$CHECK_DIR/hold-stamps"
@@ -732,6 +734,7 @@ check_cursor_hold_steps() {
    judge_repeats=repeats
    if ! check_walk_open_long; then
       judge_repeats=""
+      echo "   NOTE: the moves are not checked against the key repeats: that needs the long channel"
       # Without one, the rate is not checked: in a channel shorter than the
       # hold, k stops at its oldest message, and this channel's length is
       # known only when the walk reached its oldest.
