@@ -56,7 +56,11 @@ is ever sent. When that channel is a honeypot (named like do-not-type or
 honeypot, or its topic says not to send or that senders are banned), it says
 why and opens another one, or stops there when it finds none. The box's
 walk to a place with a message box and the places area check each place
-they move to the same way, and press none of their own keys in one. Where it
+they move to the same way, and press none of their own keys in one.
+With VIMCORD_CHECK_LONG_FIRST=1 it then opens a server channel with more than
+$CHECK_WALK_LONG_ABOVE messages, whatever Ctrl+K and Return opened, and the areas start there: for
+cursor_walk, whose slow walk and fast bursts are skipped in a channel of one
+message. It stops when it finds or opens none. Where it
 can, it checks the effect: the window title for J, K, gt and gT, a screenshot for j, k, G, gg and Space Space. Titles are never
 printed. It types abc into the message box (never sent, emptied after) to
 show NORMAL's keys leave the box alone, and saves a screenshot after each
@@ -497,6 +501,7 @@ EOF
    check_open_channel || exit 1
    # Never press keys in a server's honeypot channel (task B106).
    check_honeypot_leave
+   [ "${VIMCORD_CHECK_LONG_FIRST:-0}" = 0 ] || check_walk_long_first
    # The areas' steps, in this order: each starts where the one before left
    # Discord. VIMCORD_CHECK_AREAS runs only the areas it names (e.g. look).
    # escape_ladder goes last: its final Escape is the ladder's last rung that is sent.

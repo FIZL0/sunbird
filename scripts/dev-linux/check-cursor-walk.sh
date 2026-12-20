@@ -724,6 +724,28 @@ check_walk_open_long() {
    check_step "G: to the long channel's newest message" -M shift -k g -m shift || exit 1
 }
 
+# VIMCORD_CHECK_LONG_FIRST=1 (task T115): the areas start in a channel with
+# many messages, the one check_walk_open_long picks, not in the one Ctrl+K
+# Return opened: that may hold one message, and the slow walk and the fast
+# bursts are then skipped. Run after check_open_channel and
+# check_honeypot_leave. Exits the check when it opens none: a run asked to
+# walk a long channel must not pass without it.
+check_walk_long_first() {
+   echo "-- VIMCORD_CHECK_LONG_FIRST: a channel with many messages first"
+   # CHECK_WALK_LOSE_FIRST's retry is for the held k's own opening.
+   first_lose=${CHECK_WALK_LOSE_FIRST:-0}
+   CHECK_WALK_LOSE_FIRST=0
+   if ! check_walk_open_long; then
+      check_fail "VIMCORD_CHECK_LONG_FIRST: no channel with many messages opened"
+      exit 1
+   fi
+   CHECK_WALK_LOSE_FIRST=$first_lose
+   if first_why=$(check_honeypot_open); then
+      check_fail "VIMCORD_CHECK_LONG_FIRST: the long channel is not safe to press keys in: $first_why"
+      exit 1
+   fi
+}
+
 # A held k from the newest message, then a held j back down, at the
 # repeat rate Omarchy sets (40 a second after 250 ms); set back after.
 check_cursor_hold_steps() {
