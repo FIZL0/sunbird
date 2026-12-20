@@ -1,16 +1,48 @@
 # shellcheck shell=sh
 # Offline test of VIMCORD_CHECK_LONG_FIRST (task T115), with no Discord:
 # check_walk_long_first must leave the areas in the long channel, and end
-# the check when none opens or the one opened is a honeypot.
+# the check when none opens or the one opened is a honeypot; and the pick
+# itself must pass over honeypots (needs node).
 # Run: sh scripts/dev-linux/check-long-first-test.sh
 
 REPO=$(cd "$(dirname "$0")/../.." && pwd)
 # shellcheck source=check-lib.sh
 . "$REPO/scripts/dev-linux/check-lib.sh"
+# shellcheck source=check-honeypot.sh
+. "$REPO/scripts/dev-linux/check-honeypot.sh"
 # shellcheck source=check-cursor-walk.sh
 . "$REPO/scripts/dev-linux/check-cursor-walk.sh"
 
 TEST_FAILED=0
+
+# The pick's own JavaScript, run by node on a stand-in Discord whose first
+# two long channels are honeypots, by name and by topic.
+check_big_await() {
+   node -e '
+      const rows = [
+         { id: "1", type: 0, name: "do-not-type", topic: "" },
+         { id: "2", type: 0, name: "lobby", topic: "Do not send messages here" },
+         { id: "3", type: 0, name: "tavern", topic: "Talk about anything" },
+      ];
+      const messages = { ok: true, json: () => Array(100).fill({}) };
+      globalThis.phoenix = {
+         sleep: async () => {},
+         discord: {
+            command: async what => (what === "list_guilds" ? [{ id: "9", name: "Srv" }] : rows),
+            get: async () => messages,
+         },
+      };
+      (0, eval)(process.argv[1]);
+      setTimeout(() => console.log(globalThis.__vimcordBig), 200);
+   ' "$1"
+}
+picked=$(check_walk_long_pick)
+if [ "$picked" = "ok tavern Srv" ]; then
+   echo "ok: the pick passes over honeypots"
+else
+   echo "FAIL: the pick passes over honeypots: got '$picked'" >&2
+   TEST_FAILED=1
+fi
 
 # The opening itself is check-cursor-walk-test.sh's: here it works or not.
 check_walk_open_long() {

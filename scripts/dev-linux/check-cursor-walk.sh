@@ -435,6 +435,8 @@ CHECK_WALK_LONG_ABOVE=80
 # channel's name (task B104) and compares the window title with both.
 check_walk_long_pick() {
    check_big_await 'phoenix.discord.command("list_guilds").then(async guilds => {
+      const bad = new RegExp('"$(jq -cn --arg s "$CHECK_HONEYPOT_NAME" '$s')"', "i");
+      const badTopic = new RegExp('"$(jq -cn --arg s "$CHECK_HONEYPOT_TOPIC" '$s')"', "i");
       const ascii = s => /^[ -~]+$/.test(s || "") && !/\s/.test(s);
       const seen = {};
       const names = [];
@@ -448,6 +450,8 @@ check_walk_long_pick() {
             if (c.type !== 0 && c.type !== 5) continue;
             seen[c.name] = (seen[c.name] || 0) + 1;
             names.push(String(c.name || "").toLowerCase());
+            // No honeypot (task T115): keys are pressed in the one picked.
+            if (bad.test(c.name) || badTopic.test(String(c.topic || ""))) continue;
             if (c.type === 0 && ascii(c.name) && /^[ -~]+$/.test(g.name || "")) all.push({ id: c.id, name: c.name, guild: g.name });
          }
       }
