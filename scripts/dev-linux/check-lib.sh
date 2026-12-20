@@ -250,13 +250,15 @@ check_screen_same() {
 }
 
 # The left part of the message box at the bottom of the message list, where
-# typed text starts, inside its rounded edge: none of the list above it (an
-# animated emoji, a GIF), the typing line below it or the member list. It
-# ends at x 792, as a DM's box is shorter than a channel's: from x 969 on is
-# the DM's profile panel, which changes on its own (task T113). In a channel
-# you cannot write in, a notice (a Follow bar, no permission) sits here
-# instead of the box. Its y follows the window's bottom (740 at 800 high).
-CHECK_BOX="392,$((CHECK_H - 60)) 400x38"
+# typed text starts, inside its edge: none of the list above it (an animated
+# emoji, a GIF), the focus ring and pane frame below it or the member list.
+# It ends at x 792, as a DM's box is shorter than a channel's: from x 969 on
+# is the DM's profile panel, which changes on its own (task T113). In a
+# channel you cannot write in, a notice (a Follow bar, no permission) sits
+# here instead of the box. Its y follows the window's bottom: at 800 high the
+# box's inside is y 707 to 762 and its text y 726 to 743, in a channel and a
+# DM alike, and the strip is y 710 to 759.
+CHECK_BOX="392,$((CHECK_H - 90)) 400x50"
 
 # Checksums of the message box, one every 0.2 s for 1.6 s, so its blinking
 # cursor shows in both of its states.

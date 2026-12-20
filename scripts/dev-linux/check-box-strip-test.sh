@@ -2,13 +2,15 @@
 # Offline test of the strip vimcord-check compares for the message box
 # (CHECK_BOX, task T113), with no Discord: wtype, grim and time are
 # stand-ins. The stand-in window is a DM, 1280 wide: the profile panel, from
-# x PANEL_X on, looks different in every grab, and the message box left of
-# it changes only with its text. The box checks must see the text and never
-# the panel.
+# x PANEL_X on, looks different in every grab, and so does what lies above
+# and below the message box. The box itself changes only with its text. The
+# box checks must see the text's whole height and nothing outside the box.
 # Run: sh scripts/dev-linux/check-box-strip-test.sh
 
 REPO=$(cd "$(dirname "$0")/../.." && pwd)
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/check-box-strip-test.XXXXXX")
+# The rows below are those of a window 800 high.
+VIMCORD_CHECK_H=800
 # shellcheck source=check-lib.sh
 . "$REPO/scripts/dev-linux/check-lib.sh"
 # shellcheck source=check-box.sh
@@ -19,19 +21,31 @@ WORK=$(mktemp -d "${TMPDIR:-/tmp}/check-box-strip-test.XXXXXX")
 PANEL_X=969
 TEXT_X=440
 TEXT_END=450
+# The rows of the text and of the box's inside (measured live, task T113).
+TEXT_TOP=726
+TEXT_BOTTOM=743
+BOX_TOP=707
+BOX_BOTTOM=762
 
 INSERT=0
 BOXTEXT=""
 : >"$WORK/grabs"
 
-# grim -g "X,Y WxH" -: what the strip covers of the box's text and the
-# panel. Grabs are counted in a file, as they run in subshells.
+# grim -g "X,Y WxH" -: what the strip covers of the box's text, the panel
+# and what is above and below the box. Grabs are counted in a file, as they
+# run in subshells.
 grim() {
    echo grab >>"$WORK/grabs"
    left=${2%%,*}
    size=${2#* }
    right=$((left + ${size%x*}))
-   [ "$left" -le "$TEXT_X" ] && [ "$right" -ge "$TEXT_END" ] && echo "box:$BOXTEXT"
+   top=${2%% *}
+   top=${top#*,}
+   bottom=$((top + ${size#*x} - 1))
+   [ "$left" -le "$TEXT_X" ] && [ "$right" -ge "$TEXT_END" ] \
+      && [ "$top" -le "$TEXT_TOP" ] && [ "$bottom" -ge "$TEXT_BOTTOM" ] && echo "box:$BOXTEXT"
+   [ "$top" -lt "$BOX_TOP" ] && echo "above:$(wc -l <"$WORK/grabs")"
+   [ "$bottom" -gt "$BOX_BOTTOM" ] && echo "below:$(wc -l <"$WORK/grabs")"
    [ "$right" -gt "$PANEL_X" ] && echo "panel:$(wc -l <"$WORK/grabs")"
    return 0
 }
