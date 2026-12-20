@@ -23,12 +23,12 @@ use crate::{
       Rows,
       at_edge,
       landing,
-      lands_near_edge,
       margin,
       nearest,
       needs_more,
       pace,
       reach,
+      scrolls_after,
       stitch,
       view,
    },
@@ -618,9 +618,8 @@ fn land(drawn: &[u64], wait: Rows) {
          // Its row by the edge may be cut off: the list scrolls after it,
          // unless a nudge for these rows is on its way (task B112).
          if wait.rows != 0
-            && lands_near_edge(drawn, id, down)
+            && scrolls_after(drawn, id, down, nudging())
             && NUDGED.get() != Some(view(drawn))
-            && !nudging()
          {
             nudge_list(drawn, down);
          }

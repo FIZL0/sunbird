@@ -191,6 +191,15 @@ pub fn needs_more(drawn: &[u64], wait: Rows) -> bool {
    view(drawn) != wait.view && at_edge(drawn, wait)
 }
 
+/// Whether the list scrolls a nudge after a wait that landed on `id`, by
+/// the edge ([`lands_near_edge`]): not while the last nudge is too `recent`
+/// to show, but always from the edge row itself, which may be cut off and
+/// which only that nudge's own draw can have brought in (task B126b).
+pub fn scrolls_after(drawn: &[u64], id: u64, down: bool, recent: bool) -> bool {
+   let edge = if down { drawn.last() } else { drawn.first() };
+   lands_near_edge(drawn, id, down) && (!recent || edge == Some(&id))
+}
+
 /// Whether the cursor `wait` counts from is on the edge row it goes to.
 pub fn at_edge(drawn: &[u64], wait: Rows) -> bool {
    wait.rows != 0 && waits_on_edge(drawn, wait.from, Some(view(drawn)), wait.rows > 0)

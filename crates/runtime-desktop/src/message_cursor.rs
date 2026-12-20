@@ -241,6 +241,11 @@ impl Frames {
          }
          return;
       }
+      if self.nudged {
+         // The nudge's frames are over: its last one counts, and then this.
+         self.rows.quiet(&mut self.shown, at);
+         self.nudged = false;
+      }
       let new = rows.iter().any(|id| !self.shown.contains(id));
       let kept = rows.iter().any(|id| self.shown.contains(id));
       // One row that was not on screen beside one that was may be a hover on
@@ -705,6 +710,20 @@ mod tests {
       frame(&mut frames, start, 432, &[25, 26, 27]);
       frame(&mut frames, start, 448, &[25, 26, 27]);
       assert_eq!(frames.drawn(at(start, 470)), vec![25, 26, 27]);
+   }
+
+   #[test]
+   fn a_nudges_last_frame_never_comes_back_over_another_channel() {
+      let start = Instant::now();
+      let mut frames = Frames::new();
+      frame(&mut frames, start, 0, &[10, 20, 30]);
+      frames.nudged(at(start, 400));
+      frame(&mut frames, start, 416, &[20, 30, 40]);
+      assert_eq!(frames.drawn(at(start, 430)), vec![10, 20, 30]);
+      // Another channel, long after the nudge.
+      frame(&mut frames, start, 5000, &[100, 200, 300]);
+      frame(&mut frames, start, 5016, &[100, 200, 300]);
+      assert_eq!(frames.drawn(at(start, 6000)), vec![100, 200, 300]);
    }
 
    #[test]

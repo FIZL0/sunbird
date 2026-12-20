@@ -23,6 +23,7 @@ use crate::cursor_steps::{
    needs_more,
    pace,
    reach,
+   scrolls_after,
    stitch,
    view,
    waits_on_edge,
@@ -726,4 +727,16 @@ fn a_held_key_goes_on_from_a_row_just_off_screen() {
    assert_eq!(on(&[51, 52], &[51, 52, 53, 54], 53, true), [51, 52]);
    // On screen nothing changes.
    assert_eq!(on(&[52, 53, 54], &[51, 52, 53], 53, true), [52, 53, 54]);
+}
+
+#[test]
+fn a_landing_on_the_edge_row_scrolls_even_just_after_a_nudge() {
+   // One j on the bottom row: its nudge brings one row, which may be cut
+   // off, and nothing comes after it to scroll (tasks B112, B126b).
+   let drawn = [100, 110, 120, 130, 140, 150];
+   assert!(scrolls_after(&drawn, 150, true, true), "j on the bottom row");
+   assert!(scrolls_after(&drawn, 100, false, true), "k on the top row");
+   assert!(!scrolls_after(&drawn, 140, true, true), "inside it, the nudge may not show yet");
+   assert!(scrolls_after(&drawn, 140, true, false));
+   assert!(!scrolls_after(&drawn, 120, true, false), "mid screen");
 }
