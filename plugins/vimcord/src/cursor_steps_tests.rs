@@ -705,9 +705,9 @@ fn a_nudge_never_scrolls_past_the_cursor() {
    // page scrolled the cursor's row off the bottom.
    let drawn = [91, 92, 93, 94, 95, 96];
    let close = |a: f64, b: f64| (a - b).abs() < 1e-9;
-   assert!(close(reach(&drawn, Some(95), false), 1.0 / 6.0), "k near the bottom");
-   assert!(close(reach(&drawn, Some(91), false), 5.0 / 6.0), "k on the top row");
-   assert!(close(reach(&drawn, Some(96), true), 5.0 / 6.0), "j on the bottom row");
+   assert!(close(reach(&drawn, Some(95), false), 0.125), "k near the bottom");
+   assert!(close(reach(&drawn, Some(91), false), 0.8), "k on the top row");
+   assert!(close(reach(&drawn, Some(96), true), 0.8), "j on the bottom row");
    assert!(close(reach(&drawn, Some(50), true), 0.5), "row not drawn");
 }
 

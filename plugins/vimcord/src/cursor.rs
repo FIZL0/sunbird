@@ -18,6 +18,7 @@ use std::cell::{
 use crate::{
    cursor_steps::{
       Along,
+      EDGE_REACH,
       Landing,
       Rows,
       at_edge,
@@ -82,9 +83,8 @@ const NUDGE_ROWS: f64 = 1.5;
 const MOST_NUDGE_PAGES: f64 = 0.5;
 
 /// The most a nudge and the nudge ahead of it scroll together, in Page
-/// Down's steps, from a cursor on the edge row: less than the page, so its
-/// row stays on screen (task B101a).
-const MOST_AHEAD_PAGES: f64 = 0.8;
+/// Down's steps, from a cursor on the edge row (task B101a).
+const MOST_AHEAD_PAGES: f64 = EDGE_REACH;
 
 /// Pages that reach the top or bottom of any list.
 const END_PAGES: f64 = 1e6;
@@ -108,6 +108,12 @@ const MORE_MS: u32 = 24;
 /// The same when the rows on screen did not change at all, as inside a row
 /// taller than the nudge: two frames and a half.
 const STILL_MS: u32 = 40;
+
+/// How long after a nudge the next one ahead of the cursor waits: the rows
+/// on screen tell where it took the cursor only two frames later. One nudge
+/// a repeat, each measured from before the last, scrolled the cursor off
+/// screen (task B126b).
+const NUDGE_MS: u64 = 40;
 
 /// After gg and G: the list jumps to an end, and gg's end may load older
 /// messages.
@@ -144,6 +150,8 @@ thread_local! {
    /// The rows on screen ([`view`]) when j or k last asked for a nudge:
    /// while they stay the same, the nudge has not drawn yet.
    static NUDGED: Cell<Option<u64>> = const { Cell::new(None) };
+   /// When the last nudge was asked, for [`nudging`].
+   static NUDGED_AT: Cell<u64> = const { Cell::new(0) };
    /// The pages the last nudge scrolled, down when above zero.
    static NUDGE: Cell<f64> = const { Cell::new(0.0) };
    /// [`NUDGED`] when a nudge ahead of it was asked: one per nudge.
@@ -306,6 +314,7 @@ fn along(down: bool) {
          Along::Page => page(down, 1),
          Along::Put { id, nudge } => {
             let (id, nudge) = further(&drawn, id, nudge, down, speed);
+            let nudge = nudge && !nudging();
             if !moved(down, &drawn, id) {
                page(down, 1);
             } else if nudge {
@@ -364,6 +373,11 @@ fn nudge_list(drawn: &[u64], down: bool) -> bool {
    nudge_by(drawn, nudge_pages(down, drawn.len()))
 }
 
+/// Whether the last nudge is too recent for the rows on screen to show it.
+fn nudging() -> bool {
+   now().saturating_sub(NUDGED_AT.get()) < NUDGE_MS
+}
+
 /// Scrolls the list `pages` as a nudge with `drawn` on screen
 /// ([`nudge_list`]), or less so that the cursor's row stays on it
 /// ([`reach`]), but a fifth of a page at least.
@@ -374,6 +388,7 @@ fn nudge_by(drawn: &[u64], pages: f64) -> bool {
       return false;
    }
    NUDGED.set(Some(view(drawn)));
+   NUDGED_AT.set(now());
    NUDGE.set(pages);
    if let Some(at) = AT.get() {
       put(at);
@@ -411,6 +426,9 @@ fn nudge_pages(down: bool, rows: usize) -> f64 {
    let pages = NUDGE_PAGES.max(NUDGE_ROWS / rows.max(1) as f64);
    #[expect(clippy::cast_precision_loss, reason = "a speed of a few messages")]
    let pages = (pages * SPEED.get() as f64).min(MOST_NUDGE_PAGES.max(pages));
+   // A held key goes on: a fifth of a page was less than one tall row, and
+   // [`nudge_by`] keeps the cursor's row on screen (task B126b).
+   let pages = if HOLD.get().repeating() { pages.max(MOST_NUDGE_PAGES) } else { pages };
    if down { pages } else { -pages }
 }
 
@@ -602,6 +620,7 @@ fn land(drawn: &[u64], wait: Rows) {
          if wait.rows != 0
             && lands_near_edge(drawn, id, down)
             && NUDGED.get() != Some(view(drawn))
+            && !nudging()
          {
             nudge_list(drawn, down);
          }

@@ -161,18 +161,27 @@ pub fn stitch(drawn: Vec<u64>, before: &[u64], at: Option<u64>, down: bool) -> V
    rows
 }
 
+/// The most of a page a scroll goes from a cursor on the edge row: less than
+/// the page, so its row stays on screen (task B101a).
+pub const EDGE_REACH: f64 = 0.8;
+
 /// The most of a page the list may scroll down, or up, with the cursor on
-/// `at` and its row still on screen after: the share of the rows `drawn`
-/// that are before it on the side it moves to. Half a page where its row is
+/// `at` and its row still on screen after: three quarters of the share of
+/// the rows `drawn` that are before it on the side it moves to, as those
+/// rows may be the short ones. From the edge row it goes to, which reaches
+/// the edge of the list, [`EDGE_REACH`]. Half a page where its row is
 /// not known (task B126b).
 pub fn reach(drawn: &[u64], at: Option<u64>, down: bool) -> f64 {
    let Some(here) = at.and_then(|at| drawn.iter().position(|&row| row == at)) else {
       return 0.5;
    };
+   if here == if down { drawn.len() - 1 } else { 0 } {
+      return EDGE_REACH;
+   }
    let before = if down { here } else { drawn.len() - 1 - here };
    #[expect(clippy::cast_precision_loss, reason = "a few dozen rows")]
    let share = before as f64 / drawn.len() as f64;
-   share
+   share * 0.75
 }
 
 /// Whether the list drew since `wait` began and still shows no row past the
