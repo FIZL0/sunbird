@@ -39,6 +39,8 @@
 . "$REPO/scripts/dev-linux/check-big-server-hold.sh"
 # shellcheck source=check-honeypot.sh
 . "$REPO/scripts/dev-linux/check-honeypot.sh"
+# shellcheck source=check-return.sh
+. "$REPO/scripts/dev-linux/check-return.sh"
 
 vimcord_check_usage() {
    cat <<HELP
@@ -135,6 +137,9 @@ top makes Discord's window short and ? opens the which-key box; sway's
 fullscreen then makes the window the whole output in one jump, Ctrl-u is
 pressed, and the box must show more lines than before. The fullscreen and
 the gap are undone after, even after a failed step.
+Only when named (VIMCORD_CHECK_AREAS=return_key): Return with no message
+cursor and the message box empty (read back first, so nothing is sent) shows
+no toast, and y i still shows it.
 
 Needs sway, swaymsg, wtype, grim and jq, and Discord Phoenix logged in (it
 fails at once on Discord's login screen, naming an OS keychain that did not

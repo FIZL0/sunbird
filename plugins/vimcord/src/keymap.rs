@@ -101,7 +101,8 @@ pub enum Key {
    /// last key typed. Not in [`Key::ALL`]: its tag is [`BACKSPACE_TAG`].
    Backspace,
    /// Return, held in NORMAL, where in the messages pane it opens the
-   /// message's image or video, else its first link, and in a list pane the
+   /// message's image or video, else its first link (with no message cursor
+   /// it goes on to Discord, [`target`]), and in a list pane the
    /// ringed row; and in INSERT that came from the quick switcher or search,
    /// where it picks a result and comes back to NORMAL.
    Enter,
@@ -1116,6 +1117,28 @@ fn step_keys(mode: Mode, pending: Option<Prefix>, opened: bool, finder: bool, ke
    }
 }
 
+/// Where a message key's act goes, by whether the message cursor is on screen.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Target {
+   /// The act runs on this message.
+   Message(u64),
+   /// No message cursor: the key goes on to Discord, with no toast.
+   Discord(Press),
+   /// No message cursor: a toast asks for one.
+   NoCursor,
+}
+
+/// Where `act` goes with the message cursor on message `cursor`, or on none.
+/// Return with none is Discord's own Enter, which sends what is in the
+/// message box: a draft left there by Escape, a pasted file (task B125).
+pub fn target(act: Act, cursor: Option<u64>) -> Target {
+   match (cursor, act) {
+      (Some(id), _) => Target::Message(id),
+      (None, Act::Open) => Target::Discord(plain("Enter")),
+      (None, _) => Target::NoCursor,
+   }
+}
+
 /// Every binding in NORMAL, for the page `?` opens: its keys as typed, and
 /// what it does.
 pub const BINDINGS: &[(&str, &str)] = &[
@@ -1146,7 +1169,7 @@ pub const BINDINGS: &[(&str, &str)] = &[
    ("U", "mark unread from the message"),
    ("g d", "go to the message it replies to"),
    ("g i", "first unread message"),
-   ("Return", "open the message's image or video, else its first link"),
+   ("Return", "open the message's image, video or link; no cursor: send what you typed"),
    ("J / K", "next / previous channel"),
    ("g t / g T", "next / previous server"),
    ("] u / [ u", "next / previous unread channel"),
@@ -2428,6 +2451,38 @@ mod tests {
       assert_eq!(run(&[Key::G, Key::Enter]), Step::normal(Vec::new()));
       // It is on the keys page.
       assert!(BINDINGS.iter().any(|(keys, _)| *keys == "Return"));
+   }
+
+   #[test]
+   fn return_with_no_message_cursor_goes_on_to_discord() {
+      let act = run(&[Key::Enter]).act.expect("Return acts on the message");
+      // With no cursor on screen Discord gets a plain Enter, which sends the
+      // message in its box, and no toast shows.
+      assert_eq!(target(act, None), Target::Discord(plain("Enter")));
+      // With a cursor it still opens the message's image, video or link.
+      assert_eq!(act, Act::Open);
+      assert_eq!(target(act, Some(7)), Target::Message(7));
+   }
+
+   #[test]
+   fn the_other_message_keys_still_ask_for_a_cursor() {
+      for act in [
+         Act::Reply { ping: true },
+         Act::Reply { ping: false },
+         Act::Edit,
+         Act::Delete,
+         Act::CopyText,
+         Act::CopyLink,
+         Act::CopyId,
+         Act::React,
+         Act::Pin,
+         Act::Forward,
+         Act::MarkUnread,
+         Act::GoToReplied,
+      ] {
+         assert_eq!(target(act, None), Target::NoCursor, "{act:?}");
+         assert_eq!(target(act, Some(7)), Target::Message(7), "{act:?}");
+      }
    }
 
    /// Runs `keys` from `state`, with Discord's reaction picker open or not.

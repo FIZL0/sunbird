@@ -150,6 +150,9 @@ else's message, which only shows a toast and sends nothing.
   unread line shows at once; that is not known yet.
 - [ ] Press `g` then `d` on a reply. The cursor goes to the message it replies to. On a message
   that is no reply, a toast says so.
+- [ ] In a DM with yourself or a test server, open a channel and press neither `j` nor `k`.
+  Press `i`, type a word, press Escape, then Return: the message is sent and no toast shows.
+  Then press `j` on a message with an image, and Return: the image opens instead.
 
 ## If something feels wrong
 

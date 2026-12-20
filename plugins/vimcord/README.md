@@ -11,7 +11,8 @@ The plugin ships disabled and unlisted. Enable it in the plugin settings.
   and turns them into Discord's own shortcuts. It also holds every other printable key and
   drops it, so nothing typed in NORMAL reaches the message box. Escape is not held, so it
   still closes popups. Enter is held too: in the messages pane it opens the message under the
-  cursor (see the message keys), in a list pane the ringed row. The arrows and Ctrl or Alt
+  cursor (see the message keys), in a list pane the ringed row. With no message cursor on screen it goes on to Discord,
+  which sends what is in the message box. The arrows and Ctrl or Alt
   chords still pass through,
   except Ctrl+o, Ctrl+i, Ctrl+e, Ctrl+y, Ctrl+d, Ctrl+u, Ctrl+f, Ctrl+b, Ctrl+h, Ctrl+l and Ctrl+k,
   which NORMAL holds. Tab and Shift+Tab are always held in NORMAL, to move between panes
@@ -273,6 +274,7 @@ After `A`, `I`, `o` and `O`, as after `i`, Escape only comes back to NORMAL. In 
 
 These act on the message the message cursor is on (`j` and `k`). With no cursor on a message
 on screen, each one only shows a toast: "Put the cursor on a message first (j or k)".
+Return is the exception: with no cursor on screen, it sends a plain Enter to Discord and shows no toast.
 
 | Keys | Sends to Discord | Does |
 | --- | --- | --- |
@@ -288,7 +290,7 @@ on screen, each one only shows a toast: "Put the cursor on a message first (j or
 | `f` | Discord API request (forward) | forwards it to one of your 8 latest DMs or group DMs, picked from a list |
 | `U` (Shift+u) | Discord API request (mark unread) | marks the channel unread from this message on |
 | `g` `d` | nothing | moves the cursor to the message this one replies to |
-| `Return` | Phoenix's own media viewer (ui.open-media-viewer) | opens the message's first image or video in the viewer, full size: Escape closes it. Else its first link opens in the browser: the first http/https link in its text, else its first embed's link, else its first attachment; a toast "The message has no image, video or link" when there is none. Discord never gets Return in NORMAL, so it does not send a draft from here |
+| `Return` | Phoenix's own media viewer (ui.open-media-viewer); with no cursor on screen, Enter | opens the message's first image or video in the viewer, full size: Escape closes it. Else its first link opens in the browser: the first http/https link in its text, else its first embed's link, else its first attachment; a toast "The message has no image, video or link" when there is none. With no cursor on a message on screen, Return sends a plain Enter to Discord and shows no toast, so Discord sends what is in its message box (a draft left after Escape, a pasted file). With the cursor on a message on screen, it does not send the draft |
 
 Where the viewer cannot be opened (another platform or build), Return opens the image or video in the browser at full size instead. A forwarded message's attachment may not open in the viewer (not tried), since the viewer finds the message by the channel in the attachment's URL.
 
