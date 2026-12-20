@@ -228,28 +228,114 @@ check_walk_messages() {
 # with the repeats even when the list drops some of them.
 CHECK_HOLD_LEAST=60
 
+# Of the key repeats of a hold, how many in 10 must each move the cursor,
+# and the longest it may stand still meanwhile, in milliseconds (task
+# B126a). Moves, not messages: the 3 messages a press of a sped-up key
+# (task B94) reach CHECK_HOLD_LEAST while more than a third of the repeats
+# move nothing.
+CHECK_HOLD_MOVES_IN_10=9
+CHECK_HOLD_GAP_MS=100
+
+# Copies each 'message cursor: j|k on' line that comes into LOG from now on
+# to file $1, the time it came first, in milliseconds since 1970: the log's
+# own lines carry no time. Looks every 2 ms, for 20 s at most. Runs until
+# killed: start it with &. Makes $1 once it watches.
+check_hold_stamps() {
+   exec python3 -I -c '
+import re, sys, time
+log = open(sys.argv[1], "rb")
+log.seek(0, 2)
+out = open(sys.argv[2], "w", buffering=1)
+move = re.compile(rb"message cursor: [jk] on \d+(?: by \d+)?")
+end = time.monotonic() + 20
+rest = b""
+while time.monotonic() < end:
+    new = log.read()
+    if not new:
+        time.sleep(0.002)
+        continue
+    now = time.time_ns() // 1000000
+    *lines, rest = (rest + new).split(b"\n")
+    for line in lines:
+        found = move.search(line)
+        if found:
+            print(now, found.group().decode(), file=out)
+' "$LOG" "$1"
+}
+
+# Reads the stamped moves of key $2 in file $1 (check_hold_stamps) for a
+# hold pressed at $3 and let go at $4, in milliseconds, with $5 repeats a
+# second after $6 ms. Prints four numbers: the presses (the first, and each
+# repeat due while held), the moves from the press to 100 ms after release,
+# the longest time the cursor stood still from the first repeat to the
+# release, and how far into the hold that began. The time from the press to
+# its first repeat is the repeat delay, not a gap.
+check_hold_count() {
+   awk -v key="$2" -v press="$3" -v release="$4" -v rate="$5" -v delay="$6" '
+      function still(to) {
+         if (to - last > gap) { gap = to - last; at = last - press }
+         last = to
+      }
+      BEGIN { first = press + delay; last = first; gap = 0; at = delay }
+      $2 == "message" && $3 == "cursor:" && $4 == key && $1 >= press && $1 <= release + 100 {
+         moves++
+         if ($1 > first && $1 <= release) still($1)
+      }
+      END {
+         if (release > first) still(release)
+         presses = 1 + (release >= first ? int((release - first) * rate / 1000) + 1 : 0)
+         print presses, moves + 0, gap, at
+      }' "$1"
+}
+
+# Says how many of the presses of held key $1 moved the cursor, and fails
+# when fewer than CHECK_HOLD_MOVES_IN_10 in 10 did or the cursor stood still
+# longer than CHECK_HOLD_GAP_MS. $2 to $5: check_hold_count's numbers.
+check_hold_judge() {
+   echo "   held $1: $2 key repeats (the press included), $3 moves, longest gap between moves $4 ms, $5 ms into the hold (load $(cut -d ' ' -f 1 /proc/loadavg 2>/dev/null))"
+   if [ $(($3 * 10)) -lt $(($2 * CHECK_HOLD_MOVES_IN_10)) ]; then
+      check_fail "$1 held: only $3 of $2 key repeats moved the cursor (fewer than $CHECK_HOLD_MOVES_IN_10 in 10)"
+   fi
+   if [ "$4" -gt "$CHECK_HOLD_GAP_MS" ]; then
+      check_fail "$1 held: the cursor stood still for $4 ms, $5 ms into the hold (more than $CHECK_HOLD_GAP_MS)"
+   fi
+}
+
 # Holds key $1 for 2 s, repeating at the system rate set by the caller
 # ($2 a second after $3 ms), and checks that the cursor moved at least $4
 # messages while held, at most the last repeat's own move once the key was
 # let go (task B72), always the same way (task B72a), and that its bar is
 # on screen halfway through the hold and after it: the list keeps up with
-# the cursor (task B94). Sets CHECK_HOLD_MOVED to how many messages it moved.
+# the cursor (task B94). With $5 "repeats", also that the moves keep up with
+# the key repeats (check_hold_judge): only where the channel is long enough.
+# Sets CHECK_HOLD_MOVED to how many messages it moved.
 check_cursor_hold_key() {
    key="$1"
    rate="$2"
    delay="$3"
    least="$4"
+   judge="${5:-}"
    before=$(check_walk_moves)
    from=$(($(wc -l <"$LOG") + 1))
-   start=$(($(date +%s%N) / 1000000))
    rm -f "$CHECK_DIR/hold-bar"
    (sleep 1.2 && check_cursor_bar >"$CHECK_DIR/hold-bar") &
    bar_pid=$!
+   rm -f "$CHECK_DIR/hold-stamps"
+   check_hold_stamps "$CHECK_DIR/hold-stamps" 9>&- &
+   stamps_pid=$!
+   stamps_tries=0
+   while [ ! -e "$CHECK_DIR/hold-stamps" ] && [ "$stamps_tries" -lt 50 ]; do
+      sleep 0.1
+      stamps_tries=$((stamps_tries + 1))
+   done
+   start=$(($(date +%s%N) / 1000000))
    # shellcheck disable=SC2086 # WTYPE_US is a word list on purpose.
    if ! timeout 10 wtype $WTYPE_US -P "$key" -s 2000 -p "$key"; then
       check_fail "wtype could not hold $key"
+      kill "$stamps_pid" 2>/dev/null || true
+      wait "$stamps_pid" 2>/dev/null || true
       wait "$bar_pid"
-      rm -f "$CHECK_DIR/hold-bar"
+      rm -f "$CHECK_DIR/hold-bar" "$CHECK_DIR/hold-stamps"
       CHECK_HOLD_MOVED=0
       return
    fi
@@ -260,6 +346,8 @@ check_cursor_hold_key() {
    held=$(check_walk_messages "$from")
    sleep 1.5
    after=$(($(check_walk_moves) - before - moves))
+   kill "$stamps_pid" 2>/dev/null || true
+   wait "$stamps_pid" 2>/dev/null || true
    wait "$bar_pid"
    bar_held=$(cat "$CHECK_DIR/hold-bar" 2>/dev/null)
    rm -f "$CHECK_DIR/hold-bar"
@@ -271,6 +359,17 @@ check_cursor_hold_key() {
    if [ "$after" -gt 1 ]; then
       check_fail "$key held: the cursor moved $after more times after the key was let go"
    fi
+   if [ "$judge" = repeats ]; then
+      if [ -s "$CHECK_DIR/hold-stamps" ]; then
+         # wtype holds the key 2000 ms by its own clock and then exits, so
+         # the press is counted back from there: its start takes a while.
+         # shellcheck disable=SC2046 # four numbers, four words.
+         check_hold_judge "$key" $(check_hold_count "$CHECK_DIR/hold-stamps" "$key" $((released - 2000)) "$released" "$rate" "$delay")
+      else
+         check_fail "$key held: no move was timed, so the key repeats are not checked (needs python3)"
+      fi
+   fi
+   rm -f "$CHECK_DIR/hold-stamps"
    # Repeats that come while the list has not drawn the next row yet are
    # dropped, not queued (task B72a): before B94 a held k moved 49 to 62
    # messages for about 71 repeats, which felt slow.
@@ -420,6 +519,17 @@ check_walk_decoy_pick() {
    }).catch(e => { globalThis.__vimcordBig = "error " + e; }); 1' 90
 }
 
+# check_box_shots of the message box's left part only, where a typed name
+# starts. In a DM the whole strip reaches into the profile panel, which
+# changes on its own: the guard below then took an empty box for one the
+# name went into, and stopped the check (seen live, task B126a).
+check_walk_box_shots() {
+   (
+      CHECK_BOX="392,$((CHECK_H - 60)) 400x38"
+      check_box_shots
+   )
+}
+
 # One try at opening text channel #$1 of server $2 with the quick switcher
 # (# looks for text channels only; Return opens the top hit), from the
 # channel whose window title is $3. Types the name only once the switcher
@@ -436,7 +546,7 @@ check_walk_switch_to() {
    # The message box once the switcher is up (task T95).
    check_step "Ctrl+K" -M ctrl -k k -m ctrl || exit 1
    check_wait_switcher "$switch_shot" || echo "   the screen did not change in 5 s after Ctrl+K"
-   switch_box=$(check_box_shots)
+   switch_box=$(check_walk_box_shots)
    switch_shot=$(check_shot)
    check_step "type #name in the quick switcher" "#${4:-$1}" || exit 1
    # The search took over 1.2 s under load.
@@ -446,7 +556,7 @@ check_walk_switch_to() {
    # close, and this Ctrl+K closed instead lets the name land in the message
    # box, where Return sends it to the channel (seen live, task T95). The
    # box changed: no Return; empty it and call the try lost.
-   if ! check_shots_meet "$switch_box" "$(check_box_shots)"; then
+   if ! check_shots_meet "$switch_box" "$(check_walk_box_shots)"; then
       echo "   the name went into the message box, not the quick switcher: no Return, the box emptied"
       # One BackSpace per typed letter: a draft already there stays.
       switch_typed="#${4:-$1}"
@@ -457,7 +567,7 @@ check_walk_switch_to() {
       done
       check_keys -s 300 -k Escape
       sleep 1
-      if ! check_shots_meet "$CHECK_WALK_BOX_EMPTY" "$(check_box_shots)"; then
+      if ! check_shots_meet "$CHECK_WALK_BOX_EMPTY" "$(check_walk_box_shots)"; then
          check_fail "the message box did not empty after the name went into it: the check stops before anything is sent"
          exit 1
       fi
@@ -486,7 +596,7 @@ check_walk_switch_to() {
       # Live, that Escape left the switcher open (task T95): the box still
       # shows dimmed under it. Ctrl+K closes it; Escape brings vimcord back
       # to NORMAL.
-      if check_shots_meet "$switch_box" "$(check_box_shots)"; then
+      if check_shots_meet "$switch_box" "$(check_walk_box_shots)"; then
          echo "   Escape left the quick switcher open: Ctrl+K closes it"
          check_keys -M ctrl -k k -m ctrl -s 800 -k Escape
          sleep 1
@@ -561,7 +671,7 @@ check_walk_open_long() {
       # the 3 tries.
       long_decoy=""
       long_lose=""
-      CHECK_WALK_BOX_EMPTY=$(check_box_shots)
+      CHECK_WALK_BOX_EMPTY=$(check_walk_box_shots)
       if [ "${CHECK_WALK_LOSE_FIRST:-0}" = 1 ]; then
          long_decoy=$(check_walk_decoy_pick "$long_name")
          case "$long_decoy" in
@@ -619,7 +729,9 @@ check_cursor_hold_steps() {
    # The held k's rate needs a long channel (task T56): the one Ctrl+K
    # Return opened may hold only a few messages.
    least="$CHECK_HOLD_LEAST"
+   judge_repeats=repeats
    if ! check_walk_open_long; then
+      judge_repeats=""
       # Without one, the rate is not checked: in a channel shorter than the
       # hold, k stops at its oldest message, and this channel's length is
       # known only when the walk reached its oldest.
@@ -633,12 +745,18 @@ check_cursor_hold_steps() {
    fi
    swaymsg -q 'input type:keyboard repeat_rate 40' 2>/dev/null
    swaymsg -q 'input type:keyboard repeat_delay 250' 2>/dev/null
-   check_cursor_hold_key k 40 250 "$least"
+   check_cursor_hold_key k 40 250 "$least" "$judge_repeats"
    # j walks back over what k moved: with nothing moved it would check nothing.
    if [ "$CHECK_HOLD_MOVED" -gt 0 ]; then
       least="$CHECK_HOLD_LEAST"
       [ "$CHECK_HOLD_MOVED" -lt "$least" ] && least="$CHECK_HOLD_MOVED"
-      check_cursor_hold_key j 40 250 "$least"
+      # Further up first: a held j as fast as the k was would reach the
+      # newest message before it is let go, and stand still there.
+      if [ -n "$judge_repeats" ]; then
+         check_step "hold k for 1 s more: room for the held j" -P k -s 1000 -p k || exit 1
+         check_walk_quiet "the held k"
+      fi
+      check_cursor_hold_key j 40 250 "$least" "$judge_repeats"
    else
       check_fail "k held: the cursor did not move, so the held j has nothing to walk back"
    fi
