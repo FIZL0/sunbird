@@ -525,17 +525,6 @@ check_walk_decoy_pick() {
    }).catch(e => { globalThis.__vimcordBig = "error " + e; }); 1' 90
 }
 
-# check_box_shots of the message box's left part only, where a typed name
-# starts. In a DM the whole strip reaches into the profile panel, which
-# changes on its own: the guard below then took an empty box for one the
-# name went into, and stopped the check (seen live, task B126a).
-check_walk_box_shots() {
-   (
-      CHECK_BOX="392,$((CHECK_H - 60)) 400x38"
-      check_box_shots
-   )
-}
-
 # One try at opening text channel #$1 of server $2 with the quick switcher
 # (# looks for text channels only; Return opens the top hit), from the
 # channel whose window title is $3. Types the name only once the switcher
@@ -552,7 +541,7 @@ check_walk_switch_to() {
    # The message box once the switcher is up (task T95).
    check_step "Ctrl+K" -M ctrl -k k -m ctrl || exit 1
    check_wait_switcher "$switch_shot" || echo "   the screen did not change in 5 s after Ctrl+K"
-   switch_box=$(check_walk_box_shots)
+   switch_box=$(check_box_shots)
    switch_shot=$(check_shot)
    check_step "type #name in the quick switcher" "#${4:-$1}" || exit 1
    # The search took over 1.2 s under load.
@@ -562,7 +551,7 @@ check_walk_switch_to() {
    # close, and this Ctrl+K closed instead lets the name land in the message
    # box, where Return sends it to the channel (seen live, task T95). The
    # box changed: no Return; empty it and call the try lost.
-   if ! check_shots_meet "$switch_box" "$(check_walk_box_shots)"; then
+   if ! check_shots_meet "$switch_box" "$(check_box_shots)"; then
       echo "   the name went into the message box, not the quick switcher: no Return, the box emptied"
       # One BackSpace per typed letter: a draft already there stays.
       switch_typed="#${4:-$1}"
@@ -573,7 +562,7 @@ check_walk_switch_to() {
       done
       check_keys -s 300 -k Escape
       sleep 1
-      if ! check_shots_meet "$CHECK_WALK_BOX_EMPTY" "$(check_walk_box_shots)"; then
+      if ! check_shots_meet "$CHECK_WALK_BOX_EMPTY" "$(check_box_shots)"; then
          check_fail "the message box did not empty after the name went into it: the check stops before anything is sent"
          exit 1
       fi
@@ -602,7 +591,7 @@ check_walk_switch_to() {
       # Live, that Escape left the switcher open (task T95): the box still
       # shows dimmed under it. Ctrl+K closes it; Escape brings vimcord back
       # to NORMAL.
-      if check_shots_meet "$switch_box" "$(check_walk_box_shots)"; then
+      if check_shots_meet "$switch_box" "$(check_box_shots)"; then
          echo "   Escape left the quick switcher open: Ctrl+K closes it"
          check_keys -M ctrl -k k -m ctrl -s 800 -k Escape
          sleep 1
@@ -677,7 +666,7 @@ check_walk_open_long() {
       # the 3 tries.
       long_decoy=""
       long_lose=""
-      CHECK_WALK_BOX_EMPTY=$(check_walk_box_shots)
+      CHECK_WALK_BOX_EMPTY=$(check_box_shots)
       if [ "${CHECK_WALK_LOSE_FIRST:-0}" = 1 ]; then
          long_decoy=$(check_walk_decoy_pick "$long_name")
          case "$long_decoy" in
