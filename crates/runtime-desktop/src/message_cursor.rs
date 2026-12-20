@@ -719,7 +719,8 @@ mod tests {
       frame(&mut frames, start, 0, &[10, 20, 30]);
       frames.nudged(at(start, 400));
       frame(&mut frames, start, 416, &[20, 30, 40]);
-      assert_eq!(frames.drawn(at(start, 430)), vec![10, 20, 30]);
+      // Row 10 left; 40 waits for a second frame.
+      assert_eq!(frames.drawn(at(start, 430)), vec![20, 30]);
       // Another channel, long after the nudge.
       frame(&mut frames, start, 5000, &[100, 200, 300]);
       frame(&mut frames, start, 5016, &[100, 200, 300]);
