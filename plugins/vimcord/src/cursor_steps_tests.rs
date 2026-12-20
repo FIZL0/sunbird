@@ -24,6 +24,7 @@ use crate::cursor_steps::{
    pace,
    reach,
    scrolls_after,
+   still_due,
    stitch,
    view,
    waits_on_edge,
@@ -739,4 +740,14 @@ fn a_landing_on_the_edge_row_scrolls_even_just_after_a_nudge() {
    assert!(!scrolls_after(&drawn, 140, true, true), "inside it, the nudge may not show yet");
    assert!(scrolls_after(&drawn, 140, true, false));
    assert!(!scrolls_after(&drawn, 120, true, false), "mid screen");
+}
+
+#[test]
+fn a_nudge_is_on_its_way_only_shortly_and_only_its_own_way() {
+   // From a trace of slow presses (task B126b): k onto a very tall message,
+   // then j 560 ms later, with the same rows on screen all along.
+   assert!(!still_due(-0.75, 560, true), "the k's nudge is not the j's");
+   assert!(!still_due(-0.75, 20, true), "nor right after it");
+   assert!(!still_due(0.5, 560, true), "long drawn");
+   assert!(still_due(0.5, 75, true) && still_due(-0.5, 75, false), "still drawing under load");
 }

@@ -191,6 +191,18 @@ pub fn needs_more(drawn: &[u64], wait: Rows) -> bool {
    view(drawn) != wait.view && at_edge(drawn, wait)
 }
 
+/// The longest a nudge takes to draw, in milliseconds: about 75 under load.
+const NUDGE_DUE_MS: u64 = 250;
+
+/// Whether a nudge of `pages` asked `age` milliseconds ago can still be on
+/// its way for a j (`down`) or k. Inside a row taller than the nudge the rows
+/// on screen stay the same once it drew: a j half a second after a k there
+/// took the k's nudge for its own, did not scroll, and went off screen (task
+/// B126b).
+pub fn still_due(pages: f64, age: u64, down: bool) -> bool {
+   (pages > 0.0) == down && age <= NUDGE_DUE_MS
+}
+
 /// Whether the list scrolls a nudge after a wait that landed on `id`, by
 /// the edge ([`lands_near_edge`]): not while the last nudge is too `recent`
 /// to show, but always from the edge row itself, which may be cut off and

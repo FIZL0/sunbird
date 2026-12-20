@@ -29,6 +29,7 @@ use crate::{
       pace,
       reach,
       scrolls_after,
+      still_due,
       stitch,
       view,
    },
@@ -307,7 +308,10 @@ fn along(down: bool) {
          _ => None,
       };
       let drawn = rows_for(down);
-      if NUDGED.get().is_some_and(|seen| seen != view(&drawn)) {
+      let age = now().saturating_sub(NUDGED_AT.get());
+      if NUDGED.get().is_some_and(|seen| seen != view(&drawn))
+         || !still_due(NUDGE.get(), age, down)
+      {
          NUDGED.set(None);
       }
       match crate::cursor_steps::along(&drawn, AT.get(), pending, NUDGED.get(), down) {
