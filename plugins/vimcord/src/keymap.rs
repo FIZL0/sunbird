@@ -101,7 +101,8 @@ pub enum Key {
    /// last key typed. Not in [`Key::ALL`]: its tag is [`BACKSPACE_TAG`].
    Backspace,
    /// Return, held in NORMAL, where in the messages pane it opens the
-   /// message's image or video, else its first link, and in a list pane the
+   /// message's image or video, else its first link (with no message cursor
+   /// it goes on to Discord, [`target`]), and in a list pane the
    /// ringed row; and in INSERT that came from the quick switcher or search,
    /// where it picks a result and comes back to NORMAL.
    Enter,
@@ -1128,10 +1129,13 @@ pub enum Target {
 }
 
 /// Where `act` goes with the message cursor on message `cursor`, or on none.
-pub fn target(_act: Act, cursor: Option<u64>) -> Target {
-   match cursor {
-      Some(id) => Target::Message(id),
-      None => Target::NoCursor,
+/// Return with none is Discord's own Enter, which sends what is in the
+/// message box: a draft left there by Escape, a pasted file (task B125).
+pub fn target(act: Act, cursor: Option<u64>) -> Target {
+   match (cursor, act) {
+      (Some(id), _) => Target::Message(id),
+      (None, Act::Open) => Target::Discord(plain("Enter")),
+      (None, _) => Target::NoCursor,
    }
 }
 
@@ -1165,7 +1169,7 @@ pub const BINDINGS: &[(&str, &str)] = &[
    ("U", "mark unread from the message"),
    ("g d", "go to the message it replies to"),
    ("g i", "first unread message"),
-   ("Return", "open the message's image or video, else its first link"),
+   ("Return", "open the message's image, video or link; no cursor: send what you typed"),
    ("J / K", "next / previous channel"),
    ("g t / g T", "next / previous server"),
    ("] u / [ u", "next / previous unread channel"),

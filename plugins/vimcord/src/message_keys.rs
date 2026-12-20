@@ -11,6 +11,10 @@ use std::cell::Cell;
 
 use crate::{
    cursor,
+   keymap::{
+      Target,
+      target,
+   },
    message::{
       Act,
       Dm,
@@ -73,11 +77,27 @@ thread_local! {
 /// How many characters of the message the delete dialog quotes.
 const PREVIEW_CHARS: usize = 80;
 
-/// Runs `act` on the message under the cursor.
+/// Runs `act` on the message under the cursor. With no cursor on screen,
+/// Return goes on to Discord and the other keys ask for one.
 pub async fn run(act: Act) {
-   let Some(id) = cursor::at() else {
-      toast("Put the cursor on a message first (j or k)");
-      return;
+   let id = match target(act, cursor::at()) {
+      Target::Message(id) => id,
+      Target::Discord(press) => {
+         let shortcut = Shortcut {
+            key:   press.key.to_owned(),
+            ctrl:  press.ctrl,
+            shift: press.shift,
+            alt:   press.alt,
+         };
+         if let Err(err) = send_key(&shortcut) {
+            write(Level::Warn, &format!("cannot send {}: {}", press.key, err.name()));
+         }
+         return;
+      },
+      Target::NoCursor => {
+         toast("Put the cursor on a message first (j or k)");
+         return;
+      },
    };
    let Some(message) = drawn_message(id) else {
       toast("vimcord cannot read that message");
