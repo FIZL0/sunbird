@@ -81,7 +81,9 @@ pub fn drew(drawn: &[u64], wait: Rows) -> bool {
    let Some(here) = wait.from.and_then(|id| drawn.iter().position(|&row| row == id)) else {
       return true;
    };
-   let to = i64::try_from(here).unwrap_or(i64::MAX) + i64::from(wait.rows);
+   // One row past the cursor is enough for a wait of several: it goes as far
+   // as the rows drawn reach ([`landing`], task B126b).
+   let to = i64::try_from(here).unwrap_or(i64::MAX) + i64::from(wait.rows.signum());
    (0..i64::try_from(drawn.len()).unwrap_or(i64::MAX)).contains(&to)
 }
 
@@ -113,6 +115,77 @@ pub const RECHECKS: u8 = 3;
 /// rows on screen. The edge row itself may be cut off; the rows inside it
 /// are the next repeats' rows.
 pub const MARGIN: usize = 2;
+
+/// Rows past the cursor that a sped-up key keeps for its next repeats.
+const KEPT: usize = 3;
+
+/// How many rows a press that moves `speed` goes with `past` rows on screen
+/// past the cursor: as it nears the edge it goes slower, one row a repeat at
+/// the last, so the repeats until the next nudge draws still move it. Going
+/// straight to the edge left those repeats nothing to move (task B126b).
+pub fn pace(past: usize, speed: usize) -> usize {
+   speed.min(past.saturating_sub(KEPT)).max(1)
+}
+
+/// How near the edge, in rows, a press that moves `speed` has the list
+/// scroll a nudge, with `rows` on screen: [`MARGIN`], and more for a
+/// sped-up key, at most a third of the rows.
+pub fn margin(rows: usize, speed: usize) -> usize {
+   (MARGIN * speed.max(1)).min(rows / 3)
+}
+
+/// The rows `drawn`, with the cursor's row on `at` and the known ones from
+/// there on put back when it is just off screen: `before` are the rows that
+/// were on screen with it. Where the two share a row the way the key goes,
+/// what comes after the cursor is known, so a held key goes on at once. It
+/// waited up to three looks for the row to come back (task B126b).
+pub fn stitch(drawn: Vec<u64>, before: &[u64], at: Option<u64>, down: bool) -> Vec<u64> {
+   let Some(at) = at.filter(|at| !drawn.contains(at)) else {
+      return drawn;
+   };
+   let ahead = |row: u64| if down { row > at } else { row < at };
+   if !before.contains(&at) || !before.iter().any(|&row| ahead(row) && drawn.contains(&row)) {
+      return drawn;
+   }
+   let mut rows: Vec<u64> = before
+      .iter()
+      .chain(&drawn)
+      .copied()
+      .filter(|&row| row == at || ahead(row))
+      .collect();
+   rows.sort_unstable();
+   rows.dedup();
+   // Past the far end of the screen only what is drawn counts.
+   let (first, last) = (drawn.first().copied(), drawn.last().copied());
+   rows.retain(|&row| if down { Some(row) <= last } else { Some(row) >= first });
+   rows
+}
+
+/// The most of a page the list may scroll down, or up, with the cursor on
+/// `at` and its row still on screen after: the share of the rows `drawn`
+/// that are before it on the side it moves to. Half a page where its row is
+/// not known (task B126b).
+pub fn reach(drawn: &[u64], at: Option<u64>, down: bool) -> f64 {
+   let Some(here) = at.and_then(|at| drawn.iter().position(|&row| row == at)) else {
+      return 0.5;
+   };
+   let before = if down { here } else { drawn.len() - 1 - here };
+   #[expect(clippy::cast_precision_loss, reason = "a few dozen rows")]
+   let share = before as f64 / drawn.len() as f64;
+   share
+}
+
+/// Whether the list drew since `wait` began and still shows no row past the
+/// cursor, which is on the edge row: the nudge was too small for a tall row,
+/// and another is due (task B126b).
+pub fn needs_more(drawn: &[u64], wait: Rows) -> bool {
+   view(drawn) != wait.view && at_edge(drawn, wait)
+}
+
+/// Whether the cursor `wait` counts from is on the edge row it goes to.
+pub fn at_edge(drawn: &[u64], wait: Rows) -> bool {
+   wait.rows != 0 && waits_on_edge(drawn, wait.from, Some(view(drawn)), wait.rows > 0)
+}
 
 /// What one j (`down`) or k does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -244,7 +317,14 @@ pub fn landing(drawn: &[u64], wait: Rows) -> Option<Landing> {
       }
       return Some(Landing::Put(nearest_toward(drawn, wait.from, wait.rows >= 0)));
    };
-   let to = i64::try_from(here).unwrap_or(i64::MAX) + i64::from(wait.rows);
+   let past = if wait.rows > 0 { last - here } else { here };
+   let rows = if wait.rows == 0 || past == 0 {
+      wait.rows
+   } else {
+      let speed = usize::try_from(wait.rows.unsigned_abs()).unwrap_or(1);
+      i32::try_from(pace(past, speed)).unwrap_or(1) * wait.rows.signum()
+   };
+   let to = i64::try_from(here).unwrap_or(i64::MAX) + i64::from(rows);
    let at = to.clamp(0, i64::try_from(last).unwrap_or(i64::MAX));
    let id = drawn[usize::try_from(at).unwrap_or(0)];
    let left = i32::try_from(to - at).unwrap_or(0);

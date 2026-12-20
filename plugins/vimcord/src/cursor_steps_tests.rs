@@ -17,8 +17,13 @@ use crate::cursor_steps::{
    drew,
    landing,
    lands_near_edge,
+   margin,
    nearest,
    nearest_toward,
+   needs_more,
+   pace,
+   reach,
+   stitch,
    view,
    waits_on_edge,
 };
@@ -637,10 +642,11 @@ fn a_wait_that_lands_by_the_edge_scrolls_after_it() {
    // Task B112 (Discord 2.0.1 under load): a held j's last wait, 3 rows
    // from the third of 6 rows at its top speed, landed on the bottom row,
    // which may be cut off, and nothing scrolled after it: no bar on screen
-   // after the hold. It lands there, and the list then scrolls a nudge.
+   // after the hold. It now lands short of it ([`pace`]), and the list
+   // scrolls a nudge after a landing by the edge.
    let drawn = [100, 110, 120, 130, 140, 150];
    let wait = Rows { seen: true, ..Rows::new(Some(120), 3, &drawn) };
-   assert_eq!(landing(&drawn, wait), Some(Landing::Put(150)));
+   assert_eq!(landing(&drawn, wait), Some(Landing::Put(130)));
    assert!(lands_near_edge(&drawn, 150, true), "j on the bottom row");
    assert!(lands_near_edge(&drawn, 130, true), "j two rows from the bottom");
    assert!(lands_near_edge(&drawn, 100, false), "k on the top row");
@@ -652,3 +658,72 @@ fn a_wait_that_lands_by_the_edge_scrolls_after_it() {
    assert!(!lands_near_edge(&[], 150, true), "no rows");
 }
 
+
+#[test]
+fn a_sped_up_key_slows_down_by_the_edge_so_every_repeat_moves() {
+   // Task B126b: three messages a press went straight to the edge row, and
+   // the repeats until the next nudge drew moved nothing.
+   let mut past = 10;
+   let mut moves = Vec::new();
+   while past > 0 {
+      let rows = pace(past, 3);
+      moves.push(rows);
+      past -= rows;
+   }
+   assert_eq!(moves, [3, 3, 1, 1, 1, 1]);
+   // A tap and a slow key move one message wherever they are.
+   assert!((1..20).all(|past| pace(past, 1) == 1));
+   // The nudge comes earlier for a faster key, never past a third of the
+   // rows, so the cursor's row stays on screen.
+   assert_eq!((margin(12, 1), margin(12, 3), margin(30, 3), margin(4, 3)), (2, 4, 6, 1));
+}
+
+#[test]
+fn a_wait_of_several_rows_lands_once_one_is_drawn() {
+   // From a trace of a held k (task B126b): three rows up from 29, with only
+   // 28 and 27 drawn above it, waited its full 60 ms and lost two repeats.
+   let wait = Rows::new(Some(29), -3, &[29, 30, 31, 32]);
+   let drawn = [27, 28, 29, 30, 31];
+   assert!(drew(&drawn, wait));
+   assert_eq!(landing(&drawn, wait), Some(Landing::Put(28)));
+   assert!(!drew(&[29, 30, 31], wait), "no row above it yet");
+}
+
+#[test]
+fn a_nudge_that_brought_no_row_past_the_cursor_needs_more() {
+   // A tall row under the cursor's: the list drew, and shows none past it.
+   let wait = Rows::new(Some(42), 3, &[36, 37, 38, 39, 40, 41, 42]);
+   assert!(needs_more(&[39, 40, 41, 42], wait));
+   assert!(!needs_more(&[36, 37, 38, 39, 40, 41, 42], wait), "not drawn yet");
+   assert!(!needs_more(&[41, 42, 43], wait), "there is a row to take");
+   assert!(!needs_more(&[38, 39], wait), "the cursor's row is missing: look again");
+}
+
+#[test]
+fn a_nudge_never_scrolls_past_the_cursor() {
+   // From a trace of a held k (task B126b): on a screen of tall rows, half a
+   // page scrolled the cursor's row off the bottom.
+   let drawn = [91, 92, 93, 94, 95, 96];
+   let close = |a: f64, b: f64| (a - b).abs() < 1e-9;
+   assert!(close(reach(&drawn, Some(95), false), 1.0 / 6.0), "k near the bottom");
+   assert!(close(reach(&drawn, Some(91), false), 5.0 / 6.0), "k on the top row");
+   assert!(close(reach(&drawn, Some(96), true), 5.0 / 6.0), "j on the bottom row");
+   assert!(close(reach(&drawn, Some(50), true), 0.5), "row not drawn");
+}
+
+#[test]
+fn a_held_key_goes_on_from_a_row_just_off_screen() {
+   // From traces of held keys (task B126b): a nudge over tall rows took the
+   // cursor's row just off screen, and seven repeats moved nothing.
+   let on = |drawn: &[u64], before: &[u64], at, down| stitch(drawn.to_vec(), before, Some(at), down);
+   assert_eq!(on(&[54, 55], &[51, 52, 53, 54], 53, true), [53, 54, 55]);
+   assert_eq!(on(&[21, 22], &[21, 22, 23, 24, 25], 23, false), [21, 22, 23]);
+   // Two rows off: the one between is known too, so none is skipped.
+   assert_eq!(on(&[54, 55], &[51, 52, 53, 54], 52, true), [52, 53, 54, 55]);
+   // No row in common, or only behind the cursor: what comes next is not
+   // known, and it looks again as before.
+   assert_eq!(on(&[60, 61], &[51, 52, 53, 54], 53, true), [60, 61]);
+   assert_eq!(on(&[51, 52], &[51, 52, 53, 54], 53, true), [51, 52]);
+   // On screen nothing changes.
+   assert_eq!(on(&[52, 53, 54], &[51, 52, 53], 53, true), [52, 53, 54]);
+}

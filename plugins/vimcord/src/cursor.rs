@@ -19,11 +19,16 @@ use crate::{
    cursor_steps::{
       Along,
       Landing,
-      MARGIN,
       Rows,
+      at_edge,
       landing,
       lands_near_edge,
+      margin,
       nearest,
+      needs_more,
+      pace,
+      reach,
+      stitch,
       view,
    },
    hold_speed::Hold,
@@ -95,6 +100,15 @@ const SETTLE_MS: u32 = 60;
 /// a frame.
 const POLL_MS: u32 = 8;
 
+/// How long a j or k's wait gives a nudge before it scrolls another, when
+/// the list drew and still shows no row past the cursor: a frame and a half,
+/// so the draw is the nudge's own.
+const MORE_MS: u32 = 24;
+
+/// The same when the rows on screen did not change at all, as inside a row
+/// taller than the nudge: two frames and a half.
+const STILL_MS: u32 = 40;
+
 /// After gg and G: the list jumps to an end, and gg's end may load older
 /// messages.
 const END_SETTLE_MS: u32 = 150;
@@ -136,6 +150,8 @@ thread_local! {
    static AHEAD: Cell<Option<u64>> = const { Cell::new(None) };
    /// The presses of j and k so far, for a held key's speed (task B94).
    static HOLD: Cell<Hold> = const { Cell::new(Hold::new()) };
+   /// The rows on screen when the cursor's row was last among them.
+   static BEFORE: RefCell<Vec<u64>> = const { RefCell::new(Vec::new()) };
    /// Messages the last j or k moves: more than one once a held key sped
    /// up, and its nudges scroll that much further.
    static SPEED: Cell<usize> = const { Cell::new(1) };
@@ -145,6 +161,22 @@ thread_local! {
 /// the first j finds them.
 pub fn start() {
    let _ = drawn_messages();
+}
+
+/// The rows on screen for a j (`down`) or k: for a held key, with the
+/// cursor's row put back when a nudge took it just off screen ([`stitch`]).
+/// A tap may follow `u` or `d`, which page it off for good.
+fn rows_for(down: bool) -> Vec<u64> {
+   let drawn = drawn_messages();
+   let at = AT.get();
+   if at.is_some_and(|at| drawn.contains(&at)) {
+      BEFORE.with_borrow_mut(|before| before.clone_from(&drawn));
+      return drawn;
+   }
+   if !HOLD.get().repeating() {
+      return drawn;
+   }
+   BEFORE.with_borrow(|before| stitch(drawn, before, at, down))
 }
 
 /// Moves the cursor or scrolls for `step`'s cursor move.
@@ -266,7 +298,7 @@ fn along(down: bool) {
          Some((Then::Along(rows), _)) => Some(rows),
          _ => None,
       };
-      let drawn = drawn_messages();
+      let drawn = rows_for(down);
       if NUDGED.get().is_some_and(|seen| seen != view(&drawn)) {
          NUDGED.set(None);
       }
@@ -329,7 +361,15 @@ fn along(down: bool) {
 /// B69). Showing the cursor again redraws every row, so the next frame
 /// holds them all.
 fn nudge_list(drawn: &[u64], down: bool) -> bool {
-   let pages = nudge_pages(down, drawn.len());
+   nudge_by(drawn, nudge_pages(down, drawn.len()))
+}
+
+/// Scrolls the list `pages` as a nudge with `drawn` on screen
+/// ([`nudge_list`]), or less so that the cursor's row stays on it
+/// ([`reach`]), but a fifth of a page at least.
+fn nudge_by(drawn: &[u64], pages: f64) -> bool {
+   let most = reach(drawn, AT.get(), pages > 0.0).max(NUDGE_PAGES);
+   let pages = pages.clamp(-most, most);
    if !scroll(pages) {
       return false;
    }
@@ -355,7 +395,8 @@ fn nudge_ahead(drawn: &[u64], down: bool) {
    if (nudge > 0.0) != down {
       return;
    }
-   let pages = (MOST_AHEAD_PAGES - nudge.abs()).min(nudge.abs());
+   let most = MOST_AHEAD_PAGES.min(reach(drawn, AT.get(), down));
+   let pages = (most - nudge.abs()).min(nudge.abs());
    if pages > 0.0 && scroll(if down { pages } else { -pages }) {
       AHEAD.set(nudged);
    }
@@ -375,9 +416,9 @@ fn nudge_pages(down: bool, rows: usize) -> f64 {
 
 /// Where a held key's move that `speed` messages a press goes, from the
 /// row past the cursor, `id`, which [`crate::cursor_steps::along`] picked:
-/// `speed - 1` rows further, as far as the rows `drawn` on screen reach,
-/// and whether the list scrolls a nudge ahead of it, as it does once the row
-/// comes within [`MARGIN`] of the edge.
+/// `speed - 1` rows further, or fewer near the edge of the rows `drawn` on
+/// screen ([`pace`]), and whether the list scrolls a nudge ahead of it, as it
+/// does once the row comes within [`margin`] of the edge.
 fn further(drawn: &[u64], id: u64, nudge: bool, down: bool, speed: usize) -> (u64, bool) {
    let Some(next) = drawn.iter().position(|&row| row == id) else {
       return (id, nudge);
@@ -386,8 +427,10 @@ fn further(drawn: &[u64], id: u64, nudge: bool, down: bool, speed: usize) -> (u6
       return (id, nudge);
    }
    let last = drawn.len() - 1;
-   let to = if down { (next + speed - 1).min(last) } else { next.saturating_sub(speed - 1) };
-   let margin = MARGIN.min(drawn.len() / 3);
+   let past = if down { last - next } else { next } + 1;
+   let more = pace(past, speed) - 1;
+   let to = if down { next + more } else { next - more };
+   let margin = margin(drawn.len(), speed);
    let near_edge = if down { last - to <= margin } else { to <= margin };
    (drawn[to], nudge || (near_edge && NUDGED.get().is_none()))
 }
@@ -501,7 +544,12 @@ pub async fn settled(tag: u32, number: u64) {
          return;
       }
       let drew = match THEN.get() {
-         Some((Then::Along(wait), _)) => crate::cursor_steps::drew(&drawn_messages(), wait),
+         Some((Then::Along(wait), _)) => {
+            let drawn = rows_for(wait.rows >= 0);
+            crate::cursor_steps::drew(&drawn, wait)
+               || (waited >= MORE_MS && needs_more(&drawn, wait))
+               || (waited >= STILL_MS && at_edge(&drawn, wait))
+         },
          _ => false,
       };
       if drew || waited >= ms {
@@ -511,11 +559,11 @@ pub async fn settled(tag: u32, number: u64) {
    let Some((then, _)) = THEN.take() else {
       return;
    };
-   let drawn = drawn_messages();
    if let Then::Along(wait) = then {
-      land(&drawn, wait);
+      land(&rows_for(wait.rows >= 0), wait);
       return;
    }
+   let drawn = drawn_messages();
    if drawn.is_empty() {
       return;
    }
@@ -570,7 +618,14 @@ fn land(drawn: &[u64], wait: Rows) {
          if Some(id) != AT.get() {
             moved(down, drawn, id);
          }
-         if nudge_list(drawn, rest.rows > 0) {
+         // A nudge that brought no row past the cursor met a tall one: the
+         // next goes as far as one may (task B126b).
+         let scrolled = if rest.stalls > 0 {
+            nudge_by(drawn, if rest.rows > 0 { MOST_NUDGE_PAGES } else { -MOST_NUDGE_PAGES })
+         } else {
+            nudge_list(drawn, rest.rows > 0)
+         };
+         if scrolled {
             settle(Then::Along(rest), SETTLE_MS);
          }
       },

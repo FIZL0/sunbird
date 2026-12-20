@@ -13,7 +13,8 @@
 //! as does the biggest run just after a page scroll or a whole redraw, once it
 //! holds more than half as many rows as were on screen (or the window ends)
 //! and misses no row of the list timed between its own: just after a scroll
-//! GPUI can draw only the rows the scroll brought in and the cursor's. A
+//! GPUI can draw only the rows the scroll brought in and the cursor's. After
+//! a scroll of less than a page [`crate::nudge_rows`] decides instead. A
 //! Discord id grows with time, so sorting the rows by id puts them top to
 //! bottom.
 
@@ -32,9 +33,12 @@ use std::{
    },
 };
 
-use crate::gpui::{
-   self,
-   RawAnyElement,
+use crate::{
+   gpui::{
+      self,
+      RawAnyElement,
+   },
+   nudge_rows::NudgeRows,
 };
 
 /// Row renders closer together than this belong to one frame. A frame draws
@@ -72,6 +76,10 @@ struct Frames {
    whole_pending: Option<Vec<u64>>,
    /// Every row a frame drew since [`Self::whole`] was set.
    whole_seen: Vec<u64>,
+   /// Whether [`Self::whole`] was set by a scroll of less than a page, so
+   /// [`Self::rows`] decides which rows are on screen.
+   nudged: bool,
+   rows: NudgeRows,
 }
 
 impl Frames {
@@ -85,6 +93,8 @@ impl Frames {
          whole_before: 0,
          whole_pending: None,
          whole_seen: Vec::new(),
+         nudged: false,
+         rows: NudgeRows::new(),
       }
    }
 
@@ -109,6 +119,7 @@ impl Frames {
       self.finish();
       self.settle(now);
       self.keep_pending();
+      self.nudged = false;
       self.whole = Some((now, now + WHOLE));
       self.whole_most = 0;
       self.whole_before = self.shown.len();
@@ -116,17 +127,29 @@ impl Frames {
       self.whole_seen.clear();
    }
 
+   /// Notes that the list scrolled less than a page at `now`.
+   fn nudged(&mut self, now: Instant) {
+      let goes_on = self.nudged && self.whole.is_some_and(|(_, until)| now <= until);
+      self.moved(now);
+      if !goes_on {
+         self.rows.start(&self.shown, now);
+      }
+      self.nudged = true;
+   }
+
    /// Notes that the whole window is being redrawn at `now`, with the rows
    /// where they were (a cursor shown): it waits for a whole frame like a
    /// scroll, unless a scroll's wait is on. Restarting that wait dropped
    /// the frame it held, so with a held key showing the cursor on every
    /// repeat the rows on screen stayed the same while the list scrolled on
-   /// (task B101).
+   /// (task B101). Nor does it end the frame being drawn then: the cursor is
+   /// shown from another thread, and half a frame is not the rows on screen
+   /// (task B126b).
    fn redrawn(&mut self, now: Instant) {
-      self.finish();
       if self.whole.is_some_and(|(_, until)| now <= until) {
          return;
       }
+      self.finish();
       self.moved(now);
    }
 
@@ -186,6 +209,10 @@ impl Frames {
       let whole = self
          .whole
          .is_some_and(|(from, until)| (from..=until).contains(&at));
+      if whole && self.nudged {
+         self.rows.take(&mut self.shown, &rows, at);
+         return;
+      }
       if whole {
          let gap = self.has_gap(&rows);
          for &id in &rows {
@@ -233,6 +260,9 @@ impl Frames {
          self.finish();
       }
       self.settle(now);
+      if self.nudged {
+         self.rows.quiet(&mut self.shown, now);
+      }
       let mut ids = self.shown.clone();
       ids.sort_unstable();
       ids.dedup();
@@ -272,14 +302,16 @@ pub fn note(id: u64) {
       .note(id, Instant::now());
 }
 
-/// Notes that the list scrolled, so its next frame draws every row: from
-/// the page scroll's detour.
-pub fn list_moved() {
+/// Notes that the list scrolled, by less than a page for a `nudge`, so its
+/// next frame draws every row: from the page scroll's detour.
+pub fn list_moved(nudge: bool) {
    if wanted() {
-      FRAMES
-         .lock()
-         .unwrap_or_else(PoisonError::into_inner)
-         .moved(Instant::now());
+      let mut frames = FRAMES.lock().unwrap_or_else(PoisonError::into_inner);
+      if nudge {
+         frames.nudged(Instant::now());
+      } else {
+         frames.moved(Instant::now());
+      }
    }
 }
 
@@ -646,6 +678,33 @@ mod tests {
       frame(&mut frames, start, 0, &[10, 20, 10, 30]);
       // The second frame, 10 and 30, has a new row beside a kept one.
       assert_eq!(frames.drawn(at(start, 20)), vec![10, 30]);
+   }
+
+   #[test]
+   fn a_cursor_shown_halfway_through_a_frame_does_not_cut_it() {
+      let start = Instant::now();
+      let mut frames = Frames::new();
+      frame(&mut frames, start, 0, &[10, 20, 30, 40, 50, 60]);
+      frames.moved(at(start, 400));
+      // vimcord shows the cursor while the list builds the frame's rows.
+      frame(&mut frames, start, 410, &[20, 30, 40, 50]);
+      frames.redrawn(at(start, 410));
+      frame(&mut frames, start, 411, &[60, 70]);
+      assert_eq!(frames.drawn(at(start, 430)), vec![20, 30, 40, 50, 60, 70]);
+   }
+
+   #[test]
+   fn after_a_nudge_rows_built_far_off_are_not_the_rows_on_screen() {
+      let start = Instant::now();
+      let mut frames = Frames::new();
+      frame(&mut frames, start, 0, &[26, 27, 28]);
+      frames.nudged(at(start, 400));
+      // Rows built once to be measured, with none of those on screen.
+      frame(&mut frames, start, 416, &[5, 6, 7, 8]);
+      assert_eq!(frames.drawn(at(start, 430)), vec![26, 27, 28]);
+      frame(&mut frames, start, 432, &[25, 26, 27]);
+      frame(&mut frames, start, 448, &[25, 26, 27]);
+      assert_eq!(frames.drawn(at(start, 470)), vec![25, 26, 27]);
    }
 
    #[test]
