@@ -32,6 +32,7 @@ use crate::{
       still_due,
       stitch,
       view,
+      way_back,
    },
    hold_speed::Hold,
    keymap::{
@@ -116,6 +117,16 @@ const STILL_MS: u32 = 40;
 /// screen (task B126b).
 const NUDGE_MS: u64 = 40;
 
+/// How long after a held key's last press the cursor's row is looked for: the
+/// key was let go, and the last nudge drew.
+const BACK_MS: u32 = 120;
+
+/// How far, in Page Down's steps, and how often at most the list scrolls
+/// back to it. The row is within a nudge of the edge, which counting rows
+/// cannot rule out where their heights differ.
+const BACK_PAGES: f64 = 0.3;
+const BACK_TRIES: u8 = 3;
+
 /// After gg and G: the list jumps to an end, and gg's end may load older
 /// messages.
 const END_SETTLE_MS: u32 = 150;
@@ -134,6 +145,9 @@ enum Then {
    /// Message `id`, once on screen; else up another page, `tries` more
    /// times (`gd`).
    Find { id: u64, tries: u8 },
+   /// Stays, and the list scrolls back to it when a held key's last nudge
+   /// took its row off screen, `tries` more times (task B126b).
+   Back { tries: u8 },
 }
 
 thread_local! {
@@ -188,11 +202,39 @@ fn rows_for(down: bool) -> Vec<u64> {
    BEFORE.with_borrow(|before| stitch(drawn, before, at, down))
 }
 
+/// Looks for a held key's cursor once no press came for [`BACK_MS`], unless a
+/// wait is on: the next press starts it again.
+fn look_back() {
+   if HOLD.get().repeating() && !matches!(THEN.get(), Some((Then::Along(_), _))) {
+      settle(Then::Back { tries: BACK_TRIES }, BACK_MS);
+   }
+}
+
+/// Scrolls the list back to the cursor's row when it is off screen.
+fn bring_back(tries: u8) {
+   let drawn = drawn_messages();
+   let Some(down) = way_back(&drawn, AT.get()) else {
+      return;
+   };
+   if tries > 0
+      && crate::press::mode() != Mode::Insert
+      && nudge_by(&drawn, if down { BACK_PAGES } else { -BACK_PAGES })
+   {
+      settle(Then::Back { tries: tries - 1 }, BACK_MS);
+   }
+}
+
 /// Moves the cursor or scrolls for `step`'s cursor move.
 pub fn go(step: Move) {
    match step {
-      Move::Down => along(true),
-      Move::Up => along(false),
+      Move::Down => {
+         along(true);
+         look_back();
+      },
+      Move::Up => {
+         along(false);
+         look_back();
+      },
       Move::Newest => to_end(true),
       Move::Oldest => to_end(false),
       Move::Scroll { amount, down } => {
@@ -583,6 +625,11 @@ pub async fn settled(tag: u32, number: u64) {
    };
    if let Then::Along(wait) = then {
       land(&rows_for(wait.rows >= 0), wait);
+      look_back();
+      return;
+   }
+   if let Then::Back { tries } = then {
+      bring_back(tries);
       return;
    }
    let drawn = drawn_messages();
@@ -594,7 +641,7 @@ pub async fn settled(tag: u32, number: u64) {
    let id = match (then, here) {
       (Then::First, _) => drawn[0],
       (Then::Last, _) => drawn[last],
-      (Then::Along(_), _) => return,
+      (Then::Along(_) | Then::Back { .. }, _) => return,
       (Then::Stay, Some(here)) => drawn[here],
       (Then::Stay, None) => nearest(&drawn, AT.get()),
       (Then::Find { id, .. }, _) if drawn.contains(&id) => id,

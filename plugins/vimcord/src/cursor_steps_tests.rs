@@ -27,6 +27,7 @@ use crate::cursor_steps::{
    still_due,
    stitch,
    view,
+   way_back,
    waits_on_edge,
 };
 
@@ -750,4 +751,14 @@ fn a_nudge_is_on_its_way_only_shortly_and_only_its_own_way() {
    assert!(!still_due(-0.75, 20, true), "nor right after it");
    assert!(!still_due(0.5, 560, true), "long drawn");
    assert!(still_due(0.5, 75, true) && still_due(-0.5, 75, false), "still drawing under load");
+}
+
+#[test]
+fn the_list_scrolls_back_to_a_cursor_off_screen() {
+   let drawn = [100, 110, 120];
+   assert_eq!(way_back(&drawn, Some(130)), Some(true), "below, after a held k");
+   assert_eq!(way_back(&drawn, Some(90)), Some(false), "above, after a held j");
+   assert_eq!(way_back(&drawn, Some(110)), None);
+   assert_eq!(way_back(&drawn, None), None);
+   assert_eq!(way_back(&[], Some(90)), None);
 }

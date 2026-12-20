@@ -191,6 +191,18 @@ pub fn needs_more(drawn: &[u64], wait: Rows) -> bool {
    view(drawn) != wait.view && at_edge(drawn, wait)
 }
 
+/// Which way the list scrolls to show the cursor's row `at` again, when none
+/// of the rows `drawn` is it: down for a newer message than all of them, up
+/// for an older one. None when it is on screen, or between them.
+pub fn way_back(drawn: &[u64], at: Option<u64>) -> Option<bool> {
+   let (at, oldest, newest) = (at?, *drawn.first()?, *drawn.last()?);
+   if at > newest {
+      Some(true)
+   } else {
+      (at < oldest).then_some(false)
+   }
+}
+
 /// The longest a nudge takes to draw, in milliseconds: about 75 under load.
 const NUDGE_DUE_MS: u64 = 250;
 
