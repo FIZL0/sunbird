@@ -32,19 +32,74 @@ check_main_differs() {
    fi
 }
 
+# Whether Discord's quick switcher shows: 'open' when rows of its top edge
+# are its panel's fill for 600 px on end, else nothing. The panel is centred
+# in the window, over the channel list and the messages, so no such run is
+# there without it.
+check_switcher_open() {
+   grim -t ppm -g "$((CHECK_W / 2 - 340)),212 680x30" - 2>/dev/null | tail -c $((680 * 30 * 3)) \
+      | od -An -v -tu1 -w3 | awk '
+      (NR - 1) % 680 == 0 { fill = 0 }
+      {
+         fill = ($1 == 29 && $2 == 29 && $3 == 29) ? fill + 1 : 0
+         if (fill == 600) open = "open"
+      }
+      # A failed or short capture must not read as a closed switcher.
+      END { if (NR < 680 * 30) print "an unreadable screen"; else print open }'
+}
+
+# One Escape with the quick switcher open: fails when it still shows after it
+# (task B130: a changed screen alone passed with only the text gone). Fails
+# too when it does not see it before, as it could then not see it stay.
+# Usage: check_switcher_escape <what>
+check_switcher_escape() {
+   switcher_what="$1"
+   switcher_was=$(check_switcher_open)
+   if [ "$switcher_was" != open ]; then
+      check_fail "'$switcher_what': the quick switcher is not open before it, or check_switcher_open cannot see it (saw '${switcher_was:-nothing}')"
+   fi
+   check_step "$switcher_what" -k Escape || return 1
+   switcher_left=$(check_switcher_open)
+   if [ -n "$switcher_left" ]; then
+      check_fail "'$switcher_what' left the quick switcher: $switcher_left"
+      # Close it, so the next steps' keys do not type into it.
+      check_step "Escape again, to close the quick switcher left open" -k Escape || return 1
+   else
+      echo "   quick switcher closed"
+   fi
+}
+
+# Escape after a click closed the quick switcher, which vimcord does not see:
+# its keys must leave the message box as it was and no search open.
+check_switcher_clicked_away() {
+   check_step "Ctrl+K and how, to click away" -M ctrl -k k -m ctrl -s 800 -k h -k o -k w || return 1
+   if ! check_pointer move $((CHECK_W / 2 + 20)) 700 wait 200 click wait 500; then
+      check_fail "the virtual pointer could not click beside the quick switcher"
+   fi
+   if [ -n "$(check_switcher_open)" ]; then
+      check_fail "a click beside the quick switcher did not close it"
+   fi
+   check_box_same "Escape after a click closed the quick switcher" -k Escape || return 1
+   search_left=$(check_search_open)
+   if [ -n "$search_left" ]; then
+      check_fail "Escape after a click closed the quick switcher left search open: $search_left"
+      check_step "Escape again, to close the search left open" -k Escape || return 1
+   fi
+}
+
 check_switcher_steps() {
    check_screen_changes "Space Space" -k space -k space || exit 1
-   check_screen_changes "Escape" -k Escape || exit 1
+   check_switcher_escape "Escape" || exit 1
    # Discord's own Ctrl+K enters INSERT as Space Space does, so the letters
    # go into the quick switcher's search. They are keys vimcord does nothing
    # with in NORMAL, so on a vimcord that stayed in NORMAL they change nothing.
    check_step "Ctrl+K" -M ctrl -k k -m ctrl || exit 1
    check_main_differs "how after Ctrl+K" -k h -k o -k w || exit 1
-   # The quick switcher came from a key: Escape goes on to Discord, which
-   # empties its search, and vimcord comes back to NORMAL. The next Escape, in
-   # NORMAL, reaches Discord and closes the quick switcher.
-   check_step "Escape empties the quick switcher's search" -k Escape || exit 1
-   check_step "Escape closes the quick switcher" -k Escape || exit 1
+   # One Escape closes it, text and all, and vimcord comes back to NORMAL.
+   check_switcher_escape "Escape with text in the quick switcher" || exit 1
+   check_step "Space f how" -k space -k f -s 800 -k h -k o -k w || exit 1
+   check_switcher_escape "Escape with text after Space f" || exit 1
+   check_switcher_clicked_away || exit 1
    # Back in NORMAL, k scrolls and types nothing. Not j: the channel opens at
    # its newest message, where Page Down has nowhere to go.
    check_screen_changes "k after Escape" -k k -k k -k k || exit 1

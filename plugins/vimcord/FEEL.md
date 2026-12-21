@@ -80,7 +80,7 @@ A pair shares one row, `keyA/B → wordA/wordB`, with the keys and the words in 
 ## Quick switcher (NORMAL)
 
 - [ ] Press Space twice quickly. The quick switcher opens and vimcord is in INSERT, so you can type a channel name.
-- [ ] Press Escape. The quick switcher closes and vimcord is back in NORMAL. Press `j`: the cursor moves, nothing is typed.
+- [ ] Press Escape. The quick switcher closes and vimcord is back in NORMAL. Press `j`: the cursor moves, nothing is typed. Also after typing a few letters, one Escape closes it whole. After a click beside it closed it, Escape leaves the message box as it was.
 - [ ] Press Space twice, type part of a channel name, press Return. The channel opens and the status bar reads NORMAL: `j` moves the cursor.
 - [ ] Press Ctrl+K and type: the letters go into the quick switcher. Press Return: back in NORMAL.
 
