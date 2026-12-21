@@ -58,12 +58,15 @@ check_insert_keys_steps() {
 }
 
 # Task B133: keys typed with no gap around a mode change, while the plugin
-# still handles the i or the Escape. Three rounds, each types i hello Escape
-# j k i x Escape in one go, and the box must read hellox. On an idle machine
-# this passed before the fix too (wtype leaves a few ms per key): the race
-# itself is tested in shortcuts/linux/tests/key_order.rs.
+# still handles the i or the Escape. Three rounds (VIMCORD_CHECK_FAST_ROUNDS
+# sets another number, to see how often a key is lost), each types i hello
+# Escape j k i x Escape in one go, and the box must read hellox. On an idle
+# machine this passed before the fix too (wtype leaves a few ms per key). It
+# failed live only with Discord alone slowed, its threads pinned to one core
+# full of busy loops (task B133a's journal). The race itself is tested in
+# shortcuts/linux/tests/key_order.rs.
 check_fast_mode_steps() {
-   for fast_round in 1 2 3; do
+   for fast_round in $(seq "${VIMCORD_CHECK_FAST_ROUNDS:-3}"); do
       check_step "ihello Escape jk ix Escape with no gap, round $fast_round" \
          -k i -k h -k e -k l -k l -k o -k Escape -k j -k k -k i -k x -k Escape || return 1
       got=$(check_box_text)
