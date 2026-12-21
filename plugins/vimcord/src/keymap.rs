@@ -932,20 +932,24 @@ pub fn step_in(
 /// Escape empties a box that holds anything (the 'in: <channel>' chip `/` puts
 /// there in a server, typed text) and closes only an empty one: two Escapes
 /// or one, and vimcord does not see what was typed, pasted or deleted. One
-/// Escape too many reaches the chat and marks the channel read. So a space
+/// Escape too many reaches the chat and marks the channel read. So a period
 /// goes in first, and it is always two. Ctrl+F before it puts the focus back
-/// in the box (it stays open when it has it already), so the space never
-/// lands in the message box after a click elsewhere.
+/// in the box (it stays open when it has it already), so the period never
+/// lands in the message box after a click elsewhere. Not a space: that would
+/// press the button or row Discord's focus is on, should no search be there.
 fn close_search() -> Step {
-   Step::normal(vec![ctrl("F"), plain("Space"), plain("Escape"), plain("Escape")])
+   Step::normal(vec![ctrl("F"), plain("."), plain("Escape"), plain("Escape")])
 }
 
 /// What `key` does in INSERT when what vimcord opened is search
 /// ([`Step::search`]). `None` for Return, which picks a result as in the
-/// quick switcher: [`step_at`] has it.
-pub fn step_search(key: Key) -> Option<Step> {
+/// quick switcher, and for Escape with no channel open (`in_channel` false: the
+/// Friends page), where Discord has no search to open or close: [`step_at`]
+/// has those.
+pub fn step_search(key: Key, in_channel: bool) -> Option<Step> {
    match key {
       Key::Enter => None,
+      Key::Escape if !in_channel => None,
       Key::Escape => Some(close_search()),
       _ => Some(Step {
          opened: true,
@@ -1310,7 +1314,7 @@ mod tests {
    fn run(keys: &[Key]) -> Step {
       let mut state = Step::normal(Vec::new());
       for key in keys {
-         state = state.search.then(|| step_search(*key)).flatten().unwrap_or_else(|| {
+         state = state.search.then(|| step_search(*key, true)).flatten().unwrap_or_else(|| {
             step_in(state.pane, state.mode, state.pending, state.opened, state.finder, *key)
          });
       }
@@ -1938,9 +1942,9 @@ mod tests {
    #[test]
    fn escape_in_search_empties_its_box_and_closes_it() {
       // Live in Discord 2.0.100825 (task B129): Escape empties a box holding
-      // the 'in:' chip or text and closes an empty one. With a space put in
+      // the 'in:' chip or text and closes an empty one. With a period put in
       // first, the second of two always closes it and none reaches the chat.
-      let closes = vec![ctrl("F"), plain("Space"), plain("Escape"), plain("Escape")];
+      let closes = vec![ctrl("F"), plain("."), plain("Escape"), plain("Escape")];
       for keys in [
          &[Key::Slash][..],
          &[Key::Space, Key::S, Key::S],
@@ -1955,6 +1959,8 @@ mod tests {
             assert!(!Key::held_in(Mode::Normal, Pane::Messages, false, false).contains(&Key::Escape));
          }
       }
+      // With no channel open there is no search: one Escape, no letter.
+      assert_eq!(step_search(Key::Escape, false), None);
       // The quick switcher is no search: Ctrl+F there would open one.
       assert!(!run(&[Key::CtrlK]).search);
    }

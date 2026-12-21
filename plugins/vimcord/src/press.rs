@@ -596,7 +596,7 @@ pub fn press(key: Key) -> Option<Act> {
    let picker = PICKER.get();
    let finder = FINDER.get();
    let next = (mode == Mode::Insert && SEARCH.get())
-      .then(|| keymap::step_search(key))
+      .then(|| keymap::step_search(key, current_place().channel.is_some()))
       .flatten()
       .unwrap_or_else(|| step_at(pane, mode, PENDING.get(), OPENED.get(), finder, picker, key));
    if !ring_keys_go && next.sends.iter().any(keymap::list_key) {

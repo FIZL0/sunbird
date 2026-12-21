@@ -263,6 +263,7 @@ check_bar_is() { :; }
 check_main() { echo "$PLACE $KEYS"; }
 check_search_label() { echo "search $KEYS"; }
 check_search_everywhere() { :; }
+check_search_escape() { panels_main_changes "$1" -k Escape; }
 # Every ring move moves the ring.
 check_list_pair() { :; }
 check_list_ring_pixels() { echo "$CHECK_RING_PIXELS"; }
