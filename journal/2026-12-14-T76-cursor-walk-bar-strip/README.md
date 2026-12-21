@@ -18,7 +18,7 @@ Next: none for this task. B105 covers the held-k order.
 ## The one fail
 
 - `FAIL: k held: the cursor did not go one way only`.
-- The log shows why. During the held k, the cursor went to 1577926259856384042 ("by 2"). The next k went to 1578339182672216065, which is a newer message. After that it went on going older.
+- The log shows why. During the held k, the cursor went to a message id ("by 2"). The next k went to another message id, which is a newer message. After that it went on going older.
 - So vimcord's cursor really stepped back once while older history loaded. This was not a screen-reading mistake.
 - T75 saw the same fail twice and filed B105 for it (on T75's branch, not merged yet). I filed nothing new.
 

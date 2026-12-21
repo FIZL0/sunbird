@@ -455,7 +455,7 @@ check_walk_long_pick() {
             if (c.type === 0 && ascii(c.name) && /^[ -~]+$/.test(g.name || "")) all.push({ id: c.id, name: c.name, guild: g.name });
          }
       }
-      // The switcher ranks "#dev" under "dev-announcements" (task T57): a
+      // The switcher ranks "#made" under "made-up-news" (task T57): a
       // name found inside another channel'"'"'s name may not be its top hit.
       // The switcher'"'"'s search is fuzzy (task B104): a name whose letters
       // come in order in another channel'"'"'s name is left out too.

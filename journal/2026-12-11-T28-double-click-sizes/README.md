@@ -51,7 +51,7 @@ high).
 | 760 | 280 646 | yes | yes | yes | passed |
 
 At 760 wide the row wraps to 92 px high, so the click point moved up to 646. I looked at the picture
-after the double click at 1000 and 760: it shows "Replying to Fizlo" above the message box. I deleted
+after the double click at 1000 and 760: it shows "Replying to (a display name)" above the message box. I deleted
 the screenshots afterwards, because they show chats.
 
 ## Spec review and what it led to

@@ -55,7 +55,7 @@ read (1, 100). So F46's hook is not the cause. The change was reverted.
 
 The pictures of nod1's g g, up to the panic: the ring sits at the bottom edge of the view and each
 batch scrolls the list about 15 rows up. In the last frame before the panic the top row in view is
-'SamueL Lassiter'. Above it, as the wheel showed, come only 'TwT', then the pinned DM, the 'Direct
+a DM. Above it, as the wheel showed, come only another DM, then the pinned DM, the 'Direct
 Messages' header and the top section (Quests, Shop, Nitro, Message Requests, Friends). The last
 batch's Ups go as far as the rows Discord has drawn above the view (B85), and that batch stopped on
 the row with key (1, 0x64), right after Quests' 0x63: the pinned DM, drawn but still above the

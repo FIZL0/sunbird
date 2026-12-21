@@ -4,7 +4,7 @@
 # screenshots and the debug shell are stand-ins. The stand-in quick
 # switcher can lose the typed "#name" on its first tries, as a switcher
 # that is not ready yet does: Return then opens the top of its Previous
-# Channels, as in T68's run (#dev-announcements opened). The check must try
+# Channels, as in T68's run (another channel opened). The check must try
 # again and open the long channel, or fail after 3 tries, and end back in
 # the walk's channel when it gives up.
 # Run: sh scripts/dev-linux/check-cursor-walk-test.sh
@@ -19,11 +19,11 @@ REPO=$(cd "$(dirname "$0")/../.." && pwd)
 TEST_FAILED=0
 WALK="#walk | Home - Discord"
 LONG="#long-chat | Srv - Discord"
-OTHER="#dev-announcements | Other - Discord"
+OTHER="#made-up-news | Other - Discord"
 DECOY="#decoy-chat | Other - Discord"
 
 # fake_reset <how many typed names the switcher loses>: the walk's channel
-# open, #dev-announcements the switcher's most recent other channel.
+# open, #made-up-news the switcher's most recent other channel.
 fake_reset() {
    TITLE=$WALK
    PREV=$OTHER
@@ -183,7 +183,7 @@ test_open() {
 }
 
 test_open "the switcher takes the name at once" 0 0
-test_open "the first try's name is lost (T68: #dev-announcements opened)" 1 0
+test_open "the first try's name is lost (T68: another channel opened)" 1 0
 test_open "the first two tries' names are lost" 2 0
 test_open "every try's name is lost" 5 1
 

@@ -13,7 +13,7 @@ Result: partial. Ring moves over rows by `j` were not reached, so no slot is nam
   afterwards.
 - Ran it under a copy of R19's `launch.py` logic. The original is only in another worktree, uncommitted, and not on main.
 - Waited for vimcord-check's lock, which another check held briefly.
-- The restored channel was a server text channel (#common), not a DM, so there was no restored DM.
+- The restored channel was a server text channel (channel A below), not a DM, so there was no restored DM.
 - Sent keys with `wtype` using the WTYPE_US prefix of `scripts/dev-linux/check-lib.sh`, and took `grim` screenshots.
 - Read heap snapshots from `/proc/<pid>/mem` via the launcher (the ancestor of Discord): rw-p anonymous and [heap]
   regions below 600 MiB, about 626 MB per snapshot, 98 regions common to all snapshots.
@@ -24,21 +24,21 @@ Result: partial. Ring moves over rows by `j` were not reached, so no slot is nam
   message composer (it showed `1j`, and the status bar said NORMAL). This is the likely cause of the "composer swallows
   j and 2" in R19 and R19a. Their `wtype` use is not recorded, so this is inferred, not tested.
 - With the prefix, `2` rings the open channel row in pane [2] in blue, and nothing reaches the composer.
-- In the server channel list, each `j` opens the next channel (common, then info.pdf, then bin). The open-row highlight
+- In the server channel list, each `j` opens the next channel (channel A, then B, then C). The open-row highlight
   moves, and the blue ring moves to the message composer, not the row. So the ring does not move over rows with `j`.
   This is the B79 symptom in a server channel list, not only in the DM list.
 - Down and Tab after `2` did not move the ring either. The screenshots were the same.
-- Heap diff over 3 positions (info.pdf, bin, common; two idle snapshots each, 1 s apart): 70 32-bit words are stable per
-  position and step by a constant (e.g. 0,1,2; 1,3,5; 5,3,1). After going back with `k k` to info.pdf, 58 of them
+- Heap diff over 3 positions (channels B, C, A; two idle snapshots each, 1 s apart): 70 32-bit words are stable per
+  position and step by a constant (e.g. 0,1,2; 1,3,5; 5,3,1). After going back with `k k` to channel B, 58 of them
   returned to their first value, so they are positional. They cluster in 0x7fcb7a22e000-0x7fcb7a2b3000, plus a few at
   0x7fcbd00cedc8 and 0x7fcbd8074fa0. Heap addresses move per run. About 25 hold 0, 1, 2; the others hold 1,3,5, 5,3,1,
   2,1,0, 4,2,0, or 65536, 66048, 66560 (two words).
-- Hand-written test: one word at a time, each of the 58 was written with its value at the third position (common; the
-  positions count from 0: info.pdf, bin, common) while info.pdf was open, then written back
+- Hand-written test: one word at a time, each of the 58 was written with its value at the third position (channel A; the
+  positions count from 0: B, C, A) while channel B was open, then written back
   (read/write via `/proc/pid/mem` works from the launcher).
   - Test 1: no change in a hash of the window screenshot after pointer moves (58 same). Weak: the ring was on the
     composer and on no row, so a word that picks the ringed row could change and the picture still look the same.
-  - Test 2: after the write, `j` still opened #bin as normal (title checked), 58 same.
+  - Test 2: after the write, `j` still opened channel C as normal (title checked), 58 same.
   - So none of the 58 changes `j`'s target. Whether any decides the drawn row ring is not settled. They are probably
     downstream counters, such as frame or list index tables. No slot address is named.
   - Not saved: the launcher copy (R19's `launch.py` logic, in R19's other worktree only) and the screenshots.
