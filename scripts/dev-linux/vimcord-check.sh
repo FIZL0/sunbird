@@ -349,12 +349,12 @@ vimcord_check_await_previous() {
 # open with Escape and tries once more. When the second try leaves the title
 # too, it marks the check failed and, as before, the areas still run.
 check_open_channel() {
-   what="open a channel (Ctrl+K Return)"
+   open_what="open a channel (Ctrl+K Return)"
    open_before=$(check_title)
    for open_try in 1 2; do
       # check_step's wait lets the switcher draw its rows.
       check_step "Ctrl+K" -M ctrl -k k -m ctrl || return 1
-      check_switcher_return "$what" || return 1
+      check_switcher_return "$open_what" || return 1
       if [ "$open_before" != "$(check_title)" ]; then
          echo "   title changed"
          return 0
@@ -378,7 +378,7 @@ check_open_channel() {
          fi
       fi
    done
-   check_fail "'$what' left the window title as it was"
+   check_fail "'$open_what' left the window title as it was"
 }
 
 # Says which data folder Discord used (its log names its own log file in it)
