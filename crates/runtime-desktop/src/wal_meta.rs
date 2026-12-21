@@ -1,5 +1,5 @@
-//! Reads one row of Phoenix's `meta` table as Phoenix last committed it,
-//! write-ahead log included.
+//! Reads one row of a table in Phoenix's cache (`meta`, `guilds` and the like)
+//! as Phoenix last committed it, write-ahead log included.
 //!
 //! [`phoenix_runtime::store`] opens the cache `immutable` (it must take no
 //! locks inside Phoenix's process), so it sees only what Phoenix has
