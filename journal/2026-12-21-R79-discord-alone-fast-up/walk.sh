@@ -85,9 +85,11 @@ while [ "$walk" -le 10 ]; do
    grim "$DIR/$NAME-w$walk-up.png"
    lines=$(($(grep -c 'panicked' "$LOG") - before))
    echo "walk $walk: start $start, load $load, Ups took $(((t1 - t0) / 1000000)) ms, panic lines $lines" | tee -a "$DIR/$NAME.txt"
-   if [ "$lines" -gt 0 ]; then
-      panics=$((panics + 1))
-      [ "$walk" -ge 10 ] || begin
+   [ "$lines" -eq 0 ] || panics=$((panics + 1))
+   # A batch walk can leave the ring nowhere (Ups past the drawn rows), and
+   # the next walk's keys then move nothing: each gets a fresh Discord.
+   if [ "$walk" -lt 10 ] && { [ "$lines" -gt 0 ] || [ "$UPS" = batch ]; }; then
+      begin
    fi
    walk=$((walk + 1))
 done

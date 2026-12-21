@@ -4,13 +4,22 @@ Result: yes. Discord Phoenix panics with no Sunbird hook and no Sunbird key send
 
 ## Runs
 
-Each run is 10 walks. Each walk is 300 Downs 30 ms apart to the last DM, then Ups. Load was 0.5 to 1.6 throughout.
+Each run is 10 walks. Each walk is 300 Downs 30 ms apart to the last DM, then Ups. Load was 0.5 to 4.4. Every run used `LIBDISCORD_DATA_DIR=~/.local/share/discord-phoenix`, `RUST_BACKTRACE=1` and a log file of its own per Discord start (`start.sh`).
 
-| Run | Ups | Walks panicked | Panic lines |
-|---|---|---|---|
-| gate-only (`SUNBIRD_GATE_ONLY=1`: no detours, no sent keys, no plugins) | 300 Ups 20 ms apart (about 24 ms real, 7.3 s) | 0 of 10 | 0 |
-| full runtime (hooked Discord, plugins `["vimcord"]` built from this tree; vimcord's sender unused by the Ups) | same wtype Ups | 0 of 10 | 0 |
-| gate-only | Ups in batches as vimcord's g g sends them, but from wtype: 25 batches of 40, no wait inside, 200 ms between (9.3 s) | 2 of 10 (walks 2 and 6) | 4 lines containing "panicked" per panic, 8 in total; Discord restarted after each |
+Two kinds of Ups, both from wtype:
+- paced: 300 Ups 20 ms apart (about 24 ms real, 7.3 s).
+- batch: g g's batch size and wait, 25 batches of 40 with no wait inside and 200 ms between (9.3 s). Whether wtype delivers a batch exactly as vimcord's sender does was not checked.
+
+| Run | Ups | Walks panicked | Panic lines | Walks checked by picture |
+|---|---|---|---|---|
+| gate-only (`SUNBIRD_GATE_ONLY=1`: no detours, no sent keys, no plugins) | paced | 0 of 10 | 0 | walks 1, 2, 5, 10: moved from the last DM to Friends |
+| full runtime (hooked Discord, plugins `["vimcord"]`) | paced | 0 of 10 | 0 | none |
+| full runtime, rerun | paced | 0 of 10 | 0 | all ten: last DM to Friends |
+| gate-only, first batch run | batch | 2 (walks 2 and 6) | 4 lines with "panicked" per panic, 8 in total | none; how many of the other 8 walks moved is unknown |
+| gate-only, second batch run | batch | not usable | 0 | walk 1's Ups lost the ring mid-list; walks 2 to 10 moved nothing |
+| gate-only, third batch run (fresh Discord before each walk) | batch | 0 of 10 | 0 | all ten started on the last DM; some reached Friends, others (3, 7, 10) lost the ring mid-list |
+
+The answer rests on the two panics of the first batch run. A panic needs no picture to count; the low rate (2, then 0 of 10) means it is not reliable to reproduce this way.
 
 The panic line:
 
@@ -22,7 +31,9 @@ It was seen with `RUST_BACKTRACE=1`. The frames are unsymbolized (`<unknown>`). 
 
 No Sunbird hook and no Sunbird key sender is needed for the panic. Ups in batches, with no wait between them, are enough. B115 should stop walking: take the wheel-based g g, which is the recommended answer on its DECIDE. Nothing in the runtime needs digging.
 
-Paced Ups did not panic at this low load. B85 (run 13) did see paced 20 ms Ups panic at load 37, so pacing is no fix.
+Paced Ups did not panic at this low load. B85 (run 13) saw paced 20 ms Ups panic at load 37 with Sunbird in the process, so pacing is unlikely to be a fix (not shown for Discord alone).
+
+Seen in the batch runs: batched Ups can also leave the ring nowhere mid-list, and later keys then move nothing. That is the same thing that made the second batch run unusable.
 
 Beyond the task's plan: the batch run. The plan's paced run was negative, and it left open whether delivery alone does it.
 
@@ -38,14 +49,14 @@ The worktree's vimcord plugin was packed into the Discord data folder for the fu
 
 - The task's `wtype -d 20` paces only typed text, not `-k` presses, so `walk.sh` uses `-s 20` after each key.
 - Arrows right after F6 moved nothing, as there was no ringed row yet.
-- The first walk attempt failed to load because the exploration Discord was still running. `stop.sh` only closes its own log's Discord. A panicked Discord's crash screen also stayed until the next stop. So `walk.sh` now stops the previous log's Discords before each restart. That edit was made after the runs, and only `sh -n` checked it.
+- The first walk attempt failed to load because the exploration Discord was still running. `stop.sh` only closes its own log's Discord. A panicked Discord's crash screen also stayed until the next stop. So `walk.sh` now stops the previous log's Discords before each restart. That change, and the fresh Discord per batch walk, were made after the first batch run; the full-runtime rerun and the second and third batch runs used them.
 ## Not verified
 
 - A physical keyboard's held Up. There was no physical keyboard; only wtype, at load about 1.
 - Paced Ups under high load in gate-only Discord. Not run: the batch run already answers the question.
 - Whether vimcord's own g g still panics today. Not run.
 - Why Discord panics. The frames are unsymbolized.
-- `walk.sh`'s crash-screen fix after its edit.
-- Screenshots were looked at only for the gate-only paced run's walks (they showed the ring at the last DM after Down, and on Friends after Up) and for the start-up exploration. Not for the full or batch runs.
+- Which walks of the first batch run moved, beyond the two that panicked.
+- The stop before a restart after a panic: added after the only run that panicked (restarts between batch walks did work).
 
 Screenshots and logs held private chats. They were deleted, and none is committed.
