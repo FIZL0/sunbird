@@ -1,5 +1,6 @@
 //! What Enter opens on the message under the cursor, as data: its first image
-//! or video attachment, else the link `g` `x` opens. No host calls, so it
+//! or video attachment, else the link `g` `x` opens, and when it has neither,
+//! those of the message it forwards. No host calls, so it
 //! tests on the host (`cargo test -p vimcord-host-tests`); `message_keys.rs`
 //! opens it.
 
@@ -13,6 +14,15 @@ pub struct File {
    /// uploads.
    pub content_type: Option<String>,
    pub filename:     Option<String>,
+}
+
+/// What a message holds that Enter may open.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Held {
+   pub text:   Option<String>,
+   /// Each embed's link.
+   pub embeds: Vec<Option<String>>,
+   pub files:  Vec<File>,
 }
 
 /// What Enter opens.
@@ -59,6 +69,16 @@ pub fn what_enter_opens(text: Option<&str>, embeds: &[Option<String>], files: &[
    link_to_open(text, embeds, &urls).map_or(Opens::Nothing, Opens::Link)
 }
 
+/// What Enter opens from the first of `held` with something to open: the
+/// message, then its snapshots, as a forwarded message holds nothing itself.
+pub fn first_to_open(held: impl IntoIterator<Item = Held>) -> Opens {
+   held
+      .into_iter()
+      .map(|held| what_enter_opens(held.text.as_deref(), &held.embeds, &held.files))
+      .find(|opens| *opens != Opens::Nothing)
+      .unwrap_or(Opens::Nothing)
+}
+
 #[cfg(test)]
 mod tests {
    use super::*;
@@ -103,5 +123,31 @@ mod tests {
          Opens::Link("https://embed.example".to_owned())
       );
       assert_eq!(what_enter_opens(Some("no link"), &[None], &[]), Opens::Nothing);
+   }
+
+   #[test]
+   fn enter_opens_a_forwarded_messages_picture() {
+      let forward = Held {
+         text: Some(String::new()),
+         ..Held::default()
+      };
+      let snapshot = Held {
+         files: vec![file("https://cdn.example/f.png", Some("image/png"), Some("f.png"))],
+         ..Held::default()
+      };
+      assert_eq!(
+         first_to_open([forward.clone(), snapshot.clone()]),
+         Opens::Media("https://cdn.example/f.png".to_owned())
+      );
+      assert_eq!(first_to_open([forward]), Opens::Nothing);
+      // A message with something of its own opens that.
+      let own = Held {
+         text: Some("https://own.example".to_owned()),
+         ..Held::default()
+      };
+      assert_eq!(
+         first_to_open([own, snapshot]),
+         Opens::Link("https://own.example".to_owned())
+      );
    }
 }

@@ -195,21 +195,16 @@ async fn run_at(act: Act, at: Option<u64>, deferred: bool) -> bool {
 }
 
 /// Enter: opens the message's first image or video in Phoenix's own media
-/// viewer, else its first link in the browser. Where the viewer cannot be
+/// viewer, else its first link in the browser. A forwarded message holds
+/// nothing itself, so what it forwards opens. Where the viewer cannot be
 /// opened (another platform or build, or Discord did not take the call), the
 /// image or video opens full size in the browser.
 fn open(message: &Message, id: u64) {
-   let embeds = message.embeds().iter().map(|embed| embed.url()).collect::<Vec<_>>();
-   let files = message
-      .attachments()
-      .iter()
-      .map(|file| open::File {
-         url:          file.url(),
-         content_type: file.content_type(),
-         filename:     file.filename(),
-      })
-      .collect::<Vec<_>>();
-   let url = match open::what_enter_opens(message.content().as_deref(), &embeds, &files) {
+   let own = std::iter::once_with(|| held(message));
+   let forwarded = std::iter::once_with(|| message.snapshots())
+      .flatten()
+      .map(|snapshot| held(&snapshot));
+   let url = match open::first_to_open(own.chain(forwarded)) {
       Opens::Media(url) => {
          match open_media_viewer(id, &url) {
             Ok(()) => return,
@@ -229,6 +224,22 @@ fn open(message: &Message, id: u64) {
    if let Err(err) = open_url(&url) {
       write(Level::Warn, &format!("cannot open the link: {}", err.name()));
       toast("vimcord cannot open links on this build");
+   }
+}
+
+fn held(message: &Message) -> open::Held {
+   open::Held {
+      text:   message.content(),
+      embeds: message.embeds().iter().map(|embed| embed.url()).collect(),
+      files:  message
+         .attachments()
+         .iter()
+         .map(|file| open::File {
+            url:          file.url(),
+            content_type: file.content_type(),
+            filename:     file.filename(),
+         })
+         .collect(),
    }
 }
 
