@@ -21,8 +21,10 @@ to plugins/vimcord/src/channel_open.rs, the file the task named.
   - hold j: "0 changes while held ... 0 draws while held; check_title_sum: 2 changes after release".
   - hold k: 0 draws, 1 change after.
 - Three runs in all (the full list_hold with B134's own scripts, then two short runs). Each gave 0 and 0.
-- In the same runs the log has 'channel open sent' every 225 to 261 ms, all "(the channel changed)":
-  9 per hold in the full run. So current_place is read on this build, and opens go while the key is down.
+  The second short run was meant as an after run, but my scratch steps did not call the new
+  check_chat_header_find yet; its output was overwritten by the rerun.
+- In the full run the log has 'channel open sent' every 225 to 261 ms, all "(the channel changed)", 9 per
+  hold. The lines have no time of their own: 9 opens 250 ms apart fill the 2 s the key was down. So current_place is read on this build, and opens go while the key is down.
 - The hold's screenshot shows the notice.
 
 ## Why main's own loader does not show it
@@ -55,7 +57,9 @@ to plugins/vimcord/src/channel_open.rs, the file the task named.
 - Replayed on 89 real screenshots, all as expected. Without the notice, 72 read the header at y 80.
   With it, 16 of 17 read y 128. The other one shows Discord's Nitro page, which has no chat header, so it
   keeps the usual place.
-- FINAL RUN: to fill
+- The task's own check, the full unedited list_hold with this branch's loader and scripts on 2.0.101321:
+  "vimcord-check passed: no panic, every key had its effect", 7 draws while j was held and 8 for k, 9
+  'channel open sent' lines per hold, 225 to 256 ms apart.
 
 ## Why B134's check missed it
 
@@ -73,5 +77,7 @@ not changed.
 - The notice while it comes or goes mid-hold.
 - Other notices than the expiry one: other heights and colors. The finder takes any height up to about
   110 px, but it was tested only at 48.
+- The full list_hold with the notice showing: only its DM list holds ran there with the fix (the short run).
+  The full run is on this branch's loader, which hides the notice.
 - big_server_hold live with the new step.
 - Which commit made main hide the notice.
