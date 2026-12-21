@@ -197,7 +197,8 @@ async fn run_at(act: Act, at: Option<u64>, deferred: bool) -> bool {
 /// Enter: opens the message's first image or video in Phoenix's own media
 /// viewer, else its first link in the browser. A forwarded message holds
 /// nothing itself, so what it forwards opens. Where the viewer cannot be
-/// opened (another platform or build, or Discord did not take the call), the
+/// opened (another platform or build, or Discord did not take the call or finds
+/// no such message or attachment), the
 /// image or video opens full size in the browser.
 fn open(message: &Message, id: u64) {
    let own = std::iter::once_with(|| held(message));

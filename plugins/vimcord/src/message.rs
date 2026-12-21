@@ -8,7 +8,7 @@
 pub enum Act {
    /// `r` and `R`: a reply in the message box, pinging the author or not.
    Reply { ping: bool },
-   /// `e`: edit, only your newest message (Discord's Up).
+   /// `e`: edit, one of your own messages.
    Edit,
    /// `x`: delete, after a yes in a dialog.
    Delete,

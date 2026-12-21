@@ -297,7 +297,7 @@ Return is the exception: with no cursor on screen, it sends a plain Enter to Dis
 | `g` `d` | nothing | moves the cursor to the message this one replies to |
 | `Return` | Phoenix's own media viewer (ui.open-media-viewer); with no cursor on screen, Enter | opens the message's first image or video in the viewer, full size: Escape closes it. Else its first link opens in the browser: the first http/https link in its text, else its first embed's link, else its first attachment; a toast "The message has no image, video or link" when there is none. With no cursor on a message on screen, Return sends a plain Enter to Discord and shows no toast, so Discord sends what is in its message box (a draft left after Escape, a pasted file). With the cursor on a message on screen, it does not send the draft |
 
-Where the viewer cannot be opened (another platform or build), Return opens the image or video in the browser at full size instead. A forwarded message's attachment may not open in the viewer (not tried), since the viewer finds the message by the channel in the attachment's URL.
+Where the viewer cannot be opened (another platform or build), Return opens the image or video in the browser at full size instead. On a forwarded message Return opens what it forwards, in the same order. If the viewer does not take a forwarded image or video, it opens in the browser too (which of the two happens has not been checked live yet).
 
 Links outside Discord (any site but Discord's own) need Sunbird's `http` grant, which vimcord holds
 so that Return can hand a link to the browser; vimcord makes no web requests of its own
