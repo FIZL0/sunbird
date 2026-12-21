@@ -8,10 +8,7 @@
 //! back to the screen.
 
 use std::{
-   cell::{
-      Cell,
-      RefCell,
-   },
+   cell::RefCell,
    collections::VecDeque,
 };
 
@@ -42,7 +39,10 @@ use crate::{
       self,
       Opens,
    },
-   press,
+   press::{
+      self,
+      Asked,
+   },
    sunbird::plugin::{
       discord::get,
       discord_write::{
@@ -52,7 +52,10 @@ use crate::{
          send,
       },
       entities::Message,
-      host::defer,
+      host::{
+         current_user,
+         defer,
+      },
       json::Value,
       log::{
          Level,
@@ -77,8 +80,6 @@ use crate::{
 };
 
 thread_local! {
-   /// The signed-in account's id, asked once.
-   static ME: Cell<Option<u64>> = const { Cell::new(None) };
    /// What [`run_later`] still has to run, with the message the cursor was on
    /// at the key press.
    static LATER: RefCell<VecDeque<(Act, Option<u64>)>> = const { RefCell::new(VecDeque::new()) };
@@ -90,15 +91,19 @@ const LATER_TAG: u32 = 700;
 /// How many characters of the message the delete dialog quotes.
 const PREVIEW_CHARS: usize = 80;
 
-/// Runs `act` on the message under the cursor. The host keeps the keys typed
-/// after a press until it is handled, so that a reply's text waits for
-/// INSERT. An act that stays in NORMAL and waits on a dialog or a request
-/// goes on by itself instead, so the next key does not wait for it.
-pub async fn run(act: Act) {
+/// Runs what a key press asked for. The host keeps the keys typed after a
+/// press until it is handled, but no longer than 2 s, so a reply, an edit and
+/// the reaction picker are in INSERT since the key: whatever the host still
+/// waits for, their text never runs as keys. One that opens nothing to type
+/// into comes back to NORMAL. An act that stays in NORMAL and waits on a
+/// dialog or a request goes on by itself instead, so the next key does not
+/// wait for it.
+pub async fn run(asked: Asked) {
+   let Asked { act, at, .. } = asked;
    if matches!(act, Act::Delete | Act::Pin | Act::Forward | Act::MarkUnread) {
-      later(act, cursor::at());
-   } else {
-      run_at(act, cursor::at(), false).await;
+      later(act, at);
+   } else if !run_at(act, at, false).await {
+      press::act_opened_nothing(&asked);
    }
 }
 
@@ -120,8 +125,8 @@ pub async fn run_later(tag: u32) {
 
 /// Runs `act` on message `at`, the one under the cursor. With none, Return
 /// goes on to Discord and the other keys ask for one. `deferred`: outside the
-/// key press.
-async fn run_at(act: Act, at: Option<u64>, deferred: bool) {
+/// key press. Whether it opened something to type into.
+async fn run_at(act: Act, at: Option<u64>, deferred: bool) -> bool {
    let id = match target(act, at) {
       Target::Message(id) => id,
       Target::Discord(press) => {
@@ -134,26 +139,26 @@ async fn run_at(act: Act, at: Option<u64>, deferred: bool) {
          if let Err(err) = send_key(&shortcut) {
             write(Level::Warn, &format!("cannot send {}: {}", press.key, err.name()));
          }
-         return;
+         return false;
       },
       Target::NoCursor => {
          toast("Put the cursor on a message first (j or k)");
-         return;
+         return false;
       },
    };
    let Some(message) = drawn_message(id) else {
       toast("vimcord cannot read that message");
-      return;
+      return false;
    };
    let place = current_place();
    let guild = message.guild().or(place.guild);
    let Some(channel) = message.channel().or(place.channel) else {
       toast("vimcord cannot tell the message's channel");
-      return;
+      return false;
    };
    match act {
-      Act::Reply { ping } => reply(&message, channel, id, ping).await,
-      Act::Edit => edit(&message).await,
+      Act::Reply { ping } => return reply(&message, channel, id, ping).await,
+      Act::Edit => return edit(&message),
       Act::Delete => delete(&message, channel, id).await,
       Act::CopyText => {
          match message.content().filter(|text| !text.is_empty()) {
@@ -173,7 +178,7 @@ async fn run_at(act: Act, at: Option<u64>, deferred: bool) {
          toast("Copied the message's ID");
       },
       Act::React if deferred => react_from_list(channel, id).await,
-      Act::React => react(id),
+      Act::React => return react(id),
       Act::Pin => pin(&message, channel, id).await,
       Act::Forward => forward(guild, channel, id).await,
       Act::MarkUnread => {
@@ -188,6 +193,7 @@ async fn run_at(act: Act, at: Option<u64>, deferred: bool) {
          }
       },
    }
+   false
 }
 
 /// Enter: opens the message's first image or video in Phoenix's own media
@@ -228,54 +234,44 @@ fn open(message: &Message, id: u64) {
    }
 }
 
-/// The signed-in account's id, from `/users/@me` the first time.
-async fn me() -> Option<u64> {
-   if let Some(me) = ME.get() {
-      return Some(me);
-   }
-   let response = get("/users/@me".to_owned()).await.ok()?;
-   let me = Value::parse(&response.body)?.get("id")?.unsigned()?;
-   ME.set(Some(me));
-   Some(me)
-}
-
 fn author(message: &Message) -> Option<u64> {
    message.author()?.id()
 }
 
-/// A reply to the message in the message box, as Discord's Reply puts it,
-/// then INSERT to type it. Your own messages never ping you.
-async fn reply(message: &Message, channel: u64, id: u64, ping: bool) {
+/// A reply to the message in the message box, as Discord's Reply puts it.
+/// Your own messages never ping you. Whether the box has it.
+async fn reply(message: &Message, channel: u64, id: u64, ping: bool) -> bool {
    let Some(author) = author(message) else {
       toast("vimcord cannot tell who wrote that message");
-      return;
+      return false;
    };
-   let own = me().await == Some(author);
+   let own = current_user() == Some(author);
    let args = format!(
       r#"{{"channel_id":"{channel}","reply":{{"message_id":"{id}","author_id":"{author}","should_mention":{},"show_mention_toggle":{},"swiped":false}}}}"#,
       ping && !own,
       !own,
    );
    match command("set_pending_reply".to_owned(), args).await {
-      Ok(_) => press::insert_after_act(),
+      Ok(_) => true,
       Err(err) => {
          write(Level::Warn, &format!("cannot reply: {err}"));
          toast("vimcord cannot reply on this build");
+         false
       },
    }
 }
 
 /// Your newest message on screen opens to edit with Discord's Up, which
 /// edits your last message from an empty message box. Phoenix has no way to
-/// open another message to edit from a key.
-async fn edit(message: &Message) {
-   let Some(me) = me().await else {
+/// open another message to edit from a key. Whether Up went to Discord.
+fn edit(message: &Message) -> bool {
+   let Some(me) = current_user() else {
       toast("vimcord cannot tell which messages are yours");
-      return;
+      return false;
    };
    if author(message) != Some(me) {
       toast("e edits only your own messages");
-      return;
+      return false;
    }
    let drawn = drawn_messages();
    let mine = drawn
@@ -284,11 +280,11 @@ async fn edit(message: &Message) {
       .filter(|row| drawn_message(*row).and_then(|row| author(&row)) == Some(me))
       .collect::<Vec<_>>();
    let Some(id) = message.id() else {
-      return;
+      return false;
    };
    if !is_newest_mine(&drawn, &mine, id) {
       toast("e edits only your newest message on screen");
-      return;
+      return false;
    }
    let up = Shortcut {
       key:   "Up".to_owned(),
@@ -297,8 +293,11 @@ async fn edit(message: &Message) {
       alt:   false,
    };
    match send_key(&up) {
-      Ok(()) => press::insert_after_act(),
-      Err(err) => toast(&format!("vimcord cannot open the edit: {}", err.name())),
+      Ok(()) => true,
+      Err(err) => {
+         toast(&format!("vimcord cannot open the edit: {}", err.name()));
+         false
+      },
    }
 }
 
@@ -324,20 +323,23 @@ async fn delete(message: &Message, channel: u64, id: u64) {
    said(sent, "Deleted the message", "delete it");
 }
 
-/// Opens Discord's own reaction picker on the message, then INSERT to type in
-/// its search box: Escape switches to moving its selection with `h` `j` `k`
+/// Opens Discord's own reaction picker on the message, to type in its search
+/// box: Escape switches to moving its selection with `h` `j` `k`
 /// `l`, where `i` types again and a second Escape closes it, and Return reacts
 /// in either ([`crate::keymap::step_picker`]). Where the host cannot open it
-/// (another platform or build), the person picks from [`REACTIONS`].
-fn react(id: u64) {
+/// (another platform or build), the person picks from [`REACTIONS`]. Whether
+/// the picker opened.
+fn react(id: u64) -> bool {
    match open_reaction_picker(id) {
-      Ok(()) => press::finder_after_act(),
+      Ok(()) => true,
       Err(UiError::NotOnThisPlatform | UiError::NotFoundInThisBuild) => {
          later(Act::React, Some(id));
+         false
       },
       Err(err) => {
          write(Level::Warn, &format!("cannot open the reaction picker: {}", err.name()));
          toast("Discord's reaction picker did not open on that message");
+         false
       },
    }
 }

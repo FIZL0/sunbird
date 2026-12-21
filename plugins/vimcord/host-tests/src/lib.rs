@@ -56,3 +56,7 @@ pub mod hold_speed;
 #[cfg(test)]
 #[path = "../../src/hold_speed_tests.rs"]
 mod hold_speed_tests;
+
+#[cfg(test)]
+#[path = "../../src/act_typing_tests.rs"]
+mod act_typing_tests;

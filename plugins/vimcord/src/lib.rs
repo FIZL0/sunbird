@@ -173,12 +173,12 @@ impl Plugin for Vimcord {
       if !matches!(event, Event::Press) {
          return;
       }
-      let act = match key_repeat::from_tag(tag) {
+      let asked = match key_repeat::from_tag(tag) {
          Some(key) => press::repeat(key),
          None => Key::from_tag(tag).and_then(press::press),
       };
-      if let Some(act) = act {
-         message_keys::run(act).await;
+      if let Some(asked) = asked {
+         message_keys::run(asked).await;
       }
    }
 }

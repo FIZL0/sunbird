@@ -655,8 +655,10 @@ pub struct Step {
    /// whether the keys type into its search box or move its selection.
    pub picker:  Option<Picker>,
    pub cursor:  Option<Move>,
-   /// What to do to the message under the cursor. Acts that end in INSERT
-   /// (a reply, an edit) switch the mode themselves once they have run.
+   /// What to do to the message under the cursor. An act that opens something
+   /// to type into (a reply, an edit, the reaction picker) comes with INSERT,
+   /// so what is typed while the host still opens it is text, not keys; when
+   /// it fails, press.rs comes back to NORMAL.
    pub act:     Option<Act>,
    /// The pane NORMAL's keys go to next. INSERT is always in the messages
    /// pane.
@@ -697,6 +699,16 @@ impl Step {
       Self {
          act: Some(act),
          ..Self::normal(Vec::new())
+      }
+   }
+
+   /// Acts on the message under the cursor, which opens something to type
+   /// into: INSERT, where Escape closes it.
+   fn typing(act: Act) -> Self {
+      Self {
+         act: Some(act),
+         opened: true,
+         ..Self::insert(Vec::new())
       }
    }
 
@@ -1126,11 +1138,14 @@ fn step_keys(mode: Mode, pending: Option<Prefix>, opened: bool, finder: bool, ke
       (None, Key::G) => Step::wait(Prefix::G),
       (None, Key::Space) => Step::wait(Prefix::Space),
       (None, Key::Y) => Step::wait(Prefix::Y),
-      (None, Key::R) => Step::acting(Act::Reply { ping: true }),
-      (None, Key::ShiftR) => Step::acting(Act::Reply { ping: false }),
-      (None, Key::E) => Step::acting(Act::Edit),
+      (None, Key::R) => Step::typing(Act::Reply { ping: true }),
+      (None, Key::ShiftR) => Step::typing(Act::Reply { ping: false }),
+      (None, Key::E) => Step::typing(Act::Edit),
       (None, Key::X) => Step::acting(Act::Delete),
-      (None, Key::Plus) => Step::acting(Act::React),
+      (None, Key::Plus) => Step {
+         act: Some(Act::React),
+         ..picker_typing()
+      },
       (None, Key::P) => Step::acting(Act::Pin),
       (None, Key::F) => Step::acting(Act::Forward),
       (None, Key::ShiftU) => Step::acting(Act::MarkUnread),
@@ -1820,14 +1835,10 @@ mod tests {
    #[test]
    fn message_keys_act_on_the_message_under_the_cursor() {
       for (keys, act) in [
-         (&[Key::R][..], Act::Reply { ping: true }),
-         (&[Key::ShiftR], Act::Reply { ping: false }),
-         (&[Key::E], Act::Edit),
-         (&[Key::X], Act::Delete),
+         (&[Key::X][..], Act::Delete),
          (&[Key::Y, Key::Y], Act::CopyText),
          (&[Key::Y, Key::L], Act::CopyLink),
          (&[Key::Y, Key::I], Act::CopyId),
-         (&[Key::Plus], Act::React),
          (&[Key::P], Act::Pin),
          (&[Key::F], Act::Forward),
          (&[Key::ShiftU], Act::MarkUnread),
@@ -1835,8 +1846,8 @@ mod tests {
       ] {
          let step = run(keys);
          assert_eq!(step, Step::acting(act), "{keys:?}");
-         // The act itself switches to INSERT for a reply or an edit, once it
-         // ran; the keymap sends no key and moves no cursor.
+         // The keymap sends no key and moves no cursor. The acts that end in
+         // INSERT are in act_typing_tests.rs.
          assert_eq!(step.mode, Mode::Normal, "{keys:?}");
          assert!(step.sends.is_empty(), "{keys:?}");
          assert_eq!(step.cursor, None, "{keys:?}");
@@ -2573,9 +2584,11 @@ mod tests {
 
    #[test]
    fn the_reaction_picker_opens_typing() {
-      // + asks to react; the plugin opens the picker, then types in it.
-      assert_eq!(run(&[Key::Plus]), Step::acting(Act::React));
+      // + asks to react, and the keys type into the picker from then on.
+      let plus = run(&[Key::Plus]);
+      assert_eq!(plus.act, Some(Act::React));
       let typing = picker_typing();
+      assert_eq!(Step { act: None, ..plus }, typing);
       assert_eq!(typing.mode, Mode::Insert);
       assert_eq!(typing.picker, Some(Picker::Typing));
       // Letters type into its search box: only Return and Escape are held.

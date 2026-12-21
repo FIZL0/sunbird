@@ -86,6 +86,9 @@ thread_local! {
    /// In INSERT, whether vimcord opened what the person types into, so
    /// Escape goes on to Discord to close it.
    static OPENED: Cell<bool> = const { Cell::new(false) };
+   /// How many keys were pressed, to tell whether one came since an act
+   /// began ([`act_opened_nothing`]).
+   static PRESSES: Cell<u64> = const { Cell::new(0) };
    /// In INSERT, whether what vimcord opened is the quick switcher or
    /// search, so Return is held to come back to NORMAL.
    static FINDER: Cell<bool> = const { Cell::new(false) };
@@ -533,6 +536,7 @@ fn hold(mode: Mode) {
    });
    let held = held.into_iter().chain(unbound).collect::<Vec<_>>();
    if mode == Mode::Insert && held.is_empty() {
+      forget_opened();
       hold(Mode::Normal);
       return;
    }
@@ -542,46 +546,58 @@ fn hold(mode: Mode) {
    crate::cursor::show_for(mode);
 }
 
-/// Goes to INSERT after `+` opened Discord's reaction picker, typing into its
-/// search box ([`Picker::Typing`]): Return reacts and comes back to NORMAL,
-/// Escape switches to moving its selection with `h` `j` `k` `l`.
-pub fn finder_after_act() {
-   insert_after_act();
-   let typing = MODE.get() == Mode::Insert;
-   FINDER.set(typing);
-   PICKER.set(typing.then_some(Picker::Typing));
-   hold(Mode::Insert);
+/// What a key press asks to do to the message under the cursor, for
+/// message_keys.rs to run.
+pub struct Asked {
+   pub act:      Act,
+   /// The message the cursor was on at the press. INSERT takes the cursor
+   /// down, so it is read before the mode changes.
+   pub at:       Option<u64>,
+   /// The press's number ([`PRESSES`]).
+   press:        u64,
+   /// The pane the key was pressed in, and whether its list held Discord's
+   /// focus.
+   pane:         Pane,
+   list_focused: bool,
 }
 
-/// Goes to INSERT after a message key opened something to type into (a reply,
-/// an edit), so Escape goes on to Discord to close it.
-pub fn insert_after_act() {
-   if MODE.get() == Mode::Insert {
+/// Comes back from the INSERT `asked` went to at its key, once it failed to
+/// open anything to type into. Nothing when another key came since (Escape,
+/// then perhaps `i`): the mode is that key's then.
+pub fn act_opened_nothing(asked: &Asked) {
+   if MODE.get() != Mode::Insert || PRESSES.get() != asked.press {
       return;
    }
-   PENDING.set(None);
-   OPENED.set(true);
-   FINDER.set(false);
-   SEARCH.set(false);
-   PICKER.set(None);
-   hold(Mode::Insert);
+   forget_opened();
+   PANE.set(asked.pane);
+   LIST_FOCUSED.set(asked.list_focused);
+   hold(Mode::Normal);
    redraw(MODE.get(), PANE.get(), None);
    show_pending();
 }
 
+/// Nothing vimcord opened is open any more.
+fn forget_opened() {
+   OPENED.set(false);
+   FINDER.set(false);
+   SEARCH.set(false);
+   PICKER.set(None);
+}
+
 /// Takes one key repeat of a key still down: [`press`] again for a motion,
 /// nothing for any other key.
-pub fn repeat(key: Key) -> Option<Act> {
+pub fn repeat(key: Key) -> Option<Asked> {
    if LAST_PRESS.get().repeats(key) { press(key) } else { None }
 }
 
 /// Takes one press of a held key: changes mode, redraws and sends Discord's
 /// keys. What it asks to do to the message under the cursor comes back, for
 /// the caller to run.
-pub fn press(key: Key) -> Option<Act> {
+pub fn press(key: Key) -> Option<Asked> {
    // Any key stops a walk of the channel list's ring: Return then opens the row
    // it is on.
    WALK.set(None);
+   PRESSES.set(PRESSES.get().wrapping_add(1));
    let mode = MODE.get();
    LAST_PRESS.set(LastPress::of(mode, PENDING.get(), PICKER.get(), key));
    // Escape is held only while what ? opened (the which-key box with every
@@ -612,6 +628,15 @@ pub fn press(key: Key) -> Option<Act> {
       .then(|| keymap::step_search(key, current_place().channel.is_some()))
       .flatten()
       .unwrap_or_else(|| step_at(pane, mode, PENDING.get(), OPENED.get(), finder, picker, key));
+   let asked = next.act.map(|act| {
+      Asked {
+         act,
+         at: crate::cursor::at(),
+         press: PRESSES.get(),
+         pane,
+         list_focused: LIST_FOCUSED.get(),
+      }
+   });
    if !ring_keys_go && next.sends.iter().any(keymap::list_key) {
       ring_keys_go = refocus_list(pane);
    }
@@ -664,7 +689,7 @@ pub fn press(key: Key) -> Option<Act> {
    // Another server's channel list rings a row of its own: where vimcord's
    // keys left the ring is not known there.
    if (next.pane == Pane::Servers && pane != Pane::Servers)
-      || (next.finder && !finder)
+      || (next.finder && !finder && next.picker.is_none())
       || sends.iter().any(dm_list_scroll::leaves_list)
    {
       RING_PLACE.set(RingPlace::unknown());
@@ -705,5 +730,5 @@ pub fn press(key: Key) -> Option<Act> {
          LIST_FOCUSED.set(false);
       }
    }
-   next.act
+   asked
 }
