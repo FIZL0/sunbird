@@ -45,6 +45,8 @@
 . "$REPO/scripts/dev-linux/check-delete-dialog.sh"
 # shellcheck source=check-collapse.sh
 . "$REPO/scripts/dev-linux/check-collapse.sh"
+# shellcheck source=check-colors.sh
+. "$REPO/scripts/dev-linux/check-colors.sh"
 
 vimcord_check_usage() {
    cat <<HELP
@@ -157,6 +159,11 @@ Only when named (VIMCORD_CHECK_AREAS=collapse): installs the bundled
 collapse-channels plugin, and Ctrl+Shift+B collapses the channel list and
 brings it back three times, with Discord still up; the plugin is removed after.
 
+The steps look for system24's colors on screen, so the check saves system24
+as vimcord's Colors setting before it starts Discord, and puts yours back once
+its Discord has exited, also after a failure. After a check that was killed
+hard, the next one puts yours back.
+
 Needs sway, swaymsg, wtype, grim and jq, and Discord Phoenix logged in (it
 fails at once on Discord's login screen, naming an OS keychain that did not
 answer). Discord gets LIBDISCORD_DATA_DIR, by default the folder your own
@@ -182,6 +189,9 @@ vimcord_check_cleanup() {
    # here (a kill of a Discord that already panicked) ended the cleanup, and
    # left its crash screen, sway and wtype running (task B120).
    set +e
+   # A second Ctrl+C must not end the cleanup before the person's Colors
+   # are back.
+   trap '' INT TERM
    # An area stopped between installing its plugin and removing it.
    [ "${CHECK_DOUBLE_CLICK_INSTALLED:-0}" = 1 ] && check_double_click_uninstall
    if [ "${VIMCORD_CHECK_LAUNCHED:-0}" = 1 ]; then
@@ -191,6 +201,16 @@ vimcord_check_cleanup() {
    [ "${CHECK_COLLAPSE_INSTALLED:-0}" = 1 ] && check_collapse_restore
    [ -n "${HOLD_PID:-}" ] && kill "$HOLD_PID" 2>/dev/null
    [ -n "${SWAY_PID:-}" ] && kill "$SWAY_PID" 2>/dev/null
+   # After collapse put back the plugins.json it copied, which has the check's
+   # Colors, and once Discord has exited: a check that failed before it knew
+   # Discord's pid ends Discord only now, with sway.
+   if [ "${CHECK_COLORS_PINNED:-0}" = 1 ]; then
+      for _ in 1 2 3 4 5 6 7 8 9 10; do
+         vimcord_check_discord_up || break
+         sleep 1
+      done
+      check_colors_restore
+   fi
    [ -n "${CHECK_DIR:-}" ] && check_look_omarchy_home_cleanup
    [ -n "${CHECK_DIR:-}" ] && rm -f "$CHECK_DIR/config" "$CHECK_DIR/env" "$CHECK_DIR/sway.log"
    [ -n "${CHECK_DIR:-}" ] && rm -f "$CHECK_DIR/bin/xdg-open" "$CHECK_DIR/xdg-open.count"
@@ -481,6 +501,12 @@ EOF
    mkdir -p "$CHECK_DIR/bin"
    printf '#!/bin/sh\necho opened >>"%s/xdg-open.count"\n' "$CHECK_DIR" >"$CHECK_DIR/bin/xdg-open"
    chmod +x "$CHECK_DIR/bin/xdg-open"
+   # The steps read system24's colors, whatever the person picked (T117).
+   CHECK_COLORS_PINNED=1
+   if ! check_colors_pin; then
+      echo "FAIL: could not save system24 as vimcord's Colors in $DATA/plugins.json" >&2
+      exit 1
+   fi
    # RUST_BACKTRACE=full: a panic's log line comes with its backtrace, every
    # frame with its address. With 1, Discord's unnamed frames are left out
    # and no frame has an address to read against the kept maps (task T58),
