@@ -35,9 +35,10 @@ check_main_differs() {
 # Whether Discord's quick switcher shows: 'open' when rows of its top edge
 # are its panel's fill for 600 px on end, else nothing. The panel is centred
 # in the window, over the channel list and the messages, so no such run is
-# there without it.
+# there without it. Its top edge is 186 px above the window's middle at
+# every height from 700 to 1200 (task B159a).
 check_switcher_open() {
-   grim -t ppm -g "$((CHECK_W / 2 - 340)),212 680x30" - 2>/dev/null | tail -c $((680 * 30 * 3)) \
+   grim -t ppm -g "$((CHECK_W / 2 - 340)),$((CHECK_H / 2 - 188)) 680x30" - 2>/dev/null | tail -c $((680 * 30 * 3)) \
       | od -An -v -tu1 -w3 | awk '
       (NR - 1) % 680 == 0 { fill = 0 }
       {
