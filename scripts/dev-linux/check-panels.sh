@@ -279,7 +279,9 @@ check_l_opens() {
 # px give or take 4. The width tells it from the 'Add to Channel List' banner
 # (task B156), which has the same fill: a channel outside the account's
 # channel list shows it under the header, as wide as the messages pane, and
-# with search closed only its text's few rows have shorter runs.
+# with search closed only its text's few rows have shorter runs. The popup's
+# fill is 29,29,29 on Discord 2.0.100825 and 2.0.101652 alike (task B177),
+# unlike the quick switcher's.
 check_search_open() {
    grim -t ppm -g "$((CHECK_W - 700)),20 700x200" - 2>/dev/null | tail -c $((700 * 200 * 3)) \
       | od -An -v -tu1 -w3 | awk '
