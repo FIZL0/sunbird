@@ -5,6 +5,9 @@
 # after it must not wait for the dialog's answer. Run only when named
 # (VIMCORD_CHECK_AREAS=delete_dialog), as the dialog is on a real message:
 # only Escape is pressed while it can be open, never Return, Space or Tab.
+# When it does not open or close in time the whole check ends there, so no
+# later key can reach a dialog still open or late. Any change in the middle of
+# the window counts as the dialog: look at the screenshots.
 # A busy machine can stall Discord's main thread for seconds, and Escape then
 # closes the dialog late with or without vimcord's waiting: look for 'main
 # thread stall' in the log before you blame the keys.
@@ -21,9 +24,12 @@ CHECK_DELETE_CLOSE=15
 # for longer, so it came and went between the pictures.
 CHECK_DELETE_AREA="300,280 680x260"
 
-# A checksum of that part of the window.
+# A checksum of that part of the window. Ends the check when no picture can be
+# taken, which would pass for a change.
 check_delete_area() {
-   grim -g "$CHECK_DELETE_AREA" - 2>/dev/null | cksum | cut -d ' ' -f 1
+   delete_sum=$(grim -g "$CHECK_DELETE_AREA" - 2>/dev/null | cksum)
+   [ "${delete_sum##* }" != 0 ] || return 1
+   echo "${delete_sum%% *}"
 }
 
 # Milliseconds since the epoch.
@@ -36,7 +42,11 @@ check_now_ms() {
 check_delete_wait() {
    delete_end=$(($(check_now_ms) + $2 * 100))
    while :; do
-      if [ "$1" = "$(check_delete_area)" ]; then
+      delete_now=$(check_delete_area) || {
+         check_fail "x: no picture of the window"
+         exit 1
+      }
+      if [ "$1" = "$delete_now" ]; then
          [ "$3" = same ] && return 0
       else
          [ "$3" = other ] && return 0
@@ -79,13 +89,16 @@ check_delete_dialog_steps() {
    # picture to compare with.
    sleep 3
    check_snap "before x"
-   delete_before=$(check_delete_area)
+   delete_before=$(check_delete_area) || {
+      check_fail "x: no picture of the window, so x is not pressed"
+      exit 1
+   }
    for delete_round in 1 2 3; do
       echo "-- x: the delete dialog, round $delete_round"
       check_keys -k x || exit 1
       if ! check_delete_wait "$delete_before" "$CHECK_DELETE_OPEN" other; then
          check_fail "x: no dialog in $((CHECK_DELETE_OPEN / 10)) s"
-         return 0
+         exit 1
       fi
       sleep 1
       check_snap "x the delete dialog $delete_round"
@@ -96,6 +109,8 @@ check_delete_dialog_steps() {
          echo "   Escape closed it, seen $(($(check_now_ms) - delete_start)) ms after it was sent"
       else
          check_fail "Escape did not close the delete dialog in $((CHECK_DELETE_CLOSE * 100)) ms"
+         check_snap "Escape after x $delete_round"
+         exit 1
       fi
       check_snap "Escape after x $delete_round"
       check_alive "Escape after x" || exit 1

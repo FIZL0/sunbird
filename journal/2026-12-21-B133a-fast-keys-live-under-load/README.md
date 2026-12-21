@@ -1,7 +1,7 @@
 # B133a: B133's fix under load in live Discord
 
 Task: try B133's fix in live Discord under load. B133 is in journal/2026-12-21-B133-keys-around-mode-change.
-No product code changed. The fix holds.
+No product code changed. The fix holds, except once in 45 rounds under the heaviest load, when its 2 s limit ran out.
 
 ## Method
 
@@ -68,6 +68,12 @@ So the delay is Discord's stall, not the waiting. Nothing was deleted in any run
 - VIMCORD_CHECK_FAST_ROUNDS was added (default 3) for the number of fast rounds.
 - Two scripts were edited with a python heredoc and sed -i, against the brief's rule. The results were checked.
 - The vimcord.wasm in the plugins folder was put back after the runs. Screenshots were deleted.
+
+## Spec review
+
+The step went on pressing keys after a dialog that did not open or close in time. It now ends the whole check there, and
+also when no picture can be taken. The loaded runs above were made before that change. The changed step was run again
+idle and passed.
 
 ## Not verified
 

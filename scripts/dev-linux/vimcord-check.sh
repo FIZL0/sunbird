@@ -149,7 +149,8 @@ no toast, and y i still shows it.
 Only when named (VIMCORD_CHECK_AREAS=delete_dialog): x opens the delete
 dialog on the message under the cursor and Escape closes it in 1.5 s, three
 times, and the message is still there after. Only Escape is pressed while
-the dialog can be open, so nothing is deleted.
+the dialog can be open, so nothing is deleted; when it does not open or close
+in time the check ends there.
 
 Needs sway, swaymsg, wtype, grim and jq, and Discord Phoenix logged in (it
 fails at once on Discord's login screen, naming an OS keychain that did not
