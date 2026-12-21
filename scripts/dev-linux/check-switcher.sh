@@ -32,21 +32,47 @@ check_main_differs() {
    fi
 }
 
-# Whether Discord's quick switcher shows: 'open' when rows of its top edge
-# are its panel's fill for 600 px on end, else nothing. The panel is centred
-# in the window, over the channel list and the messages, so no such run is
-# there without it. Its top edge is 186 px above the window's middle at
-# every height from 700 to 1200 (task B159a).
+# Whether Discord's quick switcher shows: 'open' when the top of its panel
+# is on screen, else nothing: a border row 680 px wide in 38,38,38, then 8
+# rows on end of its fill with that border at both sides. The panel is
+# centred in the window. Its top edge is 187 px above the window's middle
+# (task B159a: at every height from 700 to 1200). The fill is 29,29,29 on
+# Discord 2.0.100825 and 20,20,20 on 2.0.101652 (task B175). The fill alone
+# is no proof: 20,20,20 is also the messages pane's background, which with
+# the switcher closed has runs of about 590 px here. The look is 2 px wider
+# than the panel at each side, and the widths have 2 px of give, for a window
+# of an odd width.
 check_switcher_open() {
-   grim -t ppm -g "$((CHECK_W / 2 - 340)),$((CHECK_H / 2 - 188)) 680x30" - 2>/dev/null | tail -c $((680 * 30 * 3)) \
+   grim -t ppm -g "$((CHECK_W / 2 - 342)),$((CHECK_H / 2 - 188)) 684x30" - 2>/dev/null | tail -c $((684 * 30 * 3)) \
       | od -An -v -tu1 -w3 | awk '
-      (NR - 1) % 680 == 0 { fill = 0 }
+      # A run of one color ended, and the color after it is next_color.
+      function run_ends(next_color) {
+         if (color == border && run >= 678) edge = 1
+         if ((color == "29 29 29" || color == "20 20 20") && run >= 676 && run <= 680 \
+            && before == border && next_color == border) inside = 1
+         before = color
+         run = 0
+      }
+      function row_ends() {
+         run_ends("")
+         if (edge) { top = 1; rows = 0 }
+         else if (top && inside) { if (++rows == 8) open = "open" }
+         else top = 0
+         edge = inside = 0
+         color = before = ""
+      }
+      BEGIN { border = "38 38 38" }
+      NR > 1 && (NR - 1) % 684 == 0 { row_ends() }
       {
-         fill = ($1 == 29 && $2 == 29 && $3 == 29) ? fill + 1 : 0
-         if (fill == 600) open = "open"
+         now = $1 " " $2 " " $3
+         if (now != color) { run_ends(now); color = now }
+         run++
       }
       # A failed or short capture must not read as a closed switcher.
-      END { if (NR < 680 * 30) print "an unreadable screen"; else print open }'
+      END {
+         row_ends()
+         if (NR < 684 * 30) print "an unreadable screen"; else print open
+      }'
 }
 
 # One Escape with the quick switcher open: fails when it still shows after it
