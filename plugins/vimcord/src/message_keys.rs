@@ -7,7 +7,13 @@
 //! requests through the client's session, and the gateway brings the change
 //! back to the screen.
 
-use std::cell::Cell;
+use std::{
+   cell::{
+      Cell,
+      RefCell,
+   },
+   collections::VecDeque,
+};
 
 use crate::{
    cursor,
@@ -46,6 +52,7 @@ use crate::{
          send,
       },
       entities::Message,
+      host::defer,
       json::Value,
       log::{
          Level,
@@ -72,15 +79,50 @@ use crate::{
 thread_local! {
    /// The signed-in account's id, asked once.
    static ME: Cell<Option<u64>> = const { Cell::new(None) };
+   /// What [`run_later`] still has to run, with the message the cursor was on
+   /// at the key press.
+   static LATER: RefCell<VecDeque<(Act, Option<u64>)>> = const { RefCell::new(VecDeque::new()) };
 }
+
+/// The deferred tag of [`run_later`].
+const LATER_TAG: u32 = 700;
 
 /// How many characters of the message the delete dialog quotes.
 const PREVIEW_CHARS: usize = 80;
 
-/// Runs `act` on the message under the cursor. With no cursor on screen,
-/// Return goes on to Discord and the other keys ask for one.
+/// Runs `act` on the message under the cursor. The host keeps the keys typed
+/// after a press until it is handled, so that a reply's text waits for
+/// INSERT. An act that stays in NORMAL and waits on a dialog or a request
+/// goes on by itself instead, so the next key does not wait for it.
 pub async fn run(act: Act) {
-   let id = match target(act, cursor::at()) {
+   if matches!(act, Act::Delete | Act::Pin | Act::Forward | Act::MarkUnread) {
+      later(act, cursor::at());
+   } else {
+      run_at(act, cursor::at(), false).await;
+   }
+}
+
+fn later(act: Act, at: Option<u64>) {
+   LATER.with_borrow_mut(|acts| acts.push_back((act, at)));
+   defer(LATER_TAG, 0);
+}
+
+/// The deferred side of [`later`], when `tag` is its tag.
+pub async fn run_later(tag: u32) {
+   if tag != LATER_TAG {
+      return;
+   }
+   let next = LATER.with_borrow_mut(VecDeque::pop_front);
+   if let Some((act, at)) = next {
+      run_at(act, at, true).await;
+   }
+}
+
+/// Runs `act` on message `at`, the one under the cursor. With none, Return
+/// goes on to Discord and the other keys ask for one. `deferred`: outside the
+/// key press.
+async fn run_at(act: Act, at: Option<u64>, deferred: bool) {
+   let id = match target(act, at) {
       Target::Message(id) => id,
       Target::Discord(press) => {
          let shortcut = Shortcut {
@@ -130,7 +172,8 @@ pub async fn run(act: Act) {
          copy(&id.to_string());
          toast("Copied the message's ID");
       },
-      Act::React => react(channel, id).await,
+      Act::React if deferred => react_from_list(channel, id).await,
+      Act::React => react(id),
       Act::Pin => pin(&message, channel, id).await,
       Act::Forward => forward(guild, channel, id).await,
       Act::MarkUnread => {
@@ -286,11 +329,11 @@ async fn delete(message: &Message, channel: u64, id: u64) {
 /// `l`, where `i` types again and a second Escape closes it, and Return reacts
 /// in either ([`crate::keymap::step_picker`]). Where the host cannot open it
 /// (another platform or build), the person picks from [`REACTIONS`].
-async fn react(channel: u64, id: u64) {
+fn react(id: u64) {
    match open_reaction_picker(id) {
       Ok(()) => press::finder_after_act(),
       Err(UiError::NotOnThisPlatform | UiError::NotFoundInThisBuild) => {
-         react_from_list(channel, id).await;
+         later(Act::React, Some(id));
       },
       Err(err) => {
          write(Level::Warn, &format!("cannot open the reaction picker: {}", err.name()));

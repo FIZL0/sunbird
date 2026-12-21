@@ -594,9 +594,15 @@ pub fn wasm_tab_opened(tab: u64, user: u64) {
    wasm::tabs::opened(tab, user);
 }
 
-/// Sends a press to the wasm button or shortcut the platform holds as `id`.
+/// Sends a press to the wasm button the platform holds as `id`.
 pub fn wasm_button_pressed(id: u64) {
    wasm::imports::pressed(id);
+}
+
+/// Sends a press to the wasm shortcut the platform holds as `id`, and drops
+/// `running` once the plugin's handler returned or will never run.
+pub fn wasm_shortcut_pressed<T: Send + 'static>(id: u64, running: T) {
+   wasm::imports::pressed_running(id, running);
 }
 
 /// Runs wasm action `action` on `message`, or its submenu row `child`.

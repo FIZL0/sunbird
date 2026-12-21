@@ -4,6 +4,7 @@
 //! plugin engine.
 
 use std::sync::{
+   Arc,
    Mutex,
    OnceLock,
    PoisonError,
@@ -12,11 +13,16 @@ use std::sync::{
 
 use phoenix_ui_desktop::Shortcut;
 
+use crate::key_order::Running;
+
 /// The keys plugins registered, each with how many handlers hold it.
 static KEYS: Mutex<Vec<(Shortcut, usize)>> = Mutex::new(Vec::new());
-static WORKER: OnceLock<mpsc::Sender<Shortcut>> = OnceLock::new();
+static WORKER: OnceLock<mpsc::Sender<(Shortcut, Running)>> = OnceLock::new();
 /// The wasm plugins' shortcuts by their ids.
 static WASM: Mutex<Vec<(u64, Shortcut)>> = Mutex::new(Vec::new());
+/// Stands in for a plugin in tests: the worker runs it for each press.
+#[cfg(test)]
+static TEST_PLUGIN: Mutex<Option<fn(Shortcut)>> = Mutex::new(None);
 
 /// Holds `shortcut` for wasm shortcut `id`.
 pub fn hold_wasm(id: u64, shortcut: Shortcut) {
@@ -62,16 +68,26 @@ fn take(shortcut: Shortcut) -> bool {
       .unwrap_or_else(PoisonError::into_inner)
       .iter()
       .any(|&(key, _)| key == shortcut);
-   held && worker().send(shortcut).is_ok()
+   held && worker().send((shortcut, Running::start())).is_ok()
 }
 
-fn worker() -> &'static mpsc::Sender<Shortcut> {
+fn worker() -> &'static mpsc::Sender<(Shortcut, Running)> {
    WORKER.get_or_init(|| {
-      let (tx, rx) = mpsc::channel::<Shortcut>();
+      let (tx, rx) = mpsc::channel::<(Shortcut, Running)>();
       let _ = std::thread::Builder::new()
          .name("sunbird-shortcuts".to_owned())
          .spawn(move || {
-            while let Ok(shortcut) = rx.recv() {
+            while let Ok((shortcut, running)) = rx.recv() {
+               // Each wasm plugin keeps the press running until its handler
+               // returned; the JS ones have by the end of the loop.
+               let running = Arc::new(running);
+               #[cfg(test)]
+               {
+                  let plugin = *TEST_PLUGIN.lock().unwrap_or_else(PoisonError::into_inner);
+                  if let Some(plugin) = plugin {
+                     plugin(shortcut);
+                  }
+               }
                if let Some(engine) = phoenix_runtime::engine() {
                   crate::js::ui::run_shortcut(&engine, shortcut);
                }
@@ -83,7 +99,7 @@ fn worker() -> &'static mpsc::Sender<Shortcut> {
                   .map(|(id, _)| *id)
                   .collect::<Vec<_>>();
                for id in ids {
-                  phoenix_runtime::wasm_button_pressed(id);
+                  phoenix_runtime::wasm_shortcut_pressed(id, Arc::clone(&running));
                }
             }
          });
@@ -137,6 +153,13 @@ pub mod linux {
    };
    use phoenix_ui_desktop::Shortcut;
 
+   use crate::key_order::{
+      self,
+      Codes,
+      Kind,
+      Waiting,
+   };
+
    /// libwayland-client's `wl_dispatcher_func_t`, with `union wl_argument`
    /// read as the 8-byte words it is.
    type Dispatcher =
@@ -159,8 +182,8 @@ pub mod linux {
    static GET_CLASS: OnceLock<GetClass> = OnceLock::new();
    static KEYBOARD: OnceLock<Dispatcher> = OnceLock::new();
    static MODIFIERS: AtomicU32 = AtomicU32::new(0);
-   /// The evdev code of the taken key still held down, 0 for none.
-   static HELD: AtomicU32 = AtomicU32::new(0);
+   /// The taken keys still held down.
+   static HELD: Codes = Codes::new();
    /// The compositor's key repeat from `wl_keyboard.repeat_info`: keys a
    /// second (0 for none) and the delay before the first, in ms.
    static REPEAT_RATE: AtomicU32 = AtomicU32::new(25);
@@ -272,6 +295,20 @@ pub mod linux {
    /// Sent key events waiting for [`next_event`] to hand them out.
    static X11_SENT: Mutex<VecDeque<[u8; 32]>> = Mutex::new(VecDeque::new());
    static X11_PENDING: AtomicBool = AtomicBool::new(false);
+   /// The real events behind a press a plugin still handles
+   /// ([`crate::key_order`]): `wl_keyboard` ones by opcode, `wl_message` and
+   /// words, and xcb ones as the allocation xcb hands its caller.
+   static WAYLAND_WAITING: Mutex<Waiting<WaylandEvent>> = Mutex::new(Waiting::new());
+   static X11_WAITING: Mutex<Waiting<XcbEvent>> = Mutex::new(Waiting::new());
+
+   type WaylandEvent = (u32, usize, [u64; 5]);
+
+   struct XcbEvent(*mut u8);
+
+   // SAFETY: the one pointer to a `malloc`ed event, which any thread may
+   // read and free.
+   unsafe impl Send for XcbEvent {}
+
    /// The event queue GPUI's `wl_keyboard` events come in on, named as
    /// [`DISPATCHING`] names it; 0 until one came.
    static KEYBOARD_QUEUE: AtomicUsize = AtomicUsize::new(0);
@@ -482,26 +519,7 @@ pub mod linux {
             .unwrap_or_else(PoisonError::into_inner)
             .push_back((code, mods));
          WAYLAND_PENDING.store(true, Ordering::Release);
-         if queue_wake(wake, display) {
-            return Ok(());
-         }
-         // SAFETY: `display` is GPUI's live `wl_display`; libwayland locks
-         // it, so another thread may send. The callback is destroyed at
-         // once, and libwayland drops its answer.
-         unsafe {
-            let callback = (wake.marshal)(
-               display,
-               0,
-               wake.callback,
-               (wake.version)(display),
-               0,
-               ptr::null_mut::<c_void>(),
-            );
-            if !callback.is_null() {
-               (wake.destroy)(callback);
-            }
-            (wake.flush)(display);
-         }
+         wake_wayland(wake, display);
          return Ok(());
       }
       let connection = CONNECTION.load(Ordering::Acquire);
@@ -516,6 +534,11 @@ pub mod linux {
          sent.push_back(x11_key(template, code, mods, false));
       }
       X11_PENDING.store(true, Ordering::Release);
+      wake_x11(wake, connection);
+      Ok(())
+   }
+
+   fn wake_x11(wake: &X11Wake, connection: *mut c_void) {
       // SAFETY: `connection` is GPUI's live connection, which libxcb locks
       // for each call.
       unsafe {
@@ -523,7 +546,97 @@ pub mod linux {
          (wake.discard_reply)(connection, cookie);
          (wake.flush)(connection);
       }
-      Ok(())
+   }
+
+   fn wake_wayland(wake: &WaylandWake, display: *mut c_void) {
+      if queue_wake(wake, display) {
+         return;
+      }
+      // SAFETY: `display` is GPUI's live `wl_display`; libwayland locks
+      // it, so another thread may send. The callback is destroyed at
+      // once, and libwayland drops its answer.
+      unsafe {
+         let callback = (wake.marshal)(
+            display,
+            0,
+            wake.callback,
+            (wake.version)(display),
+            0,
+            ptr::null_mut::<c_void>(),
+         );
+         if !callback.is_null() {
+            (wake.destroy)(callback);
+         }
+         (wake.flush)(display);
+      }
+   }
+
+   /// Wakes GPUI's thread to look at the keys that wait.
+   fn wake_gpui() {
+      let display = DISPLAY.load(Ordering::Acquire);
+      let connection = CONNECTION.load(Ordering::Acquire);
+      if !display.is_null() {
+         if let Some(wake) = WAYLAND_WAKE.get() {
+            wake_wayland(wake, display);
+         }
+      } else if !connection.is_null()
+         && let Some(wake) = X11_WAKE.get()
+      {
+         wake_x11(wake, connection);
+      }
+   }
+
+   /// What evdev `code` going down or up is to [`crate::key_order`]. None
+   /// for a repeat of a taken key, which is the plugin's already.
+   fn kind(code: u32, pressed: bool) -> Option<Kind> {
+      // Both Ctrls, Shifts, Alts and Supers, and Caps Lock.
+      if matches!(code, 29 | 42 | 54 | 56 | 58 | 97 | 100 | 125 | 126) {
+         Some(Kind::Rest)
+      } else if !pressed {
+         Some(Kind::Release(code))
+      } else if HELD.contains(code) {
+         None
+      } else {
+         Some(Kind::Press(code))
+      }
+   }
+
+   /// Puts `event` behind the ones in `waiting`, or gives it back when it
+   /// goes to [`filter`] now.
+   fn wait_turn<E>(
+      waiting: &Mutex<Waiting<E>>,
+      sent: &AtomicBool,
+      kind: Kind,
+      event: E,
+   ) -> Option<E> {
+      let mut events = waiting.lock().unwrap_or_else(PoisonError::into_inner);
+      if !events.next_waits(kind, key_order::busy(sent)) || !key_order::wake_when_done(wake_gpui) {
+         return Some(event);
+      }
+      events.push(kind, event);
+      drop(events);
+      if matches!(kind, Kind::Press(_)) {
+         // As on every keyboard, the next key ends the last one's repeat,
+         // which else would keep this one waiting.
+         stop_repeat(None);
+      }
+      None
+   }
+
+   /// The next event in `waiting` whose turn it is. Leaves GPUI to be woken
+   /// again while some still wait.
+   fn next_turn<E>(waiting: &Mutex<Waiting<E>>, sent: &AtomicBool) -> Option<E> {
+      let mut events = waiting.lock().unwrap_or_else(PoisonError::into_inner);
+      if events.is_empty() {
+         return None;
+      }
+      let event = events.pop(key_order::busy(sent));
+      if events.is_empty() {
+         key_order::none_wait();
+      } else if event.is_none() && !key_order::wake_when_done(wake_gpui) {
+         return events.pop(false);
+      }
+      event
    }
 
    /// Wakes GPUI's thread with a `wl_display.sync` whose answer goes on the
@@ -664,9 +777,35 @@ pub mod linux {
       count
    }
 
+   /// Inside a dispatch of the `wl_keyboard`'s own queue: hands on the real
+   /// events whose turn came. Returns how many.
+   fn dispatch_waiting() -> c_int {
+      let queue = DISPATCHING.get();
+      if queue == 0 || queue != KEYBOARD_QUEUE.load(Ordering::Acquire) {
+         return 0;
+      }
+      let mut count = 0;
+      while let Some((opcode, message, args)) = next_turn(&WAYLAND_WAITING, &WAYLAND_PENDING) {
+         // SAFETY: an event `keyboard_detour` got for this `wl_keyboard`,
+         // with the arguments it came with.
+         unsafe {
+            keyboard_event(
+               KEYBOARD_IMPL.load(Ordering::Acquire).cast_const(),
+               KEYBOARD_PROXY.load(Ordering::Acquire),
+               opcode,
+               message as *const c_void,
+               args.as_ptr(),
+            )
+         };
+         count += 1;
+      }
+      count
+   }
+
    unsafe extern "C" fn dispatch_queue_detour(display: *mut c_void, queue: *mut c_void) -> c_int {
       dispatching(display, queue as usize, || {
-         let sent = dispatch_sent();
+         // The keys a plugin sent for a press go before those typed after it.
+         let sent = dispatch_sent() + dispatch_waiting();
          // SAFETY: sunhook filled the slot with the original before hooking.
          let original = unsafe {
             std::mem::transmute::<*mut c_void, DispatchQueue>(
@@ -685,7 +824,7 @@ pub mod linux {
       // default queue by its address instead; the innermost name is the one
       // `keyboard_detour` records, so the gate matches either way.
       dispatching(display, display as usize | 1, || {
-         let sent = dispatch_sent();
+         let sent = dispatch_sent() + dispatch_waiting();
          // SAFETY: sunhook filled the slot with the original before hooking.
          let original = unsafe {
             std::mem::transmute::<*mut c_void, DispatchPending>(
@@ -766,14 +905,12 @@ pub mod linux {
    /// the handlers again, as holding a key repeats it.
    fn filter(code: u32, pressed: bool, mods: u32) -> bool {
       if !pressed {
-         return HELD
-            .compare_exchange(code, 0, Ordering::Relaxed, Ordering::Relaxed)
-            .is_ok();
+         return HELD.remove(code);
       }
       let Some(shortcut) = shortcut(code, mods) else {
          return false;
       };
-      if HELD.load(Ordering::Relaxed) == code {
+      if HELD.contains(code) {
          if !devtools(shortcut) {
             fire(shortcut);
          }
@@ -788,7 +925,7 @@ pub mod linux {
          fire(shortcut)
       };
       if taken {
-         HELD.store(code, Ordering::Relaxed);
+         HELD.insert(code);
       }
       taken
    }
@@ -935,6 +1072,9 @@ pub mod linux {
    fn next_event(connection: *mut c_void, slot: &AtomicPtr<c_void>) -> *mut u8 {
       const KEY_PRESS: u8 = 2;
       const KEY_RELEASE: u8 = 3;
+      const FOCUS_OUT: u8 = 10;
+      /// The first event kind of an extension, as XKB's modifier changes.
+      const EXTENSION: u8 = 64;
       const EVDEV: u32 = 8;
 
       // SAFETY: sunhook filled `slot` with the original before hooking.
@@ -942,14 +1082,21 @@ pub mod linux {
          unsafe { std::mem::transmute::<*mut c_void, NextEvent>(slot.load(Ordering::Acquire)) };
       // Sent keys go only to the connection real keys come in on, GPUI's,
       // not to another one Discord reads (its global keys listener).
-      if connection == CONNECTION.load(Ordering::Acquire)
-         && let Some(sent) = next_sent()
-      {
+      let ours = connection == CONNECTION.load(Ordering::Acquire);
+      if ours && let Some(sent) = next_sent() {
          return sent;
       }
+      // Only GPUI's loop, which polls: a wake does not end a blocking wait.
+      let may_wait = ours && ptr::eq(slot, &raw const POLL) && X11_WAKE.get().is_some();
       loop {
+         let waited = if may_wait {
+            next_turn(&X11_WAITING, &X11_PENDING)
+         } else {
+            None
+         };
+         let its_turn = waited.is_some();
          // SAFETY: forwards the caller's connection.
-         let event = unsafe { next(connection) };
+         let event = waited.map_or_else(|| unsafe { next(connection) }, |XcbEvent(event)| event);
          if event.is_null() {
             return event;
          }
@@ -962,6 +1109,29 @@ pub mod linux {
                u32::from(event.add(28).cast::<u16>().read_unaligned()),
             )
          };
+         if may_wait && !its_turn {
+            let place = match kind {
+               KEY_PRESS | KEY_RELEASE => self::kind(code.wrapping_sub(EVDEV), kind == KEY_PRESS),
+               FOCUS_OUT => {
+                  // As in `keyboard_detour`'s `LEAVE`.
+                  if !X11_WAITING.lock().unwrap_or_else(PoisonError::into_inner).is_empty() {
+                     key_order::let_go();
+                  }
+                  Some(Kind::Rest)
+               },
+               EXTENSION.. => Some(Kind::Rest),
+               _ => None,
+            };
+            if let Some(place) = place
+               && wait_turn(&X11_WAITING, &X11_PENDING, place, XcbEvent(event)).is_none()
+            {
+               continue;
+            }
+         }
+         if kind == FOCUS_OUT && ours {
+            // A key still down goes with focus, and its release never comes.
+            HELD.clear();
+         }
          let key = matches!(kind, KEY_PRESS | KEY_RELEASE)
             && filter(code.wrapping_sub(EVDEV), kind == KEY_PRESS, state);
          // X11 button, motion and crossing events carry the same modifier
@@ -1041,9 +1211,62 @@ pub mod linux {
       unsafe { original(proxy, dispatcher, implementation, data) }
    }
 
+   /// Notes where `wl_keyboard`'s events come in and hands each to
+   /// [`keyboard_event`] in its turn ([`crate::key_order`]).
+   unsafe extern "C" fn keyboard_detour(
+      implementation: *const c_void,
+      proxy: *mut c_void,
+      opcode: u32,
+      message: *const c_void,
+      args: *const u64,
+   ) -> c_int {
+      const LEAVE: u32 = 2;
+      const KEY: u32 = 3;
+      const MODIFIERS_EVENT: u32 = 4;
+
+      KEYBOARD_PROXY.store(proxy, Ordering::Release);
+      KEYBOARD_IMPL.store(implementation.cast_mut(), Ordering::Release);
+      let queue = DISPATCHING.get();
+      if queue != 0 {
+         KEYBOARD_QUEUE.store(queue, Ordering::Release);
+         DISPLAY.store(DISPATCH_DISPLAY.get() as *mut c_void, Ordering::Release);
+      }
+      // An event that waits comes back in a later dispatch of this queue,
+      // so only one that came in a hooked dispatch may.
+      if queue != 0 && WAYLAND_WAKE.get().is_some() {
+         // SAFETY: as in `keyboard_event`: 4 arguments for a key, 5 for the
+         // modifiers.
+         let arg = |at: usize| unsafe { args.add(at).read() };
+         let code = |at: usize| u32::try_from(arg(at) & u64::from(u32::MAX)).unwrap_or(0);
+         let turn = match opcode {
+            KEY => {
+               kind(code(2), code(3) != 0).map(|kind| (kind, [arg(0), arg(1), arg(2), arg(3), 0]))
+            },
+            MODIFIERS_EVENT => Some((Kind::Rest, std::array::from_fn(arg))),
+            LEAVE => {
+               // The keys typed before it go to the window they were for.
+               if !WAYLAND_WAITING.lock().unwrap_or_else(PoisonError::into_inner).is_empty() {
+                  key_order::let_go();
+                  dispatch_waiting();
+               }
+               None
+            },
+            _ => None,
+         };
+         if let Some((kind, words)) = turn {
+            let event = (opcode, message as usize, words);
+            if wait_turn(&WAYLAND_WAITING, &WAYLAND_PENDING, kind, event).is_none() {
+               return 0;
+            }
+         }
+      }
+      // SAFETY: forwards the event as it came.
+      unsafe { keyboard_event(implementation, proxy, opcode, message, args) }
+   }
+
    /// Tracks `wl_keyboard.modifiers` and drops `wl_keyboard.key` events that
    /// [`filter`] takes.
-   unsafe extern "C" fn keyboard_detour(
+   unsafe fn keyboard_event(
       implementation: *const c_void,
       proxy: *mut c_void,
       opcode: u32,
@@ -1056,13 +1279,6 @@ pub mod linux {
       const MODIFIERS_EVENT: u32 = 4;
       const REPEAT_INFO: u32 = 5;
 
-      KEYBOARD_PROXY.store(proxy, Ordering::Release);
-      KEYBOARD_IMPL.store(implementation.cast_mut(), Ordering::Release);
-      let queue = DISPATCHING.get();
-      if queue != 0 {
-         KEYBOARD_QUEUE.store(queue, Ordering::Release);
-         DISPLAY.store(DISPATCH_DISPLAY.get() as *mut c_void, Ordering::Release);
-      }
       // SAFETY: libwayland passes the event's arguments, `enter(serial, ..)`,
       // `key(serial, time, key, state)`, `modifiers(serial, depressed,
       // latched, locked, group)` or `repeat_info(rate, delay)`, each a word
@@ -1083,7 +1299,7 @@ pub mod linux {
             MODIFIER_STATE[0].store(0, Ordering::Relaxed);
             MODIFIER_STATE[1].store(0, Ordering::Relaxed);
             // A key still down goes with focus, and its release never comes.
-            HELD.store(0, Ordering::Relaxed);
+            HELD.clear();
             stop_repeat(None);
          },
          KEY => {
@@ -1097,9 +1313,16 @@ pub mod linux {
             if state != 1 {
                stop_repeat(Some(code));
             }
-            let fresh = state == 1 && HELD.load(Ordering::Relaxed) != code;
+            let fresh = state == 1 && !HELD.contains(code);
             if filter(code, state != 0, mods) {
+               // No repeat for a key that waited with another behind it:
+               // the later key ended it, as in `wait_turn`.
+               let last = !WAYLAND_WAITING
+                  .lock()
+                  .unwrap_or_else(PoisonError::into_inner)
+                  .has_press();
                if fresh
+                  && last
                   && let Some(shortcut) = shortcut(code, mods)
                   && !devtools(shortcut)
                {
@@ -1220,11 +1443,104 @@ pub mod linux {
       /// hooks, as they share [`HELD`], the repeat and [`FIRED`].
       static HOOKS: Mutex<()> = Mutex::new(());
 
+      /// Waits, 6 s at most, until the worker is done with every taken press,
+      /// which else reaches the next test's plugin.
+      fn wait_for_plugins() {
+         let deadline = Instant::now() + Duration::from_secs(6);
+         let sent = AtomicBool::new(false);
+         while crate::key_order::busy(&sent) && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(1));
+         }
+      }
+
+      /// Takes [`HOOKS`] and puts what the hooks remember back as at start,
+      /// so the tests may run in any order.
       fn hooks() -> std::sync::MutexGuard<'static, ()> {
          let guard = HOOKS.lock().unwrap_or_else(PoisonError::into_inner);
+         wait_for_plugins();
+         WAYLAND_SENT.lock().unwrap_or_else(PoisonError::into_inner).clear();
+         X11_SENT.lock().unwrap_or_else(PoisonError::into_inner).clear();
+         WAYLAND_PENDING.store(false, Ordering::Release);
+         X11_PENDING.store(false, Ordering::Release);
          FIRED.lock().unwrap_or_else(PoisonError::into_inner).clear();
+         *crate::shortcuts::TEST_PLUGIN.lock().unwrap_or_else(PoisonError::into_inner) = None;
+         for slot in [
+            &DISPLAY,
+            &KEYBOARD_PROXY,
+            &KEYBOARD_IMPL,
+            &KEY_MESSAGE,
+            &MODIFIERS_MESSAGE,
+            &CONNECTION,
+         ] {
+            slot.store(ptr::null_mut(), Ordering::Release);
+         }
+         for word in MODIFIER_STATE.iter().chain([
+            &MODIFIERS,
+            &SERIAL,
+            &TIME,
+            &X11_WAKES,
+            &WAYLAND_WAKES,
+            &WAYLAND_FLUSHES,
+            &WAKES_DESTROYED,
+            &OUT_OF_SCOPE,
+         ]) {
+            word.store(0, Ordering::Relaxed);
+         }
+         KEYBOARD_QUEUE.store(0, Ordering::Release);
+         HELD.clear();
+         *X11_TEMPLATE.lock().unwrap_or_else(PoisonError::into_inner) = None;
+         DISPATCHED.lock().unwrap_or_else(PoisonError::into_inner).clear();
+         GPUI_EVENTS.lock().unwrap_or_else(PoisonError::into_inner).clear();
+         XCB_QUEUE.lock().unwrap_or_else(PoisonError::into_inner).clear();
+         WAKES.lock().unwrap_or_else(PoisonError::into_inner).clear();
          guard
       }
+
+      /// Saves the fake libxcb as [`install`] saves the real one.
+      fn fake_xcb() {
+         POLL.store(fake_poll as *mut c_void, Ordering::Release);
+         let _ = X11_WAKE.set(X11Wake {
+            get_input_focus: fake_get_input_focus,
+            discard_reply:   fake_discard_reply,
+            flush:           fake_xcb_flush,
+         });
+      }
+
+      /// Saves the fake libwayland-client as [`install`] saves the real one,
+      /// and GPUI's keyboard dispatcher. The fake `wl_proxy_marshal_flags`
+      /// is sound only where a variadic call passes its arguments as a fixed
+      /// one does.
+      #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+      fn fake_wayland() {
+         let _ = KEYBOARD.set(fake_keyboard);
+         DISPATCH_PENDING.store(fake_pending as *mut c_void, Ordering::Release);
+         DISPATCH_QUEUE.store(fake_queue as *mut c_void, Ordering::Release);
+         let _ = WAYLAND_WAKE.set(WaylandWake {
+            // SAFETY: on x86-64 and aarch64 Linux a variadic call passes
+            // these arguments as a fixed one does; the fake reads no more.
+            marshal:  unsafe {
+               std::mem::transmute::<
+                  unsafe extern "C" fn(
+                     *mut c_void,
+                     u32,
+                     *const c_void,
+                     u32,
+                     u32,
+                     *mut c_void,
+                  ) -> *mut c_void,
+                  MarshalFlags,
+               >(fake_marshal)
+            },
+            callback: addr(&CALLBACK).cast_const(),
+            version:  fake_version,
+            destroy:  fake_destroy,
+            flush:    fake_display_flush,
+            queued:   Some((fake_wrap, fake_set_queue, fake_unwrap)),
+         });
+      }
+
+      #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+      mod key_order;
 
       const K: u32 = 37;
       const PLAIN_K: Shortcut = Shortcut {
@@ -1616,9 +1932,7 @@ pub mod linux {
       /// Drives `send_key` through the same detours GPUI's event loops call,
       /// with libxcb and libwayland-client faked at the edges: X11 first,
       /// then Wayland, which takes over once GPUI dispatches on a display.
-      /// One test, as both paths share the hooks' statics: no other test may
-      /// set them. The fake `wl_proxy_marshal_flags` is sound only where a
-      /// variadic call passes its arguments as a fixed one does.
+      /// One test, as both paths share the hooks' statics.
       #[test]
       #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
       #[allow(clippy::too_many_lines, reason = "one ordered walk over shared statics")]
@@ -1631,17 +1945,7 @@ pub mod linux {
 
          let _hooks = hooks();
          let connection = addr(&CONNECTION_OBJ);
-         POLL.store(fake_poll as *mut c_void, Ordering::Release);
-         assert!(
-            X11_WAKE
-               .set(X11Wake {
-                  get_input_focus: fake_get_input_focus,
-                  discard_reply:   fake_discard_reply,
-                  flush:           fake_xcb_flush,
-               })
-               .is_ok(),
-            "only this test sets the hooks"
-         );
+         fake_xcb();
 
          assert_eq!(sent("F1", false, false, false), "Err(Invalid)");
          assert_eq!(
@@ -1704,32 +2008,7 @@ pub mod linux {
 
          // Wayland: GPUI's keyboard dispatcher, saved as the hook saves it.
          let display = addr(&DISPLAY_OBJ);
-         assert!(KEYBOARD.set(fake_keyboard).is_ok(), "only this test sets the hooks");
-         DISPATCH_PENDING.store(fake_pending as *mut c_void, Ordering::Release);
-         DISPATCH_QUEUE.store(fake_queue as *mut c_void, Ordering::Release);
-         let wake = WAYLAND_WAKE.set(WaylandWake {
-            // SAFETY: on x86-64 and aarch64 Linux a variadic call passes
-            // these arguments as a fixed one does; the fake reads no more.
-            marshal:  unsafe {
-               std::mem::transmute::<
-                  unsafe extern "C" fn(
-                     *mut c_void,
-                     u32,
-                     *const c_void,
-                     u32,
-                     u32,
-                     *mut c_void,
-                  ) -> *mut c_void,
-                  MarshalFlags,
-               >(fake_marshal)
-            },
-            callback: addr(&CALLBACK).cast_const(),
-            version:  fake_version,
-            destroy:  fake_destroy,
-            flush:    fake_display_flush,
-            queued:   Some((fake_wrap, fake_set_queue, fake_unwrap)),
-         });
-         assert!(wake.is_ok(), "only this test sets the hooks");
+         fake_wayland();
          // Each real event comes in on GPUI's queue, in wayland-backend's
          // dispatch.
          let event = |opcode: u32, message: &'static u8, words: &[u32]| {

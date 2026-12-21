@@ -762,7 +762,7 @@ pub trait Platform: Sync {
    }
 
    /// Takes `shortcut` from Discord as wasm shortcut `id`. A press reaches
-   /// [`crate::wasm_button_pressed`].
+   /// [`crate::wasm_shortcut_pressed`].
    fn add_shortcut(&self, _id: u64, _shortcut: ShortcutSpec) -> Result<(), UiRefusal> {
       Err(UiRefusal::NotOnThisPlatform)
    }

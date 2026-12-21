@@ -262,7 +262,10 @@ interface ui {
    insert-composer: func(text: string) -> result<_, ui-error>;
    /// Sends `press` to `tag` when `shortcut` is pressed while Discord is focused, which Discord then
    /// never sees. On Linux it is sent again for each key repeat while the key is held, at the
-   /// system's repeat delay and rate. Desktop only.
+   /// system's repeat delay and rate. On Linux the keys pressed after it wait until `on-event`
+   /// returns, two seconds at most, and go by the shortcuts held then, after any key sent
+   /// meanwhile: so change shortcuts before it returns, and `defer` what waits on a dialog or a
+   /// request. Desktop only.
    add-shortcut: func(tag: u32, shortcut: shortcut) -> result<mounted, ui-error>;
    /// Presses and releases `key` in Discord's focused window, past any held shortcut, so a plugin
    /// can forward a key it holds. `key` is a letter, a digit, a punctuation key, `Escape`, `Tab`,
