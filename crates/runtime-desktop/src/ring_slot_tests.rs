@@ -396,6 +396,44 @@ fn a_build_with_no_chain_goes_straight_to_the_heap_scan() {
    );
 }
 
+/// Discord 2.0.101321's GNU build ID, as T69 read it with `readelf -n`.
+const BUILD_2_0_101321: &str = "26e9f236452a9e7954f29fdb326c02c4d29ada31";
+
+/// B131: the build ID picks 2.0.101321's own layout, with the numbers T69
+/// measured.
+#[test]
+fn the_build_id_picks_the_2_0_101321_layout() {
+   let layouts = layouts_for(Some(BUILD_2_0_101321));
+   assert_eq!(layouts, vec![Layout {
+      build:     BUILD_2_0_101321,
+      chain:     Some(Chain { root: 0x18ce_cc20, entry_next: 0x1480, page_pointer: 0x1938 }),
+      page_size: 0x4180,
+      slot:      0x40d4,
+      signature: Some((0x40c0, 0x988b_8ddf_b4a2_2f65)),
+   }]);
+}
+
+/// B131: a 2.0.101321 page (kind 1, id 0x71, a row T69 read) is found by the
+/// scan when chain A misses, and between two by the signature.
+#[test]
+fn the_heap_scan_finds_a_2_0_101321_page() {
+   let mut fake = Fake::default();
+   heap(&mut fake, &[]);
+   let page = HEAP + 0x4090;
+   let other = HEAP + 0x1_0010;
+   for at in [page, other] {
+      fake.put(at - 8, 0x4181);
+      fake.put(at + 0x40d4 - KIND_BEFORE_ID, 1 | (0x71 << 32));
+   }
+   let range = HEAP..HEAP + HEAP_LEN;
+   let find = |fake: &Fake| {
+      find_page_in(fake, &layouts_for(Some(BUILD_2_0_101321)), BASE, Some(&range)).map(|(found, _)| found)
+   };
+   assert_eq!(find(&fake), Err((Miss::NoArray, Miss::ManyPages)));
+   fake.put(page + 0x40c0, 0x988b_8ddf_b4a2_2f65);
+   assert_eq!(find(&fake), Ok(Found::Scan { chain: Miss::NoArray, page }));
+}
+
 /// B132: a heap with a look-alike of each known layout's page, on a build none
 /// of them was measured on, gives no page to write to.
 #[test]

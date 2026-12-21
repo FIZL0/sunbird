@@ -17,8 +17,8 @@
 //! found by a scan of the heap for the one chunk of its size whose slot holds
 //! a row key, and the page found is kept for the next calls while it still
 //! checks out.
-//! The offsets differ per Discord build, so each build R28 and B124 measured
-//! has a [`Layout`], picked by the binary's GNU build ID. On a build with
+//! The offsets differ per Discord build, so each build R28, B124 and T69
+//! measured has a [`Layout`], picked by the binary's GNU build ID. On a build with
 //! none the call is refused without a look at the heap, so the caller falls
 //! back to the keys: another build's page size and slot could match an
 //! unrelated object there, and the write would corrupt it (B132).
@@ -74,11 +74,26 @@ pub const GD033504: Layout = Layout {
    chain:     None,
    page_size: 0x3e70,
    slot:      0x3de4,
-   signature: None,
+   signature: Some((0x3dd0, SIGNATURE_2_0)),
 };
 
+/// Discord 2.0.101321 for Linux, measured by T69: chain A in R28's shape,
+/// the same path in 4 of 4 starts, though a read can still miss it and leave
+/// the page to the heap scan.
+pub const V2_0_101321: Layout = Layout {
+   build:     "26e9f236452a9e7954f29fdb326c02c4d29ada31",
+   chain:     Some(Chain { root: 0x18ce_cc20, entry_next: 5248, page_pointer: 6456 }),
+   page_size: 0x4180,
+   slot:      0x40d4,
+   signature: Some((0x40c0, SIGNATURE_2_0)),
+};
+
+/// The word 0x14 before the slot on 2.0.1 (B124's one probed start) and on
+/// 2.0.101321 (T69's 4 starts).
+const SIGNATURE_2_0: u64 = 0x988b_8ddf_b4a2_2f65;
+
 /// The layouts known, newest build first.
-pub const LAYOUTS: &[Layout] = &[GD033504, G66C2368];
+pub const LAYOUTS: &[Layout] = &[V2_0_101321, GD033504, G66C2368];
 
 /// The layouts to try for the binary whose GNU build ID is `build` (in hex):
 /// its own when it is known, else none.
