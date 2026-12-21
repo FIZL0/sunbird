@@ -43,6 +43,8 @@
 . "$REPO/scripts/dev-linux/check-return.sh"
 # shellcheck source=check-delete-dialog.sh
 . "$REPO/scripts/dev-linux/check-delete-dialog.sh"
+# shellcheck source=check-collapse.sh
+. "$REPO/scripts/dev-linux/check-collapse.sh"
 
 vimcord_check_usage() {
    cat <<HELP
@@ -151,6 +153,9 @@ dialog on the message under the cursor and Escape closes it in 1.5 s, three
 times, and the message is still there after. Only Escape is pressed while
 the dialog can be open, so nothing is deleted; when it does not open or close
 in time the check ends there.
+Only when named (VIMCORD_CHECK_AREAS=collapse): installs the bundled
+collapse-channels plugin, and Ctrl+Shift+B collapses the channel list and
+brings it back three times, with Discord still up; the plugin is removed after.
 
 Needs sway, swaymsg, wtype, grim and jq, and Discord Phoenix logged in (it
 fails at once on Discord's login screen, naming an OS keychain that did not
@@ -183,6 +188,7 @@ vimcord_check_cleanup() {
       [ -n "${DISCORD_PID:-}" ] && kill "$DISCORD_PID" 2>/dev/null
       vimcord_check_await_quit "${DISCORD_PID:-}"
    fi
+   [ "${CHECK_COLLAPSE_INSTALLED:-0}" = 1 ] && check_collapse_restore
    [ -n "${HOLD_PID:-}" ] && kill "$HOLD_PID" 2>/dev/null
    [ -n "${SWAY_PID:-}" ] && kill "$SWAY_PID" 2>/dev/null
    [ -n "${CHECK_DIR:-}" ] && check_look_omarchy_home_cleanup
