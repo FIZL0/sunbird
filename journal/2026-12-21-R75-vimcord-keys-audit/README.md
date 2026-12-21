@@ -15,8 +15,11 @@ it, and the fix).
 - Traced each mode and each pending key through `press::press` and `keymap::step_at`, then each message key
   through `message_keys::run` for what it does between the key and the host's answer.
 - Wrote 11 host tests that state the right behaviour: `r75_host_tests.rs` in this folder. All 11 fail on main at
-  f60375ac; the keymap's own 82 tests pass beside them. They prove K1, K2, K3, K4 and five of K10's doc lines.
-  The other findings are traced in code only: `press.rs`, `cursor.rs` and `message_keys.rs` call the host and have
+  f60375ac; the keymap's own 82 tests pass beside them. They prove K3 and K4, the plugin's half of K1 and K2,
+  and five of K10's doc lines (three `feel_*`, `g_x_opens_something`, and K4's README test). K1's tests feed a
+  second press of the key, as the plugin gets it: it cannot tell a repeat from a tap, which is the bug, so the
+  fix has to mark repeats before these tests are moved over (B135 says so). K2's test shows only that `r` leaves
+  NORMAL on; the wait itself is in `message_keys.rs`, traced. The other findings are traced in code only: `press.rs`, `cursor.rs` and `message_keys.rs` call the host and have
   no host test (that is K12).
 - Compared README.md, FEEL.md, `help.rs`, `hints.rs` and the code comments with `keymap.rs`: 14 differences (K10).
 - Looked for unused code with a name count over the source files: none; what is there is test-only entry points.
