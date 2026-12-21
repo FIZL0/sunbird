@@ -44,6 +44,9 @@ The rows are text and voice channels and, at row 5, a collapsed category. Ids do
 | 4 | ring_row | row 1 | row 4 | already drawn on row 4, no key | Down to row 5 |
 | 5 | ring_row | row 5 | row 2 | pointer moved over the list and away: ring drawn on row 2 (y 361-396) | none |
 
+Writes 1 to 4 are the 4 of 4 above; write 5 had no key step. The probe compares the slot's key only: the ring's places
+were read by hand from the ring pixel rows it printed.
+
 ## Seen beside it
 
 The signature word at page+0x40c0 was 0x988b8ddfb4a22f65 at every read except the last (after the pointer move),
