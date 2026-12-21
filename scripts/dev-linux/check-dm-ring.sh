@@ -73,13 +73,16 @@ check_dm_ring_opens() {
 }
 
 check_dm_ring_steps() {
+   check_bare_return_learn
    check_bar_changes "1: the servers pane" -k 1 || exit 1
+   check_bare_return_pane servers
    check_step "Return: the top row (the DMs) opens" -k Return || exit 1
    check_bar_changes "2: the channels pane (the DM list)" -k 2 || exit 1
    check_dm_open || exit 1
    # The DM just opened is the one Discord keeps for its home: 1, Return
    # restores it, as at a start where Discord reopened the last DM.
    check_bar_changes "1: the servers pane, to restore the open DM" -k 1 || exit 1
+   check_bare_return_pane servers
    check_step "Return: the DMs open on the DM that was open" -k Return || exit 1
    case "$(check_title)" in
       "@"*) ;;
