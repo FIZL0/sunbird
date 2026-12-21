@@ -75,6 +75,11 @@ check_dm_ring_opens() {
 check_dm_ring_steps() {
    check_bare_return_learn
    check_bar_changes "1: the servers pane" -k 1 || exit 1
+   # 1 rings a server's row, not the DMs, when the server list is scrolled
+   # down, as at a start in a server low in the list (task B168). Unchecked:
+   # with the list at its top the ring is on the DMs already, so nothing
+   # moves.
+   check_step "g g: the ring goes to the top row (the DMs)" -k g -k g || exit 1
    check_bare_return_pane servers
    check_step "Return: the top row (the DMs) opens" -k Return || exit 1
    check_bar_changes "2: the channels pane (the DM list)" -k 2 || exit 1
