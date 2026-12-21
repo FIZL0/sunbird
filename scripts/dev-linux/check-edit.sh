@@ -4,11 +4,12 @@
 # Escape cancels it. The open editor is known by its text, copied out of it:
 # that message's, while the message box stays as it was. That it shows among
 # the messages, and is gone after Escape, is told by the ground Discord gives
-# the row it edits. Run only when named (VIMCORD_CHECK_AREAS=edit), as the
+# the row it edits. Then e on a forwarded message of yours, where there is one:
+# Discord opens no edit, and vimcord must be back in NORMAL. Run only when named (VIMCORD_CHECK_AREAS=edit), as the
 # message is a real one: nothing is typed, Return is never pressed, and
 # Discord's requests that change the account are dropped first (app-user.sh's
-# guard; without it the area stops). Which messages are yours comes from two
-# GETs of Discord's API; no text, name or ID is printed. Sourced by
+# guard; without it the area stops). Which messages are yours comes from GETs
+# of Discord's API; no text, name or ID is printed. Sourced by
 # vimcord-check.sh, after check-message.sh, check-big-server-hold.sh and
 # app-user.sh.
 
@@ -135,6 +136,61 @@ check_edit_place() {
    return 1
 }
 
+# Walks up with k to the message $1; edit_walk counts the steps.
+check_edit_walk() {
+   edit_walk=0
+   while [ "$(check_delete_id)" != "$1" ]; do
+      edit_walk=$((edit_walk + 1))
+      [ "$edit_walk" -le $((CHECK_EDIT_LATEST + 5)) ] || return 1
+      check_keys -k k || exit 1
+      sleep 0.3
+   done
+}
+
+# The newest message of yours in channel $1 that forwards another, among its
+# latest: its ID, or none, or an error.
+check_edit_forward() {
+   check_big_await '(async () => {
+      const get = async path => (await phoenix.discord.get(path)).json();
+      const me = (await get("/users/@me")).id;
+      const latest = await get("/channels/'"$1"'/messages?limit='"$CHECK_EDIT_LATEST"'");
+      const mine = latest.find(m => m.author.id === me && m.message_snapshots?.length);
+      return mine ? mine.id : "none";
+   })().then(said => { globalThis.__vimcordBig = said; },
+      e => { globalThis.__vimcordBig = "error " + e; }); 1' 30
+}
+
+# e on a forwarded message of yours, which Discord runs Edit on and opens
+# nothing: vimcord must be in NORMAL after. Skipped where the place has none.
+check_edit_ignored() {
+   edit_id=$(check_edit_forward "$edit_channel") || edit_id=""
+   case "$edit_id" in
+      '' | *[!0-9]*)
+         echo "   SKIP: no forwarded message of yours here, to see e open nothing"
+         return 0
+         ;;
+   esac
+   check_step "G: the newest message again" -M shift -k g -m shift -s 300 -k k -s 300 -k j || exit 1
+   if ! check_edit_walk "$edit_id"; then
+      check_fail "e: k did not reach the forwarded message of yours"
+      return 0
+   fi
+   edit_lines=$(wc -l <"$LOG")
+   edit_label=$(check_pane_label)
+   check_step "e: a forwarded message of yours opens no edit" -k e || exit 1
+   if tail -n "+$((edit_lines + 1))" "$LOG" \
+      | grep -q "edit: message $edit_id, ran true, opened false"; then
+      echo "   the log says Discord opened no edit"
+   else
+      check_fail "e on a forwarded message: the log does not say that no edit opened (log: $LOG)"
+   fi
+   if [ -n "$edit_label" ] && [ "$(check_pane_label)" = "$edit_label" ]; then
+      echo "   the status bar shows NORMAL, as before e"
+   else
+      check_fail "e opened no edit but the status bar does not show NORMAL as before"
+   fi
+}
+
 check_edit_steps() {
    if ! command -v wl-paste >/dev/null 2>&1 || ! command -v wl-copy >/dev/null 2>&1; then
       check_fail "e: needs wl-copy and wl-paste to know the message under the cursor"
@@ -152,16 +208,10 @@ check_edit_steps() {
       check_fail "e: no place of 10 has two messages of yours among its latest $CHECK_EDIT_LATEST"
       return 0
    fi
-   edit_walk=0
-   while [ "$(check_delete_id)" != "$edit_id" ]; do
-      edit_walk=$((edit_walk + 1))
-      if [ "$edit_walk" -gt $((CHECK_EDIT_LATEST + 5)) ]; then
-         check_fail "e: k did not reach the older message of yours"
-         return 0
-      fi
-      check_keys -k k || exit 1
-      sleep 0.3
-   done
+   if ! check_edit_walk "$edit_id"; then
+      check_fail "e: k did not reach the older message of yours"
+      return 0
+   fi
    echo "   k reached the older message of yours in $edit_walk steps"
    # y i's toast goes, so only the edit changes the screen.
    sleep 5
@@ -184,10 +234,12 @@ check_edit_steps() {
    else
       check_fail "e: the box with the focus does not hold the message's text: no editor open?"
    fi
-   if check_shots_meet "$edit_box" "$(check_box_shots)"; then
+   # What cksum says of no picture at all.
+   edit_none=$(cksum </dev/null | cut -d ' ' -f 1)
+   if ! check_shots_meet "$edit_box" "$edit_none" && check_shots_meet "$edit_box" "$(check_box_shots)"; then
       echo "   the message box is as it was: the editor is in the row"
    else
-      check_fail "e changed the message box"
+      check_fail "e changed the message box, or it could not be read"
    fi
    edit_ground=$(check_edit_ground)
    if [ "${edit_ground:-0}" -ge "$CHECK_EDIT_ROW" ]; then
@@ -207,4 +259,5 @@ check_edit_steps() {
    else
       check_fail "e then Escape: the message could not be read back as it was"
    fi
+   check_edit_ignored
 }

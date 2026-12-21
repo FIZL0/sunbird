@@ -479,19 +479,22 @@ fn places_of(pane: &[u8], message: u64) -> Vec<usize> {
 }
 
 /// Whether Edit opened the message, from where the pane held its id `before`
-/// and `after` the command, and where it keeps an edit's message when that is
-/// told. Discord runs Edit on a message it cannot edit (a forwarded one of
-/// yours, another person's) without a word, and the pane then takes no id;
-/// for one it opens, the pane holds the id when the command returns. With the
-/// edit's place not known yet, an id held all along counts as an edit that
-/// was open already.
+/// and `after` the command, and where it keeps an edit's message (`field`)
+/// once that is told. Discord runs Edit on a message it cannot edit (a
+/// forwarded one of yours, another person's) without a word, and the pane
+/// then takes no id; for one it opens, the pane holds the id when the command
+/// returns. With `field` not known yet, an id held all along counts as an
+/// edit that was open already.
 fn edit_opened(field: Option<usize>, before: &[usize], after: &[usize]) -> (bool, Option<usize>) {
-   let mut new = after.iter().copied().filter(|at| !before.contains(at));
-   match (new.next(), new.next()) {
-      (Some(at), None) => (true, Some(at)),
-      (Some(_), Some(_)) => (true, field),
-      (None, _) => (field.map_or(!after.is_empty(), |at| after.contains(&at)), field),
+   if let Some(at) = field {
+      return (after.contains(&at), field);
    }
+   let mut new = after.iter().copied().filter(|at| !before.contains(at));
+   let learned = match (new.next(), new.next()) {
+      (Some(at), None) => Some(at),
+      _ => None,
+   };
+   (!after.is_empty(), learned)
 }
 
 /// The update's `call_mut(closure, pane: &mut dyn Any, app)`, with the pane
@@ -526,10 +529,11 @@ unsafe extern "C" fn picker_closure(
    let message = env.message;
    let places = || {
       phoenix_hook::x86::read_memory(pane.addr(), size)
-         .map_or_else(Vec::new, |bytes| places_of(&bytes, message))
+         .filter(|bytes| bytes.len() == size)
+         .map(|bytes| places_of(&bytes, message))
    };
    let editing = matches!(env.work, Work::Command { command: EDIT, .. });
-   let before = if editing { places() } else { Vec::new() };
+   let before = if editing { places() } else { None };
    match &env.work {
       // SAFETY: `at_point` as the hover bar calls it: the leased pane, the
       // message, no extras, the anchor's bounds, not centered, and the window
@@ -561,10 +565,15 @@ unsafe extern "C" fn picker_closure(
       },
    }
    if editing {
-      let field = Some(EDIT_FIELD.load(Ordering::Relaxed)).filter(|&at| at != usize::MAX);
-      let (opened, field) = edit_opened(field, &before, &places());
-      env.editing = opened;
-      EDIT_FIELD.store(field.unwrap_or(usize::MAX), Ordering::Relaxed);
+      if let (Some(before), Some(after)) = (before, places()) {
+         let field = Some(EDIT_FIELD.load(Ordering::Relaxed)).filter(|&at| at != usize::MAX);
+         let (opened, field) = edit_opened(field, &before, &after);
+         env.editing = opened;
+         EDIT_FIELD.store(field.unwrap_or(usize::MAX), Ordering::Relaxed);
+      } else {
+         log::warn!("edit: the chat pane could not be read, so the edit counts as open");
+         env.editing = true;
+      }
    }
    env.ran = true;
 }
@@ -621,6 +630,8 @@ mod tests {
       assert_eq!(edit_opened(Some(0x1668), &[0x1668], &[0x1668]), (true, Some(0x1668)));
       // Another field held the id all along, and no edit opened.
       assert_eq!(edit_opened(Some(0x1668), &[0x40], &[0x40]), (false, Some(0x1668)));
+      // Another field takes the id, and no edit opened: the place stays.
+      assert_eq!(edit_opened(Some(0x1668), &[], &[0x40]), (false, Some(0x1668)));
    }
 
    #[test]
