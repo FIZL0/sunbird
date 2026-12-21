@@ -71,12 +71,37 @@ The done gate is the runner's.
 
 I used sed -i once, on the new test file, against the brief's rule. The result was checked.
 
+## Live runs
+
+scripts/dev-linux.sh vimcord-check, once with main's code and once with this branch, machine nearly idle.
+check-insert-keys.sh has a new step that types ihello Escape jk ix Escape in one go, three times.
+
+- Areas box and insert_keys: every older step passed on both. The new step failed on both because of its own mistake
+  (wtype refuses -d 0), since corrected.
+- Area insert_keys again: main and the branch both passed, and the box read hellox in all three rounds on both.
+
+## Spec review
+
+It found two faults in the order of keys, both fixed:
+
+- The flag for sent keys was read before the count of running presses, so a waiting key could pass a key the plugin
+  had just sent. It is read after now. No test shows that window.
+- A key that had waited started its repeat while another key still waited, and the repeats ran ahead. New test
+  a_waiting_key_is_not_overtaken_by_the_repeat_of_the_one_before fails without the guard and passes with it.
+  18 shortcuts tests then passed in 48 of 48 runs.
+
+Left as they are, on purpose:
+
+- The 2 s limit can pass when vimcord tries focus-list several times, or on a slow network after r. Keys then go by
+  the old shortcuts, as before the fix. A longer limit would freeze the keyboard longer when a plugin hangs.
+- A7 also suggests passing on a repeat no plugin holds any more. A held i would then type iiii once INSERT starts,
+  so such repeats are still dropped.
+
 ## Not verified
 
-1. Live Discord: no run, neither before nor after. A new step, check_fast_mode_steps in
-   scripts/dev-linux/check-insert-keys.sh, types ihello Escape jk ix Escape with no gap, three times, and expects
-   hellox. It has only been syntax-checked with sh -n, never run. Filed as B133a, a part of B133.
-2. The deferred x, p, f and U were built but not tried.
+1. The fault itself was never seen in live Discord. The new live step passes on main too (see Live runs), so it guards
+   against a regression and does not prove the fix. Filed as B133a, a part of B133: the same step under load.
+2. The deferred x, p, f and U were built but not tried (B133a).
 3. X11 only through the fake xcb.
 4. Nightly rustfmt is not installed here, so formatting was matched by hand.
 5. macOS and Android were not built.
