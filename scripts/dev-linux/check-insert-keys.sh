@@ -5,7 +5,8 @@
 # and copying it (Ctrl+A Ctrl+C in INSERT) into the headless sway's own
 # clipboard, read with wl-paste. Nothing is sent: no Return, and the box is
 # emptied after. Starts and ends in NORMAL with the message box empty and
-# focused, as check_box_steps leaves it. Sourced by vimcord-check.sh.
+# focused, as check_box_steps leaves it. Run alone, the box can hold a draft
+# of the person's: the area then ends the check. Sourced by vimcord-check.sh.
 #
 # The letters typed in INSERT are lower case (x, y, z, w for the brief's X,
 # Y, Z, W): wtype's Shift does not always reach Discord's message box in the
@@ -29,11 +30,34 @@ check_box_said() {
    esac
 }
 
+# Ends the check unless the message box reads as empty, twice: wtype's Shift
+# can get lost on its way, and a draft then reads as empty (task B158). The
+# steps empty the box with Ctrl+A, so a draft would be deleted (task B166).
+check_insert_keys_box() {
+   echo "-- is the message box empty?"
+   for _ in 1 2; do
+      has_text=0
+      check_box_has_text || has_text=$?
+      case $has_text in
+         0)
+            check_fail "the message box holds text (a draft?): left as it is, A, I, o, O not checked"
+            exit 1
+            ;;
+         1) ;;
+         *)
+            check_fail "the message box could not be read: A, I, o, O not checked"
+            exit 1
+            ;;
+      esac
+   done
+}
+
 check_insert_keys_steps() {
    if ! command -v wl-paste >/dev/null 2>&1; then
       echo "-- A, I, o, O: skipped, no wl-paste to read the message box"
       return 0
    fi
+   check_insert_keys_box
    check_step "i a b Escape: ab in the box" -k i -k a -k b -s 300 -k Escape || exit 1
    check_step "I x Escape: x at the start" -M shift -k i -m shift -s 300 -k x -s 300 -k Escape || exit 1
    check_step "A y Escape: y at the end" -M shift -k a -m shift -s 300 -k y -s 300 -k Escape || exit 1
