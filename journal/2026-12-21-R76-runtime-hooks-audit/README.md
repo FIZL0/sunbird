@@ -15,6 +15,14 @@ report is outside the repo, as the task says: `~/.local/share/vimcord-audit/runt
   locks held over calls into Discord, private text in logs. Tried to disprove each candidate;
   five were dropped (pane handle copies, force_redraw inside a render, locks over the scroll
   handle's `new`, the bare Div::id call, catch_unwind in message_cursor).
+- Came up clean: private text in logs (the lines log addresses, counts, pixel boxes and message
+  ids, never text), and locks over calls into Discord. Wrong thread: one plain read off the UI
+  thread (row_place's bounds, from align-message), harmless, in the report and not filed.
+- Why two parked findings do not contradict the result. B147: wal_meta runs on the plugins'
+  worker thread, not in a detour, and panics only on a file that is not a healthy Phoenix cache.
+  B146: no nested dispatch was ever seen (B85, T87); in B115's panic the stack has one detour
+  frame, no scroll was queued, and the panic stays with the hook off, so the guard is for a case
+  not seen and does not reopen dispatch.rs for B115.
 - B115: read the journals of B85, R22, T87, B115 and B119, and mapped T87's frames to the
   function addresses the runtime caches for that build (addresses only, no chat data).
 - Filed: R79 (high, the B115 experiment), and parked B144 (late F6 of the picker or viewer moves
