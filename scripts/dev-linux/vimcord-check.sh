@@ -41,6 +41,8 @@
 . "$REPO/scripts/dev-linux/check-honeypot.sh"
 # shellcheck source=check-return.sh
 . "$REPO/scripts/dev-linux/check-return.sh"
+# shellcheck source=check-delete-dialog.sh
+. "$REPO/scripts/dev-linux/check-delete-dialog.sh"
 
 vimcord_check_usage() {
    cat <<HELP
@@ -106,9 +108,9 @@ server folder is open, so Return's walk starts on the open server, and goes
 back with Ctrl-o after; with no folder in the first twelve rows it says so
 and skips that setup. It never sends
 mute, deafen, disconnect or mark-read, which change the account, nor the
-message keys x, e, p, f and U, which delete, edit, pin, forward and mark
-unread, nor Return while the reaction picker is open (but with
-VIMCORD_CHECK_REACT_ENTER=1).
+message keys x (but in the delete_dialog area, when named), e, p, f and U,
+which delete, edit, pin, forward and mark unread, nor Return while the
+reaction picker is open (but with VIMCORD_CHECK_REACT_ENTER=1).
 Then the double_click area installs a
 small plugin through the debug shell whose double-click handler answers
 reply, double-clicks the newest message with a virtual pointer
@@ -144,6 +146,11 @@ the gap are undone after, even after a failed step.
 Only when named (VIMCORD_CHECK_AREAS=return_key): Return with no message
 cursor and the message box empty (read back first, so nothing is sent) shows
 no toast, and y i still shows it.
+Only when named (VIMCORD_CHECK_AREAS=delete_dialog): x opens the delete
+dialog on the message under the cursor and Escape closes it in 1.5 s, three
+times, and the message is still there after. Only Escape is pressed while
+the dialog can be open, so nothing is deleted; when it does not open or close
+in time the check ends there.
 
 Needs sway, swaymsg, wtype, grim and jq, and Discord Phoenix logged in (it
 fails at once on Discord's login screen, naming an OS keychain that did not
