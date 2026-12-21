@@ -32,7 +32,8 @@ the quick switcher is not open (saw 'nothing')", though the screenshot showed it
   g g "walked Up: 13 steps in 5508 ms; 10 batches moved". 0 reads failed on all 7 walks of each start.
 - The walks in a server's channels pane moved the ring (1 to 3 batches), 0 reads failed.
 - Chain A: paths.py over 4 starts (1444, 1158, 462, 4717 paths) leaves only the static 0x1a0a2e78 -> array -> entry
-  (any, or +0x118) -> +0x108 -> +0x10 -> the page's start. That is not page+0x10, so the Chain struct cannot express
+  (any, or +0x118) -> +0x108 -> +0x10 -> the page's start (its user data, as in ring_slot.rs). Chain A ends on a
+  pointer 0x10 past that, so the Chain struct cannot express
   it. tools/chain_a.py, without paths.py's source limit (entry_next 0x1400..0x1500, page_pointer 0..0x3000, pointer
   to page+0x10): 1, 2, 5, 0 chains per start, none shared. So this layout has no chain.
 - Also seen on this build: the loader log says page_jump, list_scroll ("virtual list page scroll matched 2 times")
@@ -46,7 +47,7 @@ Filed with agent-runner plan:
 - B174: add Layout V2_0_101652 to ring_slot.rs, with unit tests as B131 (kind B).
 - B175: vimcord-check does not see the quick switcher on 2.0.101652 (kind B).
 - B176: the media viewer locator matches twice on 2.0.101652 (kind B). Filed with --force: B145 is in the same
-  file but is about the request size, a separate problem. B145 also got a note with the finding.
+  file but is about the request size, a separate problem.
 - B154: note only. The same "matched 2 times" for page scroll on 2.0.101652.
 
 ## Cleanup
@@ -57,8 +58,8 @@ folder were not changed.
 
 ## Not verified
 
-- Server channel lists: the DM list was probed by hand only. The runtime starts did run list_hold's server channels
-  pane walks, and G and g g there moved the ring in 1 to 3 batches, with 0 reads failed.
+- Server channel lists: the snapshots and the write control were made on the DM list only. In a server's channels
+  pane there is only the runtime starts' walks (see Measurements), with no write control.
 - Writes through ring_row itself: the control wrote through /proc/<pid>/mem.
 - The candidate path 0x1a0a2e78 in fresh starts, or through the runtime.
 - Why vimcord-check does not see the quick switcher (B175).
