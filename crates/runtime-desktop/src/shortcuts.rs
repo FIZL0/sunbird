@@ -17,6 +17,9 @@ static KEYS: Mutex<Vec<(Shortcut, usize)>> = Mutex::new(Vec::new());
 static WORKER: OnceLock<mpsc::Sender<Shortcut>> = OnceLock::new();
 /// The wasm plugins' shortcuts by their ids.
 static WASM: Mutex<Vec<(u64, Shortcut)>> = Mutex::new(Vec::new());
+/// Stands in for a plugin in tests: the worker runs it for each press.
+#[cfg(test)]
+static TEST_PLUGIN: Mutex<Option<fn(Shortcut)>> = Mutex::new(None);
 
 /// Holds `shortcut` for wasm shortcut `id`.
 pub fn hold_wasm(id: u64, shortcut: Shortcut) {
@@ -72,6 +75,10 @@ fn worker() -> &'static mpsc::Sender<Shortcut> {
          .name("sunbird-shortcuts".to_owned())
          .spawn(move || {
             while let Ok(shortcut) = rx.recv() {
+               #[cfg(test)]
+               if let Some(plugin) = *TEST_PLUGIN.lock().unwrap_or_else(PoisonError::into_inner) {
+                  plugin(shortcut);
+               }
                if let Some(engine) = phoenix_runtime::engine() {
                   crate::js::ui::run_shortcut(&engine, shortcut);
                }
@@ -1220,11 +1227,88 @@ pub mod linux {
       /// hooks, as they share [`HELD`], the repeat and [`FIRED`].
       static HOOKS: Mutex<()> = Mutex::new(());
 
+      /// Takes [`HOOKS`] and puts what the hooks remember back as at start,
+      /// so the tests may run in any order.
       fn hooks() -> std::sync::MutexGuard<'static, ()> {
          let guard = HOOKS.lock().unwrap_or_else(PoisonError::into_inner);
          FIRED.lock().unwrap_or_else(PoisonError::into_inner).clear();
+         *crate::shortcuts::TEST_PLUGIN.lock().unwrap_or_else(PoisonError::into_inner) = None;
+         for slot in [
+            &DISPLAY,
+            &KEYBOARD_PROXY,
+            &KEYBOARD_IMPL,
+            &KEY_MESSAGE,
+            &MODIFIERS_MESSAGE,
+            &CONNECTION,
+         ] {
+            slot.store(ptr::null_mut(), Ordering::Release);
+         }
+         for word in MODIFIER_STATE.iter().chain([
+            &MODIFIERS,
+            &SERIAL,
+            &TIME,
+            &X11_WAKES,
+            &WAYLAND_WAKES,
+            &WAYLAND_FLUSHES,
+            &WAKES_DESTROYED,
+            &OUT_OF_SCOPE,
+         ]) {
+            word.store(0, Ordering::Relaxed);
+         }
+         KEYBOARD_QUEUE.store(0, Ordering::Release);
+         *X11_TEMPLATE.lock().unwrap_or_else(PoisonError::into_inner) = None;
+         DISPATCHED.lock().unwrap_or_else(PoisonError::into_inner).clear();
+         GPUI_EVENTS.lock().unwrap_or_else(PoisonError::into_inner).clear();
+         XCB_QUEUE.lock().unwrap_or_else(PoisonError::into_inner).clear();
+         WAKES.lock().unwrap_or_else(PoisonError::into_inner).clear();
          guard
       }
+
+      /// Saves the fake libxcb as [`install`] saves the real one.
+      fn fake_xcb() {
+         POLL.store(fake_poll as *mut c_void, Ordering::Release);
+         let _ = X11_WAKE.set(X11Wake {
+            get_input_focus: fake_get_input_focus,
+            discard_reply:   fake_discard_reply,
+            flush:           fake_xcb_flush,
+         });
+      }
+
+      /// Saves the fake libwayland-client as [`install`] saves the real one,
+      /// and GPUI's keyboard dispatcher. The fake `wl_proxy_marshal_flags`
+      /// is sound only where a variadic call passes its arguments as a fixed
+      /// one does.
+      #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+      fn fake_wayland() {
+         let _ = KEYBOARD.set(fake_keyboard);
+         DISPATCH_PENDING.store(fake_pending as *mut c_void, Ordering::Release);
+         DISPATCH_QUEUE.store(fake_queue as *mut c_void, Ordering::Release);
+         let _ = WAYLAND_WAKE.set(WaylandWake {
+            // SAFETY: on x86-64 and aarch64 Linux a variadic call passes
+            // these arguments as a fixed one does; the fake reads no more.
+            marshal:  unsafe {
+               std::mem::transmute::<
+                  unsafe extern "C" fn(
+                     *mut c_void,
+                     u32,
+                     *const c_void,
+                     u32,
+                     u32,
+                     *mut c_void,
+                  ) -> *mut c_void,
+                  MarshalFlags,
+               >(fake_marshal)
+            },
+            callback: addr(&CALLBACK).cast_const(),
+            version:  fake_version,
+            destroy:  fake_destroy,
+            flush:    fake_display_flush,
+            queued:   Some((fake_wrap, fake_set_queue, fake_unwrap)),
+         });
+      }
+
+      #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+      mod key_order;
 
       const K: u32 = 37;
       const PLAIN_K: Shortcut = Shortcut {
@@ -1616,9 +1700,7 @@ pub mod linux {
       /// Drives `send_key` through the same detours GPUI's event loops call,
       /// with libxcb and libwayland-client faked at the edges: X11 first,
       /// then Wayland, which takes over once GPUI dispatches on a display.
-      /// One test, as both paths share the hooks' statics: no other test may
-      /// set them. The fake `wl_proxy_marshal_flags` is sound only where a
-      /// variadic call passes its arguments as a fixed one does.
+      /// One test, as both paths share the hooks' statics.
       #[test]
       #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
       #[allow(clippy::too_many_lines, reason = "one ordered walk over shared statics")]
@@ -1631,17 +1713,7 @@ pub mod linux {
 
          let _hooks = hooks();
          let connection = addr(&CONNECTION_OBJ);
-         POLL.store(fake_poll as *mut c_void, Ordering::Release);
-         assert!(
-            X11_WAKE
-               .set(X11Wake {
-                  get_input_focus: fake_get_input_focus,
-                  discard_reply:   fake_discard_reply,
-                  flush:           fake_xcb_flush,
-               })
-               .is_ok(),
-            "only this test sets the hooks"
-         );
+         fake_xcb();
 
          assert_eq!(sent("F1", false, false, false), "Err(Invalid)");
          assert_eq!(
@@ -1704,32 +1776,7 @@ pub mod linux {
 
          // Wayland: GPUI's keyboard dispatcher, saved as the hook saves it.
          let display = addr(&DISPLAY_OBJ);
-         assert!(KEYBOARD.set(fake_keyboard).is_ok(), "only this test sets the hooks");
-         DISPATCH_PENDING.store(fake_pending as *mut c_void, Ordering::Release);
-         DISPATCH_QUEUE.store(fake_queue as *mut c_void, Ordering::Release);
-         let wake = WAYLAND_WAKE.set(WaylandWake {
-            // SAFETY: on x86-64 and aarch64 Linux a variadic call passes
-            // these arguments as a fixed one does; the fake reads no more.
-            marshal:  unsafe {
-               std::mem::transmute::<
-                  unsafe extern "C" fn(
-                     *mut c_void,
-                     u32,
-                     *const c_void,
-                     u32,
-                     u32,
-                     *mut c_void,
-                  ) -> *mut c_void,
-                  MarshalFlags,
-               >(fake_marshal)
-            },
-            callback: addr(&CALLBACK).cast_const(),
-            version:  fake_version,
-            destroy:  fake_destroy,
-            flush:    fake_display_flush,
-            queued:   Some((fake_wrap, fake_set_queue, fake_unwrap)),
-         });
-         assert!(wake.is_ok(), "only this test sets the hooks");
+         fake_wayland();
          // Each real event comes in on GPUI's queue, in wayland-backend's
          // dispatch.
          let event = |opcode: u32, message: &'static u8, words: &[u32]| {
