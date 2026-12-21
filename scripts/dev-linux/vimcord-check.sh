@@ -342,42 +342,21 @@ vimcord_check_await_previous() {
    return 0
 }
 
-# Waits up to 5 s for the screen to change from shot $1 and then to hold
-# still for one shot (the quick switcher drawn whole). Returns 1 when it
-# never changed.
-check_wait_switcher() {
-   switcher_last=$1
-   switcher_moved=0
-   switcher_end=$(($(date +%s) + 5))
-   while [ "$(date +%s)" -lt "$switcher_end" ]; do
-      sleep 0.2
-      switcher_now=$(check_shot)
-      if [ "$switcher_now" != "$switcher_last" ]; then
-         switcher_moved=1
-      elif [ "$switcher_moved" -eq 1 ]; then
-         return 0
-      fi
-      switcher_last=$switcher_now
-   done
-   [ "$switcher_moved" -eq 1 ]
-}
-
 # Opens the most recent channel: Ctrl+K, then Return once the quick switcher
 # shows, not after a fixed wait (under load the switcher opened after Return
-# came, task T61). When the title stays as it was, closes what is open with
-# Escape and tries once more. When the second try leaves the title too, it
-# marks the check failed and, as before, the areas still run.
+# came, task T61), and not at all when none shows: it would send a draft, so
+# the check ends (task B159b). When the title stays as it was, closes what is
+# open with Escape and tries once more. When the second try leaves the title
+# too, it marks the check failed and, as before, the areas still run.
 check_open_channel() {
    what="open a channel (Ctrl+K Return)"
    open_before=$(check_title)
    for open_try in 1 2; do
-      open_shot=$(check_shot)
       if ! check_keys -M ctrl -k k -m ctrl; then
          check_fail "wtype could not send Ctrl+K"
          return 1
       fi
-      check_wait_switcher "$open_shot" || echo "   the screen did not change in 5 s after Ctrl+K"
-      check_step "$what" -k Return || return 1
+      check_switcher_return "$what" || return 1
       if [ "$open_before" != "$(check_title)" ]; then
          echo "   title changed"
          return 0

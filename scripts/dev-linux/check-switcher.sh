@@ -70,10 +70,31 @@ check_switcher_escape() {
    fi
 }
 
+# Ends the check unless the quick switcher shows, within 5 s: with none open,
+# Return sends the message box's draft and a click lands on the message list,
+# where a reaction can be (task B159b). Call it right before that key or
+# click. Usage: check_switcher_must <what>
+check_switcher_must() {
+   if ! check_switcher_await; then
+      check_fail "'$1': the quick switcher is not open (saw '${guard_saw:-nothing}'), so it is not done: the check stops"
+      exit 1
+   fi
+}
+
+# Return in the quick switcher, after the keys that open it.
+# Usage: check_switcher_return <what>
+check_switcher_return() {
+   check_switcher_must "$1"
+   check_step "$1" -k Return
+}
+
 # Escape after a click closed the quick switcher, which vimcord does not see:
 # its keys must leave the message box as it was and no search open.
 check_switcher_clicked_away() {
-   check_step "Ctrl+K and how, to click away" -M ctrl -k k -m ctrl -s 800 -k h -k o -k w || return 1
+   check_step "Ctrl+K, to click away" -M ctrl -k k -m ctrl || return 1
+   check_switcher_must "how in the quick switcher"
+   check_step "how, to click away" -k h -k o -k w || return 1
+   check_switcher_must "a click beside the quick switcher"
    if ! check_pointer move $((CHECK_W / 2 + 20)) 700 wait 200 click wait 500; then
       check_fail "the virtual pointer could not click beside the quick switcher"
    fi
@@ -107,8 +128,10 @@ check_switcher_steps() {
    # Return picks a channel in the quick switcher and comes back to NORMAL.
    # Twice, so it goes to the most recent channel and back to this one.
    normal=$(check_mode_block)
-   check_step "Space Space Return" -k space -k space -s 800 -k Return || exit 1
+   check_step "Space Space" -k space -k space || exit 1
+   check_switcher_return "Space Space Return" || exit 1
    check_mode_normal "$normal" "Space Space Return" || exit 1
-   check_step "Space Space Return again" -k space -k space -s 800 -k Return || exit 1
+   check_step "Space Space again" -k space -k space || exit 1
+   check_switcher_return "Space Space Return again" || exit 1
    check_mode_normal "$normal" "Space Space Return again" || exit 1
 }

@@ -13,6 +13,10 @@
 REPO=$(cd "$(dirname "$0")/../.." && pwd)
 # shellcheck source=check-lib.sh
 . "$REPO/scripts/dev-linux/check-lib.sh"
+# shellcheck source=check-switcher.sh
+. "$REPO/scripts/dev-linux/check-switcher.sh"
+# shellcheck source=check-switcher-guard.sh
+. "$REPO/scripts/dev-linux/check-switcher-guard.sh"
 # shellcheck source=check-cursor-walk.sh
 . "${CHECK_WALK_FILE:-$REPO/scripts/dev-linux/check-cursor-walk.sh}"
 
@@ -124,9 +128,7 @@ check_title() { echo "$TITLE"; }
 check_shot() { echo "$TITLE $SWITCHER $SEARCH"; }
 check_snap() { :; }
 check_alive() { :; }
-check_wait_switcher() { [ "$SWITCHER" -eq 1 ]; }
-# The message box, dimmed while the switcher is open.
-check_box_shots() { echo "box:$BOX:$SWITCHER"; }
+check_switcher_open() { [ "$SWITCHER" -eq 0 ] || echo open; }
 check_big_await() {
    case "$1" in
       *"const want"*) echo "ok decoy-chat" ;;
@@ -268,37 +270,24 @@ fi
 FAKE_ESCAPE_KEEPS=1
 CHECK_WALK_LOSE_FIRST=0
 
-# A try that starts with the switcher still open: Ctrl+K closes it and the
-# name goes into the message box. No Return; the box is emptied.
+# A try that starts with the switcher still open: Ctrl+K closes it. The name
+# would go into the message box, so none is typed, a draft there is left and
+# the check ends (task B159b).
 fake_reset 0
-CHECK_WALK_BOX_EMPTY=$(check_box_shots)
+BOX=draft
 SWITCHER=1
-guard_out=$(check_walk_switch_to long-chat Srv "$WALK" 2>&1)
-fake_reset 0
-CHECK_WALK_BOX_EMPTY=$(check_box_shots)
-SWITCHER=1
-check_walk_switch_to long-chat Srv "$WALK" >/dev/null 2>&1
-guard_status=$?
-if [ "$guard_status" -ne 1 ] || [ "$SENT" -ne 0 ] || [ -n "$BOX" ] || [ "$CHECK_FAILED" -ne 0 ] \
-   || [ "$CHECK_WALK_SWITCH_OPENED" != box ] \
-   || ! printf '%s\n' "$guard_out" | grep -q "the name went into the message box"; then
-   echo "FAIL: the name in the message box: status $guard_status, sent $SENT, box '$BOX', check failed $CHECK_FAILED" >&2
+guard_out=$(
+   trap 'echo "box $BOX, sent $SENT, check failed $CHECK_FAILED"' EXIT
+   check_walk_switch_to long-chat Srv "$WALK" 2>&1
+   echo "the check goes on"
+)
+if ! printf '%s\n' "$guard_out" | grep -qx "box draft, sent 0, check failed 1" \
+   || printf '%s\n' "$guard_out" | grep -q "the check goes on"; then
+   echo "FAIL: a try with the switcher shut by Ctrl+K:" >&2
    printf '%s\n' "$guard_out" | sed 's/^/   | /' >&2
    TEST_FAILED=1
 else
-   echo "ok: a name typed into the message box is not sent, and the box is emptied"
-fi
-# A draft in the box stays: only the typed name is taken out.
-fake_reset 0
-BOX=draft
-CHECK_WALK_BOX_EMPTY=$(check_box_shots)
-SWITCHER=1
-check_walk_switch_to long-chat Srv "$WALK" >/dev/null 2>&1
-if [ "$SENT" -ne 0 ] || [ "$BOX" != draft ] || [ "$CHECK_FAILED" -ne 0 ]; then
-   echo "FAIL: a draft in the message box: sent $SENT, box '$BOX', check failed $CHECK_FAILED" >&2
-   TEST_FAILED=1
-else
-   echo "ok: a draft in the message box stays when the typed name is taken out"
+   echo "ok: a try with the switcher shut by Ctrl+K types nothing, leaves a draft and ends the check"
 fi
 FAKE_ESCAPE_KEEPS=0
 

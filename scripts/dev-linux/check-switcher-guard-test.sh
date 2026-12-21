@@ -47,12 +47,11 @@ check_keys() {
 }
 check_title() { cat "$WORK/title"; }
 # The screen changes after Ctrl+K whether the switcher opened or not (a new
-# message, a popup), and check_wait_switcher says so.
+# message, a popup).
 check_shot() {
    echo >>"$WORK/shots"
    wc -l <"$WORK/shots"
 }
-check_wait_switcher() { return 0; }
 check_snap() { :; }
 check_alive() { :; }
 sleep() { :; }

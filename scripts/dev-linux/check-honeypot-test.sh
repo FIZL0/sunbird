@@ -241,7 +241,6 @@ check_title() { echo "$TITLE"; }
 check_shot() { echo "$PLACE $SWITCHER"; }
 check_snap() { :; }
 check_alive() { :; }
-check_wait_switcher() { [ "$SWITCHER" -eq 1 ]; }
 check_switcher_open() { [ "$SWITCHER" -eq 0 ] || echo open; }
 check_box_shots() {
    if printf '%s\n' "$NOBOX" | grep -Fqx "$PLACE"; then

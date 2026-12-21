@@ -523,49 +523,17 @@ check_walk_decoy_pick() {
 
 # One try at opening text channel #$1 of server $2 with the quick switcher
 # (# looks for text channels only; Return opens the top hit), from the
-# channel whose window title is $3. Types the name only once the switcher
-# shows, and presses Return only once the search has drawn its hits: a
-# Return before then opens the top of the switcher's Previous Channels
-# (task B104). Returns 0 when the window title names the channel; else
-# says what opened, goes back to $3 and returns 1. $4, when given, is typed
-# instead of $1: a decoy that opens another channel (task T88).
-# CHECK_WALK_BOX_EMPTY holds the empty message box's checksums from before
-# the first try.
+# channel whose window title is $3. The name is typed, and Return pressed
+# once the search has drawn its hits, only with the switcher open: else the
+# check ends (task B159b). A Return before the hits opens the top of the
+# switcher's Previous Channels (task B104). Returns 0 when the window title
+# names the channel; else says what opened, goes back to $3 and returns 1.
+# $4, when given, is typed instead of $1: a decoy that opens another channel
+# (task T88).
 check_walk_switch_to() {
    switch_want="#$1 | $2 - Discord"
-   switch_shot=$(check_shot)
-   # The message box once the switcher is up (task T95).
    check_step "Ctrl+K" -M ctrl -k k -m ctrl || exit 1
-   check_wait_switcher "$switch_shot" || echo "   the screen did not change in 5 s after Ctrl+K"
-   switch_box=$(check_box_shots)
-   switch_shot=$(check_shot)
-   check_step "type #name in the quick switcher" "#${4:-$1}" || exit 1
-   # The search took over 1.2 s under load.
-   check_wait_switcher "$switch_shot" || echo "   the screen did not change in 5 s after typing #name"
-   sleep 1
-   # A switcher that a try which opened nothing left open, Escape did not
-   # close, and this Ctrl+K closed instead lets the name land in the message
-   # box, where Return sends it to the channel (seen live, task T95). The
-   # box changed: no Return; empty it and call the try lost.
-   if ! check_shots_meet "$switch_box" "$(check_box_shots)"; then
-      echo "   the name went into the message box, not the quick switcher: no Return, the box emptied"
-      # One BackSpace per typed letter: a draft already there stays.
-      switch_typed="#${4:-$1}"
-      switch_left=${#switch_typed}
-      while [ "$switch_left" -gt 0 ]; do
-         check_keys -k BackSpace
-         switch_left=$((switch_left - 1))
-      done
-      check_keys -s 300 -k Escape
-      sleep 1
-      if ! check_shots_meet "$CHECK_WALK_BOX_EMPTY" "$(check_box_shots)"; then
-         check_fail "the message box did not empty after the name went into it: the check stops before anything is sent"
-         exit 1
-      fi
-      CHECK_WALK_SWITCH_OPENED=box
-      return 1
-   fi
-   check_step "open a channel with $CHECK_WALK_LONG_ABOVE messages or more above the newest (Return)" -k Return || exit 1
+   check_switcher_open_channel "open a channel with $CHECK_WALK_LONG_ABOVE messages or more above the newest" "${4:-$1}"
    # Under load the title can change a while after Return (task B105): up
    # to 5 s.
    switch_tries=0
@@ -584,10 +552,9 @@ check_walk_switch_to() {
       # Nothing opened: the switcher may still be open.
       check_keys -k Escape
       sleep 1
-      # Live, that Escape left the switcher open (task T95): the box still
-      # shows dimmed under it. Ctrl+K closes it; Escape brings vimcord back
-      # to NORMAL.
-      if check_shots_meet "$switch_box" "$(check_box_shots)"; then
+      # Live, that Escape left the switcher open (task T95). Ctrl+K closes
+      # it; Escape brings vimcord back to NORMAL.
+      if [ "$(check_switcher_open)" = open ]; then
          echo "   Escape left the quick switcher open: Ctrl+K closes it"
          check_keys -M ctrl -k k -m ctrl -s 800 -k Escape
          sleep 1
@@ -596,7 +563,8 @@ check_walk_switch_to() {
       CHECK_WALK_SWITCH_OPENED=other
       echo "   this try opened another channel"
       # Back to the walk's channel, the switcher's most recent one.
-      check_step "back to the channel before (Ctrl+K Return)" -M ctrl -k k -m ctrl -s 800 -k Return || exit 1
+      check_step "Ctrl+K" -M ctrl -k k -m ctrl || exit 1
+      check_switcher_return "back to the channel before (Ctrl+K Return)" || exit 1
       switch_tries=0
       while [ "$(check_title)" != "$3" ] && [ "$switch_tries" -lt 25 ]; do
          sleep 0.2
@@ -634,7 +602,8 @@ check_walk_open_long() {
    # untested and passed (task B123). Ctrl+K Return opens the switcher's
    # most recent other channel first.
    if [ "$before" = "#$long_name | $long_guild - Discord" ] && [ "${CHECK_WALK_LOSE_FIRST:-0}" != 0 ]; then
-      check_step "leave the long channel, so the asked retry runs (Ctrl+K Return)" -M ctrl -k k -m ctrl -s 800 -k Return || exit 1
+      check_step "Ctrl+K" -M ctrl -k k -m ctrl || exit 1
+      check_switcher_return "leave the long channel, so the asked retry runs (Ctrl+K Return)" || exit 1
       leave_tries=0
       while [ "$(check_title)" = "$before" ] && [ "$leave_tries" -lt 25 ]; do
          sleep 0.2
@@ -645,9 +614,7 @@ check_walk_open_long() {
          check_fail "CHECK_WALK_LOSE_FIRST: the long channel is open and Ctrl+K Return did not leave it"
          return 1
       fi
-      # The place it opened still loads (live, a DM's profile panel): its
-      # message box changed under the first try's switcher, and the box
-      # guard called the try lost.
+      # The place it opened still loads (live, a DM's profile panel).
       sleep 5
    fi
    if [ "$before" = "#$long_name | $long_guild - Discord" ]; then
@@ -662,7 +629,6 @@ check_walk_open_long() {
       # the 3 tries.
       long_decoy=""
       long_lose=""
-      CHECK_WALK_BOX_EMPTY=$(check_box_shots)
       if [ "${CHECK_WALK_LOSE_FIRST:-0}" = 1 ]; then
          long_decoy=$(check_walk_decoy_pick "$long_name")
          case "$long_decoy" in
@@ -781,7 +747,8 @@ check_cursor_hold_steps() {
    # The areas after start where this one left Discord: back to the channel
    # the walk ran in, the quick switcher's most recent one.
    if [ -n "${CHECK_WALK_LONG_FROM:-}" ]; then
-      check_step "back to the channel before (Ctrl+K Return)" -M ctrl -k k -m ctrl -s 800 -k Return || exit 1
+      check_step "Ctrl+K" -M ctrl -k k -m ctrl || exit 1
+      check_switcher_return "back to the channel before (Ctrl+K Return)" || exit 1
       if [ "$(check_title)" != "$CHECK_WALK_LONG_FROM" ]; then
          echo "   NOTE: Ctrl+K Return did not open the channel the walk ran in again"
       fi
