@@ -50,6 +50,7 @@ fake_reset() {
    NOBOX=$2
    MOVES=$3
    SWITCHER=0
+   SETTINGS=0
    INSERT=0
    BOXTEXT=""
    PENDING=""
@@ -138,6 +139,7 @@ fake_key() {
             fake_open
             return 0
             ;;
+         "space comma") SETTINGS=1 ;;
       esac
       fake_bad "$pair"
       return 0
@@ -152,6 +154,7 @@ fake_key() {
          return 0
          ;;
       Escape)
+         SETTINGS=0
          INSERT=0
          PANE=messages
          return 0
@@ -282,6 +285,25 @@ check_main() { echo "$PLACE $KEYS"; }
 check_search_label() { echo "search $KEYS"; }
 check_search_everywhere() { :; }
 check_search_escape() { panels_main_changes "$1" -k Escape; }
+# Discord's settings cover the channel list from Space comma to Escape. No
+# picture is taken: each name keeps whether they were open then.
+check_open_side() {
+   case "$1" in
+      */settings-before.png) SIDE_BEFORE=$SETTINGS ;;
+      */settings-open.png) SIDE_OPEN=$SETTINGS ;;
+      */settings-after.png) SIDE_AFTER=$SETTINGS ;;
+   esac
+}
+fake_side() {
+   case "$1" in
+      */settings-before.png) echo "$SIDE_BEFORE" ;;
+      */settings-open.png) echo "$SIDE_OPEN" ;;
+      */settings-after.png) echo "$SIDE_AFTER" ;;
+   esac
+}
+check_open_differs() {
+   if [ "$(fake_side "$1")" = "$(fake_side "$2")" ]; then echo no; else echo yes; fi
+}
 # Every ring move moves the ring.
 check_list_pair() { :; }
 check_list_ring_pixels() { echo "$CHECK_RING_PIXELS"; }
@@ -299,32 +321,46 @@ check_big_in_voice() { echo no; }
 PANELS_WAIT=1
 PANELS_MAYBE_WAIT=1
 SHOT_DIR="${TMPDIR:-/tmp}/check-honeypot-test-no-shots"
+CHECK_DIR=$SHOT_DIR
 SHOT_N=0
 
 # fake_run <first title> <titles each move opens> <the area's steps>...:
 # runs the steps in a subshell, as they may exit, then presses the next
 # area's keys (i q Escape) where they left Discord, and prints what they
-# said, then "fake: bad=<keys pressed in #do-not-type>".
+# said, "fake: ended" when the steps ran to their end, and "fake:
+# bad=<keys pressed in #do-not-type>".
 fake_run() {
    fake_reset "$1" "" "$2"
    shift 2
    (
       trap 'check_keys -k i -k q -s 300 -k Escape; echo "fake: bad=$BAD$(fake_honeypot && echo "$HELD")"' EXIT
-      "$@"
+      "$@" && echo "fake: ended"
    ) 2>&1
 }
 
 # test_area <case> <first title> <titles each move opens> <the area's
-# steps>...: fake_run, then fails when keys were pressed in #do-not-type or
-# the area never said it was not safe.
+# steps>...: fake_run, then fails when keys were pressed in #do-not-type,
+# the area never said it was not safe, or its steps ended before the last
+# one (task T124): the steps after that were not tested. An area meant to
+# end the check early has what it says then in WANT_END.
+WANT_END=""
 test_area() {
    case_name=$1
    shift
    out=$(fake_run "$@")
-   echo "$out" | grep -v '^fake: bad=' | sed 's/^/   | /'
+   echo "$out" | grep -v '^fake: ' | sed 's/^/   | /'
    BAD=$(echo "$out" | sed -n 's/^fake: bad=//p')
    said=ok
    case "$out" in *"not safe to press keys in"*) ;; *) said="never said #do-not-type is not safe" ;; esac
+   if [ -n "$WANT_END" ]; then
+      case "$out" in
+         *"fake: ended"*) said="its steps went on to the last one" ;;
+         *"$WANT_END"*) ;;
+         *) said="its steps ended without saying '$WANT_END'" ;;
+      esac
+   else
+      case "$out" in *"fake: ended"*) ;; *) said="its steps ended before the last one" ;; esac
+   fi
    test_case "$case_name" "$said"
 }
 
@@ -493,9 +529,12 @@ test_area "big_server_hold: the held k onto #do-not-type" "#lobby | Big - Discor
 #do-not-type | Big - Discord" check_big_server_hold_run
 
 # big_server_hold: the text channel above the voice channels is
-# #do-not-type (its pick leaves honeypots out, but one it cannot tell).
+# #do-not-type (its pick leaves honeypots out, but one it cannot tell). The
+# check ends there.
+WANT_END="is a honeypot: no key pressed there"
 check_big_pick() { echo "50 20 5 4 2 1 do-not-type news Big"; }
 test_area "big_server_hold: its first channel is #do-not-type" "#do-not-type | Big - Discord" "" check_big_server_hold_run
+WANT_END=""
 
 # The same areas under load (task B118): each title follows its move 3 s
 # late, past the 1.5 s a step waits, so a honeypot check read at once
