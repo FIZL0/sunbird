@@ -1226,7 +1226,7 @@ pub const BINDINGS: &[(&str, &str)] = &[
    ("Ctrl-f / Ctrl-b", "scroll down / up a page"),
    ("d / u", "scroll the messages down / up a page"),
    ("r / R", "reply with / without ping"),
-   ("e", "edit your newest message"),
+   ("e", "edit your message"),
    ("x", "delete the message (asks first)"),
    ("y y", "copy the message's text"),
    ("y l", "copy the message's link"),

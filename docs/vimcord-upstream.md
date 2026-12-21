@@ -1,7 +1,7 @@
 # Vimcord: the API changes to offer upstream
 
 For Sunbird pull requests. The person submits them. Vimcord (`plugins/vimcord`) needs more from
-the host than upstream's plugin API has: 16 new functions in `wit/ui.wit`, one in
+the host than upstream's plugin API has: 17 new functions in `wit/ui.wit`, one in
 `wit/appearance.wit`, and a few smaller changes. All are listed here, split into what to offer
 upstream and what stays in the fork. Upstream 0.8.6 (9db86e4d) has none of the new functions in
 its `wit/`, as checked at the C5 merge.
@@ -28,6 +28,7 @@ macOS and Windows it is `add-shortcut`, so no repeats are told apart), `current-
 | `focus-list` | puts Discord's keyboard focus in the server, channel or member list | |
 | `open-reaction-picker` | opens Discord's reaction picker on the cursor's message | `show-message-cursor`, the F6 locator in `focus.rs` |
 | `reply-to` | puts a reply to a message in its message box, with or without a ping, as the message's menu Reply does (below) | `show-message-cursor`, the F6 locator in `focus.rs`, upstream's delete-command locator |
+| `edit-message` | opens a message to edit in its row, as the message's menu Edit does (below) | `show-message-cursor`, the F6 locator in `focus.rs`, upstream's delete-command locator |
 | `open-media-viewer` | opens Discord's media viewer on an attachment | the F6 locator in `focus.rs`, `message_viewer.rs` |
 
 Smaller changes to offer with them:
@@ -121,6 +122,11 @@ was not found.
 
 **Why.** Vimcord's `r` and `R` used Discord's named commands for a reply, which upstream 0.8.6
 removed. The menu's own Reply runs in their place.
+
+**`edit-message`.** `ui.edit-message(id)` takes the same path with command 1, Discord's Edit, and
+opens message `id` to edit in its row. The caller must check that the message is by the current
+user: Discord's Edit is there only on the user's own messages. Nothing is sent. Vimcord's `e` used
+Up before, which reaches only the last message.
 
 **Files.** `wit/ui.wit`, `crates/runtime/src/platform.rs`, `crates/runtime/src/wasm/imports.rs`,
 `crates/runtime-desktop/src/lib.rs`, `crates/runtime-desktop/src/reactions/picker.rs`,

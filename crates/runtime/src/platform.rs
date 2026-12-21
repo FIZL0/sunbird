@@ -1625,6 +1625,11 @@ pub trait Platform: Sync {
       Err(UiRefusal::NotOnThisPlatform)
    }
 
+   /// Opens message `message` to edit in its row.
+   fn edit_message(&self, _message: u64) -> Result<(), UiRefusal> {
+      Err(UiRefusal::NotOnThisPlatform)
+   }
+
    /// Opens Discord's own media viewer on attachment `attachment` of message
    /// `message` in channel `channel`.
    fn open_media_viewer(

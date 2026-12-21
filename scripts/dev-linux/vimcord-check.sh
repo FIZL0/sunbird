@@ -47,6 +47,8 @@
 . "$REPO/scripts/dev-linux/check-bare-return.sh"
 # shellcheck source=check-delete-dialog.sh
 . "$REPO/scripts/dev-linux/check-delete-dialog.sh"
+# shellcheck source=check-edit.sh
+. "$REPO/scripts/dev-linux/check-edit.sh"
 # shellcheck source=check-collapse.sh
 . "$REPO/scripts/dev-linux/check-collapse.sh"
 # shellcheck source=check-colors.sh
@@ -117,7 +119,7 @@ server folder is open, so Return's walk starts on the open server, and goes
 back with Ctrl-o after; with no folder in the first twelve rows it says so
 and skips that setup. It never sends
 mute, deafen, disconnect or mark-read, which change the account, nor the
-message keys x (but in the delete_dialog area, when named), e, p, f and U,
+message keys x and e (but in the delete_dialog and edit areas, when named), p, f and U,
 which delete, edit, pin, forward and mark unread, nor Return while the
 reaction picker is open (but with VIMCORD_CHECK_REACT_ENTER=1).
 Then the double_click area installs a
@@ -160,6 +162,11 @@ dialog on the message under the cursor and Escape closes it in 1.5 s, three
 times, and the message is still there after. Only Escape is pressed while
 the dialog can be open, so nothing is deleted; when it does not open or close
 in time the check ends there.
+Only when named (VIMCORD_CHECK_AREAS=edit): e on an older message of yours
+opens it to edit in its row and Escape cancels it. Nothing is typed, Return is
+never pressed, and Discord's requests that change the account are dropped
+first; the message must read the same after. It walks on with J, up to ten
+places, for one with two of your messages among its latest.
 Only when named (VIMCORD_CHECK_AREAS=collapse): installs the bundled
 collapse-channels plugin, and Ctrl+Shift+B collapses the channel list and
 brings it back three times, with Discord still up; the plugin is removed after.

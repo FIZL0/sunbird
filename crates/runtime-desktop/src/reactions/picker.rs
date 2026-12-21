@@ -12,8 +12,8 @@
 //! end. The call waits for that outcome. Linux only, like the locators and
 //! the key it sends.
 //!
-//! `ui.reply-to` goes the same way to Discord's message command runner, which
-//! the menu's Reply and its Shift+Delete run through
+//! `ui.reply-to` and `ui.edit-message` go the same way to Discord's message
+//! command runner, which the menu's Reply, Edit and Shift+Delete run through
 //! ([`phoenix_sigs::locate::chat::DeleteCommand`]).
 
 use std::{
@@ -69,9 +69,10 @@ type TypeIdFn = unsafe extern "C" fn(*mut [u8; 16], *const u8);
 
 /// The size of the hover bar's Add Reaction button, which the anchor copies.
 const BUTTON: f32 = 28.0;
-/// Reply's number in the command runner, which
+/// Reply's and Edit's numbers in the command runner, which
 /// [`phoenix_sigs::locate::chat::pane_commands`] checks against the menu.
 const REPLY: u8 = 0;
+const EDIT: u8 = 1;
 /// How far from the row's right end the anchor sits, about where the hover
 /// bar puts the button.
 const RIGHT_INSET: f32 = 44.0;
@@ -106,13 +107,27 @@ static FOUND: OnceLock<Found> = OnceLock::new();
 enum Act {
    Pick,
    Reply { ping: bool },
+   Edit,
+}
+
+impl Act {
+   /// Its number in the command runner, with the runner's Shift held, which
+   /// leaves the ping out of a reply. None for the picker, which is no message
+   /// command.
+   const fn command(self) -> Option<(u8, bool)> {
+      match self {
+         Self::Pick => None,
+         Self::Reply { ping } => Some((REPLY, !ping)),
+         Self::Edit => Some((EDIT, false)),
+      }
+   }
 }
 
 /// [`Act`] with what the leased pane needs for it.
 #[derive(Clone, Copy)]
 enum Work {
    Pick { anchor: [f32; 4] },
-   Reply { run: RunFn, ping: bool },
+   Command { run: RunFn, command: u8, shift: bool },
 }
 
 /// The closure the update calls. It is never copied or dropped by Discord:
@@ -254,10 +269,20 @@ pub fn open(message: u64) -> Result<(), UiRefusal> {
 /// Puts a reply to `message` in its message box as the menu's Reply does,
 /// with Discord's ping of its author or without. Waits like [`open`].
 pub fn reply(message: u64, ping: bool) -> Result<(), UiRefusal> {
+   command(message, Act::Reply { ping })
+}
+
+/// Opens `message` to edit in its row as the menu's Edit does. Waits like
+/// [`open`].
+pub fn edit(message: u64) -> Result<(), UiRefusal> {
+   command(message, Act::Edit)
+}
+
+fn command(message: u64, act: Act) -> Result<(), UiRefusal> {
    if crate::delete_confirm::runner().is_none() {
       return Err(UiRefusal::NotFoundInThisBuild);
    }
-   ask(message, Act::Reply { ping })
+   ask(message, act)
 }
 
 /// Queues `act` on `message` for the F6 it sends, and waits for the outcome.
@@ -351,8 +376,8 @@ fn act_now(found: &Found, queued: Queued, window: usize, app: usize) -> Outcome 
       log::info!("reaction picker: no chat pane drew message {message}'s row");
       return Outcome::Failed;
    };
-   let work = match act {
-      Act::Pick => {
+   let work = match act.command() {
+      None => {
          let Some(row) = crate::row_place::bounds(message) else {
             log::info!("reaction picker: message {message}'s row has no place on screen");
             return Outcome::Failed;
@@ -361,11 +386,11 @@ fn act_now(found: &Found, queued: Queued, window: usize, app: usize) -> Outcome 
             anchor: anchor(row),
          }
       },
-      Act::Reply { ping } => {
+      Some((command, shift)) => {
          let Some(run) = crate::delete_confirm::runner() else {
             return Outcome::Failed;
          };
-         Work::Reply { run, ping }
+         Work::Command { run, command, shift }
       },
    };
    let mut entity: Handle = [0; HANDLE];
@@ -401,8 +426,15 @@ fn act_now(found: &Found, queued: Queued, window: usize, app: usize) -> Outcome 
       );
       (found.release)(&raw mut entity);
    }
-   if let Act::Reply { ping } = act {
-      log::info!("reply: to message {message}, ping {ping}, ran {}", env.ran);
+   match act {
+      Act::Pick => {},
+      // vimcord-check reads both lines.
+      Act::Reply { ping } => {
+         log::info!("reply: to message {message}, ping {ping}, ran {}", env.ran);
+      },
+      Act::Edit => log::info!("edit: message {message}, ran {}", env.ran),
+   }
+   if act != Act::Pick {
       return if env.ran { Outcome::Done } else { Outcome::Failed };
    }
    // `at_point` reaches `open` on the same thread before it returns, as the
@@ -465,15 +497,14 @@ unsafe extern "C" fn picker_closure(
             &raw mut cx,
          );
       },
-      // SAFETY: the runner as the menu's Reply reaches it, with the same
-      // leased pane, window and context. Its fourth argument is Shift held,
-      // which leaves the ping out.
-      Work::Reply { run, ping } => unsafe {
+      // SAFETY: the runner as the menu's Reply and Edit reach it, with the
+      // same leased pane, window and context.
+      Work::Command { run, command, shift } => unsafe {
          run(
             pane as usize,
-            REPLY,
+            *command,
             env.message,
-            !ping,
+            *shift,
             env.window,
             (&raw mut cx) as usize,
          );
@@ -511,6 +542,14 @@ mod tests {
    fn a_narrow_row_keeps_the_anchor_inside_it() {
       let [x, ..] = anchor([300.0, 500.0, 20.0, 64.0]);
       assert!((x - 300.0).abs() < f32::EPSILON);
+   }
+
+   #[test]
+   fn edit_and_reply_run_the_menus_own_commands() {
+      assert_eq!(Act::Edit.command(), Some((1, false)));
+      assert_eq!(Act::Reply { ping: true }.command(), Some((0, false)));
+      assert_eq!(Act::Reply { ping: false }.command(), Some((0, true)));
+      assert_eq!(Act::Pick.command(), None);
    }
 
    #[test]

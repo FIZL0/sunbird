@@ -2947,7 +2947,7 @@ pub(crate) const fn refusal(refused: UiRefusal) -> ui::UiError {
    }
 }
 
-/// `ui.open-reaction-picker` (and `ui.reply-to`) with the platform's call `open`: no message has
+/// `ui.open-reaction-picker` (and `ui.reply-to`, `ui.edit-message`) with the platform's call `open`: no message has
 /// id 0, so that is refused before `open`, and its refusals become the
 /// import's errors.
 fn open_picker_with(
@@ -3829,6 +3829,14 @@ impl ui::Host for Guest {
          crate::platform()
             .ok_or(UiRefusal::NotOnThisPlatform)?
             .reply_to(id, ping)
+      })
+   }
+
+   fn edit_message(&mut self, id: u64) -> Result<(), ui::UiError> {
+      open_picker_with(id, |id| {
+         crate::platform()
+            .ok_or(UiRefusal::NotOnThisPlatform)?
+            .edit_message(id)
       })
    }
 

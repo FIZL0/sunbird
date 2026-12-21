@@ -285,7 +285,7 @@ Return is the exception: with no cursor on screen, it sends a plain Enter to Dis
 | --- | --- | --- |
 | `r` | the message menu's Reply | puts the reply bar on the message, pinging its author, and enters INSERT; Escape drops the reply unsent |
 | `R` (Shift+r) | the message menu's Reply | the same, without the ping |
-| `e` | Up | edits your newest message on screen when the box is empty, and enters INSERT; Escape cancels |
+| `e` | the message menu's Edit (ui.edit-message) | opens your message under the cursor to edit, and enters INSERT; Escape cancels. Where the host lacks the call, Up edits only your newest message on screen, and only with an empty box |
 | `x` | Discord API request (delete) | asks "Delete message" first, quoting the start of the message; Cancel keeps it |
 | `y` `y` | nothing | copies the message's text |
 | `y` `l` | nothing | copies the message's link, as Discord's Copy Message Link does |
@@ -409,9 +409,10 @@ Every other key reaches Discord as typed.
   any channel. Its client commands for it (open_thread_sidebar, select_channel,
   jump_to_message) need Discord's async runtime, which a plugin's command call cannot drive:
   they come back pending, and one crashed Discord in a test that used made-up IDs.
-- `e` edits only your newest message on screen. Discord's Up edits your last message, so if you
-  have a newer message below the screen, Up edits that one instead, and if the box has text, Up
-  only moves the caret. Phoenix has no way for a plugin to open another message to edit.
+- `e` edits only your newest message on screen, and only where the host lacks `ui.edit-message`
+  (Windows, macOS, or a Discord build without the command). There Discord's Up edits your last
+  message, so if you have a newer message below the screen, Up edits that one instead, and if the
+  box has text, Up only moves the caret.
 - `+` opens Phoenix's reaction picker only on Linux desktop (Discord Phoenix 2.0.100825, where
   its calls were found). Elsewhere `+` offers only the 8 listed reactions. While the picker is open, vimcord does not notice it closing some other way (a click outside it); then the next Escape still goes to Discord and comes back to NORMAL.
 - `f` forwards only to DMs and group DMs, not to server channels, and only to your 8 latest.

@@ -135,10 +135,9 @@ else's message, which only shows a toast and sends nothing.
 - [ ] Press `r` on a message. The reply bar shows the author's name, with the ping on. The status
   bar reads INSERT. Press Escape: the reply bar goes and nothing is sent.
 - [ ] Press `R` on a message. The reply bar shows with the ping off. Press Escape to drop it.
-- [ ] Press `e` on your newest message on screen, with the box empty. The message opens to
+- [ ] Press `e` on a message of yours, the newest or an older one. That message opens to
   edit. Press Escape: the edit is cancelled and the message is unchanged.
-- [ ] Press `e` on someone else's message, or on an older one of yours. A toast says so, and
-  nothing opens.
+- [ ] Press `e` on someone else's message. A toast says so, and nothing opens.
 - [ ] Press `x` on your test message. A "Delete message" dialog quotes its start. Cancel keeps
   it. Press `x` again and Delete: the message is removed.
 - [ ] Press `+`. A list of 8 reactions opens (👍 ❤️ 😂 😮 😢 🎉 👀 ✅). Pick one: it is added

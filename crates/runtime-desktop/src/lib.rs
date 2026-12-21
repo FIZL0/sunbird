@@ -1320,6 +1320,11 @@ impl Platform for Desktop {
    }
 
    #[cfg(target_os = "linux")]
+   fn edit_message(&self, message: u64) -> Result<(), UiRefusal> {
+      reactions::picker::edit(message)
+   }
+
+   #[cfg(target_os = "linux")]
    fn open_media_viewer(
       &self,
       channel: u64,

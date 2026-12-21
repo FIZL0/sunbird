@@ -1,7 +1,8 @@
 //! Runs the message keys' acts ([`Act`]) on the message under the cursor.
-//! A reply goes through the message menu's own Reply (`ui.reply-to`). The acts
-//! that change something send Discord's API requests through the client's
-//! session, and the gateway brings the change back to the screen.
+//! A reply and an edit go through the message menu's own Reply and Edit
+//! (`ui.reply-to`, `ui.edit-message`). The acts that change something send
+//! Discord's API requests through the client's session, and the gateway brings
+//! the change back to the screen.
 
 use std::{
    cell::RefCell,
@@ -65,6 +66,7 @@ use crate::{
          current_place,
          drawn_message,
          drawn_messages,
+         edit_message,
          open_media_viewer,
          open_reaction_picker,
          open_url,
@@ -154,7 +156,7 @@ async fn run_at(act: Act, at: Option<u64>, deferred: bool) -> bool {
    };
    match act {
       Act::Reply { ping } => return reply(id, ping),
-      Act::Edit => return edit(&message),
+      Act::Edit => return edit(&message, id),
       Act::Delete => delete(&message, channel, id).await,
       Act::CopyText => {
          match message.content().filter(|text| !text.is_empty()) {
@@ -247,10 +249,10 @@ fn reply(id: u64, ping: bool) -> bool {
    }
 }
 
-/// Your newest message on screen opens to edit with Discord's Up, which
-/// edits your last message from an empty message box. Phoenix has no way to
-/// open another message to edit from a key. Whether Up went to Discord.
-fn edit(message: &Message) -> bool {
+/// Opens message `id` to edit, as Discord's Edit does, when it is yours.
+/// Where the host cannot (another platform or build), [`edit_with_up`].
+/// Whether an edit opened.
+fn edit(message: &Message, id: u64) -> bool {
    let Some(me) = current_user() else {
       toast("vimcord cannot tell which messages are yours");
       return false;
@@ -259,17 +261,29 @@ fn edit(message: &Message) -> bool {
       toast("e edits only your own messages");
       return false;
    }
+   match edit_message(id) {
+      Ok(()) => true,
+      Err(UiError::NotOnThisPlatform | UiError::NotFoundInThisBuild) => edit_with_up(me, id),
+      Err(err) => {
+         write(Level::Warn, &format!("cannot edit: {}", err.name()));
+         toast("Discord did not open that message to edit");
+         false
+      },
+   }
+}
+
+/// Opens message `id` to edit with Discord's Up, which edits your last
+/// message from an empty message box, so only when it is the newest on screen
+/// of yours (`me`). Whether Up went to Discord.
+fn edit_with_up(me: u64, id: u64) -> bool {
    let drawn = drawn_messages();
    let mine = drawn
       .iter()
       .copied()
       .filter(|row| drawn_message(*row).and_then(|row| author(&row)) == Some(me))
       .collect::<Vec<_>>();
-   let Some(id) = message.id() else {
-      return false;
-   };
    if !is_newest_mine(&drawn, &mine, id) {
-      toast("e edits only your newest message on screen");
+      toast("On this build e edits only your newest message on screen");
       return false;
    }
    let up = Shortcut {
