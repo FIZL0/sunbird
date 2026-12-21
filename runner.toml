@@ -14,7 +14,8 @@ approve = false
 # agent-runner's app user: an agent that uses vimcord in live Discord Phoenix as a person would and files
 # what it finds. The commands are scripts/dev-linux/app-user.sh's (`scripts/dev-linux.sh app-user help`):
 # vimcord-check's headless sway and its lock, so one runs at a time beside the checks. It is the person's
-# own account: requests that would change it are dropped, and stop deletes the screenshots.
+# own account: Discord's requests that would change it are dropped, vimcord's keys that would are
+# refused, and the screenshots are deleted when it stops.
 [app_user]
 start = "scripts/dev-linux.sh app-user start"
 input = "scripts/dev-linux.sh app-user key j   (also: key ctrl+k Escape, type <text>, click <x> <y>, wheel <x> <y> <n>)"
