@@ -49,11 +49,9 @@ check_big_await() {
 # after them. The first one's name is typed into the switcher, so it is found
 # once among all the servers and not inside another channel's name (as
 # check_honeypot_pick, task B167); the next one's is only compared with the
-# window title, so once in its server is enough. A server where Discord does
-# not say whether the account is in a voice channel (a 403) is passed over:
-# the area could not tell at its end. Prints: rows text voice categories,
-# the voice channels and categories between the two text channels, the first
-# text channel, the next one, and the server's name last; or "none" and why.
+# window title, so once in its server is enough. Prints: rows text voice
+# categories, the voice channels and categories between the two text
+# channels, the first text channel, the next one, and the server's name last.
 check_big_pick() {
    check_big_await "$CHECK_STORE_JS"'storeGuilds().then(async guilds => {
       const ascii = s => /^[ -~]+$/.test(s || "") && !/\s/.test(s);
@@ -74,12 +72,13 @@ check_big_pick() {
          const n = name.toLowerCase();
          return seen[n] === 1 && !names.some(o => o !== n && o.includes(n));
       };
-      const found = [];
+      let best = null;
       for (const g of guilds) {
          if (!/^[ -~]+$/.test(g.name || "")) continue;
          const rows = g.channels.filter(c => c.listed);
          const n = t => rows.filter(c => c.type === t).length;
          if (n(2) < 2 || n(4) < 2) continue;
+         if (best && rows.length <= best.rows) continue;
          const once = name => rows.filter(c => c.type === 0 && c.name === name).length === 1;
          for (let i = 0; i + 1 < rows.length; i++) {
             if (rows[i].type !== 0 || rows[i + 1].type !== 2) continue;
@@ -91,38 +90,23 @@ check_big_pick() {
             if (honeypot(rows[i]) || honeypot(rows[j])) continue;
             if (!unique(rows[i].name)) continue;
             const between = rows.slice(i + 1, j);
-            found.push({ id: g.id, rows: rows.length, text: n(0), voice: n(2), cats: n(4),
+            best = { rows: rows.length, text: n(0), voice: n(2), cats: n(4),
                crossVoice: between.filter(c => c.type === 2).length,
                crossCats: between.filter(c => c.type === 4).length,
-               from: rows[i].name, to: rows[j].name, name: g.name });
+               from: rows[i].name, to: rows[j].name, name: g.name };
             break;
          }
       }
-      found.sort((a, b) => b.rows - a.rows);
-      let best = null;
-      for (const f of found) {
-         // The read check_big_in_voice makes: 200 in a voice channel, 404 not.
-         try {
-            const r = await phoenix.discord.get("/guilds/" + f.id + "/voice-states/@me");
-            if (r.ok || r.status === 404) { best = f; break; }
-         } catch (e) {}
-         await phoenix.sleep(250);
-      }
-      globalThis.__vimcordBig = best ? [best.rows, best.text, best.voice, best.cats, best.crossVoice, best.crossCats, best.from, best.to, best.name].join(" ") :
-         found.length ? "none (voice state unknown in " + found.length + " servers)" : "none";
-   }).catch(e => { globalThis.__vimcordBig = "error " + e; }); 1' 90
+      globalThis.__vimcordBig = best ? [best.rows, best.text, best.voice, best.cats, best.crossVoice, best.crossCats, best.from, best.to, best.name].join(" ") : "none";
+   }, e => { globalThis.__vimcordBig = "error " + e; }); 1' 90
 }
 
-# Whether the account is in a voice channel of server $1 now: "yes" or "no"
-# (or what went wrong). Asks Discord's API for its own voice state there (a
-# read), which is a 404 when it has none; only whether, never which channel.
+# Whether the check's Discord is in a voice channel now: "yes", "no" or
+# "unknown". Discord's API answers 403 "Only bots can use this endpoint" to
+# every account, in every server (task B167), so this looks whether Discord
+# records sound, as it does in a voice channel (app-user.sh, task T119).
 check_big_in_voice() {
-   big_args=$(jq -cn --arg name "$1" '$name')
-   check_big_await "$CHECK_STORE_JS"'storeGuilds().then(async guilds => {
-      const guild = guilds.find(g => g.name === '"$big_args"');
-      const r = guild && await phoenix.discord.get("/guilds/" + guild.id + "/voice-states/@me");
-      globalThis.__vimcordBig = !guild ? "error: no such server" : r.ok ? "yes" : r.status === 404 ? "no" : "error: status " + r.status;
-   }).catch(e => { globalThis.__vimcordBig = "error " + e; }); 1' 15
+   app_user_records discord-phoenix
 }
 
 # Keys repeat as Omarchy sets them (40 a second after 250 ms), as in
@@ -143,7 +127,7 @@ check_big_server_hold_run() {
    echo "-- pick the server with the most channels, with voice channels and categories"
    picked=$(check_big_pick)
    case "$picked" in
-      "" | none* | error*)
+      "" | none | error*)
          check_fail "no server with 2 voice channels, 2 categories and a text channel above voice channels, named as no other channel, found (${picked:-no answer})"
          return 1
          ;;
@@ -158,8 +142,13 @@ check_big_server_hold_run() {
    big_to="$8"
    # Not $name: check_snap sets that.
    big_name=${picked#"$1 $2 $3 $4 $5 $6 $7 $8 "}
-   voice_before=$(check_big_in_voice "$big_name")
+   voice_before=$(check_big_in_voice)
    echo "   in a voice channel before: $voice_before"
+   # The area could not tell at its end either: no key is pressed.
+   if [ "$voice_before" != yes ] && [ "$voice_before" != no ]; then
+      check_fail "cannot tell whether the account is in a voice channel (pactl): j and k are not held"
+      return 1
+   fi
    # The title is "#<channel> | <server> - Discord". The channel may be
    # open already: the switcher then finds it all the same.
    if [ "$(check_title)" = "#$big_from | $big_name - Discord" ]; then
@@ -227,7 +216,9 @@ check_big_server_hold_run() {
    hold_from=$(check_title)
    check_big_hold k
    check_honeypot_title_moved "$hold_from" || true
-   voice_after=$(check_big_in_voice "$big_name")
+   # A voice channel just joined takes a moment to start recording.
+   sleep 2
+   voice_after=$(check_big_in_voice)
    echo "   in a voice channel after the holds: $voice_after"
    if [ "$voice_after" = yes ] && [ "$voice_before" != yes ]; then
       check_fail "the account is in a voice channel after j and k in the big server"
