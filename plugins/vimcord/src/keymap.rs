@@ -954,7 +954,8 @@ pub fn step_in(
 /// The quick switcher closes the same way (task B130): its Escape too empties
 /// a box that holds anything and closes an empty one, and while it is open
 /// Ctrl+F does nothing. When a click closed it first, Ctrl+F opens search,
-/// which takes the period and both Escapes, so none reaches the chat.
+/// which takes the period and both Escapes, so none reaches the chat
+/// (where there is a search box, as above).
 fn close_search() -> Step {
    Step::normal(vec![ctrl("F"), plain("."), plain("Escape"), plain("Escape")])
 }
