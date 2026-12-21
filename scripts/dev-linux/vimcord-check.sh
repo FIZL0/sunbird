@@ -13,6 +13,8 @@
 . "$REPO/scripts/dev-linux/check-places.sh"
 # shellcheck source=check-switcher.sh
 . "$REPO/scripts/dev-linux/check-switcher.sh"
+# shellcheck source=check-switcher-guard.sh
+. "$REPO/scripts/dev-linux/check-switcher-guard.sh"
 # shellcheck source=check-panels.sh
 . "$REPO/scripts/dev-linux/check-panels.sh"
 # shellcheck source=check-keys-page.sh

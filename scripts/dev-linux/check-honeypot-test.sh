@@ -29,6 +29,8 @@ REPO=$(cd "$(dirname "$0")/../.." && pwd)
 . "$REPO/scripts/dev-linux/check-big-server-hold.sh"
 # shellcheck source=check-honeypot.sh
 . "$REPO/scripts/dev-linux/check-honeypot.sh"
+# shellcheck source=check-switcher-guard.sh
+. "$REPO/scripts/dev-linux/check-switcher-guard.sh"
 
 TEST_FAILED=0
 CHECK_FAILED=0
@@ -233,6 +235,7 @@ check_shot() { echo "$PLACE $SWITCHER"; }
 check_snap() { :; }
 check_alive() { :; }
 check_wait_switcher() { [ "$SWITCHER" -eq 1 ]; }
+check_switcher_open() { [ "$SWITCHER" -eq 0 ] || echo open; }
 check_box_shots() {
    if printf '%s\n' "$NOBOX" | grep -Fqx "$PLACE"; then
       echo still

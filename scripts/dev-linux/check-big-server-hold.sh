@@ -135,13 +135,9 @@ check_big_server_hold_run() {
    if [ "$(check_title)" = "#$big_from | $big_name - Discord" ]; then
       echo "   the first text channel is open already"
    else
-      # # in the quick switcher looks for text channels only; Return opens
-      # the top one. The search took over 1.2 s under load.
       check_step "Ctrl+K" -M ctrl -k k -m ctrl || return 1
-      if ! check_step "open the text channel above the voice channels (#name, Return)" "#$big_from" -s 3000 -k Return; then
-         check_keys -k Escape
-         return 1
-      fi
+      # Ends the check when the switcher is not open.
+      check_switcher_open_channel "open the text channel above the voice channels" "$big_from"
       if [ "$(check_title)" != "#$big_from | $big_name - Discord" ]; then
          check_fail "the text channel above the voice channels did not open: the window title does not name it"
          check_keys -k Escape

@@ -169,16 +169,11 @@ check_honeypot_leave() {
    # The name is typed only once the quick switcher shows: typed before,
    # it would land in the honeypot's message box.
    echo "-- Ctrl+K"
-   hp_shot=$(check_shot)
    if ! check_keys -M ctrl -k k -m ctrl; then
       check_fail "wtype could not send Ctrl+K"
       exit 1
    fi
-   if ! check_wait_switcher "$hp_shot"; then
-      check_fail "the open channel is a honeypot and the quick switcher did not show in 5 s after Ctrl+K"
-      exit 1
-   fi
-   check_step "open a channel that is no honeypot (#name, Return)" "#$hp_to" -s 3000 -k Return || exit 1
+   check_switcher_open_channel "open a channel that is no honeypot" "$hp_to"
    # Under load the title can change a while after Return (task B105).
    tries=0
    while [ "$(check_title)" != "#$hp_to | $hp_to_guild - Discord" ] && [ "$tries" -lt 25 ]; do
