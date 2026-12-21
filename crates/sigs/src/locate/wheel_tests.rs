@@ -141,3 +141,29 @@ fn a_copy_that_was_overwritten_reads_no_tag() {
    let image = image(code);
    assert_eq!(tag_load(&op::decode(&image, X86, CODE, end), 6), None);
 }
+
+#[test]
+fn a_tag_copy_that_was_overwritten_gives_no_first_niche() {
+   let mut code = vec![
+      0x8B, 0x06, // mov eax, [rsi]
+      0x89, 0xC1, // mov ecx, eax
+      0xB9, 0x0D, 0x00, 0x00, 0x00, // mov ecx, 0xd
+      0x83, 0xE9, 0x07, // sub ecx, 7
+   ];
+   lea(&mut code, [0x48, 0x8D, 0x05], LENGTHS); // lea rax, [lengths]
+   lea(&mut code, [0x48, 0x8D, 0x05], POINTERS); // lea rax, [pointers]
+   code.push(0xC3); // ret
+   let image = image(code);
+   assert!(scroll_tag(&Index::new(&image, X86), CODE).is_err());
+}
+
+#[test]
+fn the_names_tables_loaded_twice_still_give_one_tag() {
+   let mut code = direct();
+   code.pop();
+   lea(&mut code, [0x48, 0x8D, 0x05], LENGTHS); // lea rax, [lengths]
+   lea(&mut code, [0x48, 0x8D, 0x05], POINTERS); // lea rax, [pointers]
+   code.push(0xC3); // ret
+   let image = image(code);
+   assert_eq!(scroll_tag(&Index::new(&image, X86), CODE), Ok(10));
+}

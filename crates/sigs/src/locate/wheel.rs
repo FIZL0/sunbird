@@ -167,17 +167,25 @@ fn tag_load(head: &[Step], event: Reg) -> Option<(usize, Reg)> {
             offset: 0,
             size: 4,
          } if pointers.contains(&base) => return Some((at, reg)),
-         Op::Move { dst, src } if pointers.contains(&src) => pointers.push(dst),
-         Op::Move { dst: reg, .. }
-         | Op::Load { reg, .. }
-         | Op::LoadIndexed { reg, .. }
-         | Op::Addr { reg, .. }
-         | Op::Offset { reg, .. }
-         | Op::Imm { reg, .. } => pointers.retain(|&pointer| pointer != reg),
-         _ => {},
+         op => follow_copies(&mut pointers, op),
       }
    }
    None
+}
+
+/// Keeps `copies`, the registers that hold one value, up to date past `op`:
+/// a move from one adds a register, and any other write drops one.
+fn follow_copies(copies: &mut Vec<Reg>, op: Op) {
+   match op {
+      Op::Move { dst, src } if copies.contains(&src) => copies.push(dst),
+      Op::Move { dst: reg, .. }
+      | Op::Load { reg, .. }
+      | Op::LoadIndexed { reg, .. }
+      | Op::Addr { reg, .. }
+      | Op::Offset { reg, .. }
+      | Op::Imm { reg, .. } => copies.retain(|&copy| copy != reg),
+      _ => {},
+   }
 }
 
 /// The names [`scroll_tag`] takes for `PlatformInput::ScrollWheel`'s.
@@ -221,12 +229,9 @@ pub fn scroll_tag(ix: &Index<'_>, dispatch: usize) -> Found<u32> {
       .iter()
       .take(4)
       .find_map(|step| {
-         if let Op::Move { dst, src } = step.op
-            && tags.contains(&src)
-         {
-            tags.push(dst);
-         }
-         tags.iter().find_map(|&tag| sub_from(ix, step, tag))
+         let first = tags.iter().find_map(|&tag| sub_from(ix, step, tag));
+         follow_copies(&mut tags, step.op);
+         first
       })
       .ok_or("the dispatch takes no first niche from the input tag")?;
    let addresses = rest
@@ -246,7 +251,7 @@ pub fn scroll_tag(ix: &Index<'_>, dispatch: usize) -> Found<u32> {
       let at = ix.image.read_usize(pointers + index * 8)?;
       ix.image.read(at, usize::from(len))
    };
-   let found = addresses
+   let mut found = addresses
       .windows(2)
       .flat_map(|pair| (0..MOST_VARIANTS).map(|index| (pair[0], pair[1], index)))
       .filter(|&(lengths, pointers, index)| {
@@ -254,6 +259,9 @@ pub fn scroll_tag(ix: &Index<'_>, dispatch: usize) -> Found<u32> {
       })
       .map(|(_, _, index)| index)
       .collect::<Vec<_>>();
+   // The same tables loaded twice name the one scroll twice.
+   found.sort_unstable();
+   found.dedup();
    let index = crate::one("the scroll input's name", &found)?;
    u32::try_from(index)
       .ok()

@@ -35,7 +35,8 @@ The locator only accepted a read through the argument register.
   and scroll_tag both use it.
 - scroll_tag follows a copied tag, reads 44 instructions instead of 32, and takes the neighbouring pair of
   addresses that names a scroll.
-- wheel_tests.rs: 3 tests, one with a head shaped like each build and one with an overwritten copy.
+- wheel_tests.rs: 5 tests: a head shaped like each build, an overwritten copy of the pointer and of the tag, and the
+  tables loaded twice.
 - press.rs, the file the task named, needed no change.
 
 ## Sigscan check
@@ -92,7 +93,17 @@ pixels changed, the wheel moved 0. The server's channel list passed too: G 62473
 Ctrl-u 4867. scroll-at was never off on this build, so this run shows that the fixed pace alone reaches the end,
 not that the fix works; the pair on 2.0.101321 shows that.
 
+## Review
+
+Spec review: no defect on the two builds, and two weak spots in scroll_tag, both fixed: an overwritten copy of the
+tag was still trusted, and tables loaded twice counted as two scrolls. This came after the live runs; sigscan gives
+the same addresses and tag (0xf) on both builds since.
+
+Known limit: on a build where the dispatch is not located at all, scroll-at stays off and G after a wheel can still
+stop short. vimcord has no other way to draw the row again.
+
 ## Not verified
+
 
 - The server channel list steps on 2.0.101321: the honeypot guard refuses keys there. Other areas were not tested on
   that build either.
