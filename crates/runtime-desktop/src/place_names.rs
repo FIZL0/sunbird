@@ -24,9 +24,12 @@ use phoenix_runtime::{
    },
 };
 
-/// The names last read, by database and channel: a plugin may ask every
-/// second, and names seldom change while a channel stays open.
-static LAST: Mutex<Option<(PathBuf, String, HereNames)>> = Mutex::new(None);
+/// Names by the database and channel they were read for.
+type Kept = (PathBuf, String, HereNames);
+
+/// The names last read: a plugin may ask every second, and names seldom
+/// change while a channel stays open.
+static LAST: Mutex<Option<Kept>> = Mutex::new(None);
 
 #[derive(serde::Deserialize)]
 struct Selected {
@@ -80,12 +83,17 @@ fn channel_name(database: &Path, guild: &str, channel: &str) -> Option<String> {
    (!names.is_empty()).then(|| names.join(", "))
 }
 
-fn read(database: &Path, selected: &Selected) -> HereNames {
-   let guild = selected
+/// The row key of the open channel's server, or `None` in a DM.
+fn guild_key(selected: &Selected) -> Option<String> {
+   selected
       .guild_id
       .as_deref()
       .filter(|id| !id.trim_start_matches('0').is_empty())
-      .and_then(key);
+      .and_then(key)
+}
+
+fn read(database: &Path, selected: &Selected) -> HereNames {
+   let guild = guild_key(selected);
    let channel = channel_name(
       database,
       guild.as_deref().unwrap_or("00000000000000000000"),
@@ -126,6 +134,11 @@ pub fn here_names() -> HereNames {
       return HereNames::default();
    };
    let mut last = LAST.lock().unwrap_or_else(PoisonError::into_inner);
+   kept_or_read(&mut last, database, selected)
+}
+
+/// The names in `last` when they are `selected`'s, else read again.
+fn kept_or_read(last: &mut Option<Kept>, database: PathBuf, selected: Selected) -> HereNames {
    if let Some((path, channel, names)) = last.as_ref()
       && *path == database
       && *channel == selected.channel_id
@@ -133,8 +146,8 @@ pub fn here_names() -> HereNames {
       return names.clone();
    }
    let names = read(&database, &selected);
-   // A channel the cache has no row for yet may have one by the next ask.
-   if names.channel.is_some() {
+   // A channel or server the store has no row for yet may have one by the next ask.
+   if names.channel.is_some() && (names.guild.is_some() || guild_key(&selected).is_none()) {
       *last = Some((database, selected.channel_id, names.clone()));
    }
    names
@@ -183,6 +196,9 @@ mod tests {
    };
 
    use super::{
+      HereNames,
+      Selected,
+      kept_or_read,
       key,
       meta_from,
    };
@@ -238,6 +254,63 @@ mod tests {
          Some(r#"{"channel_id":"1"}"#),
       );
       assert_eq!(meta_from(&path, Some(root), "me", || Some("x".into())).as_deref(), Some("x"));
+      drop(conn);
+      std::fs::remove_dir_all(&dir).unwrap();
+   }
+
+   /// A server whose row comes after its channel's is named by the next ask,
+   /// and names with nothing missing are not read again.
+   #[test]
+   fn only_whole_names_are_kept() {
+      phoenix_runtime::set_platform(&crate::Desktop);
+      let dir = std::env::temp_dir().join(format!("phoenix-place-names-{}", std::process::id()));
+      let _ = std::fs::remove_dir_all(&dir);
+      std::fs::create_dir_all(&dir).unwrap();
+      let path = dir.join("cache.sqlite");
+      let conn = Connection::open(&path).unwrap();
+      conn
+         .execute_batch(
+            r#"CREATE TABLE channels (k TEXT PRIMARY KEY NOT NULL, v BLOB NOT NULL) WITHOUT ROWID;
+             CREATE TABLE guilds (k TEXT PRIMARY KEY NOT NULL, v BLOB NOT NULL) WITHOUT ROWID;
+             INSERT INTO channels VALUES
+             ('00000000000000000007:00000000000000000001', '{"name":"general"}'),
+             ('00000000000000000000:00000000000000000002', '{"name":"friends"}');"#,
+         )
+         .unwrap();
+      let mut last = None;
+      let mut ask = |channel: &str, guild: Option<&str>| {
+         kept_or_read(&mut last, path.clone(), Selected {
+            channel_id: channel.to_owned(),
+            guild_id:   guild.map(str::to_owned),
+         })
+      };
+      let names = |channel: &str, guild: Option<&str>| HereNames {
+         channel: Some(channel.to_owned()),
+         guild:   guild.map(str::to_owned),
+      };
+
+      assert_eq!(ask("1", Some("7")), names("general", None));
+      conn
+         .execute(
+            r#"INSERT INTO guilds VALUES ('00000000000000000007', '{"properties":{"name":"Server"}}')"#,
+            [],
+         )
+         .unwrap();
+      assert_eq!(ask("1", Some("7")), names("general", Some("Server")));
+
+      // Kept: the row's new name is not read while the channel stays open.
+      conn.execute(r#"UPDATE channels SET v = '{"name":"renamed"}'"#, []).unwrap();
+      assert_eq!(ask("1", Some("7")), names("general", Some("Server")));
+
+      // A DM has no server to wait for, whether its id is missing or zero.
+      for guild in [None, Some("0")] {
+         conn.execute(r#"UPDATE channels SET v = '{"name":"friends"}'"#, []).unwrap();
+         assert_eq!(ask("2", guild), names("friends", None));
+         conn.execute(r#"UPDATE channels SET v = '{"name":"renamed"}'"#, []).unwrap();
+         assert_eq!(ask("2", guild), names("friends", None));
+         // Another channel's names push the DM's out.
+         assert_eq!(ask("1", Some("7")), names("renamed", Some("Server")));
+      }
       drop(conn);
       std::fs::remove_dir_all(&dir).unwrap();
    }
