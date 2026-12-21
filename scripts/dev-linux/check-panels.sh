@@ -185,6 +185,7 @@ check_panels_steps() {
 # Return leaves the list for the messages pane, from which Tab steps to the
 # members pane and Escape goes back.
 check_pane_steps() {
+   check_bare_return_learn
    panels_bar_changes "2: the status bar shows the channels pane" -k 2 || exit 1
    # For Ctrl-h (check_side_pane_steps): no tooltip covers the bar yet.
    pane_channels_bar=$(check_bar_hints)
@@ -483,12 +484,14 @@ check_server_opens() {
    # check_step sets what, so the step's own name is kept apart.
    server_what="$1"
    before=$(check_title)
+   check_bare_return_pane servers
    panels_step title "$PANELS_MAYBE_WAIT" "$server_what" -k Return || return 1
    rows=0
    while [ "$before" = "$(check_title)" ] && [ "$rows" -lt 8 ]; do
       echo "   title unchanged: the ringed row is a server folder or the open server"
       rows=$((rows + 1))
       panels_step main "$PANELS_MAYBE_WAIT" "1 j: the ring moves to the next row" -k 1 -k j || return 1
+      check_bare_return_pane servers
       panels_step title "$PANELS_MAYBE_WAIT" "Return: the ringed row opens" -k Return || return 1
    done
    if [ "$before" = "$(check_title)" ]; then
@@ -516,7 +519,9 @@ check_server_opens() {
 check_row_back() {
    start_title="$1"
    opened_title=$(check_title)
-   panels_step title "$PANELS_MAYBE_WAIT" "1 k Return: the row before the opened server, again" -k 1 -k k -k Return || return 1
+   check_step "1 k: the ring on the row before the opened server" -k 1 -k k || return 1
+   check_bare_return_pane servers
+   panels_step title "$PANELS_MAYBE_WAIT" "Return: the row before the opened server, again" -k Return || return 1
    now_title=$(check_title)
    if [ "$now_title" = "$opened_title" ]; then
       echo "   title unchanged: a server folder closed again"
@@ -552,10 +557,14 @@ check_folder_setup() {
    while [ "$folder_rows" -lt 12 ]; do
       folder_rows=$((folder_rows + 1))
       folder_before=$(check_title)
-      panels_step title "$PANELS_MAYBE_WAIT" "setup, 1 j Return: the next row in the servers pane opens" -k 1 -k j -k Return || return 1
+      check_step "setup, 1 j: the ring on the next row in the servers pane" -k 1 -k j || return 1
+      check_bare_return_pane servers
+      panels_step title "$PANELS_MAYBE_WAIT" "setup, Return: that row opens" -k Return || return 1
       if [ "$folder_before" = "$(check_title)" ]; then
          echo "   title unchanged: a server folder (now open), or the list's end"
-         check_step "setup, 1 Return: the folder closes again" -k 1 -k Return || return 1
+         check_step "setup, 1: the ring on that row again" -k 1 || return 1
+         check_bare_return_pane servers
+         check_step "setup, Return: the folder closes again" -k Return || return 1
          folder_after=1
       elif [ "$folder_after" -eq 1 ]; then
          echo "   title changed: Discord is in a server just below a server folder"

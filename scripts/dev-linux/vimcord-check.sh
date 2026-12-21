@@ -43,6 +43,8 @@
 . "$REPO/scripts/dev-linux/check-honeypot.sh"
 # shellcheck source=check-return.sh
 . "$REPO/scripts/dev-linux/check-return.sh"
+# shellcheck source=check-bare-return.sh
+. "$REPO/scripts/dev-linux/check-bare-return.sh"
 # shellcheck source=check-delete-dialog.sh
 . "$REPO/scripts/dev-linux/check-delete-dialog.sh"
 # shellcheck source=check-collapse.sh

@@ -8,8 +8,10 @@
 # among them it says so and skips. Return on a message
 # with only a link would open the browser: vimcord-check puts a stand-in
 # xdg-open first on Discord's PATH ($CHECK_DIR/bin), which only counts the
-# calls, so no browser opens and no link is printed. Return in NORMAL never
-# reaches Discord, so no draft is sent. Sourced by vimcord-check.sh.
+# calls, so no browser opens and no link is printed. Return with no message
+# cursor on screen is Discord's own Enter, which sends a draft (task B125), so
+# each Return comes only after the message box read as empty
+# (check-bare-return.sh). Sourced by vimcord-check.sh.
 
 # How many lines the log has now.
 check_open_lines() {
@@ -90,6 +92,8 @@ check_open_steps() {
    link=""
    while [ "$n" -lt "$tries" ]; do
       n=$((n + 1))
+      # Each time: a link to a channel may have opened one with a draft.
+      check_bare_return_box
       lines=$(check_open_lines)
       links=$(check_open_links)
       check_open_side "$CHECK_DIR/open-before.png"

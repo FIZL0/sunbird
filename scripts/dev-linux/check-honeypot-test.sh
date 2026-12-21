@@ -31,6 +31,8 @@ REPO=$(cd "$(dirname "$0")/../.." && pwd)
 . "$REPO/scripts/dev-linux/check-honeypot.sh"
 # shellcheck source=check-switcher-guard.sh
 . "$REPO/scripts/dev-linux/check-switcher-guard.sh"
+# shellcheck source=check-bare-return.sh
+. "$REPO/scripts/dev-linux/check-bare-return.sh"
 
 TEST_FAILED=0
 CHECK_FAILED=0
@@ -177,6 +179,11 @@ fake_key() {
             fake_hold "$1"
             return 0
             ;;
+         *" 3")
+            PANE=messages
+            fake_hold "$1"
+            return 0
+            ;;
       esac
    fi
    if [ "$INSERT" -eq 0 ]; then
@@ -268,6 +275,10 @@ TITLE_LAG=0
 check_bar() { echo "$PANE $PLACE $KEYS"; }
 check_bar_hints() { echo "$PANE"; }
 check_bar_is() { :; }
+check_pane_label() { echo "$PANE"; }
+# As learned, for the areas' steps run without their first ones.
+CHECK_PANE_SERVERS=servers
+CHECK_PANE_CHANNELS=channels
 check_main() { echo "$PLACE $KEYS"; }
 check_search_label() { echo "search $KEYS"; }
 check_search_everywhere() { :; }

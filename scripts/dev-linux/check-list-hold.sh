@@ -476,7 +476,9 @@ check_open_server() {
       done
       open_from=$(check_title)
       # shellcheck disable=SC2086 # js is a word list on purpose.
-      check_step "1, $rows j, Return" -k 1 $js -k Return || return 1
+      check_step "1, $rows j" -k 1 $js || return 1
+      check_bare_return_pane servers
+      check_step "Return: row $rows opens" -k Return || return 1
       # Under load the title changes late (task B118): read before it did,
       # it names the place before, so the server's channel (a honeypot,
       # maybe) would not be seen and the next row's keys pressed there.
@@ -703,6 +705,7 @@ check_dm_list_start() {
    check_walk_step "g g in the DM list: the ring goes to Friends (unchecked)" -k g -k g || return 1
    # Unchecked title: Friends is open already when the check's first
    # channel was a server's (see check_dm_open).
+   check_bare_return_pane channels
    check_step "Return: Friends opens, so G has rows to walk" -k Return || return 1
    # The title must name Friends (as check-look.sh matches it), not only
    # name no @: the last DM is often a group DM, whose title names no @.
@@ -732,11 +735,13 @@ check_dm_list_jumps() {
    check_dm_list_start || return 1
    check_list_ring_moves --walk "G in the DM list: the ring goes to the last DM" -M shift -k g -m shift || return 1
    check_dm_list_at_end wheel "G in the DM list" || return 1
+   check_bare_return_pane channels
    check_title_changes "Return after G in the DM list: the last DM opens" -k Return || return 1
    check_bar_changes "2: the channels pane (the DM list)" -k 2 || return 1
    check_list_ring_moves --walk "g g in the DM list: the ring goes to Friends" -k g -k g || return 1
    check_dm_list_at_end wheelup "g g in the DM list" || return 1
    check_list_ring_moves "Ctrl-d in the DM list: the ring goes down half the list" -M ctrl -k d -m ctrl || return 1
+   check_bare_return_pane channels
    check_title_changes "Return after Ctrl-d in the DM list: that DM opens" -k Return || return 1
    check_bar_changes "2: the channels pane (the DM list), for the holds" -k 2 || return 1
 }
@@ -761,6 +766,7 @@ check_dm_list_after_holds() {
    }
    check_list_ring_moves --walk "G in the DM list after the holds: the ring goes to the last DM" -M shift -k g -m shift || return 1
    check_dm_list_at_end wheel "G in the DM list after the holds" || return 1
+   check_bare_return_pane channels
    check_title_changes "Return after G in the DM list after the holds: the last DM opens" -k Return || return 1
    check_bar_changes "2: the channels pane (the DM list) after the holds' G" -k 2 || return 1
    check_ring_scrolls || return 1
@@ -798,6 +804,7 @@ check_ring_scrolls() {
 # check_open_server then opens a server, whose channel list the jumps are
 # checked in.
 check_list_hold_steps() {
+   check_bare_return_learn
    # The ring scrolls' log lines so far, for check_ring_scrolls.
    CHECK_RING_REFUSED=$(check_log_count 'cannot scroll the channel list')
    CHECK_RING_SCROLLED=$(check_log_count 'scrolling the channel list to its')
@@ -823,6 +830,7 @@ check_list_hold_steps() {
    check_hold_at_end "g g after the held k: the ring is on the first row already" -k g -k g || exit 1
    check_strip_forget
    check_pane_jumps "servers"
+   check_bare_return_pane servers
    check_title_note "Return: the top row (the DMs) opens" -k Return || exit 1
    check_bar_changes "2: the channels pane (the DM list), for a held j" -k 2 || exit 1
    # Before the holds: their opens scroll the DM list, which can take the
