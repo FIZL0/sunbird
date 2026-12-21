@@ -198,7 +198,10 @@ fn hook_slot(
 }
 
 /// Whether `steps` call `reader` with a place to write into as the first
-/// argument and then load the pointer at `slot` of that place.
+/// argument and then load the pointer at `slot` of that place. The place is
+/// followed when the stack pointer moves: from 2.0.101652 another hook's thunk
+/// makes room for its stack arguments first, and then loads its own argument
+/// from where the first slot was.
 fn reads_slot(isa: Isa, steps: &[Step], reader: usize, slot: isize) -> bool {
    const REACH: usize = 12;
    let Some(arg) = isa.arg(0) else {
@@ -218,14 +221,29 @@ fn reads_slot(isa: Isa, steps: &[Step], reader: usize, slot: isize) -> bool {
          Some(Op::Offset { reg, base, offset }) if reg == arg => (base, offset),
          _ => return false,
       };
-      steps[at + 1..]
+      let mut start = start;
+      for step in steps[at + 1..]
          .iter()
          .take(REACH)
          .take_while(|step| !matches!(step.op, Op::Call(_)))
-         .any(|step| {
-            matches!(step.op, Op::Load { base: from, offset, size: 8, .. }
-               if from == base && offset == start + slot)
-         })
+      {
+         if matches!(step.op, Op::Load { base: from, offset, size: 8, .. }
+            if from == base && offset == start + slot)
+         {
+            return true;
+         }
+         if step.writes & (1 << base) != 0 {
+            return false;
+         }
+         // `writes` leaves the stack pointer out, and a `sub` or `push` moves
+         // it away from the place.
+         if let Some((moved, by)) = step.writeback
+            && moved == base
+         {
+            start -= by;
+         }
+      }
+      false
    })
 }
 
@@ -241,6 +259,7 @@ mod tests {
    };
 
    use super::{
+      SHOW_SLOT,
       hook_slot,
       reads_slot,
       tables_passed,
@@ -376,6 +395,45 @@ mod tests {
       // nothing.
       let open = open_code(&[0x48, 0x89, 0xE7], 0x40);
       assert!(!reads_slot(X86, &steps_of(&open), CALLEE, 0));
+   }
+
+   #[test]
+   fn show_is_told_from_a_thunk_reading_its_own_argument() {
+      // Linux 2.0.101652's `show`, 0x12b8b0bc: `lea rdi, [rsp + 0x20]`,
+      // `mov rsi, rcx`, `call reader`, `mov r8, [rsp + 0x20]`,
+      // `test r8, r8`.
+      let mut show = vec![0x48, 0x8D, 0x7C, 0x24, 0x20, 0x48, 0x89, 0xCE];
+      show.extend(call_after(show.len()));
+      show.extend([0x4C, 0x8B, 0x44, 0x24, 0x20, 0x4D, 0x85, 0xC0]);
+      // Its thunk at 0x12b895ae, which calls the hook at +0x28: `lea rdi,
+      // [rsp + 0x10]`, `call reader`, `cmp qword [rsp + 0x10], 0`, `je`,
+      // `sub rsp, 8`, five register moves, `mov r9, [rsp + 0x10]`. That last
+      // load is the argument it kept at `[rsp + 8]` before the `sub`.
+      let mut thunk = vec![0x48, 0x8D, 0x7C, 0x24, 0x10];
+      thunk.extend(call_after(thunk.len()));
+      thunk.extend([0x48, 0x83, 0x7C, 0x24, 0x10, 0x00, 0x74, 0x50]);
+      thunk.extend([0x48, 0x83, 0xEC, 0x08]);
+      thunk.extend([0x4C, 0x89, 0xE7, 0x48, 0x89, 0xEE, 0x4C, 0x89, 0xEA]);
+      thunk.extend([0x4C, 0x89, 0xF9, 0x4D, 0x89, 0xF0]);
+      thunk.extend([0x4C, 0x8B, 0x4C, 0x24, 0x10]);
+      let found = [("thunk", thunk), ("show", show)]
+         .into_iter()
+         .filter(|(_, code)| reads_slot(X86, &steps_of(code), CALLEE, SHOW_SLOT))
+         .map(|(name, _)| name)
+         .collect::<Vec<_>>();
+      assert_eq!(found, ["show"]);
+   }
+
+   #[test]
+   fn the_place_is_followed_when_the_stack_pointer_moves() {
+      // `lea rdi, [rsp + 0x10]`, `call reader`, `sub rsp, 8`, `push rbx`,
+      // `mov r9, [rsp + 0x20]`: the place is 0x10 further up by then.
+      let mut code = vec![0x48, 0x8D, 0x7C, 0x24, 0x10];
+      code.extend(call_after(code.len()));
+      code.extend([0x48, 0x83, 0xEC, 0x08, 0x53, 0x4C, 0x8B, 0x4C, 0x24, 0x20]);
+      let steps = steps_of(&code);
+      assert!(reads_slot(X86, &steps, CALLEE, 0));
+      assert!(!reads_slot(X86, &steps, CALLEE, 0x10));
    }
 
    #[test]
