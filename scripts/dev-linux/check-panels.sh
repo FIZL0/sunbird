@@ -143,7 +143,7 @@ check_panels_steps() {
    panels_main_changes "/: search opens" -k slash || exit 1
    channel_label=$(check_search_label)
    if [ "$idle_label" = none ] || [ "$channel_label" = none ]; then
-      check_fail "'/': no search box found at the window's top right (check_search_box_top)"
+      check_fail "'/': no search box found in the window's top right part (check_search_box)"
    elif [ "$channel_label" = "$idle_label" ]; then
       check_fail "'/' showed no 'in: <channel>' scope in the search box (or the box is not where check_search_label looks)"
    else
@@ -323,35 +323,55 @@ check_search_escape() {
    fi
 }
 
-# A checksum of the text in Discord's search box at the window's top right,
-# right of where its caret blinks (task T13). `/` searches this channel and
-# puts an 'in: <channel>' scope chip there; Space s g (Ctrl+Shift+F) opens
-# the search with no chip, so the box reads 'Search <server or DM name>' as
-# it does while closed: the whole server, which is as far as this Discord
-# build's search reaches.
+# A checksum of the text in Discord's search box, right of where its caret
+# blinks (task T13). `/` searches this channel and puts an 'in: <channel>'
+# scope chip there; Space s g (Ctrl+Shift+F) opens the search with no chip, so
+# the box reads 'Search <server or DM name>' as it does while closed: the
+# whole server, which is as far as this Discord build's search reaches.
 check_search_label() {
-   box_top=$(check_search_box_top)
-   if [ -z "$box_top" ]; then
+   box_at=$(check_search_box)
+   if [ -z "$box_at" ]; then
       echo none
       return 0
    fi
-   grim -g "$((CHECK_W - 240)),$((box_top + 7)) 200x18" - 2>/dev/null | cksum | cut -d ' ' -f 1
+   grim -g "$((${box_at% *} + 12)),$((${box_at#* } + 7)) 200x18" - 2>/dev/null | cksum | cut -d ' ' -f 1
 }
 
-# The search box's top border, as a row of the headless screen (task B96):
-# down a column of its right half, the first row in its border grey (or the
-# blue of the focused box) with a border row again 26 to 34 px below it. A
-# fixed row does not hold: Discord's 'This build expires' banner, shown in a
-# build's last days, pushes the header down (to 125 on 2.0.100825 and 2.0.1,
-# from 74 before). Prints nothing when no such pair is found.
-check_search_box_top() {
-   grim -t ppm -g "$((CHECK_W - 100)),20 1x260" - 2>/dev/null | tail -c $((260 * 3)) \
-      | od -An -v -tu1 -w3 | awk '
-      { border[NR - 1] = ($1 == 38 && $2 == 38 && $3 == 38) || ($1 == 88 && $2 == 101 && $3 == 242) }
+# Where the search box's top left corner is on the headless screen, as 'x y';
+# nothing when none is found. The box is 243 or 244 px wide and 31 high, with
+# a border in grey, or in the blue of the focused box: its top is a run of one
+# of them 240 to 250 px wide (a pane's frame beside it can add 2 px), with
+# border below the left end for 8 rows and a border row again 26 to 34 px
+# below. It is looked for in the window's right 700 px, not at a fixed place:
+# - Next to a member list it ends the messages pane's header, 763 to 1006 in
+#   a window 1280 wide; otherwise it can end at the window's right edge, 1028
+#   to 1270 (task B177: both on Discord 2.0.100825 and 2.0.101652 alike).
+# - Discord's 'This build expires' banner, shown in a build's last days,
+#   pushes the header down (task B96).
+check_search_box() {
+   grim -t ppm -g "$((CHECK_W - 700)),20 700x260" - 2>/dev/null | tail -c $((700 * 260 * 3)) \
+      | od -An -v -tu1 -w3 | awk -v left="$((CHECK_W - 700))" '
+      # A run of one border color ended before column x of row y.
+      function run_ends() {
+         if (color && run >= 240 && run <= 250) { n++; at_x[n] = x - run; at_y[n] = y }
+         run = 0
+      }
+      BEGIN { x = y = 0 }
+      {
+         now = ($1 == 38 && $2 == 38 && $3 == 38) ? 1 : ($1 == 88 && $2 == 101 && $3 == 242) ? 2 : 0
+         if (now != color) { run_ends(); color = now }
+         run++
+         if (now) border[x, y] = 1
+         if (++x == 700) { run_ends(); color = 0; x = 0; y++ }
+      }
       END {
-         for (y = 0; y < 260; y++) {
-            if (!border[y]) continue
-            for (d = 26; d <= 34; d++) if (border[y + d]) { print y + 20; exit }
+         for (i = 1; i <= n; i++) {
+            for (d = 1; d <= 8; d++) if (!((at_x[i], at_y[i] + d) in border) || (at_x[i] + 1, at_y[i] + d) in border) break
+            if (d <= 8) continue
+            for (d = 26; d <= 34; d++) if ((at_x[i] + 120, at_y[i] + d) in border) {
+               print at_x[i] + left, at_y[i] + 20
+               exit
+            }
          }
       }'
 }
@@ -362,7 +382,7 @@ check_search_box_top() {
 # Usage: check_search_everywhere <label closed> <label after />
 check_search_everywhere() {
    if [ "$1" = none ]; then
-      check_fail "'Space s g': no search box found at the window's top right (check_search_box_top)"
+      check_fail "'Space s g': no search box found in the window's top right part (check_search_box)"
       return 0
    fi
    for _ in 1 2 3 4; do
@@ -596,20 +616,59 @@ check_folder_back() {
    fi
 }
 
+# Whether Discord's settings show: 'open' when the top of their panel is on
+# screen, else nothing: a border row in 38,38,38 centred in the window and
+# over 700 px wide (the quick switcher's is 680), then 8 rows on end with that
+# border at both its ends. In a window 1280 wide it goes from 42 to 1237, at
+# y 66, on Discord 2.0.100825 and 2.0.101652 alike (task B177).
+check_settings_open() {
+   grim -t ppm -g "0,20 ${CHECK_W}x120" - 2>/dev/null | tail -c $((CHECK_W * 120 * 3)) \
+      | od -An -v -tu1 -w3 | awk -v w="$CHECK_W" '
+      function run_ends(  off) {
+         off = x - run + x - w
+         if (run > 700 && off >= -2 && off <= 2) { edge = 1; new_l = x - run; new_r = x - 1 }
+         run = 0
+      }
+      function row_ends() {
+         run_ends()
+         if (edge) { top = 1; rows = 0; l = new_l; r = new_r }
+         else if (top && at_l && at_r) { if (++rows == 8) open = "open" }
+         else top = 0
+         edge = at_l = at_r = x = 0
+      }
+      BEGIN { x = 0 }
+      {
+         if ($1 == 38 && $2 == 38 && $3 == 38) {
+            run++
+            if (top && x == l) at_l = 1
+            if (top && x == r) at_r = 1
+         } else if (run) run_ends()
+         if (++x == w) row_ends()
+      }
+      # A failed or short capture must not read as closed settings.
+      END { if (NR < w * 120) print "an unreadable screen"; else print open }'
+}
+
 # Space comma opens Discord's settings and Escape closes them. They show the
 # account's email and phone, so their screenshots are deleted as soon as each
 # step ends, and the check ends here when they stay open: the later steps
-# would picture them too (task B160). Closed means the channel list looks as
-# it did before: a changed screen alone may be another page of settings.
+# would picture them too (task B160). Open is told by their panel's frame, not
+# by how much of the channel list changed: both have the same fill, so only
+# their text differs, and over a short channel list that was too little (task
+# B177). Closed means no frame, and the channel list as it was before.
 # Settings that did not open end the check too, as they may open late.
 check_settings_steps() {
    check_open_side "$CHECK_DIR/settings-before.png" || true
    check_private_step "Space comma: Discord settings open" -k space -k comma
-   check_open_side "$CHECK_DIR/settings-open.png" || true
-   settings_opened=$(check_open_differs "$CHECK_DIR/settings-before.png" "$CHECK_DIR/settings-open.png")
+   settings_opened=$(check_settings_open)
    check_private_step "Escape closes Discord settings" -k Escape
-   if [ "$settings_opened" != yes ]; then
-      check_fail "Discord settings did not show over the channel list after Space comma"
+   if [ "$settings_opened" != open ]; then
+      check_fail "Discord settings did not show after Space comma (saw '${settings_opened:-nothing}')"
+      check_settings_end
+   fi
+   settings_left=$(check_settings_open)
+   if [ -n "$settings_left" ]; then
+      check_fail "Discord settings are still open after Escape, or that cannot be told: $settings_left"
       check_settings_end
    fi
    check_open_side "$CHECK_DIR/settings-after.png" || true
@@ -640,7 +699,7 @@ check_private_drop() {
       rm -f "$SHOT_DIR/$private_name.png"
    done
    CHECK_PRIVATE_SHOTS=""
-   rm -f "$CHECK_DIR/settings-before.png" "$CHECK_DIR/settings-open.png" "$CHECK_DIR/settings-after.png"
+   rm -f "$CHECK_DIR/settings-before.png" "$CHECK_DIR/settings-after.png"
 }
 
 # panels_main_changes for a step whose screen shows private account details:

@@ -34,7 +34,11 @@ grim() {
    if [ "$to" = - ]; then cat "$WORK/screen"; else cat "$WORK/screen" >"$to"; fi
 }
 # magick compare -metric AE -fuzz 8% <a> <b> null:
-magick() { if cmp -s "$6" "$7"; then echo 0; else echo 99999; fi; }
+# short: a channel list so short that settings over it change only 4501 of
+# its pixels (task B177), under check_open_differs' 7560.
+magick() {
+   if cmp -s "$6" "$7"; then echo 0; elif [ "$CASE" = short ]; then echo 4501; else echo 99999; fi
+}
 sleep() { :; }
 check_title() { echo title; }
 # Space comma opens settings; Escape closes what is open, but settings only
@@ -61,6 +65,7 @@ panels_moved() { :; }
 panels_move() { :; }
 check_honeypot_title_moved() { :; }
 check_honeypot_leave() { :; }
+check_settings_open() { if grep -q settings "$WORK/screen"; then echo open; fi; }
 check_search_label() { cksum <"$WORK/screen"; }
 check_search_everywhere() { :; }
 check_search_escape() { check_step "$1" -k Escape; }
@@ -88,11 +93,12 @@ settings_shots() { grep -l settings "$SHOT_DIR"/* 2>/dev/null | wc -l; }
 later_shots() { find "$SHOT_DIR" -name '*a_later_step.png' | wc -l; }
 check_dir() { if [ -e "$WORK/check" ]; then echo left; else echo gone; fi; }
 
-CASE=closes
-run check_panels_steps
-expect "settings close: the check goes on" "0 1" "$ENDED $(later_shots)"
-expect "settings close: pictures of settings" 0 "$(settings_shots)"
-expect "settings close: CHECK_DIR" gone "$(check_dir)"
+for CASE in closes short; do
+   run check_panels_steps
+   expect "settings $CASE: the check goes on" "0 1" "$ENDED $(later_shots)"
+   expect "settings $CASE: pictures of settings" 0 "$(settings_shots)"
+   expect "settings $CASE: CHECK_DIR" gone "$(check_dir)"
+done
 
 # late: settings do not open in time, but after the steps for them.
 for CASE in stuck half late; do
