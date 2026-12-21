@@ -20,15 +20,17 @@ TEST_FAILED=0
 check_big_await() {
    node -e '
       const rows = [
-         { id: "1", type: 0, name: "do-not-type", topic: "" },
-         { id: "2", type: 0, name: "lobby", topic: "Do not send messages here" },
-         { id: "3", type: 0, name: "tavern", topic: "Talk about anything" },
+         { k: "9:1", type: 0, name: "do-not-type", topic: "", position: 1 },
+         { k: "9:2", type: 0, name: "lobby", topic: "Do not send messages here", position: 2 },
+         { k: "9:3", type: 0, name: "tavern", topic: "Talk about anything", position: 3 },
       ];
       const messages = { ok: true, json: () => Array(100).fill({}) };
       globalThis.phoenix = {
          sleep: async () => {},
+         stores: {
+            sql: async query => (/FROM guilds/.test(query) ? [{ k: "9", name: "Srv" }] : rows),
+         },
          discord: {
-            command: async what => (what === "list_guilds" ? [{ id: "9", name: "Srv" }] : rows),
             get: async () => messages,
          },
       };

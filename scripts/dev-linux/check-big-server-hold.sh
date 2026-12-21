@@ -42,15 +42,15 @@ check_big_await() {
    return 1
 }
 
-# Picks, from Discord's own store (list_guilds, list_channels, in the order
-# the list shows them), the server with the most rows that has 2 voice
+# Picks, from Discord's own cache (CHECK_STORE_JS, in the order the list
+# shows them), the server with the most rows that has 2 voice
 # channels and 2 categories, a name the switcher can be typed (printable
 # ASCII), and a text channel just above voice channels with a text channel
 # after them, both with names found once in the server. Prints: rows text
 # voice categories, the voice channels and categories between the two text
 # channels, the first text channel, the next one, and the server's name last.
 check_big_pick() {
-   check_big_await 'phoenix.discord.command("list_guilds").then(async guilds => {
+   check_big_await "$CHECK_STORE_JS"'storeGuilds().then(async guilds => {
       const ascii = s => /^[ -~]+$/.test(s || "") && !/\s/.test(s);
       const bad = new RegExp('"$(jq -cn --arg s "$CHECK_HONEYPOT_NAME" '$s')"', "i");
       const badTopic = new RegExp('"$(jq -cn --arg s "$CHECK_HONEYPOT_TOPIC" '$s')"', "i");
@@ -58,9 +58,7 @@ check_big_pick() {
       let best = null;
       for (const g of guilds) {
          if (!/^[ -~]+$/.test(g.name || "")) continue;
-         let rows;
-         try { rows = await phoenix.discord.command("list_channels", { guild_id: g.id }); } catch (e) { continue; }
-         if (!Array.isArray(rows)) continue;
+         const rows = g.channels;
          const n = t => rows.filter(c => c.type === t).length;
          if (n(2) < 2 || n(4) < 2) continue;
          if (best && rows.length <= best.rows) continue;
@@ -85,14 +83,16 @@ check_big_pick() {
    }, e => { globalThis.__vimcordBig = "error " + e; }); 1' 90
 }
 
-# Whether the account is in a voice channel now: "yes" or "no" (or what
-# went wrong). Reads get_state's voice.channel_id, the account's own voice
-# channel (null when in none); only whether, never which.
+# Whether the account is in a voice channel of server $1 now: "yes" or "no"
+# (or what went wrong). Asks Discord's API for its own voice state there (a
+# read), which is a 404 when it has none; only whether, never which channel.
 check_big_in_voice() {
-   check_big_await 'phoenix.discord.command("get_state").then(s => {
-      const voice = s && s.voice;
-      globalThis.__vimcordBig = !voice || !("channel_id" in voice) ? "error: get_state has no voice.channel_id" : voice.channel_id ? "yes" : "no";
-   }, e => { globalThis.__vimcordBig = "error " + e; }); 1' 15
+   big_args=$(jq -cn --arg name "$1" '$name')
+   check_big_await "$CHECK_STORE_JS"'storeGuilds().then(async guilds => {
+      const guild = guilds.find(g => g.name === '"$big_args"');
+      const r = guild && await phoenix.discord.get("/guilds/" + guild.id + "/voice-states/@me");
+      globalThis.__vimcordBig = !guild ? "error: no such server" : r.ok ? "yes" : r.status === 404 ? "no" : "error: status " + r.status;
+   }).catch(e => { globalThis.__vimcordBig = "error " + e; }); 1' 15
 }
 
 # Keys repeat as Omarchy sets them (40 a second after 250 ms), as in
@@ -128,7 +128,7 @@ check_big_server_hold_run() {
    big_to="$8"
    # Not $name: check_snap sets that.
    big_name=${picked#"$1 $2 $3 $4 $5 $6 $7 $8 "}
-   voice_before=$(check_big_in_voice)
+   voice_before=$(check_big_in_voice "$big_name")
    echo "   in a voice channel before: $voice_before"
    # The title is "#<channel> | <server> - Discord". The channel may be
    # open already: the switcher then finds it all the same.
@@ -201,7 +201,7 @@ check_big_server_hold_run() {
    hold_from=$(check_title)
    check_big_hold k
    check_honeypot_title_moved "$hold_from" || true
-   voice_after=$(check_big_in_voice)
+   voice_after=$(check_big_in_voice "$big_name")
    echo "   in a voice channel after the holds: $voice_after"
    if [ "$voice_after" = yes ] && [ "$voice_before" != yes ]; then
       check_fail "the account is in a voice channel after j and k in the big server"

@@ -13,7 +13,7 @@ use std::sync::{
 use phoenix_hook::image::Image;
 
 /// `run(pane, command, message id, skip, window, app)`.
-type RunFn = unsafe extern "C" fn(usize, u8, u64, bool, usize, usize);
+pub type RunFn = unsafe extern "C" fn(usize, u8, u64, bool, usize, usize);
 
 /// Discord's command runner.
 struct Runner {
@@ -52,6 +52,12 @@ pub fn install(image: &Image<'static>, ix: &crate::located::LazyIndex<'_>) {
 
 pub fn ready() -> bool {
    RUNNER.get().is_some()
+}
+
+/// Discord's command runner, for commands the runtime runs itself.
+#[cfg(target_os = "linux")]
+pub fn runner() -> Option<RunFn> {
+   RUNNER.get().map(|runner| runner.run)
 }
 
 pub fn skip(on: bool) {

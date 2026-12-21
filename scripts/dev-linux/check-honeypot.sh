@@ -34,15 +34,13 @@ check_honeypot_open() {
    hp_guild=${hp_guild%" - Discord"}
    hp_args=$(jq -cn --arg name "$hp_name" --arg guild "$hp_guild" '[$name, $guild]')
    # The topic from Discord's store, else from Discord's API (a read).
-   hp_said=$(check_big_await 'phoenix.discord.command("list_guilds").then(async guilds => {
+   hp_said=$(check_big_await "$CHECK_STORE_JS"'storeGuilds().then(async guilds => {
       const [name, guild] = '"$hp_args"';
       const re = new RegExp('"$(jq -cn --arg s "$CHECK_HONEYPOT_TOPIC" '$s')"', "i");
       let topic = null;
       for (const g of guilds) {
          if (g.name !== guild) continue;
-         let rows;
-         try { rows = await phoenix.discord.command("list_channels", { guild_id: g.id }); } catch (e) { continue; }
-         if (!Array.isArray(rows)) continue;
+         const rows = g.channels;
          const c = rows.find(r => r.name === name);
          if (!c) continue;
          topic = typeof c.topic === "string" ? c.topic : null;
@@ -74,7 +72,7 @@ check_honeypot_open() {
 # "#name" in the quick switcher finds it). Prints "ok", its name and its
 # server's, or "none" (or what went wrong).
 check_honeypot_pick() {
-   check_big_await 'phoenix.discord.command("list_guilds").then(async guilds => {
+   check_big_await "$CHECK_STORE_JS"'storeGuilds().then(async guilds => {
       const bad = new RegExp('"$(jq -cn --arg s "$CHECK_HONEYPOT_NAME" '$s')"', "i");
       const badTopic = new RegExp('"$(jq -cn --arg s "$CHECK_HONEYPOT_TOPIC" '$s')"', "i");
       const ascii = s => /^[ -~]+$/.test(s || "") && !/\s/.test(s);
@@ -82,9 +80,7 @@ check_honeypot_pick() {
       const names = [];
       const all = [];
       for (const g of guilds) {
-         let rows;
-         try { rows = await phoenix.discord.command("list_channels", { guild_id: g.id }); } catch (e) { continue; }
-         if (!Array.isArray(rows)) continue;
+         const rows = g.channels;
          for (const c of rows) {
             if (c.type !== 0 && c.type !== 5) continue;
             seen[c.name] = (seen[c.name] || 0) + 1;

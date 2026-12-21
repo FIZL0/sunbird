@@ -11,6 +11,10 @@
 //! with a closure of ours that calls `at_point` anchored at the row's right
 //! end. The call waits for that outcome. Linux only, like the locators and
 //! the key it sends.
+//!
+//! `ui.reply-to` goes the same way to Discord's message command runner, which
+//! the menu's Reply and its Shift+Delete run through
+//! ([`phoenix_sigs::locate::chat::DeleteCommand`]).
 
 use std::{
    sync::{
@@ -40,6 +44,7 @@ use phoenix_sigs::locate::{
 };
 
 use crate::{
+   delete_confirm::RunFn,
    double_click::pane::{
       self,
       HANDLE,
@@ -64,6 +69,9 @@ type TypeIdFn = unsafe extern "C" fn(*mut [u8; 16], *const u8);
 
 /// The size of the hover bar's Add Reaction button, which the anchor copies.
 const BUTTON: f32 = 28.0;
+/// Reply's number in the command runner, which
+/// [`phoenix_sigs::locate::chat::pane_commands`] checks against the menu.
+const REPLY: u8 = 0;
 /// How far from the row's right end the anchor sits, about where the hover
 /// bar puts the button.
 const RIGHT_INSET: f32 = 44.0;
@@ -93,16 +101,30 @@ struct Found {
 
 static FOUND: OnceLock<Found> = OnceLock::new();
 
+/// What a call wants done with a message in its chat pane.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Act {
+   Pick,
+   Reply { ping: bool },
+}
+
+/// [`Act`] with what the leased pane needs for it.
+#[derive(Clone, Copy)]
+enum Work {
+   Pick { anchor: [f32; 4] },
+   Reply { run: RunFn, ping: bool },
+}
+
 /// The closure the update calls. It is never copied or dropped by Discord:
 /// the update borrows it as `&mut dyn FnMut`.
 #[repr(C)]
 struct Env {
    message: u64,
    window:  usize,
-   anchor:  [f32; 4],
+   work:    Work,
    /// The pane's handle, which the context carries.
    weak:    Handle,
-   /// Whether the closure found the pane and called `at_point`.
+   /// Whether the closure found the pane and did its work.
    ran:     bool,
 }
 
@@ -124,6 +146,7 @@ static ENV_VTBL: RcFnVtbl = RcFnVtbl::sized(
 struct Queued {
    call:    u64,
    message: u64,
+   act:     Act,
    at:      Instant,
 }
 
@@ -131,7 +154,7 @@ static QUEUED: Mutex<Option<Queued>> = Mutex::new(None);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Outcome {
-   Opened,
+   Done,
    Failed,
 }
 
@@ -149,7 +172,7 @@ static OPEN: OnceLock<OpenFn> = OnceLock::new();
 /// call: what tells a call the picker opened.
 static OPENED_ON: AtomicU64 = AtomicU64::new(0);
 
-/// Notes the message the picker opens on, for [`open_now`] to confirm.
+/// Notes the message the picker opens on, for [`act_now`] to confirm.
 unsafe extern "C" fn open_detour(
    chat: usize,
    message: u64,
@@ -225,6 +248,20 @@ pub fn install(image: &Image<'static>, ix: &crate::located::LazyIndex<'_>) {
 /// do it. Runs on the plugins' thread, never Discord's, which the wait would
 /// hold up.
 pub fn open(message: u64) -> Result<(), UiRefusal> {
+   ask(message, Act::Pick)
+}
+
+/// Puts a reply to `message` in its message box as the menu's Reply does,
+/// with Discord's ping of its author or without. Waits like [`open`].
+pub fn reply(message: u64, ping: bool) -> Result<(), UiRefusal> {
+   if crate::delete_confirm::runner().is_none() {
+      return Err(UiRefusal::NotFoundInThisBuild);
+   }
+   ask(message, Act::Reply { ping })
+}
+
+/// Queues `act` on `message` for the F6 it sends, and waits for the outcome.
+fn ask(message: u64, act: Act) -> Result<(), UiRefusal> {
    if FOUND.get().is_none() || !crate::focus::hooked() {
       return Err(UiRefusal::NotFoundInThisBuild);
    }
@@ -232,6 +269,7 @@ pub fn open(message: u64) -> Result<(), UiRefusal> {
    *QUEUED.lock().unwrap_or_else(PoisonError::into_inner) = Some(Queued {
       call,
       message,
+      act,
       at: Instant::now(),
    });
    if let Err(err) = crate::focus::press_jump() {
@@ -239,7 +277,7 @@ pub fn open(message: u64) -> Result<(), UiRefusal> {
       return Err(err);
    }
    match wait_for(call, WAIT) {
-      Some(Outcome::Opened) => Ok(()),
+      Some(Outcome::Done) => Ok(()),
       Some(Outcome::Failed) => Err(UiRefusal::Failed),
       None => {
          // Its F6 has not come: it stays queued until it is stale, so if it
@@ -301,20 +339,34 @@ pub fn on_jump(window: usize, app: usize) -> bool {
       log::info!("reaction picker: an F6 came after its call gave up, swallowed");
       return true;
    }
-   let outcome = std::panic::catch_unwind(|| open_now(found, queued.message, window, app))
+   let outcome = std::panic::catch_unwind(|| act_now(found, queued, window, app))
       .unwrap_or(Outcome::Failed);
    settle(queued.call, outcome);
    true
 }
 
-fn open_now(found: &Found, message: u64, window: usize, app: usize) -> Outcome {
+fn act_now(found: &Found, queued: Queued, window: usize, app: usize) -> Outcome {
+   let Queued { message, act, .. } = queued;
    let Some(weak) = pane::handle(message) else {
       log::info!("reaction picker: no chat pane drew message {message}'s row");
       return Outcome::Failed;
    };
-   let Some(row) = crate::row_place::bounds(message) else {
-      log::info!("reaction picker: message {message}'s row has no place on screen");
-      return Outcome::Failed;
+   let work = match act {
+      Act::Pick => {
+         let Some(row) = crate::row_place::bounds(message) else {
+            log::info!("reaction picker: message {message}'s row has no place on screen");
+            return Outcome::Failed;
+         };
+         Work::Pick {
+            anchor: anchor(row),
+         }
+      },
+      Act::Reply { ping } => {
+         let Some(run) = crate::delete_confirm::runner() else {
+            return Outcome::Failed;
+         };
+         Work::Reply { run, ping }
+      },
    };
    let mut entity: Handle = [0; HANDLE];
    // SAFETY: the upgrade's own arguments: an out slot the size of its
@@ -329,7 +381,7 @@ fn open_now(found: &Found, message: u64, window: usize, app: usize) -> Outcome {
    let mut env = Env {
       message,
       window,
-      anchor: anchor(row),
+      work,
       weak,
       ran: false,
    };
@@ -349,13 +401,17 @@ fn open_now(found: &Found, message: u64, window: usize, app: usize) -> Outcome {
       );
       (found.release)(&raw mut entity);
    }
+   if let Act::Reply { ping } = act {
+      log::info!("reply: to message {message}, ping {ping}, ran {}", env.ran);
+      return if env.ran { Outcome::Done } else { Outcome::Failed };
+   }
    // `at_point` reaches `open` on the same thread before it returns, as the
    // hover bar's button does: only a picker `open` ran on counts.
    let opened = OPENED_ON.load(Ordering::Relaxed) == message;
    match (env.ran, opened) {
       (_, true) => {
          log::info!("reaction picker: opened on message {message}");
-         Outcome::Opened
+         Outcome::Done
       },
       (true, false) => {
          log::info!("reaction picker: at_point ran, but the picker did not open on {message}");
@@ -392,21 +448,36 @@ unsafe extern "C" fn picker_closure(
       app,
       weak: env.weak,
    };
-   // SAFETY: `at_point` as the hover bar calls it: the leased pane, the
-   // message, no extras, the anchor's bounds, not centered, and the window
-   // and the pane's context. The context's handle is a copy that holds no
-   // count and is never dropped.
-   unsafe {
-      (found.at_point)(
-         pane,
-         env.message,
-         0,
-         0,
-         &raw const env.anchor,
-         0,
-         env.window,
-         &raw mut cx,
-      );
+   match &env.work {
+      // SAFETY: `at_point` as the hover bar calls it: the leased pane, the
+      // message, no extras, the anchor's bounds, not centered, and the window
+      // and the pane's context. The context's handle is a copy that holds no
+      // count and is never dropped.
+      Work::Pick { anchor } => unsafe {
+         (found.at_point)(
+            pane,
+            env.message,
+            0,
+            0,
+            &raw const *anchor,
+            0,
+            env.window,
+            &raw mut cx,
+         );
+      },
+      // SAFETY: the runner as the menu's Reply reaches it, with the same
+      // leased pane, window and context. Its fourth argument is Shift held,
+      // which leaves the ping out.
+      Work::Reply { run, ping } => unsafe {
+         run(
+            pane as usize,
+            REPLY,
+            env.message,
+            !ping,
+            env.window,
+            (&raw mut cx) as usize,
+         );
+      },
    }
    env.ran = true;
 }
@@ -419,6 +490,7 @@ mod tests {
    };
 
    use super::{
+      Act,
       BUTTON,
       Queued,
       STALE,
@@ -447,6 +519,7 @@ mod tests {
       let mut queued = Some(Queued {
          call: 1,
          message: 7,
+         act: Act::Pick,
          at,
       });
       assert_eq!(take_queued(&mut queued, at + STALE + Duration::from_millis(1)), None);
@@ -459,6 +532,7 @@ mod tests {
       let first = Queued {
          call: 2,
          message: 7,
+         act: Act::Pick,
          at,
       };
       let mut queued = Some(first);

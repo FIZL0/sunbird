@@ -426,15 +426,15 @@ check_walk_back() {
 CHECK_WALK_LONG_ABOVE=80
 
 # Picks a server text channel with at least CHECK_WALK_LONG_ABOVE messages
-# above its newest (task T56): from Discord's own store (list_guilds,
-# list_channels), channels whose names are printable ASCII without spaces
+# above its newest (task T56): from Discord's own cache
+# (CHECK_STORE_JS), channels whose names are printable ASCII without spaces
 # and found once among all the servers, and not inside another channel's
 # name (task T57), not even with letters between (task B104), so "#name" in the quick switcher finds that one; then up to 20 of them asked for their last 100 messages
 # through Discord's API, as the account. Prints "ok", the channel's name and
 # the server's, or "none" (or what went wrong). The check prints the
 # channel's name (task B104) and compares the window title with both.
 check_walk_long_pick() {
-   check_big_await 'phoenix.discord.command("list_guilds").then(async guilds => {
+   check_big_await "$CHECK_STORE_JS"'storeGuilds().then(async guilds => {
       const bad = new RegExp('"$(jq -cn --arg s "$CHECK_HONEYPOT_NAME" '$s')"', "i");
       const badTopic = new RegExp('"$(jq -cn --arg s "$CHECK_HONEYPOT_TOPIC" '$s')"', "i");
       const ascii = s => /^[ -~]+$/.test(s || "") && !/\s/.test(s);
@@ -442,9 +442,7 @@ check_walk_long_pick() {
       const names = [];
       const all = [];
       for (const g of guilds) {
-         let rows;
-         try { rows = await phoenix.discord.command("list_channels", { guild_id: g.id }); } catch (e) { continue; }
-         if (!Array.isArray(rows)) continue;
+         const rows = g.channels;
          for (const c of rows) {
             // # in the switcher finds announcement channels (5) too.
             if (c.type !== 0 && c.type !== 5) continue;
@@ -494,15 +492,13 @@ check_walk_long_pick() {
 # once, not inside another name), so "#decoy" Return opens it and not #$1.
 # Prints "ok" and its name, or "none".
 check_walk_decoy_pick() {
-   check_big_await 'phoenix.discord.command("list_guilds").then(async guilds => {
+   check_big_await "$CHECK_STORE_JS"'storeGuilds().then(async guilds => {
       const ascii = s => /^[ -~]+$/.test(s || "") && !/\s/.test(s);
       const seen = {};
       const names = [];
       const all = [];
       for (const g of guilds) {
-         let rows;
-         try { rows = await phoenix.discord.command("list_channels", { guild_id: g.id }); } catch (e) { continue; }
-         if (!Array.isArray(rows)) continue;
+         const rows = g.channels;
          for (const c of rows) {
             if (c.type !== 0 && c.type !== 5) continue;
             seen[c.name] = (seen[c.name] || 0) + 1;

@@ -1,7 +1,8 @@
 # Vimcord
 
 Vim keys for Discord, as a Sunbird plugin. Linux desktop only: it needs plain-key
-shortcuts (F1) and sending keys (F2), which macOS and Windows refuse.
+shortcuts (`add-shortcut-with-repeats`) and sending keys (`send-key`), which macOS and Windows
+refuse.
 
 The plugin ships disabled and unlisted. Enable it in the plugin settings.
 

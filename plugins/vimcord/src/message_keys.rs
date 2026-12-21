@@ -1,11 +1,7 @@
 //! Runs the message keys' acts ([`Act`]) on the message under the cursor.
-//! A reply goes through the client's own `set_pending_reply` command, as the
-//! runtime's double click does. The rest of the client's message commands
-//! (pin, mark unread, forward, jump to a message) await Discord's async
-//! runtime, which a plugin's command call cannot drive: they come back
-//! pending or panic. So the acts that change something send Discord's API
-//! requests through the client's session, and the gateway brings the change
-//! back to the screen.
+//! A reply goes through the message menu's own Reply (`ui.reply-to`). The acts
+//! that change something send Discord's API requests through the client's
+//! session, and the gateway brings the change back to the screen.
 
 use std::{
    cell::RefCell,
@@ -48,7 +44,6 @@ use crate::{
       discord_write::{
          Write,
          WriteMethod,
-         command,
          send,
       },
       entities::Message,
@@ -73,6 +68,7 @@ use crate::{
          open_media_viewer,
          open_reaction_picker,
          open_url,
+         reply_to,
          send_key,
          toast,
       },
@@ -157,7 +153,7 @@ async fn run_at(act: Act, at: Option<u64>, deferred: bool) -> bool {
       return false;
    };
    match act {
-      Act::Reply { ping } => return reply(&message, channel, id, ping).await,
+      Act::Reply { ping } => return reply(id, ping),
       Act::Edit => return edit(&message),
       Act::Delete => delete(&message, channel, id).await,
       Act::CopyText => {
@@ -238,23 +234,13 @@ fn author(message: &Message) -> Option<u64> {
    message.author()?.id()
 }
 
-/// A reply to the message in the message box, as Discord's Reply puts it.
+/// A reply to message `id` in the message box, as Discord's Reply puts it.
 /// Your own messages never ping you. Whether the box has it.
-async fn reply(message: &Message, channel: u64, id: u64, ping: bool) -> bool {
-   let Some(author) = author(message) else {
-      toast("vimcord cannot tell who wrote that message");
-      return false;
-   };
-   let own = current_user() == Some(author);
-   let args = format!(
-      r#"{{"channel_id":"{channel}","reply":{{"message_id":"{id}","author_id":"{author}","should_mention":{},"show_mention_toggle":{},"swiped":false}}}}"#,
-      ping && !own,
-      !own,
-   );
-   match command("set_pending_reply".to_owned(), args).await {
-      Ok(_) => true,
+fn reply(id: u64, ping: bool) -> bool {
+   match reply_to(id, ping) {
+      Ok(()) => true,
       Err(err) => {
-         write(Level::Warn, &format!("cannot reply: {err}"));
+         write(Level::Warn, &format!("cannot reply: {}", err.name()));
          toast("vimcord cannot reply on this build");
          false
       },

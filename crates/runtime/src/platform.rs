@@ -1619,6 +1619,12 @@ pub trait Platform: Sync {
       Err(UiRefusal::NotOnThisPlatform)
    }
 
+   /// Puts a reply to message `message` in the message box, pinging its author
+   /// with `ping`.
+   fn reply_to(&self, _message: u64, _ping: bool) -> Result<(), UiRefusal> {
+      Err(UiRefusal::NotOnThisPlatform)
+   }
+
    /// Opens Discord's own media viewer on attachment `attachment` of message
    /// `message` in channel `channel`.
    fn open_media_viewer(

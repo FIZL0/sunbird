@@ -108,7 +108,7 @@ unsafe fn detour(window: *mut c_void, event: *mut u8, app: *mut c_void) -> (bool
    let original = *ORIGINAL.wait();
    let layout = KEY_DOWN.wait();
    let mut copy = false;
-   #[cfg(target_os = "linux")]
+   #[cfg(all(target_os = "linux", x86_desktop))]
    // SAFETY: this call's live window and app, before its own input runs.
    unsafe {
       crate::dispatch::run_queued(original, window, app);

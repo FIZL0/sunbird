@@ -3,6 +3,59 @@
 # effect checks. Sourced by vimcord-check.sh. The steps themselves are in the
 # check-<area>.sh files beside this one.
 
+# JavaScript for the debug shell: storeGuilds() resolves to the servers in
+# Discord's cache, each { id, name, channels }, the channels the account can
+# see (channel_access' last field) as { id, type, name, topic } in the order
+# the channel list shows them. Discord's own list_guilds and list_channels
+# are gone from 2.0.101321.
+CHECK_STORE_JS=$(cat <<'JS'
+globalThis.storeGuilds = async () => {
+   const sql = query => phoenix.stores.sql(query);
+   const guilds = await sql(
+      "SELECT k, json_extract(CAST(v AS TEXT), '$.properties.name') AS name FROM guilds"
+   );
+   const rows = await sql(
+      "SELECT c.k AS k, json_extract(CAST(c.v AS TEXT), '$.type') AS type, " +
+         "json_extract(CAST(c.v AS TEXT), '$.name') AS name, " +
+         "json_extract(CAST(c.v AS TEXT), '$.position') AS position, " +
+         "json_extract(CAST(c.v AS TEXT), '$.parent_id') AS parent, " +
+         "json_extract(CAST(t.v AS TEXT), '$') AS topic " +
+         "FROM channels c JOIN channel_access a ON a.k = c.k " +
+         "AND json_extract(CAST(a.v AS TEXT), '$[4]') = 1 " +
+         "LEFT JOIN channel_topics t ON t.k = c.k"
+   );
+   const id = key => String(key).replace(/^0+/, "");
+   const byGuild = {};
+   for (const row of rows) {
+      const [guild, channel] = String(row.k).split(":");
+      (byGuild[guild] = byGuild[guild] || []).push({
+         id: id(channel),
+         type: row.type,
+         name: row.name || "",
+         position: row.position || 0,
+         parent: row.parent ? String(row.parent) : "",
+         topic: typeof row.topic === "string" ? row.topic : null,
+      });
+   }
+   // Voice and stage channels come after the text ones of their category.
+   const voice = channel => (channel.type === 2 || channel.type === 13 ? 1 : 0);
+   const order = (a, b) => voice(a) - voice(b) || a.position - b.position;
+   return guilds.map(guild => {
+      const all = byGuild[guild.k] || [];
+      const inside = parent => all.filter(c => c.type !== 4 && c.parent === parent).sort(order);
+      const heads = all.filter(c => c.type === 4).sort(order);
+      const seen = new Set(heads.map(c => c.id));
+      const loose = all.filter(c => c.type !== 4 && !seen.has(c.parent)).sort(order);
+      return {
+         id: id(guild.k),
+         name: guild.name || "",
+         channels: loose.concat(...heads.map(head => [head, ...inside(head.id)])),
+      };
+   });
+};
+JS
+)
+
 # wtype gives each key it types the next keycode in a keymap of its own, but
 # vimcord matches evdev codes (the physical key). Releasing keys that are not
 # down first fills wtype's keymap so each key below lands on its US-layout
