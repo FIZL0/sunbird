@@ -434,6 +434,47 @@ fn the_heap_scan_finds_a_2_0_101321_page() {
    assert_eq!(find(&fake), Ok(Found::Scan { chain: Miss::NoArray, page }));
 }
 
+/// Discord 2.0.101652's GNU build ID, as R81 read it.
+const BUILD_2_0_101652: &str = "e1e97e733f12496139c453c9003739af10b7ee64";
+
+/// B174: the build ID picks 2.0.101652's own layout, with the numbers R81
+/// measured.
+#[test]
+fn the_build_id_picks_the_2_0_101652_layout() {
+   let layouts = layouts_for(Some(BUILD_2_0_101652));
+   assert_eq!(layouts, vec![Layout {
+      build:     BUILD_2_0_101652,
+      chain:     None,
+      page_size: 0x4180,
+      slot:      0x40d4,
+      signature: Some((0x40c0, 0x988b_8ddf_b4a2_2f65)),
+   }]);
+}
+
+/// B174: a 2.0.101652 page (kind 1, id 0x73, the Nitro row R81 read) is found
+/// by the scan with no chain to try, and between two by the signature.
+#[test]
+fn the_heap_scan_finds_a_2_0_101652_page() {
+   let mut fake = Fake::default();
+   heap(&mut fake, &[]);
+   let page = HEAP + 0x4090;
+   let other = HEAP + 0x1_0010;
+   let range = HEAP..HEAP + HEAP_LEN;
+   let find = |fake: &Fake| {
+      find_page_in(fake, &layouts_for(Some(BUILD_2_0_101652)), BASE, Some(&range)).map(|(found, _)| found)
+   };
+   let put_page = |fake: &mut Fake, at: usize| {
+      fake.put(at - 8, 0x4181);
+      fake.put(at + 0x40d4 - KIND_BEFORE_ID, 1 | (0x73 << 32));
+   };
+   put_page(&mut fake, page);
+   assert_eq!(find(&fake), Ok(Found::Scan { chain: Miss::NoChain, page }));
+   put_page(&mut fake, other);
+   assert_eq!(find(&fake), Err((Miss::NoChain, Miss::ManyPages)));
+   fake.put(page + 0x40c0, 0x988b_8ddf_b4a2_2f65);
+   assert_eq!(find(&fake), Ok(Found::Scan { chain: Miss::NoChain, page }));
+}
+
 /// B132: a heap with a look-alike of each known layout's page, on a build none
 /// of them was measured on, gives no page to write to.
 #[test]
@@ -447,10 +488,16 @@ fn an_unknown_build_finds_no_page_even_where_one_looks_right() {
    heap(&mut newest, &[]);
    newest.put(HEAP + 0x4090 - 8, V2_0_101321.page_size | 1);
    newest.put(HEAP + 0x4090 + V2_0_101321.slot - KIND_BEFORE_ID, KEY);
-   for (fake, known) in [(newest, V2_0_101321), (newer, GD033504), (older, G66C2368)] {
+   // 2.0.101652 and 2.0.101321 share a page size and slot, so one heap is both's.
+   for (fake, known) in [
+      (&newest, V2_0_101652),
+      (&newest, V2_0_101321),
+      (&newer, GD033504),
+      (&older, G66C2368),
+   ] {
       let page = Ok(HEAP + 0x4090);
       let found = |build| {
-         find_page_in(&fake, &layouts_for(build), BASE, range.as_ref())
+         find_page_in(fake, &layouts_for(build), BASE, range.as_ref())
             .map(|(found, _)| found.page())
       };
       assert_eq!(found(Some(known.build)), page, "{}", known.build);
