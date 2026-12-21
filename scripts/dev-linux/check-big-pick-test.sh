@@ -76,11 +76,11 @@ pactl() { [ -n "$PACTL" ] && echo "$PACTL"; }
 RECORDS='[{"properties":{"application.process.binary":"discord-phoenix"}}]'
 OTHER='[{"properties":{"application.process.binary":"obs"}}]'
 PACTL=$RECORDS
-test_is "Discord records sound: in a voice channel" "$(check_big_in_voice Big)" yes
+test_is "Discord records sound: in a voice channel" "$(check_big_in_voice)" yes
 PACTL=$OTHER
-test_is "only another program records: in none" "$(check_big_in_voice Big)" no
+test_is "only another program records: in none" "$(check_big_in_voice)" no
 PACTL=""
-test_is "pactl does not answer: unknown" "$(check_big_in_voice Big)" unknown
+test_is "pactl does not answer: unknown" "$(check_big_in_voice)" unknown
 
 # test_area <what> <pactl before> <pactl once held> <what the area says>
 # <keys pressed: yes or no>: the area's steps, with the holds and the title
