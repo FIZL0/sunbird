@@ -1,8 +1,10 @@
-//! Double clicks on message rows, for `phoenix.ui.onEvent("rowDoubleTap")`.
+//! Clicks on message rows, for `phoenix.ui.onEvent("rowClick")` and
+//! `phoenix.ui.onEvent("rowDoubleTap")`.
 //! A handler that calls `ev.press(action)` turns the click into the right
 //! click that opens the row's menu, and the menu presses that item for it.
 
 use std::{
+   cell::Cell,
    ffi::c_void,
    ptr,
    sync::{
@@ -19,7 +21,10 @@ use std::{
    },
 };
 
-use phoenix_runtime::Gesture;
+use phoenix_runtime::{
+   Gesture,
+   HeldKeys,
+};
 
 use crate::{
    gpui::{
@@ -38,13 +43,53 @@ use crate::{
 /// `MouseButton` byte, where `Left` is 2 and `Right` 3 past the two
 /// `Navigate` niches.
 const CLICK_COUNT: usize = 0x8;
-const BUTTON: usize = 0x10;
-const LEFT: u8 = 2;
-const RIGHT: u8 = 3;
+pub const BUTTON: usize = 0x10;
+pub const LEFT: u8 = 2;
+pub const RIGHT: u8 = 3;
+const MIDDLE: u8 = 4;
 const PRESS_WINDOW: Duration = Duration::from_secs(2);
 
+/// Whether a mouse-down event came from the button that works a control,
+/// for a press that would change a value. Only the right and middle bytes
+/// are refused, so an event whose layout moved on a later build keeps
+/// answering presses instead of refusing every one.
+pub const fn primary_press(event: *const c_void) -> bool {
+   if event.is_null() {
+      return true;
+   }
+   // SAFETY: GPUI passes the live `MouseDownEvent`, which outlives the
+   // dispatch this reads one byte of.
+   let button = unsafe { event.cast::<u8>().add(BUTTON).read() };
+   button != RIGHT && button != MIDDLE
+}
+
+/// Where in the window a mouse-down event happened, in GPUI's pixels:
+/// `position` comes first, ahead of `click_count`.
+pub fn press_position(event: *const c_void) -> Option<(f32, f32)> {
+   if event.is_null() {
+      return None;
+   }
+   // SAFETY: as in [`primary_press`], reading the two `f32`s before
+   // `click_count`.
+   let [x, y] = unsafe { event.cast::<[f32; 2]>().read_unaligned() };
+   (x.is_finite() && y.is_finite() && x >= 0.0 && y >= 0.0).then_some((x, y))
+}
+
+/// Whether a mouse-down event came from the right button.
+pub const fn right_press(event: *const c_void) -> bool {
+   // SAFETY: as in [`primary_press`].
+   !event.is_null() && unsafe { event.cast::<u8>().add(BUTTON).read() } == RIGHT
+}
+
 static ACTIVE: AtomicBool = AtomicBool::new(false);
+static CLICKS: AtomicBool = AtomicBool::new(false);
 static WASM_ACTIVE: AtomicBool = AtomicBool::new(false);
+static WASM_CLICKS: AtomicBool = AtomicBool::new(false);
+thread_local! {
+   // A child such as the edit box can keep a press from bubbling to the row.
+   static PRESSED_ROW: Cell<Option<(usize, u64)>> = const { Cell::new(None) };
+}
+
 /// The message whose menu a double click pressed, and when: Discord builds a
 /// menu again on each frame it draws, so it stays empty for a moment after.
 static PRESSED: Mutex<Option<(u64, Instant)>> = Mutex::new(None);
@@ -80,9 +125,10 @@ static ROW_PRESS_VTBL: RcFnVtbl = RcFnVtbl {
 
 const unsafe extern "C" fn noop_drop(_data: *mut u8) {}
 
-/// Whether a JS plugin listens for double clicks.
-pub fn set_active(active: bool) {
-   ACTIVE.store(active, Ordering::Release);
+/// Whether JS plugins listen for double clicks and for single clicks.
+pub fn set_active(double: bool, single: bool) {
+   ACTIVE.store(double, Ordering::Release);
+   CLICKS.store(single, Ordering::Release);
 }
 
 /// Whether a wasm plugin asks about double clicks.
@@ -90,9 +136,34 @@ pub fn set_wasm_active(active: bool) {
    WASM_ACTIVE.store(active, Ordering::Release);
 }
 
-/// Whether any plugin listens for double clicks.
+/// Whether a wasm plugin asks about single clicks.
+pub fn set_wasm_clicks(active: bool) {
+   WASM_CLICKS.store(active, Ordering::Release);
+}
+
+/// Whether any plugin listens for double or single clicks.
 pub fn active() -> bool {
-   ACTIVE.load(Ordering::Acquire) || WASM_ACTIVE.load(Ordering::Acquire)
+   [&ACTIVE, &CLICKS, &WASM_ACTIVE, &WASM_CLICKS]
+      .iter()
+      .any(|flag| flag.load(Ordering::Acquire))
+}
+
+fn row_json(message: u64) -> String {
+   crate::rows::json(message).map_or_else(
+      || format!("{{\"id\":\"{message}\"}}"),
+      |json| json.to_string(),
+   )
+}
+
+/// Whether a JS or wasm plugin took a single click on `message`. Each one
+/// listening hears it.
+fn clicked(message: u64, held: Option<HeldKeys>) -> bool {
+   let js = CLICKS.load(Ordering::Acquire)
+      && phoenix_runtime::engine()
+         .is_some_and(|engine| crate::js::ui::row_click(&engine, message, held));
+   let wasm = WASM_CLICKS.load(Ordering::Acquire)
+      && phoenix_runtime::wasm_message_click(&row_json(message));
+   js || wasm
 }
 
 /// The menu item a wasm plugin picks for a double click on `message`.
@@ -100,9 +171,7 @@ fn wasm_item(message: u64, modifiers: phoenix_runtime::TapModifiers) -> Option<S
    if !WASM_ACTIVE.load(Ordering::Acquire) {
       return None;
    }
-   let json = crate::rows::json(message)
-      .map_or_else(|| format!("{{\"id\":\"{message}\"}}"), |json| json.to_string());
-   let item = match phoenix_runtime::wasm_double_tap(&json, Some(modifiers))? {
+   let item = match phoenix_runtime::wasm_double_tap(&row_json(message), Some(modifiers))? {
       Gesture::Reply => "reply",
       Gesture::Edit => "edit",
    };
@@ -348,9 +417,6 @@ unsafe fn row_press(
    app: *mut u8,
 ) {
    let _ = std::panic::catch_unwind(|| {
-      if phase != modal::PHASE_CAPTURE || !modal::hovered(hitbox, window) {
-         return;
-      }
       // SAFETY: GPUI passes the live `MouseDownEvent`.
       let (count, button) = unsafe {
          (
@@ -358,22 +424,45 @@ unsafe fn row_press(
             event.add(BUTTON).read(),
          )
       };
-      if count != 2 || button != LEFT {
+      if button != LEFT {
+         return;
+      }
+      if count == 1 && phase == modal::PHASE_CAPTURE {
+         // Capture reaches every row, including when the user clicked outside.
+         PRESSED_ROW.set(None);
+         return;
+      }
+      if !modal::hovered(hitbox, window) {
          return;
       }
       let message = data as u64;
+      let row = (window as usize, message);
+      if count == 1 && phase == modal::PHASE_BUBBLE {
+         PRESSED_ROW.set(Some(row));
+         if clicked(message, Os::keys_held()) {
+            // SAFETY: GPUI lends the live App to the listener.
+            unsafe { modal::stop_propagation(app) };
+         }
+         return;
+      }
+      if count != 2 || phase != modal::PHASE_CAPTURE || PRESSED_ROW.take() != Some(row) {
+         return;
+      }
+      let held = Os::keys_held();
       let modifiers = Os::tap_modifiers();
       let Some(item) = phoenix_runtime::engine()
-         .and_then(|engine| crate::js::ui::double_tap(&engine, message))
+         .and_then(|engine| crate::js::ui::double_tap(&engine, message, held))
          .or_else(|| wasm_item(message, modifiers))
       else {
          return;
       };
-      // Reply is a store command; edit mode only lives in the chat pane.
-      if item == "reply" && crate::client_commands::reply(message) {
-         return;
-      }
       if pane::run(&item, message, window, app) {
+         // The chat pane focuses the message box on a press that bubbles up
+         // to it, which would take focus straight back from the editor the
+         // edit just opened. Discord's menu items run off the pane, so nothing
+         // takes it there.
+         // SAFETY: `app` is the live `&mut App` GPUI handed this listener.
+         unsafe { modal::stop_propagation(app) };
          return;
       }
       *PENDING.lock().unwrap_or_else(PoisonError::into_inner) = Some(Pending {

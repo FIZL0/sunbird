@@ -26,11 +26,11 @@ use crate::{
       Op,
       Step,
    },
-   locate::CodePatch,
+   locate::{
+      CodePatch,
+      LINUX_ONLY,
+   },
 };
-
-/// Why a build other than Linux reports no caret paint.
-pub const LINUX_ONLY: &str = "Linux only";
 
 /// The diagnostic the caret paint loads, pooled without a NUL.
 const NOT_PAINTED: &[u8] = b"caret is in its shown phase and focused but was not painted";

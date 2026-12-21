@@ -40,19 +40,35 @@ use phoenix_sigs::{
 
 use crate::permissions::Permissions;
 
+pub mod account;
+pub mod arguments;
 mod atomic_file;
+pub mod capabilities;
+pub mod codecs;
 pub mod console;
 pub mod debug;
 pub mod discord;
+pub mod favorites;
 pub mod fetch;
 pub mod gateway;
 pub mod highlight;
+pub mod initial_plugins;
 pub mod installer;
 pub mod js;
 pub mod local;
+pub mod located;
+pub mod markup;
+pub mod native;
+pub mod pending_delete;
 pub mod permissions;
 mod platform;
+pub mod plugin_list;
+mod plugin_platform;
+mod plugin_registry;
+pub mod presence;
 pub mod remote;
+pub mod repos;
+mod settings;
 pub mod store;
 pub mod traffic;
 pub mod update;
@@ -64,33 +80,67 @@ pub use platform::{
    ButtonSpec,
    ButtonStyle,
    ChoiceSpec,
+   CommandOutcome,
+   CommandRefusal,
+   Completion,
    Decoration,
+   DialogSize,
+   DialogSpec,
+   DiscordBuild,
+   DmChannelMove,
+   DmListLayoutSpec,
+   DmSectionEvent,
+   DmSectionMove,
+   DmSectionOrder,
+   DmSectionSpec,
    Face,
    FocusList,
+   FloatingPanelLook,
+   FolderAct,
    Gesture,
    Glyph,
+   HeldKeys,
    Here,
    HereNames,
    Holding,
    IconSpec,
+   KeySpec,
    ListSpot,
+   ImageLens,
    Look,
    LookError,
+   MenuEntry,
+   MenuSide,
+   MenuTarget,
+   MessageFold,
    MountSlot,
    Notice,
    PageEvent,
    PageKind,
+   PageControl,
    PageNode,
    PageSpec,
    PanelButtonSpec,
+   PanelHeight,
    PanelSpec,
+   PickedGif,
+   PanelWidth,
    Picker,
    Piece,
    Platform,
    ProgressSpec,
    Rendered,
    SentKey,
+   RowAlign,
+   RowLook,
+   SelectEntry,
+   Share,
+   ShareSource,
+   ShareSources,
    ShortcutSpec,
+   ShortcutWait,
+   SoundSource,
+   SliderMark,
    Space,
    StatusBarSpec,
    StatusSegment,
@@ -99,11 +149,19 @@ pub use platform::{
    ThemeInfo,
    Tweak,
    UiRefusal,
+   VoiceAction,
    WasmAction,
+   WasmCommand,
+   WasmCompletions,
    WasmDecorator,
+   WasmGifAction,
    WasmTab,
    WhichKeySpec,
+   steps_fit,
 };
+
+pub use plugin_platform::PluginPlatform;
+pub use wasm::session::Busy;
 
 #[derive(Debug, flub::Error)]
 pub enum Error {
@@ -111,6 +169,8 @@ pub enum Error {
    NoTarget,
    #[error("the runtime is already running")]
    AlreadyStarted,
+   #[error("initial plugins: {0}")]
+   PluginSetup(String),
    #[error("the runtime has not started")]
    NotStarted,
    #[error("{path}: {source}")]
@@ -133,9 +193,9 @@ pub enum Error {
    },
    #[error(transparent)]
    Hook(#[from] phoenix_hook::Error),
-   #[error("{url}: plugins install from https:// links to a .js file, a GitHub file or a gist")]
+   #[error("{url}: link a .js or .wasm file, a GitHub file or a gist over https://")]
    PluginUrl { url: String },
-   #[error("{url}: this GitHub page is not a file, link the plugin's .js file")]
+   #[error("{url}: this GitHub page is not a file, link the plugin's .js or .wasm file")]
    PluginGitHubPage { url: String },
    #[error("{url}: the gist has {found} .js files, link one with its #file- anchor")]
    PluginGist { url: String, found: usize },
@@ -167,6 +227,12 @@ pub enum Error {
    Fetch(#[from] fetch::FetchError),
    #[error("update Sunbird to {version} first, the site's plugins need it")]
    LoaderOutdated { version: String },
+   #[error("{url}: SHA-256 {actual} is not the {expected} the repository lists")]
+   HashMismatch {
+      url:      String,
+      expected: String,
+      actual:   String,
+   },
 }
 
 pub struct State {
@@ -180,6 +246,19 @@ static PLATFORM: OnceLock<&'static dyn Platform> = OnceLock::new();
 /// Phoenix's Staff Settings page reads `(user.flags | flag_override) & 1`, and
 /// the platforms set that bit while this is on.
 static STAFF: AtomicBool = AtomicBool::new(false);
+
+/// Keeps every plugin off for this start without saving that over the user's
+/// choices. Set by the platform before [`start`].
+static SAFE_MODE: AtomicBool = AtomicBool::new(false);
+
+pub fn set_safe_mode(on: bool) {
+   SAFE_MODE.store(on, Ordering::Release);
+}
+
+#[must_use]
+pub fn safe_mode() -> bool {
+   SAFE_MODE.load(Ordering::Acquire)
+}
 
 /// The running runtime, once [`start`] published it.
 #[must_use]
@@ -233,6 +312,8 @@ pub const WASM_MAGIC: &[u8] = b"\0asm";
 
 #[derive(Clone, Debug)]
 pub enum PluginState {
+   /// Preserve the user's switch if an update makes this plugin compatible again.
+   Unsupported { requested: bool },
    Off,
    On,
    /// On, and its last load threw.
@@ -240,20 +321,28 @@ pub enum PluginState {
 }
 
 impl PluginState {
-   const fn from_switch(on: bool) -> Self {
-      if on { Self::On } else { Self::Off }
+   const fn requested(&self) -> bool {
+      match self {
+         Self::Unsupported { requested } => *requested,
+         state => state.is_on(),
+      }
+   }
+
+   #[must_use]
+   pub const fn supported(&self) -> bool {
+      !matches!(self, Self::Unsupported { .. })
    }
 
    #[must_use]
    pub const fn is_on(&self) -> bool {
-      !matches!(self, Self::Off)
+      matches!(self, Self::On | Self::Failed(_))
    }
 
    #[must_use]
    pub fn error(&self) -> Option<&str> {
       match self {
          Self::Failed(error) => Some(error),
-         Self::Off | Self::On => None,
+         Self::Off | Self::On | Self::Unsupported { .. } => None,
       }
    }
 }
@@ -274,6 +363,7 @@ pub struct PluginInfo {
 /// The `// @key value` lines a bundle starts with.
 #[derive(Clone, Debug, Default)]
 pub struct Header {
+   pub platform:    PluginPlatform,
    pub description: Option<String>,
    pub version:     Option<String>,
    pub author:      Option<String>,
@@ -283,6 +373,25 @@ pub struct Header {
    /// `// @min-sunbird <version>`, the oldest loader the plugin runs on,
    /// compared to [`update::VERSION`] as a string.
    pub min_sunbird: Option<String>,
+   /// `// @min-discord <YYYY-MM-DD>`, the oldest Discord build the plugin runs
+   /// on, by the UTC day its source was committed
+   /// ([`update::discord_outdated`]).
+   pub min_discord: Option<String>,
+   /// `// @restart`, for plugins whose switch and settings apply only after
+   /// Discord restarts.
+   pub restart:     bool,
+}
+
+impl Header {
+   fn initial_state(&self, requested: bool) -> PluginState {
+      if !self.platform.supported() {
+         PluginState::Unsupported { requested }
+      } else if requested {
+         PluginState::On
+      } else {
+         PluginState::Off
+      }
+   }
 }
 
 impl From<&str> for Header {
@@ -293,8 +402,14 @@ impl From<&str> for Header {
             "description" => header.description = Some(value.to_owned()),
             "version" => header.version = Some(value.to_owned()),
             "author" => header.author = Some(value.to_owned()),
+            "platform" => {
+               let targets = value.split(',').map(|target| target.trim().to_owned()).collect();
+               header.platform = PluginPlatform::AnyOf(targets);
+            },
             "enabled" => header.default_off = value == "false",
             "min-sunbird" => header.min_sunbird = Some(value.to_owned()),
+            "min-discord" => header.min_discord = Some(value.to_owned()),
+            "restart" => header.restart = value != "false",
             _ => {},
          }
       }
@@ -343,7 +458,23 @@ pub enum Control {
       chosen:  Vec<String>,
    },
    Number(f64),
+   Slider {
+      value: f64,
+      min:   f64,
+      max:   f64,
+      step:  f64,
+   },
+   Color(String),
    Button,
+   Notice {
+      danger: bool,
+   },
+   /// A keyboard shortcut, by the [`ShortcutSpec::label`] of its keys and of
+   /// its default's.
+   Shortcut {
+      keys:    String,
+      default: String,
+   },
 }
 
 impl Control {
@@ -366,7 +497,15 @@ impl Control {
                .collect();
             Some(Chosen::List(next))
          },
-         Self::Switch(_) | Self::Text(_) | Self::Secret(_) | Self::Number(_) | Self::Button => None,
+         Self::Switch(_)
+         | Self::Text(_)
+         | Self::Secret(_)
+         | Self::Number(_)
+         | Self::Slider { .. }
+         | Self::Color(_)
+         | Self::Button
+         | Self::Notice { .. }
+         | Self::Shortcut { .. } => None,
       }
    }
 }
@@ -422,11 +561,24 @@ fn after_js_hooks(
 ) -> discord::RequestAction {
    if !wasm.is_empty() {
       return match js {
-         discord::RequestAction::Drop => discord::RequestAction::Drop,
+         answered @ (discord::RequestAction::Drop | discord::RequestAction::Respond { .. }) => {
+            answered
+         },
          discord::RequestAction::Pass => wasm::imports::intercept_request(wasm, method, path, body),
          discord::RequestAction::Replace(body) => {
             match wasm::imports::intercept_request(wasm, method, path, &body) {
                discord::RequestAction::Pass => discord::RequestAction::Replace(body),
+               other => other,
+            }
+         },
+         // The wasm hooks matched the path Phoenix asked for, and see the one
+         // the request now goes to.
+         discord::RequestAction::Rewrite { path, body } => {
+            match wasm::imports::intercept_request(wasm, method, &path, &body) {
+               discord::RequestAction::Pass => discord::RequestAction::Rewrite { path, body },
+               discord::RequestAction::Replace(body) => {
+                  discord::RequestAction::Rewrite { path, body }
+               },
                other => other,
             }
          },
@@ -493,9 +645,18 @@ pub fn hex(bytes: &[u8]) -> String {
 #[must_use]
 pub fn code_crc(name: &str) -> Option<u32> {
    if let Some(host) = wasm_owner(name) {
-      return host.code(name).map(|code| crc32fast::hash(&code));
+      return host.code_crc(name);
    }
    source(name).map(|source| crc32fast::hash(source.as_bytes()))
+}
+
+/// The SHA-256 of the code plugin `name` runs, as lowercase hex.
+#[must_use]
+pub fn code_sha256(name: &str) -> Option<String> {
+   if let Some(host) = wasm_owner(name) {
+      return host.code_sha256(name);
+   }
+   source(name).map(|source| repos::sha256(source.as_bytes()))
 }
 
 /// Whether plugin `name` runs as a wasm component.
@@ -548,19 +709,39 @@ pub fn wasm_decorate(decoration: Decoration, id: u64) -> Vec<Rendered> {
    wasm::decorations::render(decoration, id)
 }
 
-/// What wasm decorator `decorator` draws for `id`. Blocks on its plugin, so
-/// call it off Discord's UI threads.
+/// Non-blocking variant of [`wasm_decorate`] for UI-thread fast paths:
+/// returns `None` when any active plugin store lock is currently held.
 #[must_use]
-pub fn wasm_decorate_with(decorator: u64, id: u64) -> Option<Rendered> {
+pub fn wasm_try_decorate(decoration: Decoration, id: u64) -> Option<Vec<Rendered>> {
+   wasm::decorations::try_render(decoration, id)
+}
+
+/// What wasm decorator `decorator` draws for `id`, or [`Busy`] when its plugin
+/// stayed busy, so the caller can ask again. Blocks on its plugin, so call it
+/// off Discord's UI threads.
+pub fn wasm_decorate_with(decorator: u64, id: u64) -> Result<Option<Rendered>, Busy> {
    wasm::decorations::render_one(decorator, id)
 }
 
-/// Whether wasm action `action` shows for `message`, the message's JSON as
-/// Phoenix cached it. Blocks on its plugin, so call it off Discord's UI
-/// threads.
+/// Whether wasm action `action` shows on `message`, and `None` when the
+/// plugin could not be asked: busy with an event of its own, or gone. Blocks.
 #[must_use]
-pub fn wasm_action_visible(action: u64, message: &str) -> bool {
-   wasm::actions::visible(action, message)
+pub fn wasm_action_asked(action: u64, message: &str) -> Option<bool> {
+   wasm::actions::asked(action, message)
+}
+
+/// Whether wasm menu row `action` shows on the thing the menu is on, and
+/// `None` when the plugin could not be asked. Blocks.
+#[must_use]
+pub fn wasm_menu_asked(action: u64, target: MenuTarget, id: u64) -> Option<bool> {
+   wasm::actions::menu_asked(action, target, id)
+}
+
+/// The rows of wasm menu row `action`'s submenu for the thing the menu is on,
+/// as the plugin labels them now. `None` when it could not be asked. Blocks.
+#[must_use]
+pub fn wasm_menu_children(action: u64, target: MenuTarget, id: u64) -> Option<Vec<ChoiceSpec>> {
+   wasm::actions::menu_children(action, target, id)
 }
 
 /// What a wasm plugin puts in the message box for a press on custom emoji
@@ -582,6 +763,38 @@ pub fn wasm_sticker_pick(sticker: u64, channel: Option<u64>) -> bool {
 #[must_use]
 pub fn wasm_double_tap(message: &str, modifiers: Option<TapModifiers>) -> Option<Gesture> {
    wasm::actions::double_tapped(message, modifiers)
+}
+
+/// Asks wasm plugins registered with `ui.hook-voice-join-requests` whether joining
+/// `channel` should proceed. Blocks on each plugin in turn; returns `false` if
+/// any plugin cancels the join.
+#[must_use]
+pub fn wasm_voice_join(channel: u64) -> bool {
+   wasm::actions::voice_join(channel)
+}
+
+/// Sends a DM list header interaction event to the active layout owner plugin.
+pub fn wasm_dm_section(owner: Option<u64>, event: DmSectionEvent) {
+   wasm::actions::dm_section(owner, event);
+}
+
+/// Whether a wasm plugin asking about clicks took the click on `message`, the
+/// message's JSON. Blocks on each plugin in turn, and each one hears it.
+#[must_use]
+pub fn wasm_message_click(message: &str) -> bool {
+   wasm::actions::clicked(message)
+}
+
+/// Tells the wasm plugin behind image lens `id` what zoom and size a press
+/// ended with, if it changed either.
+pub fn wasm_lens_changed(id: u64, zoom: f64, size: f64) {
+   wasm::actions::lens_changed(id, zoom, size);
+}
+
+/// Tells the wasm plugins that asked about a click on the "(edited)" mark of
+/// message `message`.
+pub fn wasm_edited_click(message: u64) {
+   wasm::actions::edited_clicked(message);
 }
 
 /// Passes what the user did on wasm page `page` to the plugin that opened it.
@@ -606,9 +819,33 @@ pub fn wasm_shortcut_pressed<T: Send + 'static>(id: u64, repeat: bool, running: 
    wasm::imports::pressed_running(id, repeat, running);
 }
 
+/// The mount slots wasm plugin `plugin` has a button in.
+#[must_use]
+pub fn wasm_slots(plugin: &str) -> Vec<MountSlot> {
+   wasm::imports::slots(plugin)
+}
+
+/// Presses the button wasm plugin `plugin` has in `slot`, and whether it has
+/// one.
+#[must_use]
+pub fn wasm_slot_press(plugin: &str, slot: MountSlot) -> bool {
+   wasm::imports::press_slot(plugin, slot)
+}
+
 /// Runs wasm action `action` on `message`, or its submenu row `child`.
 pub fn wasm_action_press(action: u64, child: Option<u32>, message: &str) {
    wasm::actions::press(action, child, message);
+}
+
+/// Runs wasm menu row `action` on the thing the menu is on, or its submenu
+/// row `child`.
+pub fn wasm_menu_press(action: u64, child: Option<u32>, target: MenuTarget, id: u64) {
+   wasm::actions::menu_press(action, child, target, id);
+}
+
+/// Runs wasm GIF picker action `action` on `gif`.
+pub fn wasm_gif_press(action: u64, gif: PickedGif) {
+   wasm::actions::gif_press(action, gif);
 }
 
 /// Redraws the platform's settings pages.
@@ -692,18 +929,42 @@ pub fn evaluate_capture(code: &str) -> Result<String, String> {
 
 /// Turns a plugin on or off and remembers the choice across restarts.
 pub fn set_enabled(name: &str, enabled: bool) {
+   let _ = try_set_enabled(name, enabled);
+}
+
+#[derive(Debug, flub::Error)]
+pub enum ToggleError {
+   #[error("plugin not found")]
+   Missing,
+   #[error("Unsupported on this platform")]
+   Unsupported,
+}
+
+fn try_set_enabled(name: &str, enabled: bool) -> Result<(), ToggleError> {
    if let Some(host) = wasm_owner(name) {
-      host.set_enabled(name, enabled);
+      host.set_enabled(name, enabled)?;
       save_choices();
-      return;
+   } else {
+      engine()
+         .ok_or(ToggleError::Missing)?
+         .set_enabled(name, enabled)?;
    }
-   if let Some(mut engine) = engine() {
-      engine.set_enabled(name, enabled);
+   needs_restart(name);
+   plugins_changed();
+   Ok(())
+}
+
+/// Tells the platform the plugin list or a plugin's switch changed. Callers
+/// hold no engine lock, as the platform may list the plugins.
+fn plugins_changed() {
+   if let Some(platform) = platform() {
+      platform.plugins_changed();
    }
 }
 
 /// Sets one of a plugin's settings and remembers it across restarts.
 pub fn set_setting(plugin: &str, key: &str, value: Chosen) {
+   needs_restart(plugin);
    if let Some(host) = wasm_owner(plugin) {
       host.set_setting(plugin, key, value);
       save_choices();
@@ -712,6 +973,72 @@ pub fn set_setting(plugin: &str, key: &str, value: Chosen) {
    if let Some(engine) = engine() {
       engine.set_setting(plugin, key, value);
    }
+}
+
+/// Plugins that asked for a restart, or declare `restart` and were installed,
+/// uninstalled, turned on or off, or had a setting changed, since Discord last
+/// offered to restart.
+static RESTART_PENDING: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+
+fn needs_restart(name: &str) {
+   if plugins()
+      .iter()
+      .any(|plugin| plugin.name == name && plugin.header.restart)
+   {
+      request_restart(name);
+   }
+}
+
+/// Adds `name` to the plugins [`offer_pending_restart`] names, for a change
+/// the plugin says applies only after a restart.
+pub fn request_restart(name: &str) {
+   RESTART_PENDING
+      .lock()
+      .unwrap_or_else(std::sync::PoisonError::into_inner)
+      .insert(name.to_owned());
+}
+
+/// Takes `name` back off that list.
+pub fn cancel_restart(name: &str) {
+   RESTART_PENDING
+      .lock()
+      .unwrap_or_else(std::sync::PoisonError::into_inner)
+      .remove(name);
+}
+
+/// Offers to restart Discord for the plugins changed since the last offer.
+/// Platforms call it when the user leaves Sunbird's settings.
+pub fn offer_pending_restart() {
+   let names = std::mem::take(
+      &mut *RESTART_PENDING
+         .lock()
+         .unwrap_or_else(std::sync::PoisonError::into_inner),
+   );
+   if names.is_empty() {
+      return;
+   }
+   let names = names.into_iter().collect::<Vec<_>>().join(", ");
+   // `choose` blocks until the user answers.
+   std::thread::spawn(move || {
+      let Some(platform) = platform() else {
+         return;
+      };
+      let picked = platform.choose(
+         Some("Restart Discord?"),
+         Some(&format!(
+            "Your changes to {names} apply after Discord restarts."
+         )),
+         &[
+            ChoiceSpec::new("Restart Now", false),
+            ChoiceSpec::new("Later", false),
+         ],
+      );
+      if matches!(picked, Ok(Some(0)))
+         && let Err(err) = platform.restart()
+      {
+         log::error!("restart for {names}: {err:?}");
+      }
+   });
 }
 
 /// Runs a button setting's `onPress`.
@@ -751,7 +1078,7 @@ pub fn install(url: &str) -> Result<installer::Installed, Error> {
       installer::Link::Gist { id, anchor } => installer::gist(url, &id, anchor.as_deref())?,
    };
    let bytes = fetch::get(&download)?;
-   add(name, bytes, &download)
+   add(name, bytes, &download, None)
 }
 
 /// Installs a bundle the user picked from the device, named by its file name.
@@ -766,17 +1093,25 @@ pub fn install_file(file: &str, bytes: Vec<u8>) -> Result<installer::Installed, 
          other => other,
       }
    })?;
-   add(name, bytes, file)
+   add(name, bytes, file, None)
 }
 
 /// Saves `bytes` from `origin` as plugin `name`, a wasm component by its magic
-/// bytes or else JS source.
-fn add(name: String, bytes: Vec<u8>, origin: &str) -> Result<installer::Installed, Error> {
+/// bytes or else JS source, and records `repo` as where its updates come from.
+fn add(
+   name: String,
+   bytes: Vec<u8>,
+   origin: &str,
+   repo: Option<&str>,
+) -> Result<installer::Installed, Error> {
+   native::forget(&name);
    let previous = plugins().into_iter().find(|plugin| plugin.name == name);
    if bytes.starts_with(WASM_MAGIC) {
       {
          let replaced = installer::Replaced::of(previous.as_ref(), wasm::version_of(&bytes));
-         save_wasm(&name, bytes)?;
+         save_wasm(&name, &bytes)?;
+         repos::record(&name, repo);
+         needs_restart(&name);
          return Ok(installer::Installed { name, replaced });
       }
    }
@@ -788,32 +1123,47 @@ fn add(name: String, bytes: Vec<u8>, origin: &str) -> Result<installer::Installe
    installer::check(&name, &source)?;
    let replaced = installer::Replaced::of(previous.as_ref(), Header::from(source.as_str()).version);
    save_source(&name, source)?;
+   repos::record(&name, repo);
+   needs_restart(&name);
    Ok(installer::Installed { name, replaced })
 }
 
 /// Loads a wasm component as plugin `name` and writes it to
 /// `home/plugins/<name>.wasm`, replacing a JS plugin of the same name.
-pub fn save_wasm(name: &str, bytes: Vec<u8>) -> Result<(), Error> {
+pub fn save_wasm(name: &str, bytes: &[u8]) -> Result<(), Error> {
+   let _guard = initial_plugins::file_lock();
+   save_wasm_locked(name, bytes)
+}
+
+fn save_wasm_locked(name: &str, bytes: &[u8]) -> Result<(), Error> {
    let state = STATE.get().ok_or(Error::NotStarted)?;
    let host = wasm::host().ok_or(Error::Wasm(wasm::WasmError::NotStarted))?;
    let dir = state.plugins_dir();
    let file = dir.join(format!("{name}.wasm"));
    let pending = dir.join(format!(".{name}.pending"));
    // A copy this host can't run leaves the running one in place.
-   host.check(name, &bytes).map_err(Error::Wasm)?;
+   let checked = host.check(name, bytes).map_err(Error::Wasm)?;
    let choices = wasm::choices(&state.choices_path(), name).map_err(Error::Wasm)?;
    std::fs::create_dir_all(&dir).map_err(io_error(&dir))?;
-   atomic_file::replace(&pending, &bytes).map_err(io_error(&pending))?;
+   atomic_file::replace(&pending, bytes).map_err(io_error(&pending))?;
+   if let Err(err) = std::fs::rename(&pending, &file) {
+      let _ = std::fs::remove_file(&pending);
+      return Err(io_error(&file)(err));
+   }
    // Unloading the JS copy forgets every hook registered under its name, so
    // it goes before the component's `init` registers its own.
    if let Some(mut engine) = engine() {
       engine.hand_over(name);
    }
-   if let Err(err) = host.load(name, bytes, choices) {
-      let _ = std::fs::remove_file(&pending);
-      return Err(Error::Wasm(err));
-   }
-   std::fs::rename(&pending, &file).map_err(io_error(&file))?;
+   host.load_checked(
+      name,
+      wasm::Source::file(file, bytes),
+      bytes,
+      choices,
+      checked,
+      state.storage_path(name),
+   );
+   plugins_changed();
    let js = dir.join(format!("{name}.js"));
    if js.exists() {
       std::fs::remove_file(&js).map_err(io_error(&js))?;
@@ -825,6 +1175,11 @@ pub fn save_wasm(name: &str, bytes: Vec<u8>) -> Result<(), Error> {
 /// `home/plugins/<name>.js` once it started. Code that throws while starting
 /// is not saved, and the version that ran before runs on.
 pub fn save_source(name: &str, source: String) -> Result<(), Error> {
+   let _guard = initial_plugins::file_lock();
+   save_source_locked(name, source, true)
+}
+
+fn save_source_locked(name: &str, source: String, enable_new: bool) -> Result<(), Error> {
    let state = STATE.get().ok_or(Error::NotStarted)?;
    let dir = state.plugins_dir();
    let file = dir.join(format!("{name}.js"));
@@ -837,7 +1192,9 @@ pub fn save_source(name: &str, source: String) -> Result<(), Error> {
       handle.sync_all()
    };
    write().map_err(io_error(&pending))?;
-   let started = engine().map_or(Ok(()), |mut engine| engine.install(name, source));
+   let started = engine().map_or(Ok(()), |mut engine| {
+      engine.install(name, source, enable_new)
+   });
    if let Err(error) = started {
       let _ = std::fs::remove_file(&pending);
       return Err(Error::PluginStart {
@@ -845,6 +1202,7 @@ pub fn save_source(name: &str, source: String) -> Result<(), Error> {
          error,
       });
    }
+   plugins_changed();
    std::fs::rename(&pending, &file).map_err(io_error(&file))?;
    if let Some(host) = wasm_owner(name) {
       host.unload(name);
@@ -892,24 +1250,37 @@ pub enum Uninstalled {
 /// Deletes a plugin installed into `home/plugins` and unloads it, putting
 /// back the bundled plugin it replaced.
 pub fn uninstall(name: &str) -> Result<Uninstalled, Error> {
+   // Before the plugin and its header go.
+   needs_restart(name);
+   let uninstalled = remove_installed(name);
+   plugins_changed();
+   uninstalled
+}
+
+fn remove_installed(name: &str) -> Result<Uninstalled, Error> {
+   let _guard = initial_plugins::file_lock();
    let state = STATE.get().ok_or(Error::NotStarted)?;
+   initial_plugins::finish_pending(&state.home, name)?;
+   update::discard_staged(&state.home, name)?;
    if let Some(host) = wasm_owner(name) {
+      let prepared = host
+         .prepare_bundled(name, &state.choices_path())
+         .map_err(Error::Wasm)?;
       let file = state.plugins_dir().join(format!("{name}.wasm"));
       std::fs::remove_file(&file).map_err(io_error(&file))?;
-      host.unload(name);
-      update::discard_staged(&state.home, name)?;
-      let Some(bundled) = host.bundled(name) else {
+      native::forget(name);
+      repos::record(name, None);
+      let Some(prepared) = prepared else {
+         host.unload(name);
          return Ok(Uninstalled::Removed);
       };
-      let choices = wasm::choices(&state.choices_path(), name).map_err(Error::Wasm)?;
-      host
-         .load(name, bundled.to_vec(), choices)
-         .map_err(Error::Wasm)?;
+      host.activate_bundled(name, prepared, state.storage_path(name));
       return Ok(Uninstalled::RestoredBundled);
    }
    let file = state.plugins_dir().join(format!("{name}.js"));
    std::fs::remove_file(&file).map_err(io_error(&file))?;
-   update::discard_staged(&state.home, name)?;
+   native::forget(name);
+   repos::record(name, None);
    Ok(engine().map_or(Uninstalled::Removed, |mut engine| engine.uninstall(name)))
 }
 
@@ -936,16 +1307,22 @@ pub fn reload_all() {
    }
 }
 
-/// The first loaded library named in [`LIBRARIES`].
+/// The loaded library [`LIBRARIES`] lists first, else on Windows the
+/// process's executable.
 pub fn target() -> Result<Image<'static>, Error> {
    // SAFETY: the target is the host app's own library, which stays mapped for
    // the life of the process, and scans run before the host's threads touch its
    // data.
-   let images = unsafe { Image::loaded() };
-   images
-      .into_iter()
-      .find(|image| LIBRARIES.contains(&image.file_name()))
-      .ok_or(Error::NoTarget)
+   let mut images = unsafe { Image::loaded() };
+   let at = LIBRARIES
+      .iter()
+      .find_map(|name| images.iter().position(|image| image.file_name() == *name));
+   // The launcher injects only into Phoenix, whose executable it reads from
+   // Discord's packaging file, so a name not listed yet is still the client.
+   // The executable is the first module listed.
+   #[cfg(windows)]
+   let at = at.or_else(|| (!images.is_empty()).then_some(0));
+   at.map(|at| images.swap_remove(at)).ok_or(Error::NoTarget)
 }
 
 /// Points the gateway registry's handlers at phoenix.

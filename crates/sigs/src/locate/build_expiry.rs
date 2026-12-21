@@ -11,7 +11,6 @@ use crate::{
       Func,
       Index,
       Isa,
-      Native,
       Op,
       Step,
       Value,
@@ -46,20 +45,44 @@ pub struct BuildExpiry {
    pub len:   usize,
 }
 
+#[derive(Clone, Copy)]
+enum Form {
+   Sret,
+   InRegister,
+}
+
+struct Located {
+   entry: BuildExpiry,
+   form:  Form,
+}
+
+#[derive(Clone, Copy)]
+enum ZeroProof {
+   Proven,
+   EntryZero,
+}
+
+struct TailCtx<'a> {
+   ix:         &'a Index<'a>,
+   steps:      &'a [Step],
+   slot:       u8,
+   zero:       Option<u8>,
+   frame:      usize,
+   entry_zero: Option<(u8, usize)>,
+}
+
 /// Finds [`BuildExpiry`] among what the functions panicking in
 /// `build_expiry.rs` call, two calls deep.
 ///
-/// The state function opens on a compare of the release channel, holds the
-/// 14- and 7-day constants, and ends one arm storing the zero tag through the
-/// return slot and returning: that arm is the tail the rewrite copies to its
-/// entry, read from the shipped code rather than assumed. x86-64 builds zero
-/// the tag on entry and branch past the tail or to it, so there the tail goes
-/// over that branch.
-///
-/// Its neighbour with the same opening and constants, which returns in
-/// registers when the state next changes, is not it: rewriting that one leaves
-/// the build expired.
-pub fn state(ix: &Index<'_>) -> Found<BuildExpiry> {
+/// Discord compiles two functions from `build_expiry`: an in-register
+/// enforcement check and an `sret` status builder used by UI banners. Both
+/// open on a compare of the release channel, hold the 14- and 7-day
+/// constants, and end one arm storing the zero tag through the return slot
+/// (or zeroing the return register) and returning: that arm is the tail the
+/// rewrite copies to its entry, read from the shipped code rather than
+/// assumed. Windows 0.1.0.2383 zeroes the tag on entry and branches past the
+/// tail, so there the tail goes over that branch.
+pub fn state(ix: &Index<'_>) -> Found<Vec<BuildExpiry>> {
    let callees = |func: &Func<'_>| {
       func
          .calls()
@@ -73,14 +96,43 @@ pub fn state(ix: &Index<'_>) -> Found<BuildExpiry> {
       .flat_map(callees)
       .collect::<Vec<_>>();
    near.extend(near.iter().flat_map(callees).collect::<Vec<_>>());
+   // 101056 calls the state only beside its in-register twin, from functions
+   // that no longer panic in `build_expiry.rs`.
+   let beside = near
+      .iter()
+      .filter(|func| holds(&func.steps(), EXPIRY) && holds(&func.steps(), NAG))
+      .flat_map(|func| func.callers().iter().flat_map(callees).collect::<Vec<_>>())
+      .collect::<Vec<_>>();
+   near.extend(beside);
    near.sort_unstable_by_key(|func| func.start);
    near.dedup_by_key(|func| func.start);
-   let found = near
+   let candidates = near
       .iter()
-      .filter(|func| opens(&func.head(OPENING)))
-      .filter_map(|func| expiry(ix, func))
+      .filter(|func| {
+         let steps = func.steps();
+         opens(&func.head(OPENING)) && holds(&steps, EXPIRY) && holds(&steps, NAG)
+      })
       .collect::<Vec<_>>();
-   crate::one("build expiry state", &found)
+   let mut found = Vec::with_capacity(candidates.len());
+   let mut sret_count = 0usize;
+   let mut reg_count = 0usize;
+   for func in &candidates {
+      let Some(located) = expiry(ix, func) else {
+         return Err(format!("build expiry state: failed to match tail at {:#x}", func.start));
+      };
+      match located.form {
+         Form::Sret => sret_count += 1,
+         Form::InRegister => reg_count += 1,
+      }
+      found.push(located.entry);
+   }
+   match (found.len(), sret_count, reg_count) {
+      (1, _, _) | (2, 1, 1) => Ok(found),
+      _ => Err(format!(
+         "build expiry state matched {} times ({sret_count} sret, {reg_count} in-register)",
+         found.len()
+      )),
+   }
 }
 
 /// A one-byte load of the channel, then a compare on it, or a compare of
@@ -101,40 +153,80 @@ fn opens(head: &[Step]) -> bool {
       .any(|step| matches!(step.op, Op::Cmp { .. }))
 }
 
-fn expiry(ix: &Index<'_>, func: &Func<'_>) -> Option<BuildExpiry> {
-   let steps = func.steps();
-   // x86 adds the 14 days to a register and compares with the 7; arm64 builds
-   // both with `mov` and `movk`.
-   let holds = |want: u64| {
-      steps.iter().any(|step| {
-         match step.op {
-            Op::Imm { value, .. } | Op::Cmp { value, .. } => value == want,
-            Op::Offset { offset, .. } => u64::try_from(offset).is_ok_and(|offset| offset == want),
-            _ => false,
-         }
-      })
-   };
-   if !holds(EXPIRY) || !holds(NAG) {
-      return None;
-   }
-   // macOS x86-64 keeps frame pointers, so its tail pops rbp.
-   let framed = matches!(ix.isa, Isa::X86_64 { .. }) && x86_frame(ix, &steps) > 0;
-   let (site, tail, len) = rewrite(ix.isa, &steps, framed)?;
-   Some(BuildExpiry {
-      state: site.unwrap_or(func.start),
-      tail,
-      len,
+/// Whether `steps` hold `want`. x86 adds the 14 days to a register and
+/// compares with the 7; arm64 builds both with `mov` and `movk`.
+fn holds(steps: &[Step], want: u64) -> bool {
+   steps.iter().any(|step| {
+      match step.op {
+         Op::Imm { value, .. } | Op::Cmp { value, .. } => value == want,
+         Op::Offset { offset, .. } => u64::try_from(offset).is_ok_and(|offset| offset == want),
+         _ => false,
+      }
    })
 }
 
-/// The site to write the tail at, `None` for the function's entry, then the
-/// tail and its length.
-fn rewrite(isa: Isa, steps: &[Step], framed: bool) -> Option<(Option<usize>, usize, usize)> {
-   let slot = isa.slot()?;
-   let zero = isa.zero();
-   let mut tails = Vec::new();
-   flow::walk(isa, steps, |at, step, regs| {
-      let zeroes = match step.op {
+fn expiry(ix: &Index<'_>, func: &Func<'_>) -> Option<Located> {
+   let steps = func.steps();
+   if !holds(&steps, EXPIRY) || !holds(&steps, NAG) {
+      return None;
+   }
+   let slot = ix.isa.slot()?;
+   let proven_tails = proven_zero_stores(ix, &steps, slot);
+   let zero = ix.isa.zero();
+   // Linux x86-64 0.1.0.2334 returns the state in registers: zeroing the
+   // return register and returning is the tail. macOS x86-64 keeps frame
+   // pointers, so its tail pops rbp and goes after the entry's frame setup.
+   let frame = match ix.isa {
+      Isa::X86_64 { .. } => x86_frame(ix, &steps),
+      _ => 0,
+   };
+   let entry_zero = match steps.get(frame) {
+      Some(Step {
+         op: Op::Imm { reg, value: 0 },
+         at,
+         len,
+         ..
+      }) if full_width_zero(ix, *at, usize::from(*len)) => Some((*reg, at + usize::from(*len))),
+      _ => None,
+   };
+   let ctx = TailCtx {
+      ix,
+      steps: &steps,
+      slot,
+      zero,
+      frame,
+      entry_zero,
+   };
+   if let Some((site, tail, len)) = proven_tails
+      .into_iter()
+      .find_map(|at| tail(&ctx, at, ZeroProof::Proven))
+      .or_else(|| entry_zero_tail(&ctx))
+   {
+      return Some(Located {
+         entry: BuildExpiry {
+            state: site.unwrap_or(func.start),
+            tail,
+            len,
+         },
+         form:  Form::Sret,
+      });
+   }
+   in_register_tail(&ctx).map(|(site, tail, len)| {
+      Located {
+         entry: BuildExpiry {
+            state: site.unwrap_or(func.start),
+            tail,
+            len,
+         },
+         form:  Form::InRegister,
+      }
+   })
+}
+
+fn proven_zero_stores(ix: &Index<'_>, steps: &[Step], slot: u8) -> Vec<usize> {
+   let mut found = Vec::new();
+   flow::walk(ix.isa, steps, |at, step, regs| {
+      let zero = match step.op {
          Op::Store {
             value,
             base,
@@ -143,256 +235,165 @@ fn rewrite(isa: Isa, steps: &[Step], framed: bool) -> Option<(Option<usize>, usi
          } if base == slot => {
             match value {
                Value::Imm(value) => value == 0,
-               Value::Reg(reg) => zero == Some(reg) || regs[usize::from(reg)] == Val::Imm(0),
+               Value::Reg(reg) => {
+                  ix.isa.zero() == Some(reg) || regs[usize::from(reg)] == Val::Imm(0)
+               },
             }
          },
          _ => false,
       };
-      if zeroes {
-         tails.push(at);
+      if zero {
+         found.push(at);
       }
    });
-   tails
-      .into_iter()
-      .find_map(|at| tail(steps, at, slot, zero, framed))
-      .or_else(|| shared_tail(steps, slot, framed))
+   found
 }
 
-/// The tail the function's first branch goes to with the tag's register
-/// zeroed, when other arms reach it holding something else, as on Linux
-/// x86-64. It is written over that branch.
-fn shared_tail(
-   steps: &[Step],
-   slot: u8,
-   framed: bool,
-) -> Option<(Option<usize>, usize, usize)> {
-   let first = steps.iter().position(|step| leaves(step.op))?;
-   let Op::Branch(target) = steps[first].op else {
-      return None;
-   };
-   let at = steps.iter().position(|step| step.at == target)?;
-   let Op::Store {
-      value: Value::Reg(stored),
-      base,
-      offset: 0,
-      size: 4,
-   } = steps[at].op
-   else {
-      return None;
-   };
-   let set = steps[..first]
-      .iter()
-      .rev()
-      .find(|step| step.writes & 1 << stored != 0)?;
-   if base != slot || set.op != (Op::Imm { reg: stored, value: 0 }) {
-      return None;
-   }
-   let end = returns(steps, at, slot, framed)?;
-   Some((Some(steps[first].at), target, end - target))
+fn entry_zero_tail(ctx: &TailCtx<'_>) -> Option<(Option<usize>, usize, usize)> {
+   let (zreg, _) = ctx.entry_zero?;
+   ctx.steps.iter().enumerate().find_map(|(at, step)| {
+      matches!(
+         step.op,
+         Op::Store {
+            value: Value::Reg(stored),
+            base,
+            offset: 0,
+            size: 4,
+         } if base == ctx.slot && stored == zreg
+      )
+      .then(|| tail(ctx, at, ZeroProof::EntryZero))
+      .flatten()
+   })
 }
 
-/// Whether control may leave the straight line at `op`.
-const fn leaves(op: Op) -> bool {
-   matches!(op, Op::Branch(_) | Op::Jump(_) | Op::Call(_) | Op::Ret)
-}
-
-/// Where the function's return after the store at `steps[at]` ends, with
-/// nothing in between but moving the slot into the return register and, when
-/// `framed`, popping rbp.
-fn returns(steps: &[Step], at: usize, slot: u8, framed: bool) -> Option<usize> {
-   const RBP: u8 = 5;
-   let mut after = steps.get(at + 1..)?.iter().peekable();
-   after.next_if(|step| matches!(step.op, Op::Move { dst: 0, src } if src == slot));
-   if framed {
-      after.next_if(|step| {
-         matches!(step.native, Native::X86(iced_x86::Mnemonic::Pop)) && step.writes & 1 << RBP != 0
-      })?;
-   }
-   let ret = after.next().filter(|step| step.op == Op::Ret)?;
-   Some(ret.at + usize::from(ret.len))
-}
-
-/// The tail around the zero store at `steps[at]`: the zeroing of its register
-/// right before it unless it stores the zero register, then nothing but
-/// moving the slot into the return register until the return. With a branch
-/// right before it and no other control flow ahead of that, the entry falls
-/// through to it with the register zeroed, so the tail is written over the
-/// branch, the site returned first.
-fn tail(
-   steps: &[Step],
-   at: usize,
-   slot: u8,
-   zero: Option<u8>,
-   framed: bool,
-) -> Option<(Option<usize>, usize, usize)> {
-   let straight = |head: &[Step]| !head.iter().any(|step| leaves(step.op));
-   let (site, start) = match (at.checked_sub(1).map(|before| steps[before].op), steps[at].op) {
-      (_, Op::Store { value: Value::Imm(0), .. }) => (None, at),
-      (_, Op::Store { value: Value::Reg(stored), .. }) if zero == Some(stored) => (None, at),
-      (Some(Op::Imm { reg, value: 0 }), Op::Store { value: Value::Reg(stored), .. })
-         if reg == stored =>
+/// Finds an in-register "not expiring" tail: zeroing the return register, an
+/// optional move into the second return register (e.g. Win64 `Option<u64>`'s
+/// `rdx` payload), an optional `pop rbp` when framed, then `ret`.
+fn in_register_tail(ctx: &TailCtx<'_>) -> Option<(Option<usize>, usize, usize)> {
+   let steps = ctx.steps;
+   let second_ret = if matches!(ctx.ix.isa, Isa::X86_64 { .. }) { 2 } else { 1 };
+   let site = (ctx.frame > 0)
+      .then(|| steps[ctx.frame - 1].at + usize::from(steps[ctx.frame - 1].len));
+   steps.iter().enumerate().find_map(|(at, step)| {
+      if step.op != (Op::Imm { reg: 0, value: 0 })
+         || !full_width_zero(ctx.ix, step.at, usize::from(step.len))
       {
-         (None, at - 1)
-      },
-      // `rewrite` only passes stores of a register holding zero.
-      (Some(Op::Branch(_)), Op::Store { .. }) if straight(&steps[..at - 1]) => {
-         (Some(steps[at - 1].at), at)
-      },
-      _ => return None,
+         return None;
+      }
+      let after = steps.get(at + 1..)?;
+      let ret = after.iter().position(|s| s.op == Op::Ret)?;
+      let has_pop = ctx.frame > 0
+         && after[..ret]
+            .last()
+            .is_some_and(|s| ctx.ix.image.read(s.at, 1) == Some(&[0x5D][..]));
+      if ctx.frame > 0 && !has_pop {
+         return None;
+      }
+      let body = if has_pop { &after[..ret - 1] } else { &after[..ret] };
+      let ok = body.is_empty()
+         || matches!(body, [Step { op: Op::Move { dst, .. }, .. }] if *dst == second_ret);
+      if !ok {
+         return None;
+      }
+      let end = after[ret].at + usize::from(after[ret].len);
+      Some((site, step.at, end - step.at))
+   })
+}
+
+/// The tail around the zero store at `ctx.steps[at]`: the zeroing of its
+/// register right before it unless it stores the zero register, then nothing
+/// but moving the slot into the return register until the return. With a
+/// branch right before it and no other control flow ahead of that, the entry
+/// falls through to it with the register zeroed, so the tail is written over
+/// the branch, the site returned first. When `proof` is
+/// [`ZeroProof::EntryZero`], only the site right after `entry_zero` is used.
+fn tail(
+   ctx: &TailCtx<'_>,
+   at: usize,
+   proof: ZeroProof,
+) -> Option<(Option<usize>, usize, usize)> {
+   let steps = ctx.steps;
+   let straight = |head: &[Step]| {
+      !head
+         .iter()
+         .any(|step| matches!(step.op, Op::Branch(_) | Op::Jump(_) | Op::Call(_) | Op::Ret))
    };
-   // Without a site the tail runs at the entry, ahead of the frame's push.
-   if framed && site.is_none() {
+   let (site, start) = match proof {
+      ZeroProof::Proven => {
+         match (at.checked_sub(1).map(|before| steps[before].op), steps[at].op) {
+            (_, Op::Store { value: Value::Imm(0), .. }) => (None, at),
+            (_, Op::Store { value: Value::Reg(stored), .. })
+               if ctx.zero == Some(stored) =>
+            {
+               (None, at)
+            },
+            (Some(Op::Imm { reg, value: 0 }), Op::Store { value: Value::Reg(stored), .. })
+               if reg == stored
+                  && full_width_zero(ctx.ix, steps[at - 1].at, usize::from(steps[at - 1].len)) =>
+            {
+               (None, at - 1)
+            },
+            // `expiry` only passes stores of a register holding zero.
+            (Some(Op::Branch(_)), Op::Store { .. }) if straight(&steps[..at - 1]) => {
+               (Some(steps[at - 1].at), at)
+            },
+            _ => return None,
+         }
+      },
+      ZeroProof::EntryZero => {
+         match (steps[at].op, ctx.entry_zero) {
+            (Op::Store { value: Value::Reg(stored), .. }, Some((zreg, site)))
+               if zreg == stored =>
+            {
+               (Some(site), at)
+            },
+            _ => return None,
+         }
+      },
+   };
+   let after = steps.get(at + 1..)?;
+   let ret = after.iter().position(|step| step.op == Op::Ret)?;
+   let has_pop = ctx.frame > 0
+      && after[..ret]
+         .last()
+         .is_some_and(|s| ctx.ix.image.read(s.at, 1) == Some(&[0x5D][..]));
+   let body = if has_pop {
+      &after[..ret - 1]
+   } else {
+      &after[..ret]
+   };
+   let moves_slot = body
+      .iter()
+      .all(|step| matches!(step.op, Op::Move { dst: 0, src } if src == ctx.slot));
+   if body.len() > 1 || !moves_slot {
       return None;
    }
-   let end = returns(steps, at, slot, framed)?;
+   let site = match (ctx.frame > 0, has_pop, site) {
+      (true, true, None) => Some(steps[ctx.frame - 1].at + usize::from(steps[ctx.frame - 1].len)),
+      (true, false, Some(_)) => return None,
+      _ => site,
+   };
+   let end = after[ret].at + usize::from(after[ret].len);
    Some((site, steps[start].at, end - steps[start].at))
 }
 
-#[cfg(test)]
-mod tests {
-   use std::borrow::Cow;
-
-   use phoenix_hook::image::{
-      DataHits,
-      Format,
-      Image,
-      Segment,
+/// Ensures an `Op::Imm { value: 0 }` writes the full 32/64-bit register,
+/// rejecting x86 8-bit and 16-bit partial-register zeroing (`xor al, al`, etc.).
+fn full_width_zero(ix: &Index<'_>, at: usize, len: usize) -> bool {
+   if !matches!(ix.isa, Isa::X86_64 { .. }) {
+      return true;
+   }
+   let Some(bytes) = ix.image.read(at, len) else {
+      return false;
    };
-
-   use super::rewrite;
-   use crate::index::{
-      Isa,
-      op,
+   let op = match bytes.first().copied() {
+      Some(0x66) => return false,
+      Some(b) if (0x40..=0x4f).contains(&b) => bytes.get(1).copied(),
+      b => b,
    };
-
-   const BASE: usize = 0x1000;
-   const SYSV: Isa = Isa::X86_64 { win64: false };
-
-   /// [`rewrite`] on `code`, its addresses as offsets into it.
-   fn rewritten(isa: Isa, code: &[u8], framed: bool) -> Option<(Option<usize>, usize, usize)> {
-      let image = Image {
-         path:            String::new(),
-         format:          Format::Elf,
-         build_id:        None,
-         segments:        vec![Segment {
-            addr:       BASE,
-            bytes:      Cow::Owned(code.to_vec()),
-            executable: true,
-            writable:   false,
-         }],
-         eh_frame_hdr:    None,
-         arm_exidx:       None,
-         pdata:           None,
-         pointer_width:   8,
-         function_starts: None,
-         data_hits:       DataHits::default(),
-      };
-      let steps = op::decode(&image, isa, BASE, BASE + code.len());
-      rewrite(isa, &steps, framed)
-         .map(|(site, tail, len)| (site.map(|site| site - BASE), tail - BASE, len))
-   }
-
-   /// Linux 2.0.1 and 2.0.100825 branch to a tail that another arm reaches
-   /// with the channel in eax.
-   #[test]
-   fn linux_tail_shared_with_another_arm() {
-      let code = [
-         0x31, 0xC0, // xor eax, eax
-         0x80, 0x7E, 0x11, 0x00, // cmp byte [rsi+11h], 0
-         0x75, 0x1D, // jne tail
-         0x0F, 0xB6, 0x4E, 0x12, // movzx ecx, byte [rsi+12h]
-         0x48, 0x83, 0xF9, 0x03, // cmp rcx, 3
-         0x77, 0x19, // ja past the tail
-         0x4C, 0x8D, 0x05, 0, 0, 0, 0, // lea r8, [table]
-         0x4D, 0x63, 0x0C, 0x88, // movsxd r9, [r8+rcx*4]
-         0x4D, 0x01, 0xC1, // add r9, r8
-         0x41, 0xFF, 0xE1, // jmp r9
-         0x89, 0xC8, // mov eax, ecx
-         0x89, 0x07, // tail: mov [rdi], eax
-         0x48, 0x89, 0xF8, // mov rax, rdi
-         0xC3, // ret
-         0xC3,
-      ];
-      assert_eq!(rewritten(SYSV, &code, false), Some((Some(0x6), 0x25, 6)));
-   }
-
-   /// macOS x86-64 falls into a tail that pops its frame.
-   #[test]
-   fn macos_tail_pops_the_frame() {
-      let code = [
-         0x55, // push rbp
-         0x48, 0x89, 0xE5, // mov rbp, rsp
-         0x31, 0xC0, // xor eax, eax
-         0x80, 0x7E, 0x11, 0x00, // cmp byte [rsi+11h], 0
-         0x74, 0x07, // je past the tail
-         0x89, 0x07, // mov [rdi], eax
-         0x48, 0x89, 0xF8, // mov rax, rdi
-         0x5D, // pop rbp
-         0xC3, // ret
-         0x0F, 0xB6, 0x4E, 0x12, // movzx ecx, byte [rsi+12h]
-         0xC3,
-      ];
-      assert_eq!(rewritten(SYSV, &code, true), Some((Some(0xA), 0xC, 7)));
-   }
-
-   #[test]
-   fn windows_tail_goes_over_the_branch() {
-      let code = [
-         0x31, 0xC0, // xor eax, eax
-         0x80, 0x7A, 0x11, 0x00, // cmp byte [rdx+11h], 0
-         0x74, 0x06, // je past the tail
-         0x89, 0x01, // mov [rcx], eax
-         0x48, 0x89, 0xC8, // mov rax, rcx
-         0xC3, // ret
-         0xC3,
-      ];
-      let win64 = Isa::X86_64 { win64: true };
-      assert_eq!(rewritten(win64, &code, false), Some((Some(0x6), 0x8, 6)));
-   }
-
-   #[test]
-   fn arm64_tail_goes_to_the_entry() {
-      let code = [
-         0x3940_4409_u32, // ldrb w9, [x0, #0x11]
-         0x3600_0069,     // tbz w9, #0, past the tail
-         0xB900_011F,     // str wzr, [x8]
-         0xD65F_03C0,     // ret
-         0xD65F_03C0,
-      ]
-      .map(u32::to_le_bytes)
-      .concat();
-      assert_eq!(rewritten(Isa::Aarch64, &code, false), Some((None, 0x8, 8)));
-   }
-
-   /// The neighbour that returns when the state next changes: rewriting it
-   /// left Linux builds expired while the log said "build expiry: off".
-   #[test]
-   fn next_change_in_registers_is_not_the_state() {
-      let code = [
-         0x80, 0x7F, 0x11, 0x00, // cmp byte [rdi+11h], 0
-         0x74, 0x03, // je past the return
-         0x31, 0xC0, // xor eax, eax
-         0xC3, // ret
-         0x0F, 0xB6, 0x4F, 0x12, // movzx ecx, byte [rdi+12h]
-         0x31, 0xC0, // xor eax, eax
-         0xC3,
-      ];
-      assert_eq!(rewritten(SYSV, &code, false), None);
-
-      // The same on macOS x86-64, in a frame.
-      let framed = [
-         0x55, // push rbp
-         0x48, 0x89, 0xE5, // mov rbp, rsp
-         0x80, 0x7F, 0x11, 0x00, // cmp byte [rdi+11h], 0
-         0x74, 0x04, // je past the return
-         0x31, 0xC0, // xor eax, eax
-         0x5D, // pop rbp
-         0xC3, // ret
-         0x0F, 0xB6, 0x4F, 0x12, // movzx ecx, byte [rdi+12h]
-         0x31, 0xC0, // xor eax, eax
-         0x5D, // pop rbp
-         0xC3,
-      ];
-      assert_eq!(rewritten(SYSV, &framed, true), None);
-   }
+   matches!(op, Some(0x31 | 0x33 | 0xb8..=0xbf | 0xc7))
 }
+
+#[cfg(test)]
+#[path = "build_expiry_tests.rs"]
+mod tests;

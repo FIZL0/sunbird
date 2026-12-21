@@ -50,6 +50,9 @@ const FRAMEWORKS: &str = "Payload/Discord.app/Frameworks/";
 const LOADER: &str = "libphoenix.dylib";
 /// The path [`EXECUTABLE`] loads [`LOADER`] from.
 const LOADER_PATH: &str = "@executable_path/Frameworks/libphoenix.dylib";
+/// Discord 358.0 asks for iOS 18.0 in its `Info.plist`, but every Mach-O in
+/// the app is built for 16.0 and weak-links the newer frameworks.
+const MINIMUM_OS: &str = "16.0";
 
 /// A piece of the patched IPA, in file order.
 pub enum Part<'a> {
@@ -154,7 +157,10 @@ pub fn build_patched_ipa<'a, S: Source + ?Sized>(
          Target::Framework => patch_framework(&record.name, &mut data)?,
          Target::Bundle => offer_switch(&mut data),
          Target::Executable => load_weak(&record.name, &mut data, LOADER_PATH)?,
-         Target::InfoPlist => strip_supported_devices(&mut data),
+         Target::InfoPlist => {
+            strip_supported_devices(&mut data);
+            lower_minimum_os(&mut data);
+         },
          Target::Aliases => {
             if let Some(restored) =
                icon_aliases::restore(&data, icon_aliases::Format::Ios { shared: &shared })
@@ -305,24 +311,34 @@ fn offer_switch(data: &mut [u8]) {
 /// check report a valid build in a thin arm64 `PhoenixFatClient`. Both
 /// evaluators are patched because they share a lock and patching one crashes
 /// the client. A canary build otherwise disconnects and shows "Build expired"
-/// 14 days after it was built.
+/// 14 days after it was built. The media viewer's favorite star patches go in
+/// too, since signed iOS code cannot be patched at runtime, and a build they
+/// miss on is left without them.
 fn patch_framework(path: &str, data: &mut [u8]) -> Result<(), Error> {
    let writes = {
       let file = MachOFile::parse(path, data).map_err(Error::Elf)?;
       let ix = Index::new(&file.image, Isa::Aarch64);
       let gates = locate::mobile::access_gate(&ix).map_err(Error::Host)?;
       let expiry = locate::mobile::build_expiry(&ix).map_err(Error::Host)?;
+      let star = locate::mobile::viewer_star(&ix).map_or_else(|_| Vec::new(), Vec::from);
       [
-         ("access gate", gates[0], RETURN_TRUE),
-         ("access gate", gates[1], RETURN_TRUE),
-         ("build expiry", expiry, RETURN_VALID),
+         ("access gate", gates[0], &RETURN_TRUE[..]),
+         ("access gate", gates[1], &RETURN_TRUE[..]),
+         ("build expiry", expiry, &RETURN_VALID[..]),
       ]
+      .into_iter()
+      .chain(
+         star
+            .iter()
+            .map(|patch| ("viewer star", patch.site, &patch.patched[..patch.len])),
+      )
       .map(|(what, vaddr, code)| {
          file
             .file_offset(vaddr)
-            .map(|at| (what, at, code))
+            .map(|at| (what, at, code.to_vec()))
             .ok_or_else(|| Error::Host(format!("{path}: {what} {vaddr:#x} has no file backing")))
       })
+      .collect::<Vec<_>>()
    };
 
    for write in writes {
@@ -357,6 +373,29 @@ fn strip_supported_devices(data: &mut Vec<u8>) {
       remove_end += 1;
    }
    data.drain(line_start..remove_end);
+}
+
+/// Sets `MinimumOSVersion` in an XML `Info.plist` to [`MINIMUM_OS`] when it
+/// asks for a newer iOS.
+fn lower_minimum_os(data: &mut Vec<u8>) {
+   let Ok(text) = std::str::from_utf8(data) else {
+      return;
+   };
+   let Some(key_at) = text.find("<key>MinimumOSVersion</key>") else {
+      return;
+   };
+   let Some(open) = text[key_at..].find("<string>").map(|pos| key_at + pos + "<string>".len())
+   else {
+      return;
+   };
+   let Some(close) = text[open..].find("</string>").map(|pos| open + pos) else {
+      return;
+   };
+   let major = |version: &str| version.split('.').next()?.trim().parse::<u32>().ok();
+   if major(&text[open..close]) <= major(MINIMUM_OS) {
+      return;
+   }
+   data.splice(open..close, MINIMUM_OS.bytes());
 }
 
 #[cfg(test)]

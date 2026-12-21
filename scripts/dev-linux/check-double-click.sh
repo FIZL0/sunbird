@@ -193,19 +193,6 @@ check_double_click_logged() {
    tail -n "+$(($1 + 1))" "$LOG" 2>/dev/null | grep -q "$2"
 }
 
-# Which path client_commands::reply took for the double click, from its info
-# line after log line $1: "set_pending_reply ok in channel N", "set_pending_reply
-# failed, ...", "message_origin None ...", or "not logged" when reply never ran
-# (the handler's item was not reply, or the build predates the line).
-check_double_click_reply_path() {
-   found=$(tail -n "+$(($1 + 1))" "$LOG" 2>/dev/null | grep -o 'commands: reply to [0-9]*: .*' | tail -n 1)
-   if [ -n "$found" ]; then
-      printf '%s\n' "${found#*: reply to *: }"
-   else
-      echo "not logged"
-   fi
-}
-
 check_double_click_steps() {
    if ! command -v python3 >/dev/null 2>&1 || ! command -v curl >/dev/null 2>&1; then
       check_fail "the double click area needs python3 (the virtual pointer) and curl (the debug shell)"
@@ -279,20 +266,17 @@ phoenix.ui.onEvent("rowDoubleTap", (ev) => {
    fi
    shown=0
    after=$(check_double_click_strip_until differs "$bar")
-   # After the strip's reads, so a reply logged late still shows here.
-   path=$(check_double_click_reply_path "$lines")
-   echo "   reply path: $path"
    # After the strip, so the picture shows the frame the strip was read from.
    check_snap "double click a message"
    if [ "$bar" = no-grab ] || [ "$after" = no-grab ]; then
       check_fail "grim could not take the strip above the message box"
    elif [ "$bar" = "$after" ]; then
-      check_fail "the double click at $CHECK_DOUBLE_CLICK_AT left the strip $CHECK_REPLY_BAR above the message box as it was for 6 reads over about 3 s (no reply bar; reply path: $path)"
+      check_fail "the double click at $CHECK_DOUBLE_CLICK_AT left the strip $CHECK_REPLY_BAR above the message box as it was for 6 reads over about 3 s (no reply bar)"
    else
       shown=1
       echo "   the reply bar shows above the message box"
    fi
-   # client_commands::reply's warning when set_pending_reply fails.
+   # What the message row logs when a command of Discord's fails.
    if check_double_click_logged "$lines" 'WARN.*commands: '; then
       check_fail "the reply command failed:"
       tail -n "+$((lines + 1))" "$LOG" | grep 'WARN.*commands: ' | head -n 3 | cut -c 1-300 >&2

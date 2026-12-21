@@ -1,5 +1,8 @@
 //! The message hover bar's quick reactions, which the `quick-reactions-<n>`
-//! tweak raises past Phoenix's three.
+//! tweak raises past Phoenix's three, and the reaction futures the
+//! `super-reactions` tweak sends as super reactions.
+
+use std::collections::HashMap;
 
 use crate::{
    Found,
@@ -8,8 +11,17 @@ use crate::{
       Index,
       Isa,
       Op,
+      Reg,
       Step,
       Value,
+      flow::{
+         self,
+         Val,
+      },
+   },
+   locate::{
+      arg_offset,
+      seeded_steps,
    },
 };
 
@@ -47,225 +59,26 @@ pub fn quick_reaction_take(ix: &Index<'_>) -> Found<usize> {
       return crate::one("quick reaction take", &direct);
    }
    // Newer builds call the builder two calls down from the chat state.
-   let deeper = ix
-      .source("chat/state.rs")
-      .iter()
-      .flat_map(Func::calls)
-      .filter_map(|callee| ix.func(callee).ok())
-      .flat_map(|func| func.calls())
-      .collect::<Vec<_>>();
-   let deeper = takes(deeper);
+   let deeper = takes(
+      ix.source("chat/state.rs")
+         .iter()
+         .flat_map(Func::calls)
+         .filter_map(|callee| ix.func(callee).ok())
+         .flat_map(|func| func.calls())
+         .collect(),
+   );
    if !deeper.is_empty() {
       return crate::one("quick reaction take", &deeper);
    }
-   // Linux 2.0.100825 reaches it further down from code with no chat
-   // location, but keeps the builder's own `composer_shortcodes.rs` one.
-   let own = takes(
-      ix.source("composer_shortcodes.rs")
+   // Windows since 2.0.3 reaches the chat state's call only through a
+   // function table, and a `chat/modal.rs` function calls it directly.
+   let modal = takes(
+      ix.source("chat/modal.rs")
          .iter()
-         .map(|func| func.start)
+         .flat_map(Func::calls)
          .collect(),
    );
-   crate::one("quick reaction take", &own)
-}
-
-/// The shortcut entry that opens the reaction picker, in Phoenix's table of
-/// default shortcuts.
-pub const REACT_SHORTCUT: &[u8] = b"MESSAGE_REACT";
-/// The focus context the entry's keys act in: a message row that holds
-/// Discord's keyboard focus.
-pub const MESSAGE_CONTEXT: &[u8] = b"ChatMessage";
-/// More keys than one shortcut entry lists.
-const MOST_KEYS: usize = 8;
-/// The longest context, name or key read from an entry, like `ChatMessage`.
-const LONGEST_TEXT: usize = 32;
-/// Why a build other than Linux reports no shortcut: only the Linux table has
-/// been read.
-pub const LINUX_ONLY: &str = "Linux only";
-
-/// Phoenix's shortcut that opens its reaction picker on the message holding
-/// the keyboard focus, as its shortcut table lists it.
-///
-/// Each entry of the table is laid out `context: &str, name: &str, action:
-/// fn() -> Box<dyn Action>, keys: &[&str]`. On Linux 2.0.100825 the
-/// `MESSAGE_REACT` entry is `ChatMessage`, `nav::MessageReact` and
-/// `["plus", "shift+="]`. The action carries no message: a listener on the
-/// workspace runs it on the message row holding Discord's keyboard focus.
-#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct ReactShortcut {
-   /// The entry's address in the table.
-   pub entry:  usize,
-   /// `fn() -> Box<dyn Action>`, which builds `nav::MessageReact`.
-   pub action: usize,
-   /// The keys bound to it, in GPUI's keystroke spelling.
-   pub keys:   Vec<String>,
-}
-
-/// The `MESSAGE_REACT` entry of Phoenix's shortcut table: the one entry whose
-/// name is exactly that and whose context is a focused message.
-pub fn react_shortcut(ix: &Index<'_>) -> Found<ReactShortcut> {
-   let image = ix.image;
-   if image.format != phoenix_hook::image::Format::Elf {
-      return Err(LINUX_ONLY.to_owned());
-   }
-   let word = |at: usize| image.read_usize(at);
-   let text = |at: usize, len: usize| image.read(at, len).map(<[u8]>::to_vec);
-   let mut found = image
-      .find_data(REACT_SHORTCUT)
-      .into_iter()
-      .flat_map(|name| image.pointers_to(name))
-      .filter_map(|slot| shortcut_entry(slot, &word, &text))
-      .collect::<Vec<_>>();
-   found.sort_unstable_by_key(|entry| entry.entry);
-   found.dedup_by_key(|entry| entry.entry);
-   match found.as_slice() {
-      [only] => Ok(only.clone()),
-      _ => Err(format!("reaction shortcut entries: {}", found.len())),
-   }
-}
-
-/// The shortcut entry whose name pointer sits at `slot`, when it is
-/// `MESSAGE_REACT` in the focused message's context. `word` reads a pointer
-/// or a length, `text` a string's bytes.
-fn shortcut_entry(
-   slot: usize,
-   word: &impl Fn(usize) -> Option<usize>,
-   text: &impl Fn(usize, usize) -> Option<Vec<u8>>,
-) -> Option<ReactShortcut> {
-   const WORD: usize = 8;
-   let string = |at: usize| -> Option<Vec<u8>> {
-      let len = word(at + WORD)?;
-      if len == 0 || len > LONGEST_TEXT {
-         return None;
-      }
-      text(word(at)?, len)
-   };
-   if string(slot)? != REACT_SHORTCUT {
-      return None;
-   }
-   let entry = slot.checked_sub(2 * WORD)?;
-   if string(entry)? != MESSAGE_CONTEXT {
-      return None;
-   }
-   let action = word(slot + 2 * WORD).filter(|&action| action != 0)?;
-   let keys_at = word(slot + 3 * WORD)?;
-   let count = word(slot + 4 * WORD).filter(|count| (1..=MOST_KEYS).contains(count))?;
-   let keys = (0..count)
-      .map(|index| {
-         let key = string(keys_at + index * 2 * WORD)?;
-         String::from_utf8(key).ok()
-      })
-      .collect::<Option<Vec<_>>>()?;
-   Some(ReactShortcut {
-      entry,
-      action,
-      keys,
-   })
-}
-
-/// The reaction picker's own analytics, which name the picker it reports on.
-pub const PICKER_TELEMETRY: &str = "telemetry/expression_picker.rs";
-/// The picker name only the message reaction picker's analytics load.
-pub const REACTION_PICKER: &[u8] = b"message_reaction_emoji_picker";
-/// The expression picker kind that is the reaction picker on one message.
-pub const REACTION_KIND: u64 = 1;
-
-/// The calls that open Phoenix's reaction picker on one chosen message.
-///
-/// On Linux 2.0.100825 the hover bar's Add Reaction button calls `at_point`
-/// on the chat view it belongs to, which calls `toggle` with
-/// [`REACTION_KIND`] and the message's id. For that kind `toggle` calls an
-/// app-api hook (a function pointer it looks up, so no static call reaches
-/// it), and that hook is `open`: it makes the message the picker's target
-/// and logs `reaction_picker_opened`. Seen live: the button ran `at_point`,
-/// `toggle` and `open` with the same chat view and the hovered message's id,
-/// and the `MessageCommand` runner did not run.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct ReactionPicker {
-   /// `fn(chat: &mut ChatView, message_id: u64, cx)`: opens the picker on the
-   /// message where it was last placed.
-   pub open:     usize,
-   /// `fn(chat, kind, message_id, ..)`, the picker switch every expression
-   /// picker opens through, with its anchor point in `xmm0` and `xmm1`.
-   pub toggle:   usize,
-   /// `fn(chat, message_id, _, _, anchor: &Bounds<Pixels>, ..)`: the hover
-   /// bar's method, which places the picker at the button and opens it.
-   pub at_point: usize,
-}
-
-/// The reaction picker's openers, found from its analytics.
-///
-/// `open` is the one caller of the analytics that load [`REACTION_PICKER`],
-/// `toggle` the other caller of the picker-opened analytics both reach, and
-/// `at_point` the one caller of `toggle` that passes [`REACTION_KIND`].
-pub fn reaction_picker(ix: &Index<'_>) -> Found<ReactionPicker> {
-   if ix.image.format != phoenix_hook::image::Format::Elf {
-      return Err(LINUX_ONLY.to_owned());
-   }
-   let telemetry = ix
-      .source(PICKER_TELEMETRY)
-      .and(&ix.literal(REACTION_PICKER))
-      .one("reaction picker analytics")?;
-   let open = telemetry.callers().one("reaction picker opener")?;
-   let opened = picker_opened(&open.calls(), &telemetry.calls(), |callee| {
-      ix.function(callee).map(|func| func.callers().len())
-   })?;
-   let toggle = ix
-      .function(opened)
-      .ok_or("picker opened analytics is no function")?
-      .callers()
-      .filter(|func| func.start != open.start && func.start != telemetry.start)
-      .one("expression picker switch")?;
-   let at_point = toggle
-      .callers()
-      .filter(|func| kind_passed(ix.isa, &func.flat_steps(), toggle.start) == Some(REACTION_KIND))
-      .one("reaction picker at a point")?;
-   Ok(ReactionPicker {
-      open: open.start,
-      toggle: toggle.start,
-      at_point: at_point.start,
-   })
-}
-
-/// The picker-opened analytics: the one function both `open` and the
-/// reaction picker's telemetry call that few others call. Both also call the
-/// panic and unwind helpers, which most code calls. `callers` counts a
-/// function's callers.
-fn picker_opened(
-   open_calls: &[usize],
-   telemetry_calls: &[usize],
-   callers: impl Fn(usize) -> Option<usize>,
-) -> Found<usize> {
-   const FEW_CALLERS: usize = 8;
-   let mut shared = open_calls
-      .iter()
-      .copied()
-      .filter(|callee| telemetry_calls.contains(callee))
-      .filter(|&callee| callers(callee).is_some_and(|count| count <= FEW_CALLERS))
-      .collect::<Vec<_>>();
-   shared.sort_unstable();
-   shared.dedup();
-   crate::one("picker opened analytics", &shared)
-}
-
-/// The constant `steps` pass as the second argument of their first call to
-/// `callee`, when the last write to that register before it is one.
-fn kind_passed(isa: Isa, steps: &[Step], callee: usize) -> Option<u64> {
-   const REACH: usize = 12;
-   let arg = isa.arg(1)?;
-   let call = steps.iter().position(|step| step.op == Op::Call(callee))?;
-   steps[..call]
-      .iter()
-      .rev()
-      .take(REACH)
-      .find_map(|step| {
-         match step.op {
-            Op::Imm { reg, value } if reg == arg => Some(Some(value)),
-            _ if step.writes & (1 << arg) != 0 => Some(None),
-            _ => None,
-         }
-      })
-      .flatten()
+   crate::one("quick reaction take", &modal)
 }
 
 /// The count the take's code bytes hold.
@@ -430,242 +243,362 @@ fn take_store(isa: Isa, steps: &[Step], at: usize) -> Option<usize> {
    laid_out.then_some(code)
 }
 
-#[cfg(test)]
-mod tests {
-   use std::{
-      borrow::Cow,
-      collections::HashMap,
-   };
+/// The error a reaction future returns for a super reaction without Nitro.
+const NEEDS_NITRO: &[u8] = b"super reactions need Nitro";
+/// Steps a poll takes to read its state.
+const STATE_REACH: usize = 32;
 
-   use phoenix_hook::image::{
-      DataHits,
-      Format,
-      Image,
-      Segment,
-   };
+/// A poll of libdiscord's reaction future, which applies a reaction locally,
+/// queues it, and sends it.
+///
+/// Its upvars hold the burst flag with the add flag right after, which every
+/// step reads, so setting the burst flag while the future has not started
+/// makes the whole future treat the reaction as a super reaction.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct ReactionPoll {
+   pub poll:  usize,
+   /// The future's state byte, 0 before its first poll.
+   pub state: isize,
+   /// The upvar burst flag, with the add flag at the next byte.
+   pub burst: isize,
+}
 
-   use super::{
-      MESSAGE_CONTEXT,
-      REACT_SHORTCUT,
-      REACTION_KIND,
-      ReactShortcut,
-      kind_passed,
-      picker_opened,
-      shortcut_entry,
-   };
-   use crate::index::{
-      Isa,
-      Step,
-      op,
-   };
-
-   /// Strings at their own addresses, words at theirs.
-   #[derive(Default)]
-   struct Memory {
-      words:   HashMap<usize, usize>,
-      strings: HashMap<usize, Vec<u8>>,
+/// Every reaction future poll whose upvars [`ReactionPoll`] reads.
+///
+/// They are the functions loading [`NEEDS_NITRO`] that read the two bytes
+/// right after their state byte and never write them, where rustc lays out
+/// the flag upvars (builds 2498 to 101209 on every platform). Copies inlined
+/// into larger futures keep the flags elsewhere or write them, so they do not
+/// qualify.
+pub fn reaction_polls(ix: &Index<'_>) -> Found<Vec<ReactionPoll>> {
+   let mut loaders = ix.literal(NEEDS_NITRO).iter().copied().collect::<Vec<_>>();
+   if loaders.is_empty() {
+      loaders = builders(ix, NEEDS_NITRO);
    }
-
-   impl Memory {
-      fn word(&self, at: usize) -> Option<usize> {
-         self.words.get(&at).copied()
-      }
-
-      fn text(&self, at: usize, len: usize) -> Option<Vec<u8>> {
-         // Only a read of the string's own length finds it, so a wrong
-         // length word fails as it would on the image.
-         self.strings.get(&at).filter(|text| text.len() == len).cloned()
-      }
-
-      fn put_str(&mut self, slot: usize, at: usize, text: &[u8]) {
-         self.words.insert(slot, at);
-         self.words.insert(slot + 8, text.len());
-         self.strings.insert(at, text.to_vec());
-      }
+   let mut polls = loaders
+      .iter()
+      .filter_map(|func| reaction_poll(ix, func))
+      .collect::<Vec<_>>();
+   polls.sort_unstable_by_key(|poll| poll.poll);
+   polls.dedup();
+   if polls.is_empty() {
+      return Err("no reaction future reads its burst flag".into());
    }
+   Ok(polls)
+}
 
-   const ENTRY: usize = 0x1809_d310;
-   const ACTION: usize = 0xf53_ec77;
-   const KEYS: usize = 0x1809_bde8;
-
-   /// The `MESSAGE_REACT` entry as Linux 2.0.100825 lays it out: the
-   /// context, the name, the action's constructor and its two keys.
-   fn linux_entry(name: &[u8], context: &[u8], keys: &[&[u8]]) -> Memory {
-      let mut memory = Memory::default();
-      memory.put_str(ENTRY, 0x29d_5a5a, context);
-      memory.put_str(ENTRY + 0x10, 0x29d_5a85, name);
-      memory.words.insert(ENTRY + 0x20, ACTION);
-      memory.words.insert(ENTRY + 0x28, KEYS);
-      memory.words.insert(ENTRY + 0x30, keys.len());
-      for (index, key) in keys.iter().enumerate() {
-         memory.put_str(KEYS + index * 0x10, 0x262_ed78 + index * 0x100, key);
-      }
-      memory
-   }
-
-   fn read(memory: &Memory) -> Option<ReactShortcut> {
-      shortcut_entry(ENTRY + 0x10, &|at| memory.word(at), &|at, len| {
-         memory.text(at, len)
-      })
-   }
-
-   #[test]
-   fn the_linux_entry_reads_its_keys_and_action() {
-      let memory = linux_entry(REACT_SHORTCUT, MESSAGE_CONTEXT, &[b"plus", b"shift+="]);
-      assert_eq!(
-         read(&memory),
-         Some(ReactShortcut {
-            entry:  ENTRY,
-            action: ACTION,
-            keys:   vec!["plus".to_owned(), "shift+=".to_owned()],
+/// The functions writing `text` out of 8-byte immediates, which macOS x86-64
+/// 2.0.101557 does in place of keeping the literal: code holding its first 8
+/// bytes whose function stores every 8-byte piece at its offset from one base.
+fn builders<'ix>(ix: &'ix Index<'ix>, text: &[u8]) -> Vec<Func<'ix>> {
+   let Some(head) = text.get(..8) else {
+      return Vec::new();
+   };
+   let mut found = ix
+      .image
+      .find_bytes(head)
+      .into_iter()
+      .filter_map(|at| ix.function(at))
+      .filter(|func| {
+         let mut stored = Vec::new();
+         flow::walk(ix.isa, &func.steps(), |_, step, regs| {
+            if let Op::Store {
+               value,
+               base,
+               offset,
+               size: size @ (2 | 4 | 8),
+            } = step.op
+               && let Some(imm) = flow::imm_of(value, regs)
+            {
+               stored.push((base, offset, imm.to_le_bytes(), usize::from(size)));
+            }
+         });
+         stored.iter().any(|&(base, start, ..)| {
+            text.chunks(8).enumerate().all(|(index, piece)| {
+               let offset = start + isize::try_from(index * 8).unwrap_or(isize::MAX);
+               stored.iter().any(|&(to, at, bytes, size)| {
+                  to == base && at == offset && size == piece.len() && bytes[..size] == *piece
+               })
+            })
          })
-      );
+      })
+      .collect::<Vec<_>>();
+   found.sort_unstable_by_key(|func| func.start);
+   found.dedup_by_key(|func| func.start);
+   found
+}
+
+fn reaction_poll(ix: &Index<'_>, func: &Func<'_>) -> Option<ReactionPoll> {
+   let ops = through_future(ix, func.flat_steps(), ix.isa.slot_arg(0)?);
+   let state = state_byte(&ops)?;
+   let burst = state + 1;
+   let reads = |at: isize| {
+      ops.iter().any(|op| {
+         match *op {
+            Op::Load {
+               base: FUTURE,
+               offset,
+               size: size @ (1 | 2),
+               ..
+            } => (offset..offset + isize::from(size)).contains(&at),
+            Op::CmpMem {
+               base: FUTURE,
+               offset,
+               size: 1,
+               ..
+            }
+            | Op::TestMem {
+               base: FUTURE,
+               offset,
+               size: 1,
+               ..
+            } => offset == at,
+            _ => false,
+         }
+      })
+   };
+   (reads(burst) && reads(burst + 1) && !writes(&ops, burst..burst + 2)).then_some(
+      ReactionPoll {
+         poll: func.start,
+         state,
+         burst,
+      },
+   )
+}
+
+/// The offset of the state byte a poll reads through its future before any
+/// call or branch.
+fn state_byte(ops: &[Op]) -> Option<isize> {
+   for op in ops.iter().take(STATE_REACH) {
+      match *op {
+         Op::Load {
+            base: FUTURE,
+            offset,
+            size: 1,
+            ..
+         } => return Some(offset),
+         Op::Call(_) | Op::Jump(_) | Op::Branch(_) | Op::Ret => return None,
+         _ => {},
+      }
    }
+   None
+}
 
-   #[test]
-   fn a_longer_name_sharing_the_prefix_is_not_the_entry() {
-      // `MESSAGE_REACTION_ADD` and the like start with the same bytes.
-      let memory = linux_entry(b"MESSAGE_REACTION", MESSAGE_CONTEXT, &[b"plus"]);
-      assert_eq!(read(&memory), None);
-   }
+/// A base no register has, standing for the future a poll takes.
+const FUTURE: Reg = 0xFF;
 
-   #[test]
-   fn another_context_is_not_the_entry() {
-      let memory = linux_entry(REACT_SHORTCUT, b"ChatMessageList", &[b"plus"]);
-      assert_eq!(read(&memory), None);
-   }
-
-   const BASE: usize = 0x1000;
-   const TOGGLE: usize = 0x2000;
-
-   /// `steps` decoded from x86-64 `code` at [`BASE`], in an image padded
-   /// with `int3` past [`TOGGLE`] so calls to it land in code.
-   fn steps_of(code: &[u8]) -> Vec<Step> {
-      let mut bytes = code.to_vec();
-      bytes.resize(TOGGLE + 0x10 - BASE, 0xCC);
-      let image = Image {
-         path:            String::new(),
-         format:          Format::Elf,
-         build_id:        None,
-         segments:        vec![Segment {
-            addr:       BASE,
-            bytes:      Cow::Owned(bytes),
-            executable: true,
-            writable:   false,
-         }],
-         eh_frame_hdr:    None,
-         arm_exidx:       None,
-         pdata:           None,
-         pointer_width:   8,
-         function_starts: None,
-         data_hits:       DataHits::default(),
+/// The ops of `steps` seeded with the future arriving in `entry`, each
+/// access through a register holding the future made through [`FUTURE`] at the
+/// future's offset. Windows spills the future and reloads it into another
+/// register before the flags' reads.
+fn through_future(ix: &Index<'_>, steps: Vec<Step>, entry: Reg) -> Vec<Op> {
+   let steps = seeded_steps(ix, steps, &[(entry, 0)]);
+   let mut spills = HashMap::<isize, isize>::new();
+   let mut ops = Vec::with_capacity(steps.len());
+   flow::walk(ix.isa, &steps, |_, step, regs| {
+      let future = |reg: Reg| {
+         match regs.get(usize::from(reg)).copied()? {
+            Val::Spilled { slot, bias } => spills.get(&slot).map(|by| by + bias),
+            value => arg_offset(value),
+         }
       };
-      op::decode(&image, X86, BASE, BASE + code.len())
-   }
-
-   const X86: Isa = Isa::X86_64 { win64: false };
-
-   /// `code` followed by `call TOGGLE`.
-   fn calling_toggle(code: &[u8]) -> Vec<u8> {
-      let next = BASE + code.len() + 5;
-      let rel = i32::try_from(TOGGLE.cast_signed() - next.cast_signed()).unwrap();
-      [code, &[0xE8], &rel.to_le_bytes()[..]].concat()
-   }
-
-   #[test]
-   fn the_hover_bar_method_passes_the_reaction_kind() {
-      // As Linux 2.0.100825's hover bar method calls the picker switch.
-      let code = calling_toggle(&[
-         0x6A, 0x01, // push 1
-         0x5E, // pop rsi
-         0x4C, 0x89, 0xFF, // mov rdi, r15
-         0x48, 0x89, 0xEA, // mov rdx, rbp
-         0x4C, 0x89, 0xE9, // mov rcx, r13
-      ]);
-      assert_eq!(kind_passed(X86, &steps_of(&code), TOGGLE), Some(REACTION_KIND));
-   }
-
-   #[test]
-   fn a_kind_passed_through_a_register_is_not_known() {
-      // The 18-byte wrapper hands its own second argument on.
-      let code = calling_toggle(&[
-         0x49, 0x89, 0xC9, // mov r9, rcx
-         0x31, 0xC9, // xor ecx, ecx
-      ]);
-      assert_eq!(kind_passed(X86, &steps_of(&code), TOGGLE), None);
-      // A constant overwritten before the call is not the one passed.
-      let code = calling_toggle(&[
-         0x6A, 0x01, // push 1
-         0x5E, // pop rsi
-         0x48, 0x89, 0xDE, // mov rsi, rbx
-      ]);
-      assert_eq!(kind_passed(X86, &steps_of(&code), TOGGLE), None);
-   }
-
-   /// The callees of `open` and of the reaction telemetry on Linux
-   /// 2.0.100825, and how many callers each shared one has.
-   const OPEN_CALLS: [usize; 9] = [
-      0xcef_6243,
-      0xfbf_398e,
-      0xf9f_a56d,
-      0x1526_22c0,
-      0x151f_2ea0,
-      0xa8f_4380,
-      0xcce_ede0,
-      0x17d2_6dd0,
-      0x17d1_8b7b,
-   ];
-   const TELEMETRY_CALLS: [usize; 6] = [
-      0x151f_2ea0,
-      0x153c_3b50,
-      0x1738_0cf0,
-      0x1526_0f70,
-      0x17d2_6dd0,
-      0x17d1_8b7b,
-   ];
-
-   fn linux_callers(callee: usize) -> Option<usize> {
-      let count = match callee {
-         0x151f_2ea0 => 3,
-         // The unwind and panic helpers.
-         0x17d2_6dd0 | 0x17d1_8b7b => 40_000,
-         // A function the index does not know.
-         0xcce_ede0 => return None,
-         _ => 1,
+      let frame = |base: Reg, offset: isize| {
+         match regs.get(usize::from(base)).copied()? {
+            value @ Val::Stack(at) if arg_offset(value).is_none() => Some(at + offset),
+            _ => None,
+         }
       };
-      Some(count)
-   }
+      let base = match step.op {
+         Op::Offset { base, .. }
+         | Op::Load { base, .. }
+         | Op::LoadIndexed { base, .. }
+         | Op::Store { base, .. }
+         | Op::LoadPair { base, .. }
+         | Op::StorePair { base, .. }
+         | Op::CmpMem { base, .. }
+         | Op::TestMem { base, .. }
+         | Op::Atomic { base, .. } => Some(base),
+         _ => None,
+      };
+      let spilled = match step.op {
+         Op::Store {
+            value,
+            base,
+            offset,
+            size,
+         } => {
+            let held = match value {
+               Value::Reg(value) if size == 8 => future(value),
+               _ => None,
+            };
+            frame(base, offset).map(|slot| vec![(slot, held)])
+         },
+         Op::StorePair {
+            values,
+            base,
+            offset,
+            size,
+         } => {
+            frame(base, offset).map(|slot| {
+               let width = isize::from(size);
+               let held = |value| if size == 8 { future(value) } else { None };
+               vec![(slot, held(values[0])), (slot + width, held(values[1]))]
+            })
+         },
+         _ => None,
+      };
+      ops.push(match base.and_then(|base| Some((base, future(base)?))) {
+         Some((base, by)) => step.op.rebased(base, FUTURE, by),
+         None => step.op,
+      });
+      for (slot, held) in spilled.into_iter().flatten() {
+         match held {
+            Some(by) => spills.insert(slot, by),
+            None => spills.remove(&slot),
+         };
+      }
+   });
+   ops
+}
 
-   #[test]
-   fn the_picker_opened_analytics_is_the_shared_callee_few_call() {
-      assert_eq!(
-         picker_opened(&OPEN_CALLS, &TELEMETRY_CALLS, linux_callers),
-         Ok(0x151f_2ea0)
-      );
-   }
+/// Whether any op stores into `bytes` of the future.
+fn writes(ops: &[Op], bytes: std::ops::Range<isize>) -> bool {
+   ops.iter().any(|op| {
+      let (offset, size) = match *op {
+         Op::Store {
+            base: FUTURE,
+            offset,
+            size,
+            ..
+         } => (offset, isize::from(size)),
+         Op::StorePair {
+            base: FUTURE,
+            offset,
+            size,
+            ..
+         } => (offset, 2 * isize::from(size)),
+         _ => return false,
+      };
+      offset < bytes.end && bytes.start < offset + size
+   })
+}
 
-   #[test]
-   fn shared_helpers_alone_are_no_analytics() {
-      let telemetry = [0x17d2_6dd0, 0x17d1_8b7b];
-      assert!(picker_opened(&OPEN_CALLS, &telemetry, linux_callers).is_err());
-      // Two shared callees with few callers are refused, not guessed.
-      let telemetry = [0x151f_2ea0, 0xcef_6243];
-      assert!(picker_opened(&OPEN_CALLS, &telemetry, linux_callers).is_err());
-   }
+/// The chat pane's source, whose reaction entry starts Discord's own super
+/// reaction path.
+const PANE_REACTIONS: &str = "chat/pane_reactions.rs";
+/// The source of the burst color fetch a super reaction awaits.
+const BURST_COLORS: &str = "burst_colors.rs";
+/// The entry's arguments: the pane, channel, message, emoji, burst flag,
+/// location, add-only flag and window context.
+const ENTRY_ARGS: usize = 8;
+/// The has-reacted check is a lock and one store query.
+const CHECK_MOST: usize = 0x100;
 
-   #[test]
-   fn another_kind_is_read_as_itself() {
-      let code = calling_toggle(&[
-         0xBE, 0x03, 0x00, 0x00, 0x00, // mov esi, 3
-      ]);
-      assert_eq!(kind_passed(X86, &steps_of(&code), TOGGLE), Some(3));
-      assert_eq!(kind_passed(X86, &steps_of(&code), TOGGLE + 0x10), None);
-   }
+/// Where the chat pane turns a reaction click into Discord's own super
+/// reaction path, and how a toggle there asks whether it removes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct BurstEntry {
+   /// `fn(pane, channel, message, &emoji, burst, location, add_only, cx)`.
+   /// With `burst` set it fetches the emoji's burst colors before reacting,
+   /// so the local reaction draws with them. With `add_only` clear the pane
+   /// task toggles: it removes when [`Self::has_reacted`] says so.
+   pub entry:       usize,
+   /// `fn(client, &(&channel, &message, &emoji, &burst), caller) -> bool`, whether
+   /// the user has the reaction of that kind. The pane task asks it right
+   /// before it polls the reaction future once, on the same thread.
+   pub has_reacted: usize,
+}
 
-   #[test]
-   fn an_entry_without_keys_or_with_too_many_is_refused() {
-      assert_eq!(read(&linux_entry(REACT_SHORTCUT, MESSAGE_CONTEXT, &[])), None);
-      let many: Vec<&[u8]> = vec![b"plus"; 9];
-      assert_eq!(read(&linux_entry(REACT_SHORTCUT, MESSAGE_CONTEXT, &many)), None);
+/// The [`BurstEntry`] of the chat pane whose reaction futures are `polls`.
+///
+/// The entry is the pane reactions function calling the burst color fetch
+/// and taking [`ENTRY_ARGS`]. The check is the only small callee of a pane
+/// task polling a reaction future that reads its burst flag through the
+/// fourth pointer of its second argument and calls what a callee of the
+/// reaction future calls, the store query its already-reacted check shares.
+pub fn burst_entry(ix: &Index<'_>, polls: &[ReactionPoll]) -> Found<BurstEntry> {
+   let colors = ix.source(BURST_COLORS);
+   let pane = ix.source(PANE_REACTIONS);
+   let mut entries = pane
+      .iter()
+      .filter(|func| {
+         func
+            .calls()
+            .iter()
+            .any(|&callee| colors.iter().any(|fetch| fetch.start == callee))
+      })
+      .filter(|func| {
+         crate::locate::stack_arity(ix, func).map_or_else(
+            || ix.isa.arg(ENTRY_ARGS - 1).is_some(),
+            |args| args == ENTRY_ARGS,
+         )
+      })
+      .map(|func| func.start)
+      .collect::<Vec<_>>();
+   entries.sort_unstable();
+   entries.dedup();
+   let entry = crate::one("pane reaction entry", &entries)?;
+
+   let mut queries = Vec::new();
+   let mut checks = Vec::new();
+   for poll in polls {
+      let poll = ix.func(poll.poll)?;
+      for check in poll.calls() {
+         if let Ok(func) = ix.func(check) {
+            queries.extend(func.calls());
+         }
+      }
+      let tasks = poll
+         .callers()
+         .filter(|task| pane.iter().any(|func| func.start == task.start));
+      for task in tasks.iter() {
+         checks.extend(task.calls().into_iter().filter(|&callee| {
+            callee != poll.start
+               && ix.func(callee).is_ok_and(|func| {
+                  func.end - func.start <= CHECK_MOST
+                     && reads_burst_arg(ix, &func.steps())
+                     && func.calls().iter().any(|query| queries.contains(query))
+               })
+         }));
+      }
    }
+   checks.sort_unstable();
+   checks.dedup();
+   let has_reacted = crate::one("has-reacted check", &checks)?;
+   Ok(BurstEntry { entry, has_reacted })
+}
+
+/// Whether `steps` load the channel and message pointers from the first two
+/// words of their second argument and the burst byte through its fourth.
+fn reads_burst_arg(ix: &Index<'_>, steps: &[Step]) -> bool {
+   let Some(args) = ix.isa.arg(1) else {
+      return false;
+   };
+   let word_at = |at: isize| {
+      steps.iter().find_map(|step| {
+         match step.op {
+            Op::Load {
+               reg,
+               base,
+               offset,
+               size: 8,
+            } if base == args && offset == at => Some(reg),
+            Op::LoadPair {
+               regs,
+               base,
+               offset,
+               size: 8,
+            } if base == args && (offset == at || offset + 8 == at) => {
+               Some(regs[usize::from(offset != at)])
+            },
+            _ => None,
+         }
+      })
+   };
+   let (Some(_), Some(_), Some(burst)) = (word_at(0), word_at(8), word_at(0x18)) else {
+      return false;
+   };
+   steps
+      .iter()
+      .any(|step| matches!(step.op, Op::Load { base, offset: 0, size: 1, .. } if base == burst))
 }

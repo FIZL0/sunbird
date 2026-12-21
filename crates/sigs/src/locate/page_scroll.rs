@@ -31,10 +31,8 @@ use crate::{
       Index,
       Op,
    },
+   locate::LINUX_ONLY,
 };
-
-/// Why a build other than Linux reports no page scroll.
-pub const LINUX_ONLY: &str = "Linux only";
 
 /// The share of the viewport a page scrolls, as the function loads it.
 pub const PAGE: f64 = 0.9_f32 as f64;

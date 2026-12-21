@@ -29,7 +29,7 @@ const SHIFT_H: Shortcut = Shortcut {
    shift: true,
    ..plain(b'H')
 };
-const ESCAPE_KEY: Shortcut = plain(ShortcutSpec::ESCAPE);
+const ESCAPE_KEY: Shortcut = plain(KeySpec::ESCAPE);
 /// What [`modal`] holds in NORMAL; in INSERT only Escape.
 const NORMAL: [Shortcut; 4] = [plain(b'I'), plain(b'H'), plain(b'J'), SHIFT_H];
 
@@ -44,11 +44,11 @@ fn modal(shortcut: Shortcut, _repeat: bool) {
    std::thread::sleep(Duration::from_millis(30));
    GOT.lock().unwrap_or_else(PoisonError::into_inner).push(shortcut);
    if shortcut == plain(b'I') {
-      NORMAL.into_iter().for_each(crate::shortcuts::release);
-      crate::shortcuts::hold(ESCAPE_KEY);
+      NORMAL.into_iter().for_each(crate::physical_keys::release);
+      crate::physical_keys::hold(ESCAPE_KEY);
    } else if shortcut == ESCAPE_KEY {
-      crate::shortcuts::release(ESCAPE_KEY);
-      NORMAL.into_iter().for_each(crate::shortcuts::hold);
+      crate::physical_keys::release(ESCAPE_KEY);
+      NORMAL.into_iter().for_each(crate::physical_keys::hold);
    } else if shortcut == plain(b'J') {
       assert_eq!(sent("Down", false, false, false), "Ok(())");
    }
@@ -71,14 +71,14 @@ struct Plugin;
 impl Plugin {
    fn start(plugin: fn(Shortcut, bool), held: &[Shortcut]) -> Self {
       GOT.lock().unwrap_or_else(PoisonError::into_inner).clear();
-      crate::shortcuts::KEYS
+      crate::physical_keys::KEYS
          .lock()
          .unwrap_or_else(PoisonError::into_inner)
          .clear();
       for &shortcut in held {
-         crate::shortcuts::hold(shortcut);
+         crate::physical_keys::hold(shortcut);
       }
-      *crate::shortcuts::TEST_PLUGIN
+      *crate::physical_keys::TEST_PLUGIN
          .lock()
          .unwrap_or_else(PoisonError::into_inner) = Some(plugin);
       Self
@@ -91,10 +91,10 @@ impl Drop for Plugin {
    fn drop(&mut self) {
       HANGS.store(false, Ordering::Release);
       wait_for_plugins();
-      *crate::shortcuts::TEST_PLUGIN
+      *crate::physical_keys::TEST_PLUGIN
          .lock()
          .unwrap_or_else(PoisonError::into_inner) = None;
-      crate::shortcuts::KEYS
+      crate::physical_keys::KEYS
          .lock()
          .unwrap_or_else(PoisonError::into_inner)
          .clear();
@@ -294,14 +294,14 @@ fn keys_typed_before_focus_leaves_do_not_wait_for_it_back() {
 #[test]
 fn letting_go_of_a_taken_key_after_the_next_one_goes_with_it() {
    let _hooks = hooks();
-   crate::shortcuts::hold(plain(b'J'));
-   crate::shortcuts::hold(PLAIN_K);
+   crate::physical_keys::hold(plain(b'J'));
+   crate::physical_keys::hold(PLAIN_K);
    assert!(filter(J, true, 0));
    assert!(filter(K, true, 0));
    assert!(filter(J, false, 0), "GPUI never saw j pressed");
    assert!(filter(K, false, 0));
-   crate::shortcuts::release(plain(b'J'));
-   crate::shortcuts::release(PLAIN_K);
+   crate::physical_keys::release(plain(b'J'));
+   crate::physical_keys::release(PLAIN_K);
 }
 
 fn xcb_event(kind: u8, code: u32) -> [u8; 32] {

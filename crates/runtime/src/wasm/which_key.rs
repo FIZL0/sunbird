@@ -91,21 +91,22 @@ pub(crate) fn columns(lines: &[Line]) -> WhichKeySpec {
 /// The box `root` draws, or `None` when it is not a column.
 fn spec(root: &Arc<Mutex<NodeData>>) -> Option<WhichKeySpec> {
    let data = lock(root);
-   if !matches!(data.component, ui::Component::Column(_)) {
+   if !matches!(data.component(), Some(ui::Component::Column(_))) {
       return None;
    }
    let children = data.children.clone();
    drop(data);
    let lines = children
       .iter()
-      .map(|child| {
+      .filter_map(|child| {
          let data = lock(child);
-         if matches!(data.component, ui::Component::Row(_)) {
+         if matches!(data.component(), Some(ui::Component::Row(_))) {
             let kids = data.children.clone();
             drop(data);
-            Line::Row(kids.iter().map(|kid| lock(kid).component.clone()).collect())
+            let kids = kids.iter().filter_map(|kid| lock(kid).component().cloned());
+            Some(Line::Row(kids.collect()))
          } else {
-            Line::Other(data.component.clone())
+            data.component().cloned().map(Line::Other)
          }
       })
       .collect::<Vec<_>>();
@@ -158,6 +159,7 @@ pub(crate) fn unmount(id: u64) {
 #[cfg(test)]
 mod tests {
    use super::*;
+   use crate::wasm::pages::Made;
 
    fn text(value: &str, style: ui::TextStyle) -> ui::Component {
       ui::Component::Text(ui::Text {
@@ -226,6 +228,10 @@ mod tests {
       }
    }
 
+   fn node(tag: u32, component: ui::Component) -> Arc<Mutex<NodeData>> {
+      NodeData::new(tag, Made::Component(component))
+   }
+
    fn adopt(parent: &Arc<Mutex<NodeData>>, child: Arc<Mutex<NodeData>>) {
       lock(&child).parent = Arc::downgrade(parent);
       lock(parent).children.push(child);
@@ -233,15 +239,15 @@ mod tests {
 
    #[test]
    fn a_sample_root_makes_its_box() {
-      let root = NodeData::new(1, ui::Component::Column(stack()));
-      adopt(&root, NodeData::new(2, text("Space", ui::TextStyle::Heading)));
-      let row = NodeData::new(3, ui::Component::Row(stack()));
-      adopt(&row, NodeData::new(4, text("f", ui::TextStyle::Label)));
-      adopt(&row, NodeData::new(5, text("find", ui::TextStyle::Body)));
+      let root = node(1, ui::Component::Column(stack()));
+      adopt(&root, node(2, text("Space", ui::TextStyle::Heading)));
+      let row = node(3, ui::Component::Row(stack()));
+      adopt(&row, node(4, text("f", ui::TextStyle::Label)));
+      adopt(&row, node(5, text("find", ui::TextStyle::Body)));
       adopt(&root, row);
-      adopt(&root, NodeData::new(6, ui::Component::Divider));
-      let row = NodeData::new(7, ui::Component::Row(stack()));
-      adopt(&row, NodeData::new(8, text("v", ui::TextStyle::Label)));
+      adopt(&root, node(6, ui::Component::Divider));
+      let row = node(7, ui::Component::Row(stack()));
+      adopt(&row, node(8, text("v", ui::TextStyle::Label)));
       adopt(&root, row);
       let keys = spec(&root).expect("a column makes a box");
       assert_eq!(keys.title.as_deref(), Some("Space"));
@@ -250,7 +256,7 @@ mod tests {
          vec![vec![segment("v", true)]],
       ]);
       // Only a column is a box's root.
-      assert_eq!(spec(&NodeData::new(9, ui::Component::Row(stack()))), None);
+      assert_eq!(spec(&node(9, ui::Component::Row(stack()))), None);
    }
 
    #[test]

@@ -11,24 +11,11 @@
 
 use std::ffi::c_void;
 
-use phoenix_sigs::locate::favorite_media::POSTER_ELEMENT_CAP;
-
 use crate::gpui::{
    self,
    RawAnyElement,
    RcFnVtbl,
-   Scratch,
 };
-
-type ComponentFn = unsafe extern "C" fn(
-   *mut u8,
-   *const u8,
-   usize,
-   *mut gpui::RcInner,
-   *const RcFnVtbl,
-   usize,
-) -> *mut u8;
-type PushFn = unsafe extern "C" fn(usize, *mut u8) -> usize;
 
 const POSITION_ABSOLUTE: u8 = 1;
 
@@ -79,24 +66,9 @@ pub unsafe fn add(node: usize, message: u64, place: bool) -> usize {
    // never taken for one that listens.
    let listens = if crate::double_click::active() { "-clicks" } else { "" };
    let key = format!("sunbird-row-{kind}{listens}-{message}");
-   let mut element = Scratch::<POSTER_ELEMENT_CAP>::zeroed();
-   // SAFETY: the poster locator checked these three calls: a fresh node, the
-   // keyed component taking the Rc (Discord frees it) and that node as its
-   // fallback, written into `element` (at most POSTER_ELEMENT_CAP bytes), and
-   // the push moving the component into a node and returning it.
-   unsafe {
-      let fallback =
-         std::mem::transmute::<usize, unsafe extern "C" fn() -> usize>(poster.node_new)();
-      std::mem::transmute::<usize, ComponentFn>(poster.component)(
-         element.as_mut_ptr(),
-         key.as_ptr(),
-         key.len(),
-         rc,
-         vtable,
-         fallback,
-      );
-      std::mem::transmute::<usize, PushFn>(poster.push)(node, element.as_mut_ptr())
-   }
+   // SAFETY: the caller's node, and `vtable` is for a closure over a message
+   // id, which `rc` holds.
+   unsafe { crate::favorite_media::add_component(poster, node, &key, rc, vtable) }.unwrap_or(node)
 }
 
 /// `Fn::call(&self, (&mut Window, &mut App)) -> AnyElement`: an empty div

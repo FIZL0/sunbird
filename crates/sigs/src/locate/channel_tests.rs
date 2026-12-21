@@ -89,6 +89,7 @@ fn found(gate: &[u8]) -> Option<Found<CodePatch>> {
       arm_exidx:       None,
       pdata:           None,
       pointer_width:   8,
+      guard_dispatch:  None,
       function_starts: None,
       data_hits:       DataHits::default(),
    };

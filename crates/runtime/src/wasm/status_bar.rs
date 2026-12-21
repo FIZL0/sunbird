@@ -56,14 +56,14 @@ pub(crate) fn segments<'a>(children: impl IntoIterator<Item = &'a ui::Component>
 /// The bar `root` draws, or `None` when it is not a row.
 fn spec(root: &Arc<Mutex<NodeData>>) -> Option<StatusBarSpec> {
    let data = lock(root);
-   if !matches!(data.component, ui::Component::Row(_)) {
+   if !matches!(data.component(), Some(ui::Component::Row(_))) {
       return None;
    }
    let children = data.children.clone();
    drop(data);
    let components = children
       .iter()
-      .map(|child| lock(child).component.clone())
+      .filter_map(|child| lock(child).component().cloned())
       .collect::<Vec<_>>();
    Some(segments(&components))
 }

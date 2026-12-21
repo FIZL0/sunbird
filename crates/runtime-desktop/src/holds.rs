@@ -10,11 +10,13 @@ use std::sync::{
    },
 };
 
-#[cfg(target_os = "linux")]
-use crate::{
-   page_jump,
-   wheel,
+use phoenix_runtime::{
+   FolderAct,
+   RowLook,
 };
+
+#[cfg(all(target_os = "linux", x86_desktop))] use crate::wheel;
+#[cfg(target_os = "linux")] use crate::page_jump;
 use crate::{
    avatar_viewer,
    call_buttons,
@@ -23,22 +25,28 @@ use crate::{
       Timer,
    },
    composer,
+   custom_sounds::Clip,
    counts::{
       self,
       Count,
    },
+   folder_icons,
    forward,
+   idle_timeout,
    reactions,
    roles,
    sidebar,
+   sound_volume,
    spotify::{
       self,
       Tweak,
    },
    stream,
+   super_reactions,
+   user_link,
 };
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub enum Hold {
    HiddenCount(Count),
    CallIdleOff(Timer),
@@ -46,17 +54,35 @@ pub enum Hold {
    FavoriteMedia,
    StreamQuality,
    CollapsedChannels,
+   FolderColumn,
+   /// The server list across the window.
+   HorizontalServers(RowLook),
    ExpandRoles,
    StayAfterForward,
+   NoDeleteConfirm,
+   OpenUnloadedUsers,
+   SuperReactions,
    QuickReactions(u8),
+   SoundVolume(u8),
+   Sound(u16, Clip),
+   IdleTimeout(u16),
    HiddenGift,
    HiddenCaret,
    HiddenCalls,
+   HiddenRow(composer::Row),
+   NoF1,
    Spotify(Tweak),
+   SpotifyPremium,
    WheelLineHeight,
    NoPageGlide,
    /// Frames around Discord's four panels, the one numbered here lit.
    PaneFrames(u8),
+   NativeTitlebar,
+   NoMessageFade,
+   CtrlEnterSend,
+   GifPaste,
+   PlainFolders,
+   Folders(FolderAct),
 }
 
 struct Held {
@@ -65,37 +91,152 @@ struct Held {
    hold:  Hold,
 }
 
+impl Hold {
+   /// What the hold patches, for a plugin whose hold this build lacks.
+   const fn what(&self) -> &'static str {
+      match self {
+         Self::HiddenCount(_) => "request counts",
+         Self::CallIdleOff(_) => "call idle timers",
+         Self::AvatarViewer => "avatar viewer",
+         Self::FavoriteMedia => "favorite media",
+         Self::StreamQuality => "stream quality",
+         Self::CollapsedChannels => "channel sidebar",
+         Self::FolderColumn => "server folder column",
+         Self::HorizontalServers(_) => "horizontal server list",
+         Self::ExpandRoles => "profile roles",
+         Self::StayAfterForward => "forwarding",
+         Self::NoDeleteConfirm => "delete confirmation",
+         Self::OpenUnloadedUsers => "user links",
+         Self::SuperReactions => "super reactions",
+         Self::QuickReactions(_) => "quick reactions",
+         Self::SoundVolume(_) => "sound volume",
+         Self::Sound(..) => "sounds",
+         Self::IdleTimeout(_) => "idle timeout",
+         Self::HiddenGift => "gift button",
+         Self::HiddenCalls => "DM call buttons",
+         Self::HiddenRow(_) => "DM list rows",
+         Self::NoF1 => "F1 key",
+         Self::Spotify(_) => "Spotify",
+         Self::SpotifyPremium => "Spotify profile",
+         Self::WheelLineHeight => "scroll wheel",
+         Self::NativeTitlebar => "titlebar",
+         Self::NoMessageFade => "message fade",
+         Self::CtrlEnterSend => "message box keys",
+         Self::GifPaste => "GIF picker",
+         Self::PlainFolders => "server folders",
+         Self::Folders(_) => "server folder toggles",
+         Self::HiddenCaret => "message box caret",
+         Self::NoPageGlide => "page scroll",
+         Self::PaneFrames(_) => "pane frames",
+      }
+   }
+}
+
 static HELD: Mutex<Vec<Held>> = Mutex::new(Vec::new());
 static NEXT: AtomicU64 = AtomicU64::new(1);
+/// Each plugin and what it tried to hold that this build lacks. One entry
+/// per plugin and label, so it stays as small as the plugin list.
+static MISSING: Mutex<Vec<(String, &'static str)>> = Mutex::new(Vec::new());
+
+/// What plugin `owner` tried to hold on this Discord build and could not, or
+/// holds and lost since.
+pub fn missing(owner: &str) -> Vec<&'static str> {
+   let mut missing = MISSING
+      .lock()
+      .unwrap_or_else(PoisonError::into_inner)
+      .iter()
+      .filter_map(|(known, what)| (known == owner).then_some(*what))
+      .collect::<Vec<_>>();
+   let held = HELD.lock().unwrap_or_else(PoisonError::into_inner);
+   // The row's layout hook goes in at the flush after `take`, so it can still
+   // fail once the hold is taken.
+   let lost = held.iter().filter(|entry| {
+      entry.owner == owner
+         && matches!(entry.hold, Hold::HorizontalServers(_))
+         && !crate::rail_row::ready()
+   });
+   for what in lost.map(|entry| entry.hold.what()) {
+      // A retake that failed noted the same feature already.
+      if !missing.contains(&what) {
+         missing.push(what);
+      }
+   }
+   drop(held);
+   missing
+}
+
+fn note(owner: &str, hold: &Hold, taken: bool) {
+   let what = hold.what();
+   let mut missing = MISSING.lock().unwrap_or_else(PoisonError::into_inner);
+   let at = missing
+      .iter()
+      .position(|(known, label)| known == owner && *label == what);
+   match (at, taken) {
+      (Some(at), true) => {
+         missing.remove(at);
+      },
+      (None, false) => missing.push((owner.to_owned(), what)),
+      _ => {},
+   }
+}
 
 /// Takes `hold` for plugin `owner`, or `None` where this build lacks it.
 pub fn take(owner: &str, hold: Hold) -> Option<u64> {
    let taken = match hold {
       Hold::CollapsedChannels => sidebar::collapse(true),
+      Hold::FolderColumn => crate::folder_column::ready(),
+      Hold::HorizontalServers(_) => crate::rail_row::ready(),
       Hold::ExpandRoles => roles::acquire(),
       Hold::StayAfterForward => forward::acquire(),
-      #[cfg(target_os = "linux")]
+      Hold::NoDeleteConfirm => crate::delete_confirm::ready(),
+      Hold::OpenUnloadedUsers => user_link::acquire(),
+      #[cfg(all(target_os = "linux", x86_desktop))]
       Hold::WheelLineHeight => wheel::acquire(),
-      #[cfg(not(target_os = "linux"))]
+      #[cfg(not(all(target_os = "linux", x86_desktop)))]
       Hold::WheelLineHeight => false,
       #[cfg(target_os = "linux")]
       Hold::NoPageGlide => page_jump::acquire(),
       #[cfg(not(target_os = "linux"))]
       Hold::NoPageGlide => false,
+      #[cfg(target_os = "linux")]
+      Hold::NativeTitlebar => crate::titlebar::ready(),
+      #[cfg(not(target_os = "linux"))]
+      Hold::NativeTitlebar => false,
+      #[cfg(x86_desktop)]
+      Hold::NoMessageFade => crate::message_fade::ready(),
+      #[cfg(not(x86_desktop))]
+      Hold::NoMessageFade => false,
+      #[cfg(any(x86_desktop, target_os = "macos"))]
+      Hold::CtrlEnterSend => crate::ctrl_enter::ready(),
+      #[cfg(not(any(x86_desktop, target_os = "macos")))]
+      Hold::CtrlEnterSend => false,
+      #[cfg(any(x86_desktop, arm64_desktop))]
+      Hold::GifPaste => crate::gif_paste::ready(),
+      #[cfg(not(any(x86_desktop, arm64_desktop)))]
+      Hold::GifPaste => false,
+      Hold::PlainFolders => folder_icons::plain_ready(),
+      Hold::Folders(_) => crate::folder_toggle::ready(),
       Hold::QuickReactions(_) => reactions::ready(),
+      Hold::SoundVolume(_) => sound_volume::ready(),
+      Hold::Sound(..) => crate::custom_sounds::ready(),
+      Hold::IdleTimeout(_) => idle_timeout::ready(),
       Hold::HiddenGift => composer::hide_gift(true),
       Hold::HiddenCaret => composer::caret::hide(true),
       Hold::Spotify(tweak) => spotify::acquire(tweak),
+      Hold::SpotifyPremium => crate::discord::rewrites_responses(),
       Hold::AvatarViewer => avatar_viewer::ready(),
       #[cfg(x86_desktop)]
       Hold::FavoriteMedia => crate::favorite_media::ready(),
       #[cfg(not(x86_desktop))]
       Hold::FavoriteMedia => false,
       Hold::StreamQuality => stream::ready(),
+      Hold::SuperReactions => super_reactions::ready(),
       Hold::HiddenCalls => call_buttons::ready(),
       Hold::PaneFrames(_) => crate::pane_frames::ready(),
-      Hold::HiddenCount(_) | Hold::CallIdleOff(_) => true,
+      Hold::HiddenRow(_) => composer::buttons::ids_hooked(),
+      Hold::HiddenCount(_) | Hold::CallIdleOff(_) | Hold::NoF1 => true,
    };
+   note(owner, &hold, taken);
    if !taken {
       return None;
    }
@@ -139,10 +280,11 @@ fn drop_where(gone: impl Fn(&Held) -> bool) {
             sidebar::collapse(false);
          },
          Hold::StayAfterForward => forward::release(),
+         Hold::OpenUnloadedUsers => user_link::release(),
          Hold::ExpandRoles => roles::release(),
-         #[cfg(target_os = "linux")]
+         #[cfg(all(target_os = "linux", x86_desktop))]
          Hold::WheelLineHeight => wheel::release(),
-         #[cfg(not(target_os = "linux"))]
+         #[cfg(not(all(target_os = "linux", x86_desktop)))]
          Hold::WheelLineHeight => {},
          #[cfg(target_os = "linux")]
          Hold::NoPageGlide => page_jump::release(),
@@ -158,9 +300,25 @@ fn drop_where(gone: impl Fn(&Held) -> bool) {
          Hold::QuickReactions(_) => reactions_gone = true,
          Hold::AvatarViewer
          | Hold::FavoriteMedia
+         | Hold::FolderColumn
+         | Hold::HorizontalServers(_)
+         | Hold::NoMessageFade
+         | Hold::NoDeleteConfirm
+         | Hold::NativeTitlebar
+         | Hold::CtrlEnterSend
+         | Hold::GifPaste
+         | Hold::PlainFolders
+         | Hold::Folders(_)
          | Hold::StreamQuality
+         | Hold::SpotifyPremium
+         | Hold::SuperReactions
          | Hold::HiddenCalls
          | Hold::PaneFrames(_)
+         | Hold::HiddenRow(_)
+         | Hold::NoF1
+         | Hold::SoundVolume(_)
+         | Hold::Sound(..)
+         | Hold::IdleTimeout(_)
          | Hold::HiddenCount(_)
          | Hold::CallIdleOff(_) => {},
       }
@@ -187,13 +345,54 @@ fn apply(held: &[Held]) {
    call_idle::turn_off(held.iter().filter_map(|entry| {
       if let Hold::CallIdleOff(timer) = entry.hold { Some(timer) } else { None }
    }));
+   sound_volume::set(held.iter().filter_map(|entry| {
+      if let Hold::SoundVolume(percent) = entry.hold { Some(percent) } else { None }
+   }));
+   crate::custom_sounds::set(held.iter().filter_map(|entry| {
+      match entry.hold {
+         Hold::Sound(index, ref clip) => Some((index, clip)),
+         _ => None,
+      }
+   }));
+   idle_timeout::set(held.iter().filter_map(|entry| {
+      if let Hold::IdleTimeout(minutes) = entry.hold { Some(minutes) } else { None }
+   }));
    avatar_viewer::unlock(held.iter().any(|entry| entry.hold == Hold::AvatarViewer));
+   crate::folder_column::enable(held.iter().any(|entry| entry.hold == Hold::FolderColumn));
+   crate::rail_row::enable(held.iter().rev().find_map(|entry| {
+      if let Hold::HorizontalServers(look) = entry.hold {
+         Some(look)
+      } else {
+         None
+      }
+   }));
    #[cfg(x86_desktop)]
    crate::favorite_media::enable(held.iter().any(|entry| entry.hold == Hold::FavoriteMedia));
+   #[cfg(target_os = "linux")]
+   crate::titlebar::enable(held.iter().any(|entry| entry.hold == Hold::NativeTitlebar));
+   crate::delete_confirm::skip(held.iter().any(|entry| entry.hold == Hold::NoDeleteConfirm));
+   #[cfg(x86_desktop)]
+   crate::message_fade::enable(held.iter().any(|entry| entry.hold == Hold::NoMessageFade));
+   #[cfg(any(x86_desktop, target_os = "macos"))]
+   crate::ctrl_enter::enable(held.iter().any(|entry| entry.hold == Hold::CtrlEnterSend));
+   #[cfg(any(x86_desktop, arm64_desktop))]
+   crate::gif_paste::enable(held.iter().any(|entry| entry.hold == Hold::GifPaste));
+   crate::folder_toggle::set(held.iter().filter_map(|entry| {
+      if let Hold::Folders(act) = entry.hold { Some(act) } else { None }
+   }));
+   folder_icons::show_plain(held.iter().any(|entry| entry.hold == Hold::PlainFolders));
    stream::unlock(held.iter().any(|entry| entry.hold == Hold::StreamQuality));
+   phoenix_runtime::discord::premium_spotify(
+      held.iter().any(|entry| entry.hold == Hold::SpotifyPremium),
+   );
+   super_reactions::enable(held.iter().any(|entry| entry.hold == Hold::SuperReactions));
    call_buttons::hide(held.iter().any(|entry| entry.hold == Hold::HiddenCalls));
    // The newest hold's pane is the lit one.
    crate::pane_frames::show(held.iter().rev().find_map(|entry| {
       if let Hold::PaneFrames(lit) = entry.hold { Some(lit) } else { None }
    }));
+   composer::hide_rows(held.iter().filter_map(|entry| {
+      if let Hold::HiddenRow(row) = entry.hold { Some(row) } else { None }
+   }));
+   phoenix_ui_desktop::take_f1(held.iter().any(|entry| entry.hold == Hold::NoF1));
 }

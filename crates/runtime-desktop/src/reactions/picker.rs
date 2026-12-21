@@ -36,7 +36,7 @@ use phoenix_sigs::locate::{
       self,
       PaneUpdate,
    },
-   reactions,
+   reaction_picker,
 };
 
 use crate::{
@@ -169,7 +169,7 @@ unsafe extern "C" fn open_detour(
 /// [`crate::double_click::pane::install`].
 pub fn install(image: &Image<'static>, ix: &crate::located::LazyIndex<'_>) {
    let picker = match crate::located::get("reactions::reaction_picker", || {
-      reactions::reaction_picker(ix)
+      reaction_picker::reaction_picker(ix)
    }) {
       Ok(found) => found,
       Err(err) => {

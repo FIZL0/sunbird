@@ -40,14 +40,21 @@ type RailFn = unsafe extern "C" fn() -> f32;
 /// the detour passes along.
 type CoveredFn = unsafe extern "C" fn(*const c_void, *const c_void) -> bool;
 
+/// Where the render puts the resize handle, from the sidebar's width.
+type HandleFn = unsafe extern "C" fn(f32) -> f32;
+
 /// The server rail's right border, which the column's width leaves out.
 const RAIL_BORDER: f32 = 1.0;
 
 static COLLAPSED: AtomicBool = AtomicBool::new(false);
+/// What the last publish added past the sidebar for the folder column, as
+/// `f32` bits.
+static PUBLISHED_EXTRA: AtomicU32 = AtomicU32::new(0);
 static WIDTH: OnceLock<WidthFn> = OnceLock::new();
 static COLUMN: OnceLock<WidthFn> = OnceLock::new();
 static PUBLISH: OnceLock<PublishFn> = OnceLock::new();
 static RAIL: OnceLock<RailFn> = OnceLock::new();
+static HANDLE: OnceLock<HandleFn> = OnceLock::new();
 static COVERED: OnceLock<CoveredFn> = OnceLock::new();
 /// The flag load to rewrite on builds that inline the gate into the render.
 static FLAG: OnceLock<CodePatch> = OnceLock::new();
@@ -56,10 +63,24 @@ static READY: AtomicBool = AtomicBool::new(false);
 /// Plugins holding the sidebar collapsed.
 static HOLDERS: Mutex<usize> = Mutex::new(0);
 
+#[derive(Clone, Copy)]
+enum Layout {
+   Column,
+   Publish,
+}
+
 thread_local! {
-   /// Inside `column` or `publish`, whose width reads answer the rail while
-   /// collapsed. The settings save reads the width outside them.
-   static LAYOUT: Cell<bool> = const { Cell::new(false) };
+   // Settings reads must always see the saved width.
+   static LAYOUT: Cell<Option<Layout>> = const { Cell::new(None) };
+}
+
+impl Layout {
+   fn during<R>(self, work: impl FnOnce() -> R) -> R {
+      let outer = LAYOUT.replace(Some(self));
+      let result = work();
+      LAYOUT.set(outer);
+      result
+   }
 }
 
 /// Hooks the width getter, its two layout callers and the handle's gate from
@@ -80,7 +101,11 @@ pub fn install(image: &Image<'static>, ix: &crate::located::LazyIndex<'_>) {
       &COLUMN,
       found.column,
       column_detour as *const () as usize,
-   ) || hook_width_call(image, found.column_site);
+   ) || hook_width_call(
+      image,
+      found.column_site,
+      column_width_detour as *const () as usize,
+   );
    let hooked = hook(
       image,
       &WIDTH,
@@ -93,11 +118,25 @@ pub fn install(image: &Image<'static>, ix: &crate::located::LazyIndex<'_>) {
          found.publish,
          publish_detour as *const () as usize,
       )
+      && found.publish_site.is_none_or(|site| {
+         hook_width_call(image, site, publish_width_detour as *const () as usize)
+      })
       && match found.gate {
          HandleGate::Call { covered, site } => hook_covered(image, covered, site),
          HandleGate::Field(patch) => FLAG.set(patch).is_ok(),
       };
    READY.store(hooked, Ordering::Release);
+   match found.handle {
+      Some(handle) => {
+         hook(
+            image,
+            &HANDLE,
+            handle,
+            handle_detour as *const () as usize,
+         );
+      },
+      None => log::warn!("channel sidebar: inlined resize handle, server row unavailable"),
+   }
 }
 
 /// Hooks the gate's call in `Workspace::render`, since build 2383 also calls
@@ -132,13 +171,14 @@ fn hook_covered(image: &Image<'static>, _covered: usize, site: usize) -> bool {
    }
 }
 
-/// Points `column`'s call of the width getter at [`column_width_detour`].
-fn hook_width_call(image: &Image<'static>, site: usize) -> bool {
+/// Points a layout call of the width getter, `column`'s or the render's
+/// inlined `publish`'s, at `detour`.
+fn hook_width_call(image: &Image<'static>, site: usize, detour: usize) -> bool {
    // SAFETY: runs from `prepare` before Discord's threads; the detour takes the
    // getter's exact arguments and calls the getter through `WIDTH`.
-   match unsafe { image.hook_call(site, &[], column_width_detour as *const () as usize) } {
+   match unsafe { image.hook_call(site, &[], detour) } {
       Ok(_) => {
-         log::info!("channel sidebar: hooked the column's width call @ {site:#x}");
+         log::info!("channel sidebar: hooked a layout width call @ {site:#x}");
          true
       },
       Err(err) => {
@@ -192,70 +232,123 @@ pub fn collapse(hold: bool) -> bool {
    true
 }
 
+/// Whether a plugin holds the sidebar collapsed.
+pub fn collapsed() -> bool {
+   COLLAPSED.load(Ordering::Acquire)
+}
+
 pub fn ready() -> bool {
    READY.load(Ordering::Acquire)
 }
 
-unsafe extern "C" fn width_detour(root: *const c_void, cx: *const c_void) -> f32 {
-   if COLLAPSED.load(Ordering::Acquire)
-      && LAYOUT.get()
-      && let Some(rail) = RAIL.get()
-   {
-      // SAFETY: the rail width reads only Discord's density setting.
-      let width = unsafe { rail() } + RAIL_BORDER;
-      LAID_OUT.store(width.to_bits(), Ordering::Relaxed);
-      return width;
-   }
-   let width = *WIDTH.wait();
-   // SAFETY: forwards the getter's own arguments.
-   let width = unsafe { width(root, cx) };
-   if LAYOUT.get() {
-      LAID_OUT.store(width.to_bits(), Ordering::Relaxed);
-   }
-   width
+/// The horizontal row also moves the resize handle.
+pub fn ready_for_row() -> bool {
+   ready() && HANDLE.get().is_some()
 }
 
-/// The width the workspace last laid the sidebar out at (rail, its border
-/// and the channel column), 0 before the first layout.
+unsafe extern "C" fn width_detour(root: *const c_void, cx: *const c_void) -> f32 {
+   // SAFETY: the getter receives the original arguments.
+   let saved = || unsafe { WIDTH.wait()(root, cx) };
+   let Some(layout) = LAYOUT.get() else {
+      return saved();
+   };
+   let row = crate::rail_row::active();
+   let collapsed = collapsed();
+   // Under a row the rail is not beside the column, so the frames wait.
+   let edge = if row {
+      0.0
+   } else if collapsed {
+      rail_width().unwrap_or_else(saved)
+   } else {
+      saved()
+   };
+   LAID_OUT.store(edge.to_bits(), Ordering::Relaxed);
+   let width = match layout {
+      // Discord subtracts the rail from the column even under a row.
+      Layout::Column if collapsed => return rail_width().unwrap_or_else(saved),
+      Layout::Column if row => return saved() + rail_width().unwrap_or_default(),
+      Layout::Column => return saved(),
+      Layout::Publish if collapsed && row => 0.0,
+      Layout::Publish if collapsed => rail_width().unwrap_or_else(saved),
+      Layout::Publish => saved(),
+   };
+   // The channel list subtracts this adjustment from its own rows.
+   let extra = if row {
+      -rail_width().unwrap_or_default()
+   } else if crate::folder_column::spans() {
+      rail_width().map_or(0.0, |width| width - RAIL_BORDER)
+   } else {
+      0.0
+   };
+   PUBLISHED_EXTRA.store(extra.to_bits(), Ordering::Release);
+   if row { width } else { width + extra }
+}
+
+/// What the published width covers past the sidebar's own, which the channel
+/// list's rows leave out of theirs.
+pub fn published_extra() -> f32 {
+   f32::from_bits(PUBLISHED_EXTRA.load(Ordering::Acquire))
+}
+
+/// The rail's width with its border, or `None` before the hooks are in.
+pub fn rail_width() -> Option<f32> {
+   // SAFETY: the rail width reads only Discord's density setting.
+   RAIL.get().map(|rail| unsafe { rail() } + RAIL_BORDER)
+}
+
+/// Where the workspace last laid the sidebar's right edge out (rail, its
+/// border and the channel column), 0 before the first layout and while the
+/// server list lies across the window.
 static LAID_OUT: AtomicU32 = AtomicU32::new(0);
 
 /// The left edges of the channel column and of the messages, as the
 /// workspace last laid them out, for the pane frames: `(rail, sidebar)`.
-/// `None` where this build's sidebar was not found or not laid out yet.
+/// `None` where this build's sidebar was not found, not laid out yet or
+/// drawn under a row of servers.
 pub fn laid_out() -> Option<(f32, f32)> {
    let sidebar = f32::from_bits(LAID_OUT.load(Ordering::Relaxed));
    if !ready() || sidebar <= 0.0 {
       return None;
    }
-   let rail = RAIL.get()?;
-   // SAFETY: the rail width reads only Discord's density setting.
-   let rail = unsafe { rail() } + RAIL_BORDER;
+   let rail = rail_width()?;
    Some((rail, sidebar.max(rail)))
 }
 
 unsafe extern "C" fn column_detour(root: *const c_void, cx: *const c_void) -> f32 {
    let column = *COLUMN.wait();
-   let outer = LAYOUT.replace(true);
    // SAFETY: forwards the column width's own arguments.
-   let width = unsafe { column(root, cx) };
-   LAYOUT.set(outer);
-   width
+   Layout::Column.during(|| unsafe { column(root, cx) })
+}
+
+/// The render takes the rail off the handle's place, which counts from where
+/// the column starts. Under a row that is the sidebar's left edge.
+unsafe extern "C" fn handle_detour(width: f32) -> f32 {
+   let handle = *HANDLE.wait();
+   // SAFETY: forwards the function's own argument.
+   let left = unsafe { handle(width) };
+   match RAIL.get() {
+      // SAFETY: the rail width reads only Discord's density setting.
+      Some(rail) if crate::rail_row::active() => left + unsafe { rail() },
+      _ => left,
+   }
 }
 
 unsafe extern "C" fn column_width_detour(root: *const c_void, cx: *const c_void) -> f32 {
-   let outer = LAYOUT.replace(true);
    // SAFETY: forwards the getter's own arguments.
-   let width = unsafe { width_detour(root, cx) };
-   LAYOUT.set(outer);
-   width
+   Layout::Column.during(|| unsafe { width_detour(root, cx) })
+}
+
+/// The render's inlined `publish` reading the width, which publishes as the
+/// function does.
+unsafe extern "C" fn publish_width_detour(root: *const c_void, cx: *const c_void) -> f32 {
+   // SAFETY: forwards the getter's own arguments.
+   Layout::Publish.during(|| unsafe { width_detour(root, cx) })
 }
 
 unsafe extern "C" fn publish_detour(root: *const c_void, target: *const c_void, cx: *const c_void) {
    let publish = *PUBLISH.wait();
-   let outer = LAYOUT.replace(true);
    // SAFETY: forwards the publish's own arguments.
-   unsafe { publish(root, target, cx) };
-   LAYOUT.set(outer);
+   Layout::Publish.during(|| unsafe { publish(root, target, cx) });
 }
 
 unsafe extern "C" fn covered_detour(root: *const c_void, extra: *const c_void) -> bool {

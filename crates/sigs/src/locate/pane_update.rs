@@ -36,7 +36,7 @@ pub struct PaneUpdate {
 /// The pane's update calls in the Edit item's handler `edit`.
 pub fn pane_update(ix: &Index<'_>, edit: usize) -> Found<PaneUpdate> {
    if ix.image.format != phoenix_hook::image::Format::Elf {
-      return Err(super::reactions::LINUX_ONLY.to_owned());
+      return Err(super::LINUX_ONLY.to_owned());
    }
    let handler = ix
       .function(edit)
@@ -190,6 +190,7 @@ mod tests {
          arm_exidx:       None,
          pdata:           None,
          pointer_width:   8,
+         guard_dispatch:  None,
          function_starts: None,
          data_hits:       DataHits::default(),
       };

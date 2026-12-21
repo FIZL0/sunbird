@@ -6,16 +6,10 @@
 //! `can_copy_image` and `can_save` off and `hide_media_options` on, where an
 //! attachment has them the other way. The runtime hooks the function building
 //! it and turns them around once it returns. Where the three flags and the
-//! items sit is read from the two types' `Serialize`, which pass each field's
-//! address along with its name.
-//!
-//! A click on an image or video in a message goes another way: the message
-//! row calls the app's media viewer `open` with a request, a flag and
-//! Discord's window and app. `open` reads the hooks the media viewer crate
-//! installs as a global when it starts, and calls the one that opens the
-//! viewer. [`message_viewer`] finds `open` from that hooks table.
-
-use phoenix_hook::image::Format;
+//! items sit is read from the builder's own stores: the start's flags go in as
+//! one 2-byte `0x100`, and the item's run as a 4-byte `1` whose next two bytes
+//! are the copy and save flags. Builds that still serialize the two types
+//! (before 2.0.101321) name each field with its address, which must agree.
 
 use crate::{
    Found,
@@ -23,12 +17,16 @@ use crate::{
       Func,
       Index,
       Isa,
+      Native,
       Op,
       Reg,
       Step,
       Value,
+      flow::{
+         self,
+         Val,
+      },
    },
-   locate::reactions::LINUX_ONLY,
 };
 
 /// The libdiscord file the `avatar_viewer` op panics in.
@@ -58,15 +56,23 @@ pub struct AvatarViewer {
 }
 
 pub fn avatar_viewer(ix: &Index<'_>) -> Found<AvatarViewer> {
-   let [copy, save] = fields(ix, ITEM_FIELD, [ITEM_FIELD, b"can_save"])?;
-   let [hide_options] = fields(ix, START_FIELD, [b"hide_media_options"])?;
-   if save != copy + 1 {
-      return Err(format!(
-         "ViewerItem keeps can_copy_image at +{copy:#x} and can_save at +{save:#x}"
-      ));
-   }
    let build = build(ix)?;
-   let items = items(ix, &build.flat_steps(), hide_options)?;
+   let steps = build.flat_steps();
+   let (hide_options, copy) = flags(ix, &steps)?;
+   let save = copy + 1;
+   // Builds that serialize the types name the fields, which the stores must
+   // match.
+   if let Ok([named_copy, named_save]) = fields(ix, ITEM_FIELD, [ITEM_FIELD, b"can_save"]) {
+      let [named_hide] = fields(ix, START_FIELD, [b"hide_media_options"])?;
+      if [named_copy, named_save, named_hide] != [copy, save, hide_options] {
+         return Err(format!(
+            "the builder's stores put copy, save and hide options at +{copy:#x}, +{save:#x} and \
+             +{hide_options:#x}, the types' Serialize at +{named_copy:#x}, +{named_save:#x} and \
+             +{named_hide:#x}"
+         ));
+      }
+   }
+   let items = items(ix, &steps, hide_options)?;
    crate::locate::entry_hookable(ix, build.start)?;
    Ok(AvatarViewer {
       build: build.start,
@@ -75,6 +81,268 @@ pub fn avatar_viewer(ix: &Index<'_>) -> Found<AvatarViewer> {
       copy,
       save,
    })
+}
+
+/// GPUI's cursor names in discriminant order. The unset style is a sentinel
+/// (0xff on Linux), so it says nothing about the last valid cursor.
+pub fn hidden_cursor(ix: &Index<'_>) -> Found<u8> {
+   let tags = ix
+      .text(b"Arrow IBeam Crosshair ")
+      .into_iter()
+      .filter_map(|start| cursor_tag(ix.image.read(start, 512)?))
+      .collect::<Vec<_>>();
+   crate::one("CursorStyle::None", &tags)
+}
+
+fn cursor_tag(names: &[u8]) -> Option<u8> {
+   let end = names.windows(5).position(|part| part == b" None")?;
+   let mut count = 0u8;
+   for name in names[..end].split(|&byte| byte == b' ') {
+      if !name.first()?.is_ascii_uppercase() || !name.iter().all(u8::is_ascii_alphabetic) {
+         return None;
+      }
+      count = count.checked_add(1)?;
+   }
+   Some(count)
+}
+
+/// The viewer's own view, which only the functions opening it name.
+const VIEW: &[u8] = b"discord_desktop_media_viewer::view::Viewer";
+
+/// What opens the viewer, and the avatar source it takes.
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
+pub struct Opener {
+   /// `fn(source: &mut ViewerSource, layers: &mut Vec<_>, &mut Window, &mut
+   /// App) -> bool`, taking both by value through their address.
+   pub open:   usize,
+   /// `ViewerSource::Avatar`'s tag, in the source's first word.
+   pub avatar: u64,
+   /// Its `user_id`.
+   pub user:   usize,
+   /// The tag of its `guild_id: Option<u64>`.
+   pub guild:  usize,
+}
+
+/// The `avatar_viewer` op's one caller turns a source into a `ViewerStart`,
+/// and the function showing that names the view. The opener hands it no
+/// message to scroll from, a zero third argument.
+pub fn opener(ix: &Index<'_>, viewer: &AvatarViewer) -> Found<Opener> {
+   let op = ix.func(viewer.build)?.callers().one("avatar_viewer op")?;
+   let views = ix.funcs(
+      ix.text(VIEW)
+         .into_iter()
+         .flat_map(|hit| ix.loads_of(hit..hit + 1))
+         .map(|(site, _)| site),
+   );
+   let resolve = op
+      .callers()
+      .filter(|func| func.callers().and(&views).iter().next().is_some())
+      .one("viewer source resolver")?;
+   let show = resolve
+      .callers()
+      .and(&views)
+      .one("function showing the viewer")?;
+   let flag = ix.isa.arg(2).ok_or("no argument registers")?;
+   let open = show
+      .callers()
+      .filter(|func| {
+         const THUNK: usize = 16;
+         let steps = func.steps();
+         let mut passes = false;
+         if steps.len() <= THUNK {
+            flow::walk(ix.isa, &steps, |_, step, regs| {
+               passes |= matches!(step.op, Op::Call(to) | Op::Jump(to) if to == show.start)
+                  && regs[usize::from(flag)] == Val::Imm(0);
+            });
+         }
+         passes
+      })
+      .one("viewer opener")?;
+   let (avatar, user, guild) = avatar_source(ix, &resolve, op.start)?;
+   Ok(Opener {
+      open: open.start,
+      avatar,
+      user,
+      guild,
+   })
+}
+
+/// The avatar source's tag and its user and guild fields, from the case of
+/// `resolve`'s jump table that calls `op` with them.
+fn avatar_source(ix: &Index<'_>, resolve: &Func<'_>, op: usize) -> Found<(u64, usize, usize)> {
+   const CASES: usize = 16;
+   let steps = resolve.steps();
+   let call = steps
+      .iter()
+      .position(|step| step.op == Op::Call(op))
+      .ok_or("the resolver does not call the op directly")?;
+   let (jump, table) = steps
+      .iter()
+      .enumerate()
+      .find_map(|(at, step)| {
+         let Op::Addr { reg, target } = step.op else {
+            return None;
+         };
+         steps[at + 1..]
+            .iter()
+            .take(3)
+            .any(|step| {
+               matches!(step.op, Op::LoadIndexed { base, scale: 4, size: 4, .. } if base == reg)
+            })
+            .then_some((at, target))
+      })
+      .ok_or("the resolver has no jump table")?;
+   // A niche enum: each tag is its case with the top bit set.
+   let flips = |step: &Step| matches!(step.native, Native::X86(iced_x86::Mnemonic::Btc));
+   let source = steps[..jump]
+      .iter()
+      .rev()
+      .find_map(|step| {
+         match step.op {
+            Op::Load {
+               base, offset: 0, ..
+            } => Some(base),
+            _ => None,
+         }
+      })
+      .filter(|_| steps[..jump].iter().any(flips))
+      .ok_or("the source's tag is not read as a niche")?;
+   let (case, start) = (0..CASES)
+      .map_while(|case| {
+         let offset = ix.image.read(table + 4 * case, 4)?.try_into().ok()?;
+         let target =
+            table.checked_add_signed(isize::try_from(i32::from_le_bytes(offset)).ok()?)?;
+         (resolve.start..resolve.end)
+            .contains(&target)
+            .then_some((case, target))
+      })
+      .filter(|&(_, target)| target <= steps[call].at)
+      .max_by_key(|&(_, target)| target)
+      .ok_or("no case of the resolver reaches the op")?;
+   let mut held = [None; 32];
+   let mut source = Some(source);
+   for step in steps[..call].iter().filter(|step| step.at >= start) {
+      let loaded = match step.op {
+         Op::Load {
+            base, offset, size, ..
+         } if Some(base) == source && size == 8 => usize::try_from(offset).ok(),
+         Op::Move { src, .. } => held[usize::from(src)],
+         _ => None,
+      };
+      for (reg, slot) in held.iter_mut().enumerate() {
+         if step.writes & 1 << reg != 0 {
+            *slot = loaded;
+         }
+      }
+      source = source.filter(|reg| step.writes & 1 << reg == 0);
+   }
+   let field = |index| ix.isa.arg(index).and_then(|reg| held[usize::from(reg)]);
+   let (Some(user), Some(guild)) = (field(2), field(3)) else {
+      return Err("the avatar source's fields do not reach the op".to_owned());
+   };
+   Ok(((1 << 63) | case as u64, user, guild))
+}
+
+/// The file of the viewer's own view.
+const VIEW_FILE: &str = "src/viewer/view.rs";
+
+/// `fn(&mut Viewer, scale: f32, anchor: &Option<Point<Pixels>>, &mut
+/// Context)`, which every way to zoom the whole picture ends in: the one
+/// function of the view's file that tests its anchor.
+pub fn set_zoom(ix: &Index<'_>) -> Found<usize> {
+   // Win64 counts the scale among the arguments, System V apart from them.
+   let anchor = match ix.isa {
+      Isa::X86_64 { win64 } => ix.isa.arg(if win64 { 2 } else { 1 }),
+      _ => return Err("the anchor is read off x86-64 only".to_owned()),
+   }
+   .ok_or("no argument registers")?;
+   let zoom = ix
+      .source(VIEW_FILE)
+      .filter(|func| {
+         let mut kept = None;
+         func.steps().iter().any(|step| {
+            match step.op {
+               Op::Move { dst, src } if src == anchor && kept.is_none() => kept = Some(dst),
+               Op::CmpMem {
+                  base,
+                  offset: 0,
+                  size: 4,
+                  value: 1,
+               } => return Some(base) == kept,
+               _ => {},
+            }
+            false
+         })
+      })
+      .one("function setting the viewer's zoom")?;
+   // The lens's detour forwards four arguments, all in registers.
+   if crate::locate::stack_arity(ix, &zoom).is_some() {
+      return Err("the viewer's zoom takes more than four arguments".to_owned());
+   }
+   crate::locate::entry_hookable(ix, zoom.start)?;
+   Ok(zoom.start)
+}
+
+const RSI: Reg = 6;
+
+/// `ViewerStart::hide_media_options` and `ViewerItem::can_copy_image` from the
+/// builder's stores. The start's flags are one 2-byte store of `0x100`, the
+/// option flag its second byte. The item is built on the stack and copied to
+/// the heap by a call taking its address second or by `rep movs`, and its flags
+/// are one 4-byte store of `1` there, copying and saving its second and third
+/// bytes.
+fn flags(ix: &Index<'_>, steps: &[Step]) -> Found<(isize, isize)> {
+   let Some(source) = ix.isa.arg(1) else {
+      return Err("no argument registers".to_owned());
+   };
+   let mut starts = Vec::new();
+   let mut runs = Vec::new();
+   let mut copies = Vec::new();
+   flow::walk(ix.isa, steps, |_, step, regs| {
+      // x86 copies it inline with `rep movsb`, from `rsi`.
+      let from = match step.native {
+         Native::X86(iced_x86::Mnemonic::Movsb | iced_x86::Mnemonic::Movsq) => Some(RSI),
+         _ if flow::calls(step) => Some(source),
+         _ => None,
+      };
+      if let Some(from) = from
+         && let Val::Stack(at) = regs[usize::from(from)]
+      {
+         copies.push(at);
+      }
+      let Op::Store {
+         value,
+         base,
+         offset,
+         size,
+      } = step.op
+      else {
+         return;
+      };
+      match (flow::imm_of(value, regs), size) {
+         (Some(0x100), 2) => starts.push(offset + 1),
+         (Some(1), 4) => {
+            if let Val::Stack(at) = regs[usize::from(base)] {
+               runs.push(at + offset);
+            }
+         },
+         _ => {},
+      }
+   });
+   let [hide_options] = starts[..] else {
+      return Err(format!(
+         "{} stores of the start's flags, not 1",
+         starts.len()
+      ));
+   };
+   let [run] = runs[..] else {
+      return Err(format!("{} stores of the item's flags, not 1", runs.len()));
+   };
+   // The item is the closest copy below its flags.
+   let Some(item) = copies.into_iter().filter(|&at| at <= run).max() else {
+      return Err("no call copies the item".to_owned());
+   };
+   Ok((hide_options, run - item + 1))
 }
 
 /// The one function the `avatar_viewer` op calls that names its item
@@ -119,22 +387,36 @@ fn build<'ix>(ix: &'ix Index<'ix>) -> Found<Func<'ix>> {
    Ok(build)
 }
 
-/// Whether `steps` write `avatar` as `avat` and then `ar` right after it, or
-/// load the literal to copy it.
+/// Whether `steps` write `avatar` as `avat` and `ar` side by side, from
+/// immediates or, on arm64, registers holding them, or load the literal to
+/// copy it.
 fn names_avatar(ix: &Index<'_>, steps: &[Step]) -> bool {
    let copied = steps.iter().any(|step| {
       matches!(step.op, Op::Addr { target, .. }
          if ix.image.read(target, AVATAR.len()) == Some(AVATAR))
    });
+   let mut stored = Vec::new();
+   flow::walk(ix.isa, steps, |_, step, regs| {
+      if let Op::Store {
+         value,
+         base,
+         offset,
+         size: size @ (2 | 4),
+      } = step.op
+         && let Some(imm) = flow::imm_of(value, regs)
+      {
+         stored.push((base, offset, size, imm));
+      }
+   });
+   // From 101557 the tail is stored first.
    copied
-      || steps.windows(2).any(|pair| {
-         matches!(
-            (pair[0].op, pair[1].op),
-            (
-               Op::Store { value: Value::Imm(AVAT), base, offset, size: 4 },
-               Op::Store { value: Value::Imm(AR), base: next, offset: after, size: 2 },
-            ) if next == base && after == offset + 4
-         )
+      || stored.windows(2).any(|pair| {
+         let ([head @ (.., 4, AVAT), tail @ (.., 2, AR)]
+         | [tail @ (.., 2, AR), head @ (.., 4, AVAT)]) = pair
+         else {
+            return false;
+         };
+         head.0 == tail.0 && tail.1 == head.1 + 4
       })
 }
 
@@ -298,369 +580,17 @@ fn fields<const N: usize>(ix: &Index<'_>, anchor: &[u8], names: [&[u8]; N]) -> F
    Ok(offsets)
 }
 
-/// The media viewer crate's start, which installs the app's hooks.
-const VIEWER_START: &str = "discord-desktop-media-viewer/src/lib.rs";
-/// The file of the hook that opens the viewer.
-const VIEWER_OPEN: &str = "discord-desktop-media-viewer/src/viewer/open.rs";
-/// How many pointers of a table passed at the start are read for that hook.
-const TABLE_WORDS: usize = 16;
-
-/// What a click on an image or video in a message calls to open the media
-/// viewer.
-///
-/// Seen live on Linux 2.0.100825: the message row called `open`
-/// twice per click, with the flag 1 and then 0, and `open` called `hook`
-/// with the same four arguments. Those prepare the viewer; on the release the
-/// row called `show`, which opened it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct MessageViewer {
-   /// `fn(request: &mut MediaViewerRequest, flag: bool, window: &mut Window,
-   /// cx: &mut App)`. It moves the 0x60-byte request out of the pointer, and
-   /// drops it when no hooks are installed. A message's media is request
-   /// kind `0x8000_0000_0000_0000` in its first word, a 0x18-byte media
-   /// reference at +0x8, the channel id at +0x20, the message id at +0x28 and
-   /// no message at +0x30.
-   pub open: usize,
-   /// The media viewer's hook that `open` calls.
-   pub hook: usize,
-   /// Where the hooks table keeps `hook`.
-   pub slot: isize,
-   /// `fn(request: &mut MediaViewerRequest, items: &mut Vec<_>, window:
-   /// &mut Window, cx: &mut App) -> bool`, which opens the viewer: the row
-   /// calls it on the click's release, with the same request as `open` and
-   /// the message's gallery items (0x80 bytes each), or an empty `Vec` when
-   /// the media is not among them. It moves both out of their pointers and
-   /// returns whether the viewer opened. It calls the hooks' first slot.
-   pub show: usize,
-}
-
-/// Where the hooks table keeps the function `show` calls.
-const SHOW_SLOT: isize = 0;
-
-/// The app's media viewer `open` and the hook it calls.
-///
-/// The media viewer's start passes a table to a global's setter that holds a
-/// function from [`VIEWER_OPEN`]: that is the hook. `open` is the one function
-/// that calls a reader of the global and then loads the hook's slot from the
-/// copy the reader wrote.
-pub fn message_viewer(ix: &Index<'_>) -> Found<MessageViewer> {
-   if ix.image.format != Format::Elf {
-      return Err(LINUX_ONLY.to_owned());
-   }
-   let hooks = ix.source(VIEWER_OPEN);
-   let is_hook = |addr: usize| hooks.iter().any(|func| func.start == addr);
-   let width = ix.image.pointer_width;
-   let mut installs = Vec::new();
-   let passed = ix
-      .source(VIEWER_START)
-      .iter()
-      .flat_map(|start| tables_passed(ix.isa, &start.steps()))
-      .collect::<Vec<_>>();
-   for &(setter, table) in &passed {
-      // A table ends where the next one passed starts.
-      let end = passed
-         .iter()
-         .map(|&(_, other)| other)
-         .filter(|&other| other > table)
-         .min()
-         .unwrap_or(usize::MAX);
-      if let Some((slot, hook)) =
-         hook_slot(|at| ix.image.read_usize(at), table..end, width, is_hook)
-      {
-         installs.push((setter, slot, hook));
-      }
-   }
-   installs.sort_unstable();
-   installs.dedup();
-   let [(setter, slot, hook)] = installs[..] else {
-      return Err(format!(
-         "{} hooks tables hold a function from {VIEWER_OPEN}: {installs:x?}",
-         installs.len()
-      ));
-   };
-   let global = ix
-      .func(setter)?
-      .flat_steps()
-      .iter()
-      .find_map(|step| {
-         match step.op {
-            Op::Global {
-               target,
-               store: false,
-            } => Some(target),
-            _ => None,
-         }
-      })
-      .ok_or_else(|| format!("the hooks setter {setter:#x} loads no type id"))?;
-   let readers = ix
-      .loaders(global..global + 1)
-      .filter(|func| func.start != setter)
-      .callers();
-   let open = readers
-      .callers()
-      .filter(|func| {
-         let steps = func.steps();
-         readers
-            .iter()
-            .any(|reader| reads_slot(ix.isa, &steps, reader.start, slot))
-      })
-      .one("media viewer open")?;
-   // The hooks' first slot is the one every reader also tests for the hooks
-   // being installed, but only `show` loads it to call it.
-   let show = readers
-      .callers()
-      .filter(|func| {
-         let steps = func.steps();
-         func.start != open.start
-            && readers
-               .iter()
-               .any(|reader| reads_slot(ix.isa, &steps, reader.start, SHOW_SLOT))
-      })
-      .one("media viewer show")?;
-   Ok(MessageViewer {
-      open: open.start,
-      hook,
-      slot,
-      show: show.start,
-   })
-}
-
-/// Each call in `steps` with the address its second argument was last set to
-/// before it, as `(callee, address)`.
-fn tables_passed(isa: Isa, steps: &[Step]) -> Vec<(usize, usize)> {
-   let Some(arg) = isa.arg(1) else {
-      return Vec::new();
-   };
-   let mut passed = Vec::new();
-   for (at, step) in steps.iter().enumerate() {
-      let Op::Call(callee) = step.op else {
-         continue;
-      };
-      let set = steps[..at]
-         .iter()
-         .rev()
-         .take_while(|step| !matches!(step.op, Op::Call(_)))
-         .find(|step| step.writes & (1 << arg) != 0);
-      if let Some(Step {
-         op: Op::Addr { reg, target },
-         ..
-      }) = set
-         && *reg == arg
-      {
-         passed.push((callee, *target));
-      }
-   }
-   passed
-}
-
-/// The one pointer of the first [`TABLE_WORDS`] words of `table` that
-/// `is_hook`, as `(offset, function)`.
-fn hook_slot(
-   read: impl Fn(usize) -> Option<usize>,
-   table: std::ops::Range<usize>,
-   width: usize,
-   is_hook: impl Fn(usize) -> bool,
-) -> Option<(isize, usize)> {
-   let mut found = (0..TABLE_WORDS).filter_map(|word| {
-      let offset = word * width;
-      let at = table.start.checked_add(offset)?;
-      if at.checked_add(width)? > table.end {
-         return None;
-      }
-      let func = read(at).filter(|&func| is_hook(func))?;
-      Some((isize::try_from(offset).ok()?, func))
-   });
-   match (found.next(), found.next()) {
-      (Some(one), None) => Some(one),
-      _ => None,
-   }
-}
-
-/// Whether `steps` call `reader` with a place to write into as the first
-/// argument and then load the pointer at `slot` of that place.
-fn reads_slot(isa: Isa, steps: &[Step], reader: usize, slot: isize) -> bool {
-   const REACH: usize = 12;
-   let Some(arg) = isa.arg(0) else {
-      return false;
-   };
-   steps.iter().enumerate().any(|(at, step)| {
-      if step.op != Op::Call(reader) {
-         return false;
-      }
-      let set = steps[..at]
-         .iter()
-         .rev()
-         .take_while(|step| !matches!(step.op, Op::Call(_)))
-         .find(|step| step.writes & (1 << arg) != 0);
-      let (base, start) = match set.map(|step| step.op) {
-         Some(Op::Move { dst, src }) if dst == arg => (src, 0),
-         Some(Op::Offset { reg, base, offset }) if reg == arg => (base, offset),
-         _ => return false,
-      };
-      steps[at + 1..]
-         .iter()
-         .take(REACH)
-         .take_while(|step| !matches!(step.op, Op::Call(_)))
-         .any(|step| {
-            matches!(step.op, Op::Load { base: from, offset, size: 8, .. }
-               if from == base && offset == start + slot)
-         })
-   })
-}
-
 #[cfg(test)]
-mod tests {
-   use std::borrow::Cow;
-
-   use phoenix_hook::image::{
-      DataHits,
-      Format,
-      Image,
-      Segment,
-   };
-
-   use super::{
-      hook_slot,
-      reads_slot,
-      tables_passed,
-   };
-   use crate::index::{
-      Isa,
-      Step,
-      op,
-   };
-
-   const X86: Isa = Isa::X86_64 { win64: false };
-   const BASE: usize = 0x1000;
-   /// The function called, past the code.
-   const CALLEE: usize = 0x2000;
-
-   /// `code` decoded as x86-64 at [`BASE`], in an image padded with `int3`
-   /// past [`CALLEE`] so calls to it land in code.
-   fn steps_of(code: &[u8]) -> Vec<Step> {
-      let mut bytes = code.to_vec();
-      bytes.resize(CALLEE + 0x10 - BASE, 0xCC);
-      let image = Image {
-         path:            String::new(),
-         format:          Format::Elf,
-         build_id:        None,
-         segments:        vec![Segment {
-            addr:       BASE,
-            bytes:      Cow::Owned(bytes),
-            executable: true,
-            writable:   false,
-         }],
-         eh_frame_hdr:    None,
-         arm_exidx:       None,
-         pdata:           None,
-         pointer_width:   8,
-         function_starts: None,
-         data_hits:       DataHits::default(),
-      };
-      op::decode(&image, X86, BASE, BASE + code.len())
-   }
-
-   /// `call CALLEE` placed after `before` bytes of code.
-   fn call_after(before: usize) -> Vec<u8> {
-      let next = BASE + before + 5;
-      let rel = i32::try_from(CALLEE.cast_signed() - next.cast_signed()).unwrap();
-      [&[0xE8][..], &rel.to_le_bytes()[..]].concat()
-   }
-
-   /// `lea reg, [rip + d]` placed after `before` bytes, loading `target`.
-   fn lea_after(before: usize, modrm: u8, target: usize) -> Vec<u8> {
-      let next = BASE + before + 7;
-      let rel = i32::try_from(target.cast_signed() - next.cast_signed()).unwrap();
-      [&[0x48, 0x8D, modrm][..], &rel.to_le_bytes()[..]].concat()
-   }
-
-   const TABLE: usize = 0x1800;
+mod cursor_tests {
+   use super::cursor_tag;
 
    #[test]
-   fn the_start_passes_its_table_to_the_setter() {
-      // As Linux 2.0.100825's media viewer start opens: `mov rbx, rdi`,
-      // `lea rsi, [table]`, `lea rdx, [location]`, `call setter`.
-      let mut code = vec![0x53, 0x48, 0x89, 0xFB];
-      code.extend(lea_after(code.len(), 0x35, TABLE));
-      code.extend(lea_after(code.len(), 0x15, 0x1900));
-      code.extend(call_after(code.len()));
-      assert_eq!(tables_passed(X86, &steps_of(&code)), [(CALLEE, TABLE)]);
-   }
-
-   #[test]
-   fn a_second_argument_changed_after_the_table_is_no_table() {
-      let mut code = lea_after(0, 0x35, TABLE);
-      code.extend([0x48, 0x89, 0xDE]); // mov rsi, rbx
-      code.extend(call_after(code.len()));
-      assert_eq!(tables_passed(X86, &steps_of(&code)), []);
-   }
-
-   const HOOK: usize = 0xee3_86c8;
-
-   /// The table's words, and nothing readable past its last.
-   fn table_read(at: usize) -> Option<usize> {
-      match at - TABLE {
-         0x40 => Some(HOOK),
-         0x48 => Some(0x1234),
-         0x50.. => None,
-         _ => Some(0),
-      }
-   }
-
-   #[test]
-   fn the_hook_is_found_in_its_slot() {
-      let is_hook = |func| func == HOOK;
+   fn counts_the_names_before_none() {
       assert_eq!(
-         hook_slot(table_read, TABLE..TABLE + 0x48, 8, is_hook),
-         Some((0x40, HOOK))
+         cursor_tag(b"Arrow IBeam Crosshair Progress Noneother"),
+         Some(4)
       );
-      // A table that ends before the slot belongs to the next table.
-      assert_eq!(hook_slot(table_read, TABLE..TABLE + 0x40, 8, is_hook), None);
-      // Two hooks in one table are refused, not guessed.
-      let two = |func| func == HOOK || func == 0x1234;
-      assert_eq!(hook_slot(table_read, TABLE..TABLE + 0x50, 8, two), None);
-   }
-
-   /// Linux 2.0.100825's `open` from where it reads the hooks: `mov rdi,
-   /// rsp`, `mov rsi, rcx`, `call reader`, `cmp qword [rsp], 0`, `je`, `mov
-   /// r8, [rsp + slot]`.
-   fn open_code(first: &[u8], slot: u8) -> Vec<u8> {
-      let mut code = first.to_vec();
-      code.extend([0x48, 0x89, 0xCE]);
-      code.extend(call_after(code.len()));
-      code.extend([0x48, 0x83, 0x3C, 0x24, 0x00, 0x74, 0x33, 0x4C, 0x8B, 0x44, 0x24, slot]);
-      code
-   }
-
-   #[test]
-   fn open_loads_the_hook_from_what_the_reader_wrote() {
-      let mov_rdi_rsp = [0x48, 0x89, 0xE7];
-      let steps = steps_of(&open_code(&mov_rdi_rsp, 0x40));
-      assert!(reads_slot(X86, &steps, CALLEE, 0x40));
-      // Another hook's thunk loads another slot.
-      assert!(!reads_slot(X86, &steps, CALLEE, 0x30));
-      assert!(!reads_slot(X86, &steps, CALLEE + 1, 0x40));
-   }
-
-   #[test]
-   fn show_loads_the_first_slot_where_open_only_tests_it() {
-      // Linux 2.0.100825's `show`: `lea rdi, [rsp + 0x20]`, `mov rsi, rcx`,
-      // `call reader`, `mov r8, [rsp + 0x20]`, `test r8, r8`.
-      let mut show = vec![0x48, 0x8D, 0x7C, 0x24, 0x20, 0x48, 0x89, 0xCE];
-      show.extend(call_after(show.len()));
-      show.extend([0x4C, 0x8B, 0x44, 0x24, 0x20, 0x4D, 0x85, 0xC0]);
-      assert!(reads_slot(X86, &steps_of(&show), CALLEE, 0));
-      // `open` tests the first slot with `cmp qword [rsp], 0`, which loads
-      // nothing.
-      let open = open_code(&[0x48, 0x89, 0xE7], 0x40);
-      assert!(!reads_slot(X86, &steps_of(&open), CALLEE, 0));
-   }
-
-   #[test]
-   fn the_copy_may_start_inside_the_frame() {
-      let lea_rdi_rsp_8 = [0x48, 0x8D, 0x7C, 0x24, 0x08];
-      let steps = steps_of(&open_code(&lea_rdi_rsp_8, 0x48));
-      assert!(reads_slot(X86, &steps, CALLEE, 0x40));
-      assert!(!reads_slot(X86, &steps, CALLEE, 0x48));
+      assert_eq!(cursor_tag(b"Arrow IBeam Crosshair Progress"), None);
+      assert_eq!(cursor_tag(b"Arrow IBeam Crosshair \0garbage None"), None);
    }
 }

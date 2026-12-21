@@ -31,11 +31,8 @@ use crate::{
       Index,
       Op,
    },
+   locate::LINUX_ONLY,
 };
-
-/// Why a build other than Linux reports no jump: only the Linux build has
-/// been read, and the runtime calls the gathering on its own.
-pub const LINUX_ONLY: &str = "Linux only";
 
 /// The source file of the jump sections, named by the jump's index panics.
 pub const SOURCE: &str = "mana-gpui/src/components/focus_jump_section.rs";

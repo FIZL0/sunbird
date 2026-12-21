@@ -10,6 +10,7 @@
 !AGENTS.md
 !Cargo.lock
 !Cargo.toml
+!CONTRIBUTING.md
 !README.md
 !flake.lock
 !flake.nix
@@ -17,6 +18,9 @@
 
 !plan/
 !plan/*.md
+
+!.cargo/
+!.cargo/config.toml
 
 !.github/
 !.github/ISSUE_TEMPLATE/
@@ -37,8 +41,20 @@
 !crates/*/src/
 !crates/*/src/**/
 !crates/*/src/**/*.rs
+!crates/plugin-harness/tests/
+!crates/plugin-harness/tests/plugins/
+!crates/plugin-harness/tests/plugins/*.rs
+!crates/inject/testdata/
+!crates/inject/testdata/*.bin
 !crates/runtime/phoenix.d.ts
 !crates/ui-desktop/src/dashboard.html
+!crates/ui-desktop/src/tools.sunbird.Sunbird.png
+!crates/themes/src/mobile/*.in
+!crates/themes/tests/
+!crates/themes/tests/*.rs
+!crates/themes/tests/fixtures/
+!crates/themes/tests/fixtures/mobile/
+!crates/themes/tests/fixtures/mobile/*
 !crates/ui-mobile/src/props.in
 !crates/ui-mobile/src/templates.json
 !crates/patcher/keys/
@@ -53,6 +69,7 @@
 !docs/vimcord-*.md
 !docs/research/
 !docs/research/*.md
+!docs/element-rules.md
 
 !wit/
 !wit/*.wit
@@ -66,6 +83,11 @@
 
 !nix/
 !nix/*.nix
+!nix/*.nu
+!nix/live-windows/
+!nix/live-windows/*
+!nix/live-macos/
+!nix/live-macos/*
 
 !plugins/
 !plugins/*/
@@ -78,6 +100,7 @@
 !plugins/*/manifest.ts
 !plugins/*/src/
 !plugins/*/src/**/
+!plugins/*/src/**/*.png
 !plugins/*/src/**/*.rs
 !plugins/*/src/**/*.ts
 !plugins/tsconfig.json
@@ -94,6 +117,12 @@
 !scripts/dev-linux/
 !scripts/dev-linux/*.sh
 !scripts/dev-linux/*.py
+!scripts/mobile-colors.json
+!scripts/microcord/
+!scripts/microcord/*.sh
+!scripts/microcord/*.py
+!scripts/microcord/dcb.toml
+!scripts/microcord/README.md
 
 !web/
 !web/discord.json

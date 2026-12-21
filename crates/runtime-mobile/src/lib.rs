@@ -8,30 +8,31 @@ mod bridge;
 mod debug;
 mod discord;
 #[cfg(target_os = "android")] mod discord_update;
-#[cfg(target_os = "android")] mod favorite_media;
+#[cfg(all(any(target_os = "android", target_os = "ios"), target_arch = "aarch64"))]
+mod favorite_media;
 #[cfg(target_os = "android")] mod fetch;
 #[cfg(target_os = "android")] mod fonts;
+#[cfg(target_os = "android")] mod gate;
 #[cfg(target_os = "ios")] mod foundation;
+#[cfg(target_os = "ios")] mod objc;
 mod host;
 #[cfg(target_os = "android")] mod install;
 mod js;
 #[cfg(target_os = "android")] mod jvm;
 #[cfg(target_os = "android")] mod loader;
+#[cfg(any(target_os = "android", target_os = "ios"))] mod located;
 mod patches;
 mod picker;
 mod settings;
 mod socket;
 #[cfg(target_os = "android")] mod staff;
 #[cfg(target_os = "android")] mod store;
+mod themes;
+
+#[cfg(target_os = "ios")] pub use foundation::force_engine;
 
 pub(crate) use phoenix_runtime::highlight;
 
-#[cfg(target_os = "android")]
-use std::sync::{
-   Arc,
-   Mutex,
-   PoisonError,
-};
 use std::{
    ffi::c_void,
    path::{
@@ -43,6 +44,7 @@ use std::{
 use phoenix_hook::image::Image;
 #[cfg(target_os = "android")]
 use phoenix_runtime::update::{
+   LoaderUpdates,
    Slot,
    Update,
 };
@@ -52,17 +54,23 @@ use phoenix_runtime::{
    Error,
    Here,
    Holding,
+   Look,
+   LookError,
+   MenuSide,
    MountSlot,
    Notice,
+   PageControl,
    PageSpec,
    Platform,
    Plugin,
    Started,
+   ThemeInfo,
    Tweak,
    UiRefusal,
    WasmAction,
    WasmDecorator,
    WasmTab,
+   capabilities::MobileTweak,
    discord::{
       Authorization,
       DiscordError,
@@ -82,11 +90,6 @@ use phoenix_runtime::{
       StoreError,
    },
 };
-#[cfg(target_os = "android")]
-use phoenix_sigs::index::{
-   Index,
-   Isa,
-};
 use rquickjs::{
    Ctx,
    Object,
@@ -99,38 +102,13 @@ use crate::patches::banners::{
 
 struct Mobile;
 
-/// The index the emoji, staff and viewer star locators share, built by
-/// whichever runs first and freed once all have, since it holds tens of MB.
-#[cfg(target_os = "android")]
-static INDEX: Mutex<(Option<Arc<Index<'static>>>, usize)> = Mutex::new((None, 0));
-
-/// Runs `locate` on the shared index of `image`.
-#[cfg(target_os = "android")]
-fn with_index<T>(
-   image: &'static Image<'static>,
-   locate: impl FnOnce(&Index<'static>) -> phoenix_sigs::Found<T>,
-) -> phoenix_sigs::Found<T> {
-   const USERS: usize = 3;
-   let index = {
-      let mut shared = INDEX.lock().unwrap_or_else(PoisonError::into_inner);
-      Arc::clone(
-         shared
-            .0
-            .get_or_insert_with(|| Arc::new(Index::new(image, Isa::HOST))),
-      )
-   };
-   let found = locate(&index);
-   let mut shared = INDEX.lock().unwrap_or_else(PoisonError::into_inner);
-   shared.1 += 1;
-   if shared.1 >= USERS {
-      shared.0 = None;
-   }
-   found
-}
-
 /// Starts phoenix inside Phoenix's mobile client.
 pub fn start(home: PathBuf, bundled: Vec<Plugin>) -> Result<Started, Error> {
-   phoenix_runtime::start(&Mobile, home, bundled)
+   let image = phoenix_runtime::target()?;
+   #[cfg(target_os = "android")]
+   gate::open(&image, &home);
+   let registry = phoenix_runtime::hook(&image)?;
+   phoenix_runtime::start_hooked(&Mobile, image, registry, home, bundled)
 }
 
 /// Phoenix Unlock's green, for update banners.
@@ -180,6 +158,7 @@ impl Platform for Mobile {
       messages: &Object<'js>,
    ) -> rquickjs::Result<()> {
       js::messages::patch_api(ctx, plugin, permissions, api, messages)?;
+      api.set("themes", js::themes::object(ctx, plugin)?)?;
       if permissions.allows(Permission::Hooks) {
          api.set("bridge", js::bridge::bridge_object(ctx)?)?;
       }
@@ -188,6 +167,7 @@ impl Platform for Mobile {
 
    fn unload(&self, ctx: &Ctx<'_>, plugin: &str) {
       js::unload(ctx, plugin);
+      themes::looks::release(&themes::looks::Owner::Js(plugin.to_owned()));
    }
 
    #[cfg(target_os = "android")]
@@ -215,12 +195,17 @@ impl Platform for Mobile {
 
    #[cfg(target_os = "android")]
    fn before_plugins(&self, home: &Path) {
+      // Still inside the loader's constructor, before the guest renders.
+      if let Some(state) = phoenix_runtime::state() {
+         themes::start(&state.image, home);
+      }
       phoenix_runtime::update::adopt_staged(home, &home.join("plugins"));
    }
 
    #[cfg(target_os = "ios")]
-   fn before_plugins(&self, _home: &Path) {
+   fn before_plugins(&self, home: &Path) {
       if let Some(state) = phoenix_runtime::state() {
+         themes::start(&state.image, home);
          bridge::ios::start(&state.image);
       }
    }
@@ -233,10 +218,13 @@ impl Platform for Mobile {
          loader::forget_update(&state.files_dir());
       }
       std::thread::spawn(|| {
-         if let Err(err) = host::load() {
-            log::error!("host names: {err}");
+         match host::load() {
+            Ok(()) => themes::names_loaded(),
+            Err(err) => log::error!("host names: {err}"),
          }
       });
+      #[cfg(target_os = "android")]
+      phoenix_runtime::initial_plugins::start_downloads();
       settings::start();
       patches::start();
       patches::commands::add_command(patches::commands::Command {
@@ -285,28 +273,35 @@ impl Platform for Mobile {
       patches::here()
    }
 
+   fn page_control(&self, control: PageControl) -> Result<(), UiRefusal> {
+      control.on_mobile()
+   }
+
+   fn insert_composer(&self, text: &str) -> Result<(), UiRefusal> {
+      patches::commands::queue_insert_composer(text)
+   }
+
+   fn command_added(
+      &self,
+      command: &phoenix_runtime::WasmCommand,
+   ) -> Result<(), phoenix_runtime::CommandRefusal> {
+      patches::commands::add_wasm_command(command)
+   }
+
+   fn command_removed(&self, id: u64) {
+      patches::commands::remove_wasm_command(id);
+   }
+
    fn take(&self, plugin: &str, tweak: Tweak) -> Result<Holding, UiRefusal> {
-      match tweak {
-         Tweak::NoHaptics => Ok(Holding::Tweak(bridge::disable_haptics(plugin.to_owned()))),
-         #[cfg(target_os = "android")]
-         Tweak::FavoriteMedia => favorite_media::take().map(Holding::Tweak),
-         #[cfg(not(target_os = "android"))]
-         Tweak::FavoriteMedia => Err(UiRefusal::NotOnThisPlatform),
-         Tweak::HideFriendRequestCount
-         | Tweak::HideMessageRequestCount
-         | Tweak::KeepDmCalls
-         | Tweak::NoAfkMove
-         | Tweak::SaveAvatars
-         | Tweak::CollapseChannels
-         | Tweak::ExpandProfileRoles
-         | Tweak::StayAfterForward
-         | Tweak::QuickReactions(_)
-         | Tweak::SpotifyKeepPlayingInVoice
-         | Tweak::SpotifyKeepActivityWhenIdle
-         | Tweak::UnlockStreamQuality
-         | Tweak::WheelLineHeight
-         | Tweak::NoPageGlide
-         | Tweak::PaneFrames(_) => Err(UiRefusal::NotOnThisPlatform),
+      match MobileTweak::try_from(tweak)? {
+         MobileTweak::StreamCodecs(options) => phoenix_runtime::codecs::take(options),
+         MobileTweak::NoHaptics => Ok(Holding::Tweak(bridge::disable_haptics(plugin.to_owned()))),
+         MobileTweak::OpenUnloadedUsers => Ok(Holding::Tweak(patches::mentions::HOLDS.take())),
+         MobileTweak::NoDeleteConfirm => Ok(Holding::Tweak(patches::delete_confirm::HOLDS.take())),
+         #[cfg(target_arch = "aarch64")]
+         MobileTweak::FavoriteMedia => favorite_media::take().map(Holding::Tweak),
+         #[cfg(not(target_arch = "aarch64"))]
+         MobileTweak::FavoriteMedia => Err(UiRefusal::NotOnThisPlatform),
       }
    }
 
@@ -316,9 +311,13 @@ impl Platform for Mobile {
 
    fn let_go(&self, holding: Holding) {
       match holding {
-         #[cfg(target_os = "android")]
+         #[cfg(all(any(target_os = "android", target_os = "ios"), target_arch = "aarch64"))]
          Holding::Tweak(id) if favorite_media::release(id) => {},
+         Holding::Tweak(id)
+            if patches::mentions::HOLDS.release(id)
+               || patches::delete_confirm::HOLDS.release(id) => {},
          Holding::Tweak(id) => bridge::enable_haptics(id),
+         Holding::StreamCodecs(id) => phoenix_runtime::codecs::release(id),
          Holding::Hidden(id) => patches::hidden::unhide(id),
       }
    }
@@ -330,6 +329,43 @@ impl Platform for Mobile {
    fn double_taps(&self, on: bool) -> Result<(), UiRefusal> {
       patches::double_tap::set(on);
       Ok(())
+   }
+
+   fn themes(&self) -> Result<Vec<ThemeInfo>, LookError> {
+      if !themes::supported() {
+         return Err(LookError::NotOnThisPlatform);
+      }
+      Ok(themes::looks::list()
+         .into_iter()
+         .map(|theme| {
+            ThemeInfo {
+               file:        theme.file,
+               name:        theme.name,
+               description: theme.description,
+               author:      theme.author,
+            }
+         })
+         .collect())
+   }
+
+   fn set_look(&self, id: u64, look: &Look) -> Result<(), LookError> {
+      let owner = themes::looks::Owner::Wasm(id);
+      match look {
+         Look::ThemeFile(file) => themes::looks::apply_file(owner, file).map_err(LookError::Failed),
+         Look::ThemeCss(css) => {
+            if !themes::supported() {
+               return Err(LookError::NotOnThisPlatform);
+            }
+            themes::looks::set_css(owner, css)
+               .then_some(())
+               .ok_or_else(|| LookError::Failed("the CSS sets no supported tokens".to_owned()))
+         },
+         Look::Fonts { .. } => Err(LookError::NotOnThisPlatform),
+      }
+   }
+
+   fn drop_look(&self, id: u64) {
+      themes::looks::release(&themes::looks::Owner::Wasm(id));
    }
 
    #[cfg(target_os = "android")]
@@ -351,9 +387,8 @@ impl Platform for Mobile {
       fonts::apply(plugin, face).map_err(phoenix_runtime::LookError::Failed)
    }
 
-   #[cfg(target_os = "android")]
    fn restart(&self) -> Result<(), phoenix_runtime::LookError> {
-      install::restart().map_err(phoenix_runtime::LookError::Failed)
+      themes::restart().map_err(phoenix_runtime::LookError::Failed)
    }
 
    fn copy(&self, text: &str) -> Result<(), UiRefusal> {
@@ -388,10 +423,12 @@ impl Platform for Mobile {
                   )
                },
                |version| {
-                  if cfg!(target_os = "ios") {
+                  if self.loader_updates().in_app() {
+                     format!("Build {version}, tap to update in-app")
+                  } else if cfg!(target_os = "ios") {
                      format!("Build {version}, patch a new IPA on the site")
                   } else {
-                     format!("Build {version}, tap to update in-app")
+                     format!("Build {version}, {}", self.loader_update_hint())
                   }
                },
             );
@@ -418,8 +455,17 @@ impl Platform for Mobile {
    }
 
    #[cfg(target_os = "android")]
-   fn updates_loader(&self) -> bool {
-      true
+   fn loader_updates(&self) -> LoaderUpdates {
+      if loader::sunbird_signed() {
+         LoaderUpdates::InApp
+      } else {
+         LoaderUpdates::ByHand
+      }
+   }
+
+   #[cfg(target_os = "android")]
+   fn loader_update_hint(&self) -> &'static str {
+      loader::REPATCH
    }
 
    #[cfg(target_os = "ios")]
@@ -465,6 +511,10 @@ impl Platform for Mobile {
             (
                "Discord",
                discord_update::running().unwrap_or_else(|| "unknown".to_owned()),
+            ),
+            (
+               "Signed",
+               if loader::sunbird_signed() { "Sunbird" } else { "another key" }.to_owned(),
             ),
          ]
       }
@@ -512,12 +562,17 @@ impl Platform for Mobile {
       patches::wasm::choose(title, message, options)
    }
 
-   fn action_added(&self, action: &WasmAction) {
-      patches::wasm::action_added(action);
+   fn action_added(&self, action: &WasmAction) -> Result<(), UiRefusal> {
+      patches::wasm::action_added(action)
    }
 
    fn action_removed(&self, action: &WasmAction) {
       patches::wasm::action_removed(action);
+   }
+
+   fn place_action(&self, id: u64, side: MenuSide, row: &str) -> Result<(), UiRefusal> {
+      side.on_mobile(row)?;
+      patches::wasm::action_to_top(id)
    }
 
    fn decorator_added(&self, decorator: &WasmDecorator) {
