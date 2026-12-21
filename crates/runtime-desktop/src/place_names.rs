@@ -2,7 +2,8 @@
 //!
 //! Channel rows are keyed `<guild>:<channel>` and guild and user rows by id,
 //! each id padded to 20 digits; a DM's guild is all zeros. Threads have no row,
-//! so they have no name here.
+//! so they have no name here. Rows are read through the write-ahead log: a
+//! server's row can stay there, unseen by the store, for a whole session.
 
 use std::{
    path::{
@@ -37,46 +38,63 @@ struct Selected {
    guild_id:   Option<String>,
 }
 
+#[derive(serde::Deserialize)]
+struct Channel {
+   name:          Option<String>,
+   recipient_ids: Option<Vec<String>>,
+}
+
+#[derive(serde::Deserialize)]
+struct Guild {
+   properties: GuildProperties,
+}
+
+#[derive(serde::Deserialize)]
+struct GuildProperties {
+   name: String,
+}
+
+#[derive(serde::Deserialize)]
+struct User {
+   global_name: Option<String>,
+   username:    Option<String>,
+}
+
 /// An id as a row key, or `None` when it is not one.
 fn key(id: &str) -> Option<String> {
    (!id.is_empty() && id.len() <= 20 && id.bytes().all(|byte| byte.is_ascii_digit()))
       .then(|| format!("{id:0>20}"))
 }
 
-fn text(database: &Path, sql: &str, arg: String, column: &str) -> Option<String> {
-   store::query(database, sql, &[arg])
+/// The row keyed `key` in `table`, as Phoenix last committed it.
+fn row<T: serde::de::DeserializeOwned>(database: &Path, table: &str, key: &str) -> Option<T> {
+   let raw = newest(database, root_page(database, table), key, || {
+      store::query(
+         database,
+         &format!("SELECT CAST(v AS TEXT) AS v FROM {table} WHERE k = ?"),
+         &[key.to_owned()],
+      )
       .ok()?
-      .first(column)
-      .and_then(Cell::text)
-      .filter(|text| !text.is_empty())
+      .first("v")?
+      .text()
       .map(str::to_owned)
+   })?;
+   serde_json::from_str(&raw).ok()
 }
 
 fn user_name(database: &Path, id: &str) -> Option<String> {
-   text(
-      database,
-      "SELECT coalesce(json_extract(CAST(v AS TEXT), '$.global_name'), \
-       json_extract(CAST(v AS TEXT), '$.username')) AS name FROM users WHERE k = ?",
-      key(id)?,
-      "name",
-   )
+   let user: User = row(database, "users", &key(id)?)?;
+   user.global_name.or(user.username).filter(|name| !name.is_empty())
 }
 
 /// A channel's own name, or for a DM without one, its people's names.
 fn channel_name(database: &Path, guild: &str, channel: &str) -> Option<String> {
-   let row = format!("{guild}:{}", key(channel)?);
-   let rows = store::query(
-      database,
-      "SELECT json_extract(CAST(v AS TEXT), '$.name') AS name, \
-       json_extract(CAST(v AS TEXT), '$.recipient_ids') AS people FROM channels WHERE k = ?",
-      &[row],
-   )
-   .ok()?;
-   if let Some(name) = rows.first("name").and_then(Cell::text).filter(|name| !name.is_empty()) {
-      return Some(name.to_owned());
+   let channel: Channel = row(database, "channels", &format!("{guild}:{}", key(channel)?))?;
+   if let Some(name) = channel.name.filter(|name| !name.is_empty()) {
+      return Some(name);
    }
-   let people: Vec<String> = serde_json::from_str(rows.first("people")?.text()?).ok()?;
-   let names = people
+   let names = channel
+      .recipient_ids?
       .iter()
       .filter_map(|id| user_name(database, id))
       .collect::<Vec<_>>();
@@ -99,15 +117,10 @@ fn read(database: &Path, selected: &Selected) -> HereNames {
       guild.as_deref().unwrap_or("00000000000000000000"),
       &selected.channel_id,
    );
-   let guild = guild.and_then(|row| {
-      text(
-         database,
-         "SELECT json_extract(CAST(v AS TEXT), '$.properties.name') AS name FROM guilds \
-          WHERE k = ?",
-         row,
-         "name",
-      )
-   });
+   let guild = guild
+      .and_then(|key| row::<Guild>(database, "guilds", &key))
+      .map(|guild| guild.properties.name)
+      .filter(|name| !name.is_empty());
    HereNames { channel, guild }
 }
 
@@ -157,17 +170,17 @@ fn kept_or_read(last: &mut Option<Kept>, database: PathBuf, selected: Selected) 
 /// Phoenix has checkpointed, up to a minute behind, so the row comes from the
 /// write-ahead log when it is there, else from the store.
 fn meta(database: &Path, key: &str) -> Option<String> {
-   meta_from(database, meta_root(database), key, || {
+   newest(database, root_page(database, "meta"), key, || {
       store::meta(database, key).ok().flatten()
    })
 }
 
-/// `meta`'s root page in `sqlite_master`, which never moves.
-fn meta_root(database: &Path) -> Option<u32> {
+/// `table`'s root page in `sqlite_master`, which never moves.
+fn root_page(database: &Path, table: &str) -> Option<u32> {
    let rows = store::query(
       database,
-      "SELECT rootpage FROM sqlite_master WHERE name = 'meta'",
-      &[],
+      "SELECT rootpage FROM sqlite_master WHERE name = ?",
+      &[table.to_owned()],
    )
    .ok()?;
    match rows.first("rootpage") {
@@ -176,7 +189,8 @@ fn meta_root(database: &Path) -> Option<u32> {
    }
 }
 
-fn meta_from(
+/// A row's value from the write-ahead log or the file under it, else `store`'s.
+fn newest(
    database: &Path,
    root: Option<u32>,
    key: &str,
@@ -200,7 +214,7 @@ mod tests {
       Selected,
       kept_or_read,
       key,
-      meta_from,
+      newest,
    };
 
    /// The open channel's id agrees with Phoenix's newest commit, not the last
@@ -245,21 +259,21 @@ mod tests {
       };
       assert_eq!(immutable().as_deref(), Some(r#"{"channel_id":"1"}"#), "the store lags");
       assert_eq!(
-         meta_from(&path, Some(root), "selected", immutable).as_deref(),
+         newest(&path, Some(root), "selected", immutable).as_deref(),
          Some(r#"{"channel_id":"2"}"#),
       );
       // No root, or a row the log lacks: the store's answer.
       assert_eq!(
-         meta_from(&path, None, "selected", immutable).as_deref(),
+         newest(&path, None, "selected", immutable).as_deref(),
          Some(r#"{"channel_id":"1"}"#),
       );
-      assert_eq!(meta_from(&path, Some(root), "me", || Some("x".into())).as_deref(), Some("x"));
+      assert_eq!(newest(&path, Some(root), "me", || Some("x".into())).as_deref(), Some("x"));
       drop(conn);
       std::fs::remove_dir_all(&dir).unwrap();
    }
 
-   /// A server whose row comes after its channel's is named by the next ask,
-   /// and names with nothing missing are not read again.
+   /// A server whose row comes after its channel's, in the log alone, is named
+   /// by the next ask, and names with nothing missing are not read again.
    #[test]
    fn only_whole_names_are_kept() {
       phoenix_runtime::set_platform(&crate::Desktop);
@@ -270,11 +284,13 @@ mod tests {
       let conn = Connection::open(&path).unwrap();
       conn
          .execute_batch(
-            r#"CREATE TABLE channels (k TEXT PRIMARY KEY NOT NULL, v BLOB NOT NULL) WITHOUT ROWID;
+            r#"PRAGMA journal_mode = WAL; PRAGMA wal_autocheckpoint = 0;
+             CREATE TABLE channels (k TEXT PRIMARY KEY NOT NULL, v BLOB NOT NULL) WITHOUT ROWID;
              CREATE TABLE guilds (k TEXT PRIMARY KEY NOT NULL, v BLOB NOT NULL) WITHOUT ROWID;
              INSERT INTO channels VALUES
              ('00000000000000000007:00000000000000000001', '{"name":"general"}'),
-             ('00000000000000000000:00000000000000000002', '{"name":"friends"}');"#,
+             ('00000000000000000000:00000000000000000002', '{"name":"friends"}');
+             PRAGMA wal_checkpoint(TRUNCATE);"#,
          )
          .unwrap();
       let mut last = None;
