@@ -410,13 +410,14 @@ $GEN
 $LOBBY
 $HP"
 fake_reset "$GEN" "" "$places_moves"
-out=$( (check_places_steps) 2>&1) || true
-echo "$out" | sed 's/^/   | /'
+out=$( (check_places_steps && echo "fake: ended") 2>&1) || true
+echo "$out" | grep -v '^fake: ' | sed 's/^/   | /'
 fake_reset "$GEN" "" "$places_moves"
 check_places_steps >/dev/null 2>&1 || true
 check_keys -k i -k q -s 300 -k Escape
 said=ok
 case "$out" in *"not safe to press keys in"*) ;; *) said="never said #do-not-type is not safe" ;; esac
+case "$out" in *"fake: ended"*) ;; *) said="its steps ended before the last one" ;; esac
 test_case "places: J and Ctrl+I onto #do-not-type" "$said"
 
 # Under load (task B117) the title follows each move 3 s late, past the
@@ -440,14 +441,15 @@ case "$out" in *"FAIL"*) said="a move failed: $(echo "$out" | grep FAIL | head -
 test_case "box: J onto #do-not-type, its title 3 s late" "$said"
 
 fake_reset "$GEN" "" "$places_moves"
-out=$( (check_places_steps) 2>&1) || true
-echo "$out" | sed 's/^/   | /'
+out=$( (check_places_steps && echo "fake: ended") 2>&1) || true
+echo "$out" | grep -v '^fake: ' | sed 's/^/   | /'
 fake_reset "$GEN" "" "$places_moves"
 check_places_steps >/dev/null 2>&1 || true
 check_keys -k i -k q -s 300 -k Escape
 said=ok
 case "$out" in *"not safe to press keys in"*) ;; *) said="never said #do-not-type is not safe" ;; esac
 case "$out" in *"FAIL"*) said="a move failed: $(echo "$out" | grep FAIL | head -n 1)" ;; esac
+case "$out" in *"fake: ended"*) ;; *) said="its steps ended before the last one" ;; esac
 test_case "places: J and Ctrl+I onto #do-not-type, titles 3 s late" "$said"
 
 # A move whose title never changes: box's walk fails rather than probe a
