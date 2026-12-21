@@ -11,8 +11,8 @@ The full report is outside the repo, as the task says: `~/.local/share/vimcord-a
   disk: the installed 2.0.100825 and 2.0.101321, downloaded beside it. On 2.0.101321 the fork misses 21
   locators and upstream none.
 - Disassembled the places where the two disagree, to see which side is right. Explained all 30 that differ.
-- Compared the saved `locators.json` with a fresh read of the installed binary, with a small scratch tool for the results
-  that sigscan prints only in part. It is not stale.
+- Compared the saved `locators.json` with a fresh read of the installed binary, with a small scratch tool for the 7
+  results that sigscan prints only in part. All 95 are equal, so it is not stale.
 - Listed which fork locators the merge should drop and which it should keep, and noted that on C5.
 
 ## Findings
@@ -24,6 +24,7 @@ The full report is outside the repo, as the task says: `~/.local/share/vimcord-a
 - B152 (parked): `pane update` does not check two of its three functions.
 - B153 (parked): the saved file's key leaves out located.rs and the decoder's version.
 - T123 (parked): tests for the three fork-only locators that have none.
+- B154 (parked): `page scroll` matches twice on 2.0.101321 and turns itself off. Upstream has no such locator.
 - On C5 only: the favorite poster's star is added before the play overlay. Upstream has the later place.
 
 ## Decisions
@@ -45,5 +46,6 @@ The full report is outside the repo, as the task says: `~/.local/share/vimcord-a
 - Nothing was run live: no Discord start, no vimcord-check (the task's rule). B150's crash and B151's missing hook
   are read from the disassembly and upstream's commit messages.
 - What the star looks like on a video poster.
+- Upstream's own hard-coded offsets: only the fork's are listed.
 - macOS, Windows and arm64 builds: only the two Linux x86-64 builds were read.
 - The 57 locators that are identical in both: both sides could be wrong in the same way.
