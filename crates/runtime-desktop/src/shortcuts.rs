@@ -121,13 +121,13 @@ pub struct Modifiers {
 
 /// Matches GPUI's key name without allocating or waiting for a plugin.
 pub fn take(key: &str, mods: Modifiers, held: bool) -> bool {
+   // A modifier pressed alone comes as a key of its own name.
+   const MODIFIERS: [&str; 7] = ["control", "shift", "alt", "platform", "cmd", "super", "fn"];
    // A key a plugin sends is for Discord, whoever holds it.
    #[cfg(target_os = "linux")]
    if linux::sending() {
       return false;
    }
-   // A modifier pressed alone comes as a key of its own name.
-   const MODIFIERS: [&str; 7] = ["control", "shift", "alt", "platform", "cmd", "super", "fn"];
    if !held && !MODIFIERS.iter().any(|name| key.eq_ignore_ascii_case(name)) {
       let recording = RECORDING.lock().unwrap_or_else(PoisonError::into_inner).take();
       if let Some(then) = recording {

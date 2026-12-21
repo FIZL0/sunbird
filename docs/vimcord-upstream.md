@@ -1,7 +1,7 @@
 # Vimcord: the API changes to offer upstream
 
 For Sunbird pull requests. The person submits them. Vimcord (`plugins/vimcord`) needs more from
-the host than upstream's plugin API has: 15 new functions in `wit/ui.wit`, one in
+the host than upstream's plugin API has: 16 new functions in `wit/ui.wit`, one in
 `wit/appearance.wit`, and a few smaller changes. All are listed here, split into what to offer
 upstream and what stays in the fork. Upstream 0.8.6 (9db86e4d) has none of the new functions in
 its `wit/`, as checked at the C5 merge.
@@ -27,6 +27,7 @@ macOS and Windows it is `add-shortcut`, so no repeats are told apart), `current-
 | `align-message` | puts the cursor's row at the top, middle or bottom | `show-message-cursor`, `scroll-list` |
 | `focus-list` | puts Discord's keyboard focus in the server, channel or member list | |
 | `open-reaction-picker` | opens Discord's reaction picker on the cursor's message | `show-message-cursor`, the F6 locator in `focus.rs` |
+| `reply-to` | puts a reply to a message in its message box, with or without a ping, as the message's menu Reply does (below) | `show-message-cursor`, the F6 locator in `focus.rs`, upstream's delete-command locator |
 | `open-media-viewer` | opens Discord's media viewer on an attachment | the F6 locator in `focus.rs`, `message_viewer.rs` |
 
 Smaller changes to offer with them:
@@ -58,8 +59,9 @@ for Vimcord's keymap.
 
 **What.** `ui.send-key(key: shortcut)` presses and releases a letter, digit, punctuation key,
 `Escape`, `Tab`, `Enter` (or `Return`), `Space`, an arrow, `Home`, `End`, `PageUp` or `PageDown`,
-with ctrl, alt and shift, in Discord's focused window and past any held shortcut. Sent keys skip
-the shortcut filter, so they cannot loop back into the plugin. It returns `invalid` on macOS,
+with ctrl, alt and shift, in Discord's focused window and, on Wayland, past any held shortcut
+(below). Sent keys skip the shortcut filter, so they cannot loop back into the plugin. It returns
+`invalid` on macOS,
 Windows and for other keys, and `failed` before the window has had a key or pointer event.
 
 - Wayland: the key is queued and handed to the saved `wl_keyboard` dispatcher from the hooked
@@ -67,6 +69,9 @@ Windows and for other keys, and `failed` before the window has had a key or poin
   woken by a `wl_display.sync`.
 - X11: synthetic key events are handed out of `next_event`, woken by a discarded
   `get_input_focus` reply.
+
+**Held shortcuts.** On Wayland a sent key passes the keys held with `add-shortcut`. On X11 GPUI
+handles its events later, so a key held with `add-shortcut` still takes a sent key.
 
 **Why.** A held key is gone from Discord, so Vimcord turns `j` into Down, `gg` into Home and
 so on by sending Discord's own keys.
@@ -84,7 +89,8 @@ sees the key before GPUI does, and keeps the keys pressed meanwhile back until i
 returned. The first press of a held key goes to `tag` as `press`. Each repeat that the system
 sends while the key stays down goes to `repeats` as `press`, or to no tag at all when `repeats`
 is `none`. On macOS and Windows it is `add-shortcut`, which refuses plain keys and sends each
-repeat to `tag`. Its host type is `KeySpec` and its method `add_key`.
+repeat to `tag`. Its host type is `KeySpec` and its method `add_key`. While the settings record a
+shortcut, the Ctrl and Alt keys a plugin holds go to the recorder.
 
 `add-shortcut` is upstream's, unchanged, with Ctrl or Alt required.
 
@@ -102,6 +108,23 @@ function leaves them as they are.
 `crates/runtime/src/wasm/imports.rs`, `crates/runtime/src/lib.rs`,
 `crates/runtime-desktop/src/lib.rs` (`add_key`), `crates/runtime-desktop/src/physical_keys.rs`,
 `crates/runtime-desktop/src/key_order.rs`, `crates/runtime-desktop/src/shortcuts.rs`.
+
+## `reply-to`, a reply in the message box
+
+**What.** `ui.reply-to(id, ping)` puts a reply to message `id` in its channel's message box, as the
+message's menu Reply does, pinging its author when `ping` is true. Your own messages never ping
+you. Nothing is sent. Like `open-reaction-picker`, it presses the F6 jump and waits for Discord to
+take the call, and it runs Discord's message command runner, which the menu's Reply and
+Shift+Delete run through, on the pane that drew the message. Linux desktop only:
+`not-found-in-this-build` where Discord's message commands, or what `open-reaction-picker` needs,
+was not found.
+
+**Why.** Vimcord's `r` and `R` used Discord's named commands for a reply, which upstream 0.8.6
+removed. The menu's own Reply runs in their place.
+
+**Files.** `wit/ui.wit`, `crates/runtime/src/platform.rs`, `crates/runtime/src/wasm/imports.rs`,
+`crates/runtime-desktop/src/lib.rs`, `crates/runtime-desktop/src/reactions/picker.rs`,
+`crates/runtime-desktop/src/delete_confirm.rs`.
 
 ## Before the PR
 

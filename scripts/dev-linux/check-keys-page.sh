@@ -280,6 +280,19 @@ check_escape_ladder_steps() {
    else
       echo "   the 'Replying to' bar is gone"
    fi
+   # The same without the ping, which only the bar's switch and the log show.
+   check_step "G then k: the cursor on a message, for R" -M shift -k g -m shift -s 300 -k k || exit 1
+   before_reply=$(check_reply_bar)
+   check_bar_changes "R: a reply without a ping waits, INSERT" -M shift -k r -m shift || exit 1
+   if [ "$(check_reply_bar)" = "$before_reply" ]; then
+      check_fail "'R' left the place above the message box as it was: no 'Replying to' bar"
+   elif ! grep -q 'reply: to message .* ping false, ran true' "$LOG"; then
+      check_fail "'R' did not ask Discord for a reply without a ping"
+   else
+      echo "   the 'Replying to' bar shows, without a ping"
+   fi
+   check_bar_changes "Escape: the reply without a ping dropped, NORMAL" -k Escape || exit 1
+   check_mode_normal "$normal_block" "Escape after R" || exit 1
 }
 
 # Prints vimcord's last log lines about the list panes' focus, for a z that
