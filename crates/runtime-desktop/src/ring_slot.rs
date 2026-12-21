@@ -19,9 +19,9 @@
 //! checks out.
 //! The offsets differ per Discord build, so each build R28 and B124 measured
 //! has a [`Layout`], picked by the binary's GNU build ID. On a build with
-//! none, chain A is not walked and the heap is scanned with each known
-//! layout; when that finds nothing the call is refused, so the caller falls
-//! back to the keys.
+//! none the call is refused without a look at the heap, so the caller falls
+//! back to the keys: another build's page size and slot could match an
+//! unrelated object there, and the write would corrupt it (B132).
 
 #[cfg(target_os = "linux")] use phoenix_runtime::UiRefusal;
 
@@ -81,13 +81,9 @@ pub const GD033504: Layout = Layout {
 pub const LAYOUTS: &[Layout] = &[GD033504, G66C2368];
 
 /// The layouts to try for the binary whose GNU build ID is `build` (in hex):
-/// its own when it is known; else every known layout with no chain, as a
-/// static's offset means nothing in another build, for the heap scan only.
+/// its own when it is known, else none.
 fn layouts_for(build: Option<&str>) -> Vec<Layout> {
-   LAYOUTS.iter().find(|layout| build == Some(layout.build)).map_or_else(
-      || LAYOUTS.iter().map(|layout| Layout { chain: None, ..*layout }).collect(),
-      |layout| vec![*layout],
-   )
+   LAYOUTS.iter().filter(|layout| build == Some(layout.build)).copied().collect()
 }
 
 /// How far past the page's start [`Chain::page_pointer`] points: the malloc
@@ -417,10 +413,17 @@ pub fn ringed_row() -> Result<u64, UiRefusal> {
 /// key), and the next Down or Up steps from that row.
 #[cfg(target_os = "linux")]
 pub fn ring_row(key: u64) -> Result<(), UiRefusal> {
-   if key_id(key) == 0 {
+   put_key(key, live_slot)
+}
+
+/// Writes `key` to the slot `find_slot` gives, or refuses a key no row can
+/// have before it looks for the slot.
+#[cfg(target_os = "linux")]
+fn put_key(key: u64, find_slot: impl FnOnce() -> Result<usize, UiRefusal>) -> Result<(), UiRefusal> {
+   if !looks_like_key(key) {
       return Err(UiRefusal::Invalid);
    }
-   let slot = live_slot()?;
+   let slot = find_slot()?;
    write_u64(slot - KIND_BEFORE_ID, key).then_some(()).ok_or(UiRefusal::Failed)
 }
 
@@ -451,7 +454,12 @@ fn live_slot() -> Result<usize, UiRefusal> {
    } else {
       let image = &phoenix_runtime::state().ok_or(UiRefusal::Failed)?.image;
       let base = Os::image_base(image);
-      let layouts = layouts_for(image.build_id.map(|id| id.to_string()).as_deref());
+      let build = image.build_id.map(|id| id.to_string());
+      let layouts = layouts_for(build.as_deref());
+      if layouts.is_empty() {
+         log::info!("ring row: no layout for this Discord build ({})", build.as_deref().unwrap_or("no build ID"));
+         return Err(UiRefusal::Failed);
+      }
       // T84: how long the walk and the scan take, said when the scan ran.
       let started = std::time::Instant::now();
       let heap = main_heap();

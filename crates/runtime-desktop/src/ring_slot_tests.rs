@@ -345,8 +345,11 @@ fn the_heap_scan_finds_the_page_in_53_mb_of_live_memory() {
    std::hint::black_box(&words);
 }
 
+/// A build ID no [`Layout`] has.
+const UNKNOWN_BUILD: &str = "abababababababababababababababababababab";
+
 /// B124: the build ID picks the build's own layout; an unknown build gets
-/// every layout with no chain, for the heap scan only.
+/// none (B132).
 #[test]
 fn the_build_id_picks_the_layout() {
    // The hex is what `BuildId`'s Display gives, which `live_slot` passes.
@@ -358,11 +361,8 @@ fn the_build_id_picks_the_layout() {
    .to_string();
    assert_eq!(layouts_for(Some(&installed)), vec![G66C2368]);
    assert_eq!(layouts_for(Some(GD033504.build)), vec![GD033504]);
-   for unknown in [None, Some("abababababababababababababababababababab")] {
-      let layouts = layouts_for(unknown);
-      assert_eq!(layouts.len(), LAYOUTS.len());
-      assert!(layouts.iter().all(|layout| layout.chain.is_none()));
-      assert_eq!(layouts.iter().map(|layout| layout.slot).collect::<Vec<_>>(), [0x3de4, 0x3fdc]);
+   for unknown in [None, Some(UNKNOWN_BUILD)] {
+      assert_eq!(layouts_for(unknown), vec![], "{unknown:?}");
    }
 }
 
@@ -390,25 +390,81 @@ fn the_heap_scan_finds_a_2_0_1_page_under_its_own_layout_only() {
 fn a_build_with_no_chain_goes_straight_to_the_heap_scan() {
    let mut fake = Fake::default();
    let page = heap_2_0_1(&mut fake);
-   let range = Some(HEAP..HEAP + HEAP_LEN);
    assert_eq!(
-      find_page(&fake, &GD033504, BASE, range.clone()),
+      find_page(&fake, &GD033504, BASE, Some(HEAP..HEAP + HEAP_LEN)),
       Ok(Found::Scan { chain: Miss::NoChain, page })
    );
-   // An unknown build: the layouts are tried in turn, and the one whose
-   // scan finds the page is the one kept.
-   let layouts = layouts_for(None);
-   assert_eq!(
-      find_page_in(&fake, &layouts, BASE, range.as_ref()),
-      Ok((Found::Scan { chain: Miss::NoChain, page }, layouts[0]))
-   );
-   let mut fake = Fake::default();
-   heap(&mut fake, &[(0x4090, 0x4071, KEY, false)]);
-   assert_eq!(
-      find_page_in(&fake, &layouts, BASE, range.as_ref()),
-      Ok((Found::Scan { chain: Miss::NoChain, page: HEAP + 0x4090 }, layouts[1]))
-   );
-   let mut fake = Fake::default();
-   heap(&mut fake, &[]);
-   assert_eq!(find_page_in(&fake, &layouts, BASE, range.as_ref()), Err((Miss::NoChain, Miss::NoPage)));
+}
+
+/// B132: a heap with a look-alike of each known layout's page, on a build none
+/// of them was measured on, gives no page to write to.
+#[test]
+fn an_unknown_build_finds_no_page_even_where_one_looks_right() {
+   let range = Some(HEAP..HEAP + HEAP_LEN);
+   let mut newer = Fake::default();
+   heap_2_0_1(&mut newer);
+   let mut older = Fake::default();
+   heap(&mut older, &[(0x4090, 0x4071, KEY, true)]);
+   for (fake, known) in [(newer, GD033504), (older, G66C2368)] {
+      let page = Ok(HEAP + 0x4090);
+      let found = |build| {
+         find_page_in(&fake, &layouts_for(build), BASE, range.as_ref()).map(|(found, _)| found.page())
+      };
+      assert_eq!(found(Some(known.build)), page, "{}", known.build);
+      for unknown in [None, Some(UNKNOWN_BUILD)] {
+         assert!(found(unknown).is_err(), "{unknown:?} on {}'s page", known.build);
+      }
+   }
+}
+
+/// B132: a key whose kind or id no row has is refused before the slot is
+/// looked for, so it is `invalid` whatever the build.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_key_no_row_can_have_is_invalid() {
+   for key in [0, 3, 0x1_0000 | (0xa0 << 32), 3 | (0x10_0000 << 32), u64::MAX] {
+      assert!(matches!(ring_row(key), Err(UiRefusal::Invalid)), "{key:#x}");
+   }
+   // A row's key passes that check; this process is no Discord, so no slot.
+   assert!(matches!(ring_row(KEY), Err(UiRefusal::Failed)));
+}
+
+/// B132: the write itself, over this process's own memory. A buffer holds a
+/// look-alike of the 2.0.1 page: `put_key` writes the key on that build, and
+/// leaves every word alone on an unknown build or for a key no row can have.
+#[cfg(target_os = "linux")]
+#[test]
+fn only_a_row_key_on_a_known_build_is_written() {
+   const NEW_KEY: u64 = 1 | (0xc8 << 32);
+   // u128 keeps the buffer 16-aligned, as malloc's chunks are.
+   let mut words = vec![0u128; 0x8000 / 16];
+   let start = words.as_ptr() as usize;
+   let page = start + 0x1000;
+   let key_offset = 0x1000 + GD033504.slot - KIND_BEFORE_ID;
+   words[(0x1000 - 8) / 16] = u128::from(GD033504.page_size | 1) << 64;
+   assert_eq!(key_offset % 16, 0);
+   words[key_offset / 16] = u128::from(KEY);
+   let put = |build: Option<&str>, key: u64| {
+      put_key(key, || {
+         find_page_in(&Live, &layouts_for(build), 0, Some(&(start..start + 0x8000)))
+            .map(|(found, layout)| found.page() + layout.slot)
+            .map_err(|_| UiRefusal::Failed)
+      })
+   };
+   let read = || Live.read(start, 0x8000).unwrap();
+
+   let before = read();
+   assert_eq!(key_at(&Live, page + GD033504.slot), Some(KEY));
+   for unknown in [None, Some(UNKNOWN_BUILD)] {
+      let refused = put(unknown, NEW_KEY);
+      assert!(read() == before, "{unknown:?} wrote to the page");
+      assert!(matches!(refused, Err(UiRefusal::Failed)), "{unknown:?}: {refused:?}");
+   }
+   let refused = put(Some(GD033504.build), 0x1_0000 | (0xa0 << 32));
+   assert!(read() == before, "a key of a bad kind was written");
+   assert!(matches!(refused, Err(UiRefusal::Invalid)), "{refused:?}");
+
+   put(Some(GD033504.build), NEW_KEY).unwrap();
+   assert_eq!(key_at(&Live, page + GD033504.slot), Some(NEW_KEY));
+   std::hint::black_box(&mut words);
 }

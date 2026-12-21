@@ -338,15 +338,15 @@ interface ui {
    /// to give `ring-row` later. Discord hands keys out per start, so read a row's key while the
    /// ring is on it, in the same start: never keep one across starts or write a fixed one.
    /// `failed` when Discord's ring could not be found. Linux desktop only, and only on the Discord
-   /// build it was measured on: `failed` on others.
+   /// builds it was measured on: `failed` on others.
    ringed-row: func() -> result<u64, ui-error>;
    /// Puts the blue row ring of the DM list or a server's channel list on the row whose key is
    /// `key`, as `ringed-row` read it in this start. The ring draws there at the list's next update
    /// (a pointer move over the list, a Down or Up key), and the next Down or Up steps from that
    /// row. A key that names no row takes the ring away. Checked live on the DM list only.
-   /// `invalid` for a key with no row id.
+   /// `invalid` for a key no row can have: no row id, or a kind or id out of range.
    /// `failed` when Discord's ring could not be found, so the caller walks with Down and Up
-   /// instead. Linux desktop only, and only on the Discord build it was measured on: `failed` on
+   /// instead. Linux desktop only, and only on the Discord builds it was measured on: `failed` on
    /// others.
    ring-row: func(key: u64) -> result<_, ui-error>;
    /// Asks `ui-handler.double-tapped` on each double tap on a message (double click on Desktop).
