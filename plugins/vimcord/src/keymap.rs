@@ -648,8 +648,8 @@ pub struct Step {
    /// left the finder open (a search with no hits): Escape is then held and
    /// goes on to Discord twice, to empty its search and close it.
    pub finder:  bool,
-   /// In INSERT, whether that finder is search, which Escape closes with
-   /// [`close_search`]. False in NORMAL.
+   /// In INSERT, whether that finder is search ([`step_search`]). False in
+   /// NORMAL.
    pub search:  bool,
    /// Whether Discord's reaction picker, which `+` opened, is open, and
    /// whether the keys type into its search box or move its selection.
@@ -950,19 +950,25 @@ pub fn step_in(
 /// click elsewhere the period does not land in the message box. In a channel
 /// with no search box it could, unsent. Not a space: that would press the
 /// button or row Discord's focus is on, should no search be there.
+///
+/// The quick switcher closes the same way (task B130): its Escape too empties
+/// a box that holds anything and closes an empty one, and while it is open
+/// Ctrl+F does nothing. When a click closed it first, Ctrl+F opens search,
+/// which takes the period and both Escapes, so none reaches the chat
+/// (where there is a search box, as above).
 fn close_search() -> Step {
    Step::normal(vec![ctrl("F"), plain("."), plain("Escape"), plain("Escape")])
 }
 
 /// What `key` does in INSERT when what vimcord opened is search
 /// ([`Step::search`]). `None` for Return, which picks a result as in the
-/// quick switcher, and for Escape with no channel open (`in_channel` false: the
-/// Friends page), where Discord has no search to open or close: [`step_at`]
-/// has those.
+/// quick switcher: [`step_at`] has it. With no channel open (`in_channel`
+/// false: the Friends page) Discord has no search to open or close, and Escape
+/// goes on alone.
 pub fn step_search(key: Key, in_channel: bool) -> Option<Step> {
    match key {
       Key::Enter => None,
-      Key::Escape if !in_channel => None,
+      Key::Escape if !in_channel => Some(Step::normal(vec![plain("Escape")])),
       Key::Escape => Some(close_search()),
       _ => Some(Step {
          opened: true,
@@ -1043,6 +1049,7 @@ pub fn step_at(
 fn step_keys(mode: Mode, pending: Option<Prefix>, opened: bool, finder: bool, key: Key) -> Step {
    if mode == Mode::Insert {
       return match key {
+         Key::Escape if opened && finder => close_search(),
          Key::Escape if opened => Step::normal(vec![plain("Escape")]),
          Key::Escape => Step::normal(Vec::new()),
          Key::Enter if finder => Step::picked(),
@@ -1942,7 +1949,16 @@ mod tests {
       for keys in [&[Key::Space, Key::Space][..], &[Key::Space, Key::F], &[Key::CtrlK]] {
          let mut sequence = keys.to_vec();
          sequence.push(Key::Escape);
-         assert_eq!(run(&sequence), Step::normal(vec![plain("Escape")]), "{keys:?}");
+         assert_eq!(run(&sequence), close_search(), "{keys:?}");
+         // Live in Discord 2.0.100825 (task B130): with text typed, one
+         // Escape only emptied it.
+         sequence.pop();
+         sequence.extend([Key::J, Key::Unbound, Key::Escape]);
+         assert_eq!(run(&sequence), close_search(), "{keys:?}");
+      }
+      // A reply or an edit has no search box to empty: one Escape drops it.
+      for key in [Key::R, Key::E] {
+         assert_eq!(run(&[key, Key::Escape]), Step::normal(vec![plain("Escape")]), "{key:?}");
       }
       // What was opened is forgotten once back in NORMAL.
       assert_eq!(
@@ -1972,8 +1988,8 @@ mod tests {
          }
       }
       // With no channel open there is no search: one Escape, no letter.
-      assert_eq!(step_search(Key::Escape, false), None);
-      // The quick switcher is no search: Ctrl+F there would open one.
+      assert_eq!(step_search(Key::Escape, false), Some(Step::normal(vec![plain("Escape")])));
+      // The quick switcher is no search: it opens with no channel open too.
       assert!(!run(&[Key::CtrlK]).search);
    }
 
@@ -2068,7 +2084,7 @@ mod tests {
       assert_eq!(run(&[Key::CtrlK, Key::J]).mode, Mode::Insert);
       assert_eq!(run(&[Key::CtrlK, Key::E]).act, None);
       // Escape closes it, as after Space Space.
-      assert_eq!(run(&[Key::CtrlK, Key::Escape]), Step::normal(vec![plain("Escape")]));
+      assert_eq!(run(&[Key::CtrlK, Key::Escape]), close_search());
       // A waiting prefix takes it as any other key: the prefix is dropped
       // and the which-key box hides, with no hint for it under each prefix.
       // The next Ctrl+K opens the quick switcher.
@@ -2085,7 +2101,7 @@ mod tests {
       assert_eq!(step.act, None, "Space f must not forward the message");
       // Letters then type into it; Escape closes it, Return picks a result.
       assert_eq!(run(&[Key::Space, Key::F, Key::J]).mode, Mode::Insert);
-      assert_eq!(run(&[Key::Space, Key::F, Key::Escape]), Step::normal(vec![plain("Escape")]));
+      assert_eq!(run(&[Key::Space, Key::F, Key::Escape]), close_search());
       assert_eq!(run(&[Key::Space, Key::F, Key::Enter]), Step::picked());
       // Plain f still forwards.
       assert_eq!(run(&[Key::F]), Step::acting(Act::Forward));
