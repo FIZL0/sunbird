@@ -14,6 +14,9 @@ Changed statements, and the code each was checked against:
 | `wit/ui.wit` `scroll-at`: works before any wheel (also stale, found on the way) | `crates/runtime-desktop/src/dispatch.rs` (module doc, `scroll_at`) |
 | upstream note: the function list | `git diff 1f740a57~1 HEAD -- wit` |
 | upstream note: upstream has none of them | `git fetch upstream`, `git grep` on `upstream/main -- wit`, no match |
+| upstream note F1: key names, repeats, keys waiting for `on-event` | `wit/ui.wit` (`shortcut`, `add-shortcut`), `crates/runtime/src/wasm/imports.rs` |
+| upstream note F2 and F3: key list, repeats | `wit/ui.wit` (`send-key`, `add-shortcut-with-repeats`) |
+| upstream note: `status-bar` slot, `composer.caret` | `runtime-desktop/src/status_bar.rs`, `runtime-desktop/src/lib.rs` (`Hold::HiddenCaret`) |
 | upstream note: offer or fork only | module docs of `message_cursor.rs`, `rows.rs`, `list_scroll.rs`, `focus.rs`, `reactions/picker.rs`, `media_viewer.rs`, `ring_slot.rs`, `dispatch.rs`, `status_bar.rs`; `runtime-desktop/src/lib.rs` |
 
 The offer/fork split is a recommendation; the person submits the PR and can move any row.

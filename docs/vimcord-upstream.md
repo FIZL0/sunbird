@@ -8,9 +8,10 @@ upstream and what stays in the fork. Upstream's `wit/` had none of the new funct
 
 "Offer upstream" means a plugin other than Vimcord could use it and it finds what it needs in
 Discord by pattern. "Fork only" means it rests on offsets measured build by build, on one
-distribution's files, or on the shape of Vimcord's own UI. All of it works on Linux desktop only,
-except `current-place-names`, `drawn-messages`, `drawn-message` and `show-message-cursor`, which
-are for desktop.
+distribution's files, or on the shape of Vimcord's own UI. The new functions work on Linux
+desktop only, except five that `wit/ui.wit` gives for desktop: `add-shortcut-with-repeats` (macOS
+and Windows send no repeats), `current-place-names`, `drawn-messages`, `drawn-message` and
+`show-message-cursor`.
 
 ## Offer upstream
 
