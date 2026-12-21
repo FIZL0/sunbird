@@ -14,9 +14,10 @@ CHECK_PANE_CHANNELS=""
 
 # A checksum of the status bar's left 200 px: the mode and the pane's name,
 # without the open channel's name at the right end. It was the same in a pane
-# wherever the ring was (task B159c's journal).
+# wherever the ring was (task B159c's journal). Nothing when grim took no
+# picture, which names no pane.
 check_pane_label() {
-   grim -g "0,$((CHECK_H - 20)) 200x20" - 2>/dev/null | cksum | cut -d ' ' -f 1
+   grim -g "0,$((CHECK_H - 20)) 200x20" - 2>/dev/null | cksum | awk '$2 > 0 { print $1 }'
 }
 
 # Ends the check, as the next key could send a draft.
@@ -35,10 +36,12 @@ check_pane_await() {
    return 1
 }
 
-# As check_pane_await, for the label to differ from $1.
+# As check_pane_await, for a label that differs from $1; keeps it in
+# pane_other.
 check_pane_await_other() {
    for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25; do
-      [ "$(check_pane_label)" = "$1" ] || return 0
+      pane_other=$(check_pane_label)
+      [ -z "$pane_other" ] || [ "$pane_other" = "$1" ] || return 0
       sleep 0.2
    done
    return 1
@@ -53,17 +56,18 @@ check_pane_await_other() {
 check_bare_return_learn() {
    check_step "3: the messages pane, to learn what the status bar shows" -k 3 || exit 1
    pane_messages=$(check_pane_label)
+   [ -n "$pane_messages" ] || check_bare_return_end "the status bar could not be read (grim)"
    check_step "1: the servers pane, to learn its name" -k 1 || exit 1
    check_pane_await_other "$pane_messages" \
       || check_bare_return_end "1 left the status bar's pane as it was"
-   CHECK_PANE_SERVERS=$(check_pane_label)
+   CHECK_PANE_SERVERS=$pane_other
    check_step "3: back to the messages pane" -k 3 || exit 1
    check_pane_await "$pane_messages" \
       || check_bare_return_end "3 did not bring back the status bar of the messages pane"
    check_step "2: the channels pane, to learn its name" -k 2 || exit 1
    check_pane_await_other "$pane_messages" \
       || check_bare_return_end "2 left the status bar's pane as it was"
-   CHECK_PANE_CHANNELS=$(check_pane_label)
+   CHECK_PANE_CHANNELS=$pane_other
    check_step "3: the messages pane again" -k 3 || exit 1
    check_pane_await "$pane_messages" \
       || check_bare_return_end "3 did not bring back the status bar of the messages pane"

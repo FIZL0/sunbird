@@ -197,6 +197,22 @@ test_panes "panels" "#general | Srv" 12 check_pane_steps
 test_panes "list_hold" "#general | Srv" 12 check_list_hold_steps
 test_panes "dm_ring" "@pal" 6 check_dm_ring_steps
 
+# The screen cannot be read in the servers pane: a failed picture must not
+# pass as that pane's name. Runs the real check_pane_label.
+grim() { [ "$PANE" = servers ] || echo "$PANE"; }
+unreadable_steps() {
+   # shellcheck source=/dev/null
+   . "$SCRIPTS/check-bare-return.sh"
+   check_dm_ring_steps
+}
+fake_reset 1000
+SERVERS_OPEN="@pal"
+fake_run unreadable_steps
+problem=""
+[ $((BARE + LISTED)) -eq 0 ] || problem="$((BARE + LISTED)) Returns pressed with no pane seen"
+[ "$ENDED" -ne 0 ] || problem="$problem; went on"
+test_case "the servers pane's bar cannot be read" "${problem#; }"
+
 if [ "$TEST_FAILED" -ne 0 ]; then
    echo "check-bare-return-test failed" >&2
    exit 1
