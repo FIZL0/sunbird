@@ -408,7 +408,8 @@ fn an_unknown_build_finds_no_page_even_where_one_looks_right() {
    for (fake, known) in [(newer, GD033504), (older, G66C2368)] {
       let page = Ok(HEAP + 0x4090);
       let found = |build| {
-         find_page_in(&fake, &layouts_for(build), BASE, range.as_ref()).map(|(found, _)| found.page())
+         find_page_in(&fake, &layouts_for(build), BASE, range.as_ref())
+            .map(|(found, _)| found.page())
       };
       assert_eq!(found(Some(known.build)), page, "{}", known.build);
       for unknown in [None, Some(UNKNOWN_BUILD)] {

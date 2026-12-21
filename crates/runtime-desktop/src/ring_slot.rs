@@ -419,7 +419,10 @@ pub fn ring_row(key: u64) -> Result<(), UiRefusal> {
 /// Writes `key` to the slot `find_slot` gives, or refuses a key no row can
 /// have before it looks for the slot.
 #[cfg(target_os = "linux")]
-fn put_key(key: u64, find_slot: impl FnOnce() -> Result<usize, UiRefusal>) -> Result<(), UiRefusal> {
+fn put_key(
+   key: u64,
+   find_slot: impl FnOnce() -> Result<usize, UiRefusal>,
+) -> Result<(), UiRefusal> {
    if !looks_like_key(key) {
       return Err(UiRefusal::Invalid);
    }
@@ -457,7 +460,8 @@ fn live_slot() -> Result<usize, UiRefusal> {
       let build = image.build_id.map(|id| id.to_string());
       let layouts = layouts_for(build.as_deref());
       if layouts.is_empty() {
-         log::info!("ring row: no layout for this Discord build ({})", build.as_deref().unwrap_or("no build ID"));
+         let build = build.as_deref().unwrap_or("no build ID");
+         log::info!("ring row: no layout for this Discord build ({build})");
          return Err(UiRefusal::Failed);
       }
       // T84: how long the walk and the scan take, said when the scan ran.
