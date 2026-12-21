@@ -934,9 +934,10 @@ pub fn step_in(
 /// or one, and vimcord does not see what was typed, pasted or deleted. One
 /// Escape too many reaches the chat and marks the channel read. So a period
 /// goes in first, and it is always two. Ctrl+F before it puts the focus back
-/// in the box (it stays open when it has it already), so the period never
-/// lands in the message box after a click elsewhere. Not a space: that would
-/// press the button or row Discord's focus is on, should no search be there.
+/// in the box (it stays open when it has it already), so after a
+/// click elsewhere the period does not land in the message box. In a channel
+/// with no search box it could, unsent. Not a space: that would press the
+/// button or row Discord's focus is on, should no search be there.
 fn close_search() -> Step {
    Step::normal(vec![ctrl("F"), plain("."), plain("Escape"), plain("Escape")])
 }

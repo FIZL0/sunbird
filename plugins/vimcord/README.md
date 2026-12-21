@@ -24,7 +24,7 @@ The plugin ships disabled and unlisted. Enable it in the plugin settings.
   opened (with text typed in it, that Escape only empties it, and the next one closes it). After `/`, Space `s` `s` or Space `s` `g`, one Escape sends Ctrl+F, a period, Escape and Escape:
   Ctrl+F puts the focus in Discord's search box, the period keeps the box from being empty, and the two
   Escapes close the search whole, with or without typed text. With no channel open (the Friends page),
-  where there is no search, it sends one Escape. Return is sent on too, so it picks the
+  where there is no search, it sends one Escape, once Discord no longer names the last channel as open. Return is sent on too, so it picks the
   result, and vimcord goes back to NORMAL. After `i`, a reply or an edit, Return is not held: it types or
   sends, and vimcord stays in INSERT. INSERT hides the message cursor; Escape brings it back.
 

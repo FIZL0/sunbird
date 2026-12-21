@@ -287,7 +287,8 @@ check_search_open() {
          if (blue == 150) ring = "ring"
          if (fill == 300) popup = "popup"
       }
-      END { print ring (ring && popup ? " " : "") popup }'
+      # A failed or short capture must not read as a closed search.
+      END { if (NR < 700 * 200) print "an unreadable screen"; else print ring (ring && popup ? " " : "") popup }'
 }
 
 # One Escape with search open: fails when the box still has its focus ring,
