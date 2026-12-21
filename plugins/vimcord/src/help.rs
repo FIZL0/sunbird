@@ -66,7 +66,7 @@ pub const HELP_TAG: u32 = 300;
 const ALL_KEYS_TAG: u32 = 500;
 
 /// The hints in the box's bottom border: Escape and `?` both close it, and
-/// Ctrl-d and Ctrl-u scroll its column, which is taller than the box shows.
+/// Ctrl-d and Ctrl-u scroll its column where not every line fits.
 const HELP_HINTS: [(&str, &str); 3] = [CLOSE_HINT, ("?", "close"), ("<c-d>/<c-u>", "scroll")];
 
 /// How far Ctrl-d scrolls the box: half the lines it shows, as in LazyVim.
@@ -76,8 +76,8 @@ fn text(value: String, style: TextStyle, color: Option<u32>) -> Component {
    Component::Text(Text { value, style, color })
 }
 
-/// The box's column for `groups`: titled NORMAL, every binding an entry of
-/// its grid, with every node in it.
+/// The box's column for `groups`: titled NORMAL, each row a line of it, with
+/// every node in it.
 fn build_box(groups: &[KeyGroup]) -> Result<(Node, Vec<Node>), UiError> {
    let root = column(ALL_KEYS_TAG)?;
    let mut nodes = Vec::new();
@@ -91,7 +91,7 @@ fn build_box(groups: &[KeyGroup]) -> Result<(Node, Vec<Node>), UiError> {
    Ok((root, nodes))
 }
 
-/// The which-key box with every binding, or why the host refused it.
+/// The which-key box with NORMAL's top level, or why the host refused it.
 fn open_box() -> Result<Open, UiError> {
    let (root, mut nodes) = build_box(&all_keys())?;
    let mounted = mount(Slot::WhichKey.name(), &root)?;
@@ -118,7 +118,7 @@ fn open_keys_page() -> Result<Open, UiError> {
    open_page("vimcord keys", &root).map(Open::Page)
 }
 
-/// Opens the which-key box with every binding (`?`), or the bindings page
+/// Opens the which-key box with NORMAL's top level (`?`), or the bindings page
 /// where the host has no box, or leaves the open one be.
 pub fn show_help() {
    if is_open() {

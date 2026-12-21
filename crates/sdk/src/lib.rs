@@ -344,8 +344,11 @@ names! {
       /// a block filled with its color, like an editor's mode tag.
       StatusBar = "status-bar",
       /// A box near the window's bottom right, above the status bar, on Linux Desktop. The root
-      /// is a column: each row in it is a line of texts drawn like the status bar's, a text is a
-      /// line of its own, and a divider starts the next column. A root with no texts hides it.
+      /// is a column: each row in it is a line of the box's one column, its `label` text the key
+      /// and the texts after it what the key does, and a text is a line of its own. A `heading`
+      /// text is the title in the top border, `muted` texts are hints in the bottom border, and a
+      /// divider starts a new group, drawn straight under the one before. A root with no lines
+      /// hides it.
       WhichKey = "which-key",
    }
 }

@@ -88,7 +88,7 @@ struct Options {
    #[setting(
       key = "colors",
       title = "Colors",
-      description = "The palette the TUI look draws Discord in, each with one flat background and square corners: refact0r's system24, your Omarchy theme's (system24's until Sunbird can read it), Tokyo Night or Catppuccin. It takes the place of a theme you applied. Discord: Discord's colors, or your theme",
+      description = "The palette the TUI look draws Discord in, each with one flat background and square corners: refact0r's system24, your current Omarchy theme's (system24's when there is none), Tokyo Night or Catppuccin. It takes the place of a theme you applied. Discord: Discord's colors, or your theme",
       default = look::Colors::System24
    )]
    colors: look::Colors,

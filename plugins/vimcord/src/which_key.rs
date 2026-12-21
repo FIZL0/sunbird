@@ -1,8 +1,8 @@
-//! The which-key box along the window's bottom, above the status bar, like
-//! LazyVim's: while a prefix waits it lists each next key and what it does,
-//! a group of longer sequences marked `+name`, under a title naming the keys
-//! typed so far (` g +go `) and over a hint of how to close it. Its rows come
-//! from [`crate::hints::which_key`].
+//! The which-key box in the window's bottom right corner, above the status
+//! bar, like the helix preset of LazyVim's: while a prefix waits it lists
+//! each next key and what it does, a group of longer sequences marked
+//! `+name`, under a title naming the keys typed so far (` g +go `) and over a
+//! hint of how to close it. Its rows come from [`crate::hints::which_key`].
 
 use std::cell::RefCell;
 
