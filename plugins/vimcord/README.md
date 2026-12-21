@@ -20,9 +20,12 @@ The plugin ships disabled and unlisted. Enable it in the plugin settings.
 - **INSERT**: only Escape is held, so you can type. After `i`, Escape only returns to
   NORMAL and is not sent to Discord, so the draft, a reply and your place in the messages
   stay. Discord's own Escape marks the channel read and jumps the messages to the newest one.
-  After Space Space, Ctrl+K, `/`, Space `f` or Space `s` `s`, Escape is sent, so it closes the quick
-  switcher or search that vimcord opened. Return is sent on too, so it picks the result, and
-  vimcord goes back to NORMAL. After `i`, a reply or an edit, Return is not held: it types or
+  After Space Space, Ctrl+K or Space `f`, Escape is sent, so it closes the quick switcher that vimcord
+  opened (with text typed in it, that Escape only empties it, and the next one closes it). After `/`, Space `s` `s` or Space `s` `g`, one Escape sends Ctrl+F, a period, Escape and Escape:
+  Ctrl+F puts the focus in Discord's search box, the period keeps the box from being empty, and the two
+  Escapes close the search whole, with or without typed text. With no channel open (the Friends page),
+  where there is no search, it sends one Escape, once Discord no longer names the last channel as open. Return is sent on too, so it picks the
+  result, and vimcord goes back to NORMAL. After `i`, a reply or an edit, Return is not held: it types or
   sends, and vimcord stays in INSERT. INSERT hides the message cursor; Escape brings it back.
 
 The plugin does not see where focus is, so press `i` before you type. If Escape cannot be
@@ -248,9 +251,9 @@ Phoenix's own Tab navigation works only in INSERT.
 | `[` `m` | Ctrl+Alt+Shift+Up | previous unread channel with a mention |
 | `Ctrl+o` | Alt+Left | back (page history) |
 | `Ctrl+i` | Alt+Right | forward |
-| `/` | Ctrl+F | search this channel, and enters INSERT |
+| `/` | Ctrl+F | search this channel, and enters INSERT (Escape closes it whole in one press) |
 | `Space` `s` `s` | Ctrl+F | same as `/` |
-| `Space` `s` `g` | Ctrl+Shift+F | search everywhere, and enters INSERT (Escape closes it, Return picks a result, as after `/`) |
+| `Space` `s` `g` | Ctrl+Shift+F | search everywhere, and enters INSERT (Escape closes it whole in one press, Return picks a result, as after `/`) |
 | `Space` `i` | Ctrl+I | opens the inbox |
 | `Space` `n` | Ctrl+I | opens the inbox, same as `Space` `i` (as in the original vimcord) |
 | `Space` `p` | Ctrl+P | opens the pins |
@@ -383,7 +386,7 @@ for about half a second. Delete is `x` and mark unread is `U`, because `d` and `
 
 | Keys | Sends to Discord | Does |
 | --- | --- | --- |
-| `Escape` | Escape only after Space Space, `/`, Space `f` or Space `s` `s`; nothing after `i` | returns to NORMAL |
+| `Escape` | Escape after Space Space, Ctrl+K or Space `f`; Ctrl+F, a period, Escape, Escape after `/`, Space `s` `s` or Space `s` `g`; nothing after `i` | returns to NORMAL; closes search whole in one press |
 
 A second Escape, in NORMAL, is not held, so it reaches Discord as before, unless a prefix waits or a list pane is picked: then vimcord holds it (see Escape in the NORMAL table).
 

@@ -85,6 +85,9 @@ thread_local! {
    /// In INSERT, whether what vimcord opened is the quick switcher or
    /// search, so Return is held to come back to NORMAL.
    static FINDER: Cell<bool> = const { Cell::new(false) };
+   /// In INSERT, whether that is search, which Escape closes its own way
+   /// ([`keymap::step_search`]).
+   static SEARCH: Cell<bool> = const { Cell::new(false) };
    /// Whether Discord's reaction picker, which `+` opened, is open, and
    /// whether the keys type into its search box or move its selection.
    static PICKER: Cell<Option<Picker>> = const { Cell::new(None) };
@@ -462,6 +465,7 @@ pub fn start() {
    LIST_FOCUSED.set(false);
    OPENED.set(false);
    FINDER.set(false);
+   SEARCH.set(false);
    PICKER.set(None);
    hold(Mode::Normal);
 }
@@ -552,6 +556,7 @@ pub fn insert_after_act() {
    PENDING.set(None);
    OPENED.set(true);
    FINDER.set(false);
+   SEARCH.set(false);
    PICKER.set(None);
    hold(Mode::Insert);
    redraw(MODE.get(), PANE.get(), None);
@@ -590,13 +595,17 @@ pub fn press(key: Key) -> Option<Act> {
    let list_held = pane.is_list() && LIST_FOCUSED.get();
    let picker = PICKER.get();
    let finder = FINDER.get();
-   let next = step_at(pane, mode, PENDING.get(), OPENED.get(), finder, picker, key);
+   let next = (mode == Mode::Insert && SEARCH.get())
+      .then(|| keymap::step_search(key, current_place().channel.is_some()))
+      .flatten()
+      .unwrap_or_else(|| step_at(pane, mode, PENDING.get(), OPENED.get(), finder, picker, key));
    if !ring_keys_go && next.sends.iter().any(keymap::list_key) {
       ring_keys_go = refocus_list(pane);
    }
    PENDING.set(next.pending);
    OPENED.set(next.opened);
    FINDER.set(next.finder);
+   SEARCH.set(next.search);
    PICKER.set(next.picker);
    PANE.set(next.pane);
    // A list pane holds Escape, the messages pane does not; moving in the

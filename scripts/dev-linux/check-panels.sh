@@ -149,10 +149,17 @@ check_panels_steps() {
    else
       echo "   the search box shows a scope (in: this channel)"
    fi
-   panels_main_changes "Escape leaves search" -k Escape || exit 1
+   check_search_escape "Escape leaves search" || exit 1
+   # The box takes text as a search, never as a message: Return is not sent.
+   panels_main_changes "/ how: text in search" -k slash -s 800 -k h -k o -k w || exit 1
+   check_search_escape "Escape leaves search with text in it" || exit 1
+   panels_main_changes "Space s s: search opens" -k space -k s -k s || exit 1
+   check_search_escape "Escape leaves Space s s's search" || exit 1
    panels_main_changes "Space s g: search everywhere opens" -k space -k s -k g || exit 1
    check_search_everywhere "$idle_label" "$channel_label"
-   panels_main_changes "Escape leaves search everywhere" -k Escape || exit 1
+   check_search_escape "Escape leaves search everywhere" || exit 1
+   panels_main_changes "Space s g how: text in search everywhere" -k space -k s -k g -s 800 -k h -k o -k w || exit 1
+   check_search_escape "Escape leaves search everywhere with text in it" || exit 1
    # Discord's settings show the account's email and phone, so their
    # screenshots are deleted as soon as each step ends.
    check_private_step "Space comma: Discord settings open" -k space -k comma
@@ -262,6 +269,47 @@ check_l_opens() {
       echo "   title back to the channel before l"
    else
       check_fail "'Ctrl-o' did not go back to the channel before l"
+   fi
+}
+
+# What of Discord's search shows: 'ring' (the blue focus ring of its box, a
+# run of 150 px in that blue) and 'popup' (its Filters popup, a run of 300 px
+# in the popup's fill), both, or nothing. It looks at the top 200 px of the
+# window's right 700, which hold both in a server and in a DM, whose box sits
+# left of the profile panel.
+check_search_open() {
+   grim -t ppm -g "$((CHECK_W - 700)),20 700x200" - 2>/dev/null | tail -c $((700 * 200 * 3)) \
+      | od -An -v -tu1 -w3 | awk '
+      (NR - 1) % 700 == 0 { blue = 0; fill = 0 }
+      {
+         blue = ($1 == 88 && $2 == 101 && $3 == 242) ? blue + 1 : 0
+         fill = ($1 == 29 && $2 == 29 && $3 == 29) ? fill + 1 : 0
+         if (blue == 150) ring = "ring"
+         if (fill == 300) popup = "popup"
+      }
+      # A failed or short capture must not read as a closed search.
+      END { if (NR < 700 * 200) print "an unreadable screen"; else print ring (ring && popup ? " " : "") popup }'
+}
+
+# One Escape with search open: fails when the box still has its focus ring,
+# or the popup still shows, once the screen settles (task B129: a changed
+# screen alone passed with only the 'in:' chip gone). Fails too when it does
+# not see both before the Escape, as it could then not see them stay.
+# Usage: check_search_escape <what>
+check_search_escape() {
+   search_what="$1"
+   search_was=$(check_search_open)
+   if [ "$search_was" != "ring popup" ]; then
+      check_fail "'$search_what': search is not open before it, or check_search_open cannot see it (saw '${search_was:-nothing}')"
+   fi
+   panels_main_changes "$search_what" -k Escape || return 1
+   search_left=$(check_search_open)
+   if [ -n "$search_left" ]; then
+      check_fail "'$search_what' left search open: $search_left still on screen"
+      # Close it, so the next steps' keys do not type into it.
+      check_step "Escape again, to close the search left open" -k Escape || return 1
+   else
+      echo "   search closed: no focus ring, no popup"
    fi
 }
 

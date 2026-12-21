@@ -648,6 +648,9 @@ pub struct Step {
    /// left the finder open (a search with no hits): Escape is then held and
    /// goes on to Discord twice, to empty its search and close it.
    pub finder:  bool,
+   /// In INSERT, whether that finder is search, which Escape closes with
+   /// [`close_search`]. False in NORMAL.
+   pub search:  bool,
    /// Whether Discord's reaction picker, which `+` opened, is open, and
    /// whether the keys type into its search box or move its selection.
    pub picker:  Option<Picker>,
@@ -672,6 +675,7 @@ impl Step {
          help: false,
          opened: false,
          finder: false,
+         search: false,
          picker: None,
          cursor: None,
          act: None,
@@ -717,6 +721,7 @@ impl Step {
          pending: None,
          opened: !sends.is_empty(),
          finder: false,
+         search: false,
          picker: None,
          sends,
          help: false,
@@ -747,6 +752,15 @@ impl Step {
       }
    }
 
+   /// As [`Step::finder`], for search, whose box Escape has to empty before it
+   /// closes ([`close_search`]).
+   fn search(sends: Vec<Press>) -> Self {
+      Self {
+         search: true,
+         ..Self::finder(sends)
+      }
+   }
+
    /// Return in the quick switcher or search: goes on to Discord to pick a
    /// result and comes back to NORMAL. A search with no hits leaves the
    /// finder open with its search typed, so NORMAL holds the next Escape,
@@ -766,6 +780,7 @@ impl Step {
          help:    false,
          opened:  false,
          finder:  false,
+         search:  false,
          picker:  None,
          cursor:  None,
          act:     None,
@@ -913,6 +928,37 @@ pub fn step_in(
    }
 }
 
+/// What closes Discord's search from INSERT, whatever is in its box. Discord's
+/// Escape empties a box that holds anything (the 'in: <channel>' chip `/` puts
+/// there in a server, typed text) and closes only an empty one: two Escapes
+/// or one, and vimcord does not see what was typed, pasted or deleted. One
+/// Escape too many reaches the chat and marks the channel read. So a period
+/// goes in first, and it is always two. Ctrl+F before it puts the focus back
+/// in the box (it stays open when it has it already), so after a
+/// click elsewhere the period does not land in the message box. In a channel
+/// with no search box it could, unsent. Not a space: that would press the
+/// button or row Discord's focus is on, should no search be there.
+fn close_search() -> Step {
+   Step::normal(vec![ctrl("F"), plain("."), plain("Escape"), plain("Escape")])
+}
+
+/// What `key` does in INSERT when what vimcord opened is search
+/// ([`Step::search`]). `None` for Return, which picks a result as in the
+/// quick switcher, and for Escape with no channel open (`in_channel` false: the
+/// Friends page), where Discord has no search to open or close: [`step_at`]
+/// has those.
+pub fn step_search(key: Key, in_channel: bool) -> Option<Step> {
+   match key {
+      Key::Enter => None,
+      Key::Escape if !in_channel => None,
+      Key::Escape => Some(close_search()),
+      _ => Some(Step {
+         opened: true,
+         ..Step::search(Vec::new())
+      }),
+   }
+}
+
 /// Where the keys go while Discord's reaction picker, which `+` opened, is
 /// open.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1023,8 +1069,8 @@ fn step_keys(mode: Mode, pending: Option<Prefix>, opened: bool, finder: bool, ke
       (Some(Prefix::Space), Key::Backtick) => Step::normal(vec![ctrl_alt("Right")]),
       (Some(Prefix::Space), Key::S) => Step::wait(Prefix::SpaceS),
       (Some(Prefix::Space), Key::V) => Step::wait(Prefix::SpaceV),
-      (Some(Prefix::SpaceS), Key::S) => Step::finder(vec![ctrl("F")]),
-      (Some(Prefix::SpaceS), Key::G) => Step::finder(vec![press("F", true, true, false)]),
+      (Some(Prefix::SpaceS), Key::S) => Step::search(vec![ctrl("F")]),
+      (Some(Prefix::SpaceS), Key::G) => Step::search(vec![press("F", true, true, false)]),
       (Some(Prefix::Z), Key::Z) => Step::moving(Move::Align(Spot::Middle)),
       (Some(Prefix::Z), Key::T) => Step::moving(Move::Align(Spot::Top)),
       (Some(Prefix::Z), Key::B) => Step::moving(Move::Align(Spot::Bottom)),
@@ -1058,7 +1104,7 @@ fn step_keys(mode: Mode, pending: Option<Prefix>, opened: bool, finder: bool, ke
       (None, Key::BracketLeft) => Step::wait(Prefix::Prev),
       (None, Key::CtrlO) => Step::normal(vec![alt("Left")]),
       (None, Key::CtrlI) => Step::normal(vec![alt("Right")]),
-      (None, Key::Slash) => Step::finder(vec![ctrl("F")]),
+      (None, Key::Slash) => Step::search(vec![ctrl("F")]),
       (None, Key::CtrlK) => Step::finder(vec![ctrl("K")]),
       (None, Key::Question) => Step {
          help: true,
@@ -1269,7 +1315,9 @@ mod tests {
    fn run(keys: &[Key]) -> Step {
       let mut state = Step::normal(Vec::new());
       for key in keys {
-         state = step_in(state.pane, state.mode, state.pending, state.opened, state.finder, *key);
+         state = state.search.then(|| step_search(*key, true)).flatten().unwrap_or_else(|| {
+            step_in(state.pane, state.mode, state.pending, state.opened, state.finder, *key)
+         });
       }
       state
    }
@@ -1502,7 +1550,7 @@ mod tests {
       assert_eq!(run(&[Key::One, Key::G, Key::T]).pane, Pane::Servers);
       // INSERT is always in the messages pane, and comes back there.
       assert_eq!(run(&[Key::Two, Key::I]).pane, Pane::Messages);
-      assert_eq!(run(&[Key::Two, Key::Slash, Key::Escape]), Step::normal(vec![plain("Escape")]));
+      assert_eq!(run(&[Key::Two, Key::Slash, Key::Escape]), close_search());
       assert_eq!(run(&[Key::Two, Key::CtrlK, Key::Enter]), Step::picked());
    }
 
@@ -1698,9 +1746,9 @@ mod tests {
 
    #[test]
    fn slash_and_space_s_s_search_in_insert() {
-      assert_eq!(run(&[Key::Slash]), Step::finder(vec![ctrl("F")]));
+      assert_eq!(run(&[Key::Slash]), Step::search(vec![ctrl("F")]));
       assert_eq!(run(&[Key::Space, Key::S]), Step::wait(Prefix::SpaceS));
-      assert_eq!(run(&[Key::Space, Key::S, Key::S]), Step::finder(vec![ctrl("F")]));
+      assert_eq!(run(&[Key::Space, Key::S, Key::S]), Step::search(vec![ctrl("F")]));
       assert_eq!(run(&[Key::Space, Key::S, Key::J]), Step::normal(Vec::new()));
       assert_eq!(pending_label(Some(Prefix::SpaceS)), Some("Space s"));
       assert_eq!(Key::Slash.shortcut(), ("/", false));
@@ -1880,11 +1928,7 @@ mod tests {
 
    #[test]
    fn escape_after_what_vimcord_opened_still_closes_it() {
-      for keys in [
-         &[Key::Space, Key::Space][..],
-         &[Key::Slash],
-         &[Key::Space, Key::S, Key::S],
-      ] {
+      for keys in [&[Key::Space, Key::Space][..], &[Key::Space, Key::F], &[Key::CtrlK]] {
          let mut sequence = keys.to_vec();
          sequence.push(Key::Escape);
          assert_eq!(run(&sequence), Step::normal(vec![plain("Escape")]), "{keys:?}");
@@ -1894,6 +1938,32 @@ mod tests {
          run(&[Key::Slash, Key::Escape, Key::I, Key::Escape]),
          Step::normal(Vec::new())
       );
+   }
+
+   #[test]
+   fn escape_in_search_empties_its_box_and_closes_it() {
+      // Live in Discord 2.0.100825 (task B129): Escape empties a box holding
+      // the 'in:' chip or text and closes an empty one. With a period put in
+      // first, the second of two always closes it and none reaches the chat.
+      let closes = vec![ctrl("F"), plain("."), plain("Escape"), plain("Escape")];
+      for keys in [
+         &[Key::Slash][..],
+         &[Key::Space, Key::S, Key::S],
+         &[Key::Space, Key::S, Key::G],
+      ] {
+         for typed in [&[][..], &[Key::J, Key::Unbound]] {
+            let mut sequence = [keys, typed].concat();
+            assert!(run(&sequence).search, "{sequence:?}");
+            sequence.push(Key::Escape);
+            assert_eq!(run(&sequence), Step::normal(closes.clone()), "{sequence:?}");
+            // The next Escape is not held: it is the person's own.
+            assert!(!Key::held_in(Mode::Normal, Pane::Messages, false, false).contains(&Key::Escape));
+         }
+      }
+      // With no channel open there is no search: one Escape, no letter.
+      assert_eq!(step_search(Key::Escape, false), None);
+      // The quick switcher is no search: Ctrl+F there would open one.
+      assert!(!run(&[Key::CtrlK]).search);
    }
 
    #[test]
@@ -2359,13 +2429,13 @@ mod tests {
       // FOCUS_SEARCH's second key in Phoenix's list, Ctrl+Shift+F.
       assert_eq!(
          run(&[Key::Space, Key::S, Key::G]),
-         Step::finder(vec![press("F", true, true, false)])
+         Step::search(vec![press("F", true, true, false)])
       );
       let step = run(&[Key::Space, Key::S, Key::G]);
       assert!(step.opened && step.finder);
       assert_eq!(
          run(&[Key::Space, Key::S, Key::G, Key::Escape]),
-         Step::normal(vec![plain("Escape")])
+         close_search()
       );
       assert_eq!(
          run(&[Key::Space, Key::S, Key::G, Key::Enter]),
