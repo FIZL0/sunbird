@@ -46,41 +46,71 @@ check_big_await() {
 # shows them), the server with the most rows that has 2 voice
 # channels and 2 categories, a name the switcher can be typed (printable
 # ASCII), and a text channel just above voice channels with a text channel
-# after them, both with names found once in the server. Prints: rows text
-# voice categories, the voice channels and categories between the two text
-# channels, the first text channel, the next one, and the server's name last.
+# after them. The first one's name is typed into the switcher, so it is found
+# once among all the servers and not inside another channel's name (as
+# check_honeypot_pick, task B167); the next one's is only compared with the
+# window title, so once in its server is enough. A server where Discord does
+# not say whether the account is in a voice channel (a 403) is passed over:
+# the area could not tell at its end. Prints: rows text voice categories,
+# the voice channels and categories between the two text channels, the first
+# text channel, the next one, and the server's name last; or "none" and why.
 check_big_pick() {
    check_big_await "$CHECK_STORE_JS"'storeGuilds().then(async guilds => {
       const ascii = s => /^[ -~]+$/.test(s || "") && !/\s/.test(s);
       const bad = new RegExp('"$(jq -cn --arg s "$CHECK_HONEYPOT_NAME" '$s')"', "i");
       const badTopic = new RegExp('"$(jq -cn --arg s "$CHECK_HONEYPOT_TOPIC" '$s')"', "i");
       const honeypot = c => bad.test(c.name || "") || badTopic.test(String(c.topic || ""));
-      let best = null;
+      const seen = {};
+      for (const g of guilds) {
+         for (const c of g.channels) {
+            // # in the switcher finds announcement channels (5) too.
+            if (c.type !== 0 && c.type !== 5) continue;
+            const name = String(c.name || "").toLowerCase();
+            seen[name] = (seen[name] || 0) + 1;
+         }
+      }
+      const names = Object.keys(seen);
+      const unique = name => {
+         const n = name.toLowerCase();
+         return seen[n] === 1 && !names.some(o => o !== n && o.includes(n));
+      };
+      const found = [];
       for (const g of guilds) {
          if (!/^[ -~]+$/.test(g.name || "")) continue;
          const rows = g.channels.filter(c => c.listed);
          const n = t => rows.filter(c => c.type === t).length;
          if (n(2) < 2 || n(4) < 2) continue;
-         if (best && rows.length <= best.rows) continue;
          const once = name => rows.filter(c => c.type === 0 && c.name === name).length === 1;
          for (let i = 0; i + 1 < rows.length; i++) {
             if (rows[i].type !== 0 || rows[i + 1].type !== 2) continue;
             let j = i + 1;
             while (j < rows.length && (rows[j].type === 2 || rows[j].type === 4)) j++;
             if (j >= rows.length || rows[j].type !== 0) continue;
-            if (!ascii(rows[i].name) || !ascii(rows[j].name) || !once(rows[i].name) || !once(rows[j].name)) continue;
+            if (!ascii(rows[i].name) || !ascii(rows[j].name) || !once(rows[j].name)) continue;
             // Never a honeypot to start in or to land on (task B110).
             if (honeypot(rows[i]) || honeypot(rows[j])) continue;
+            if (!unique(rows[i].name)) continue;
             const between = rows.slice(i + 1, j);
-            best = { rows: rows.length, text: n(0), voice: n(2), cats: n(4),
+            found.push({ id: g.id, rows: rows.length, text: n(0), voice: n(2), cats: n(4),
                crossVoice: between.filter(c => c.type === 2).length,
                crossCats: between.filter(c => c.type === 4).length,
-               from: rows[i].name, to: rows[j].name, name: g.name };
+               from: rows[i].name, to: rows[j].name, name: g.name });
             break;
          }
       }
-      globalThis.__vimcordBig = best ? [best.rows, best.text, best.voice, best.cats, best.crossVoice, best.crossCats, best.from, best.to, best.name].join(" ") : "none";
-   }, e => { globalThis.__vimcordBig = "error " + e; }); 1' 90
+      found.sort((a, b) => b.rows - a.rows);
+      let best = null;
+      for (const f of found) {
+         // The read check_big_in_voice makes: 200 in a voice channel, 404 not.
+         try {
+            const r = await phoenix.discord.get("/guilds/" + f.id + "/voice-states/@me");
+            if (r.ok || r.status === 404) { best = f; break; }
+         } catch (e) {}
+         await phoenix.sleep(250);
+      }
+      globalThis.__vimcordBig = best ? [best.rows, best.text, best.voice, best.cats, best.crossVoice, best.crossCats, best.from, best.to, best.name].join(" ") :
+         found.length ? "none (voice state unknown in " + found.length + " servers)" : "none";
+   }).catch(e => { globalThis.__vimcordBig = "error " + e; }); 1' 90
 }
 
 # Whether the account is in a voice channel of server $1 now: "yes" or "no"
@@ -113,8 +143,8 @@ check_big_server_hold_run() {
    echo "-- pick the server with the most channels, with voice channels and categories"
    picked=$(check_big_pick)
    case "$picked" in
-      "" | none | error*)
-         check_fail "no server with 2 voice channels, 2 categories and a text channel above voice channels found (${picked:-no answer})"
+      "" | none* | error*)
+         check_fail "no server with 2 voice channels, 2 categories and a text channel above voice channels, named as no other channel, found (${picked:-no answer})"
          return 1
          ;;
    esac
