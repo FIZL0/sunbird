@@ -285,19 +285,18 @@ check_main() { echo "$PLACE $KEYS"; }
 check_search_label() { echo "search $KEYS"; }
 check_search_everywhere() { :; }
 check_search_escape() { panels_main_changes "$1" -k Escape; }
+check_settings_open() { [ "$SETTINGS" -eq 0 ] || echo open; }
 # Discord's settings cover the channel list from Space comma to Escape. No
 # picture is taken: each name keeps whether they were open then.
 check_open_side() {
    case "$1" in
       */settings-before.png) SIDE_BEFORE=$SETTINGS ;;
-      */settings-open.png) SIDE_OPEN=$SETTINGS ;;
       */settings-after.png) SIDE_AFTER=$SETTINGS ;;
    esac
 }
 fake_side() {
    case "$1" in
       */settings-before.png) echo "$SIDE_BEFORE" ;;
-      */settings-open.png) echo "$SIDE_OPEN" ;;
       */settings-after.png) echo "$SIDE_AFTER" ;;
    esac
 }
