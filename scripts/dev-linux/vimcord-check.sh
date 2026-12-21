@@ -86,7 +86,8 @@ changes), each closed with Escape; then / (search) and Space comma (Discord
 settings), also checked by the screen left of the member list and each closed
 with Escape, and Space backtick sent twice (to the last server and back; the
 title changes each time). Discord settings show the account's email and phone,
-so their screenshots are deleted as soon as their step ends. Last, on the
+so their screenshots are deleted as soon as their step ends, and the check
+ends there when Escape leaves them open. Last, on the
 message under the cursor: y i and y l (the clipboard must hold an ID and a
 message link; read with wl-paste, never printed), y y, r (the status bar shows
 INSERT) and Escape (the reply is dropped unsent), and g d. Then + opens
@@ -192,6 +193,8 @@ vimcord_check_cleanup() {
    # A second Ctrl+C must not end the cleanup before the person's Colors
    # are back.
    trap '' INT TERM
+   # First, before the wait for Discord to quit: the pictures of settings.
+   [ -n "${CHECK_DIR:-}" ] && check_private_drop
    # An area stopped between installing its plugin and removing it.
    [ "${CHECK_DOUBLE_CLICK_INSTALLED:-0}" = 1 ] && check_double_click_uninstall
    if [ "${VIMCORD_CHECK_LAUNCHED:-0}" = 1 ]; then
@@ -211,15 +214,24 @@ vimcord_check_cleanup() {
       done
       check_colors_restore
    fi
-   [ -n "${CHECK_DIR:-}" ] && check_look_omarchy_home_cleanup
-   [ -n "${CHECK_DIR:-}" ] && rm -f "$CHECK_DIR/config" "$CHECK_DIR/env" "$CHECK_DIR/sway.log"
-   [ -n "${CHECK_DIR:-}" ] && rm -f "$CHECK_DIR/bin/xdg-open" "$CHECK_DIR/xdg-open.count"
-   [ -n "${CHECK_DIR:-}" ] && rmdir "$CHECK_DIR/bin" 2>/dev/null
-   [ -n "${CHECK_DIR:-}" ] && rmdir "$CHECK_DIR" 2>/dev/null
+   [ -n "${CHECK_DIR:-}" ] && vimcord_check_drop_dir
    if [ "${SHOT_N:-0}" -gt 0 ]; then
       echo "Screenshots: $SHOT_DIR (they show your chats: delete them once you have looked)"
    fi
    return 0
+}
+
+# Takes CHECK_DIR away with all the check put there: a step that exits, or a
+# Ctrl+C, leaves the area's pictures of the DM list and the channels in it
+# (task B160). Only a plugins.json that check_collapse_restore could not put
+# back is kept, as it is the person's. Says so when the folder stays.
+vimcord_check_drop_dir() {
+   check_look_omarchy_home_cleanup
+   find "$CHECK_DIR" -maxdepth 1 -type f ! -name plugins.json -delete
+   rm -f "$CHECK_DIR/bin/xdg-open" "$CHECK_DIR/collapse/"*.wasm
+   rmdir "$CHECK_DIR/bin" "$CHECK_DIR/collapse" 2>/dev/null
+   rmdir "$CHECK_DIR" 2>/dev/null \
+      || echo "The check's own folder $CHECK_DIR is not empty; look at what is left and delete it by hand"
 }
 
 # One check at a time on this machine: every check shares debug shell port

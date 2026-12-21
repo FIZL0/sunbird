@@ -160,10 +160,7 @@ check_panels_steps() {
    check_search_escape "Escape leaves search everywhere" || exit 1
    panels_main_changes "Space s g how: text in search everywhere" -k space -k s -k g -s 800 -k h -k o -k w || exit 1
    check_search_escape "Escape leaves search everywhere with text in it" || exit 1
-   # Discord's settings show the account's email and phone, so their
-   # screenshots are deleted as soon as each step ends.
-   check_private_step "Space comma: Discord settings open" -k space -k comma
-   check_private_step "Escape closes Discord settings" -k Escape
+   check_settings_steps
    # Space backtick goes to the last server (or the DMs) and back again.
    panels_move "Space backtick: the last server" -k space -k grave || exit 1
    panels_move "Space backtick: back again" -k space -k grave || exit 1
@@ -590,13 +587,52 @@ check_folder_back() {
    fi
 }
 
+# Space comma opens Discord's settings and Escape closes them. They show the
+# account's email and phone, so their screenshots are deleted as soon as each
+# step ends, and the check ends here when they stay open: the later steps
+# would picture them too (task B160). Closed means the channel list looks as
+# it did before: a changed screen alone may be another page of settings.
+check_settings_steps() {
+   check_open_side "$CHECK_DIR/settings-before.png" || true
+   check_private_step "Space comma: Discord settings open" -k space -k comma
+   check_private_step "Escape closes Discord settings" -k Escape
+   check_open_side "$CHECK_DIR/settings-after.png" || true
+   settings_covered=$(check_open_differs "$CHECK_DIR/settings-before.png" "$CHECK_DIR/settings-after.png")
+   case "$settings_covered" in
+      no) echo "   settings closed: the channel list shows again" ;;
+      yes) check_fail "Discord settings are still open after Escape (the channel list does not show as before)" ;;
+      *) check_fail "cannot tell whether Discord settings closed: no pictures of the channel list to compare (grim, magick)" ;;
+   esac
+   if [ "$settings_covered" != no ]; then
+      echo "   the check ends here, so no later screenshot shows the account's email and phone" >&2
+      exit 1
+   fi
+   check_private_drop
+}
+
+# The screenshots in SHOT_DIR that may show private account details, by name
+# without .png, a space between them (a name has none).
+CHECK_PRIVATE_SHOTS=""
+
+# Deletes them, and the settings steps' pictures of the channel list's place.
+# vimcord_check_cleanup calls it too, for a check that ended in between.
+check_private_drop() {
+   for private_name in $CHECK_PRIVATE_SHOTS; do
+      rm -f "$SHOT_DIR/$private_name.png"
+   done
+   CHECK_PRIVATE_SHOTS=""
+   rm -f "$CHECK_DIR/settings-before.png" "$CHECK_DIR/settings-after.png"
+}
+
 # panels_main_changes for a step whose screen shows private account details:
-# deletes the step's screenshot whether it passed or not, then exits on a
-# failure as the other steps do.
+# deletes the step's screenshot whether it passed or not, then exits when the
+# keys could not be sent or Discord is gone, as the other steps do. The
+# screenshot is noted before it is taken, for check_private_drop.
 check_private_step() {
+   private_name=$(printf '%02d-%s' "$((SHOT_N + 1))" "$1" | tr -c 'A-Za-z0-9-' '_')
+   CHECK_PRIVATE_SHOTS="$CHECK_PRIVATE_SHOTS $private_name"
    panels_main_changes "$@"
    private_status=$?
-   private_name=$(printf '%02d-%s' "$SHOT_N" "$1" | tr -c 'A-Za-z0-9-' '_')
    rm -f "$SHOT_DIR/$private_name.png"
    [ "$private_status" -eq 0 ] || exit 1
 }
