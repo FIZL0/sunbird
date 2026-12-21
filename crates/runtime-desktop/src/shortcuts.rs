@@ -17,12 +17,22 @@ use crate::key_order::Running;
 
 /// The keys plugins registered, each with how many handlers hold it.
 static KEYS: Mutex<Vec<(Shortcut, usize)>> = Mutex::new(Vec::new());
-static WORKER: OnceLock<mpsc::Sender<(Shortcut, Running)>> = OnceLock::new();
+static WORKER: OnceLock<mpsc::Sender<Taken>> = OnceLock::new();
+
+/// A shortcut taken from Discord, for the worker.
+struct Taken {
+   shortcut: Shortcut,
+   /// Whether it is a key repeat of a key still held, not a press.
+   repeat:   bool,
+   running:  Running,
+}
+
 /// The wasm plugins' shortcuts by their ids.
 static WASM: Mutex<Vec<(u64, Shortcut)>> = Mutex::new(Vec::new());
-/// Stands in for a plugin in tests: the worker runs it for each press.
+/// Stands in for a plugin in tests: the worker runs it for each press, with
+/// whether it is a key repeat.
 #[cfg(test)]
-static TEST_PLUGIN: Mutex<Option<fn(Shortcut)>> = Mutex::new(None);
+static TEST_PLUGIN: Mutex<Option<fn(Shortcut, bool)>> = Mutex::new(None);
 
 /// Holds `shortcut` for wasm shortcut `id`.
 pub fn hold_wasm(id: u64, shortcut: Shortcut) {
@@ -63,21 +73,38 @@ pub fn release(shortcut: Shortcut) {
 /// On Discord's UI thread: whether a plugin holds `shortcut`, queueing its
 /// handlers when one does.
 fn take(shortcut: Shortcut) -> bool {
+   take_key(shortcut, false)
+}
+
+/// [`take`], of a key repeat when `repeat`.
+fn take_key(shortcut: Shortcut, repeat: bool) -> bool {
    let held = KEYS
       .lock()
       .unwrap_or_else(PoisonError::into_inner)
       .iter()
       .any(|&(key, _)| key == shortcut);
-   held && worker().send((shortcut, Running::start())).is_ok()
+   held
+      && worker()
+         .send(Taken {
+            shortcut,
+            repeat,
+            running: Running::start(),
+         })
+         .is_ok()
 }
 
-fn worker() -> &'static mpsc::Sender<(Shortcut, Running)> {
+fn worker() -> &'static mpsc::Sender<Taken> {
    WORKER.get_or_init(|| {
-      let (tx, rx) = mpsc::channel::<(Shortcut, Running)>();
+      let (tx, rx) = mpsc::channel::<Taken>();
       let _ = std::thread::Builder::new()
          .name("sunbird-shortcuts".to_owned())
          .spawn(move || {
-            while let Ok((shortcut, running)) = rx.recv() {
+            while let Ok(Taken {
+               shortcut,
+               repeat,
+               running,
+            }) = rx.recv()
+            {
                // Each wasm plugin keeps the press running until its handler
                // returned; the JS ones have by the end of the loop.
                let running = Arc::new(running);
@@ -85,7 +112,7 @@ fn worker() -> &'static mpsc::Sender<(Shortcut, Running)> {
                {
                   let plugin = *TEST_PLUGIN.lock().unwrap_or_else(PoisonError::into_inner);
                   if let Some(plugin) = plugin {
-                     plugin(shortcut);
+                     plugin(shortcut, repeat);
                   }
                }
                if let Some(engine) = phoenix_runtime::engine() {
@@ -99,7 +126,7 @@ fn worker() -> &'static mpsc::Sender<(Shortcut, Running)> {
                   .map(|(id, _)| *id)
                   .collect::<Vec<_>>();
                for id in ids {
-                  phoenix_runtime::wasm_shortcut_pressed(id, Arc::clone(&running));
+                  phoenix_runtime::wasm_shortcut_pressed(id, repeat, Arc::clone(&running));
                }
             }
          });
@@ -902,7 +929,7 @@ pub mod linux {
 
    /// Whether Discord loses the key with evdev `code`. Releases and repeats of
    /// a taken key go with it, so GPUI never sees half a key; each repeat runs
-   /// the handlers again, as holding a key repeats it.
+   /// the handlers again, marked as one.
    fn filter(code: u32, pressed: bool, mods: u32) -> bool {
       if !pressed {
          return HELD.remove(code);
@@ -912,7 +939,7 @@ pub mod linux {
       };
       if HELD.contains(code) {
          if !devtools(shortcut) {
-            fire(shortcut);
+            fire(shortcut, true);
          }
          return true;
       }
@@ -922,7 +949,7 @@ pub mod linux {
          true
       } else {
          // Plain keys too: a plugin that holds one takes it from typing.
-         fire(shortcut)
+         fire(shortcut, false)
       };
       if taken {
          HELD.insert(code);
@@ -931,14 +958,14 @@ pub mod linux {
    }
 
    /// Runs the handlers of `shortcut` when a plugin holds it, as
-   /// [`crate::shortcuts::take`]; tests also see each call.
-   fn fire(shortcut: Shortcut) -> bool {
+   /// [`crate::shortcuts::take_key`]; tests also see each call.
+   fn fire(shortcut: Shortcut, repeat: bool) -> bool {
       #[cfg(test)]
       tests::FIRED
          .lock()
          .unwrap_or_else(PoisonError::into_inner)
          .push((shortcut, std::time::Instant::now()));
-      crate::shortcuts::take(shortcut)
+      crate::shortcuts::take_key(shortcut, repeat)
    }
 
    /// Starts repeating `shortcut`, taken with evdev `code` on Wayland, at the
@@ -1059,7 +1086,7 @@ pub mod linux {
                .0;
             continue;
          }
-         if fire(held.shortcut) {
+         if fire(held.shortcut, true) {
             held.next = now + held.every;
          } else {
             // No plugin holds it any more.

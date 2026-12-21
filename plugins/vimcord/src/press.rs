@@ -29,6 +29,10 @@ use crate::{
       self,
       show_help,
    },
+   key_repeat::{
+      self,
+      LastPress,
+   },
    keymap::{
       self,
       Key,
@@ -55,7 +59,7 @@ use crate::{
          Mounted,
          Shortcut,
          UiError,
-         add_shortcut,
+         add_shortcut_with_repeats,
          current_place,
          focus_list,
          ringed_row,
@@ -106,6 +110,8 @@ thread_local! {
    /// The last channel open sent, which a held `j` or `k` waits on
    /// ([`crate::channel_open`]).
    static OPENS: Cell<Pacer> = const { Cell::new(Pacer::new()) };
+   /// The last key pressed, and whether holding it repeats it.
+   static LAST_PRESS: Cell<LastPress> = const { Cell::new(LastPress::new()) };
    /// Where vimcord's ring keys left the channels pane's ring (task B79).
    static RING_PLACE: Cell<RingPlace> = const { Cell::new(RingPlace::start()) };
 }
@@ -401,7 +407,7 @@ fn hold_cancel() {
             shift,
             alt: false,
          };
-         add_shortcut(keymap::UNBOUND_TAG, &shortcut)
+         add_shortcut_with_repeats(keymap::UNBOUND_TAG, None, &shortcut)
             .inspect_err(|err| {
                write(Level::Warn, &format!("cannot hold {name:?}: {}", err.name()));
             })
@@ -433,7 +439,7 @@ fn show_pending() {
             shift,
             alt: false,
          };
-         match add_shortcut(key.tag(), &shortcut) {
+         match add_shortcut_with_repeats(key.tag(), None, &shortcut) {
             Ok(held) => slot.set(Some(held)),
             Err(err) => write(Level::Warn, &format!("cannot hold {name}: {}", err.name())),
          }
@@ -503,7 +509,7 @@ fn hold(mode: Mode) {
             shift,
             alt: false,
          };
-         add_shortcut(key.tag(), &shortcut)
+         add_shortcut_with_repeats(key.tag(), key_repeat::tag(*key), &shortcut)
             .inspect_err(|err| {
                write(Level::Warn, &format!("cannot hold {key:?}: {}", err.name()));
             })
@@ -519,7 +525,7 @@ fn hold(mode: Mode) {
          shift,
          alt: false,
       };
-      add_shortcut(keymap::UNBOUND_TAG, &shortcut)
+      add_shortcut_with_repeats(keymap::UNBOUND_TAG, None, &shortcut)
          .inspect_err(|err| {
             write(Level::Warn, &format!("cannot hold {name:?}: {}", err.name()));
          })
@@ -563,6 +569,12 @@ pub fn insert_after_act() {
    show_pending();
 }
 
+/// Takes one key repeat of a key still down: [`press`] again for a motion,
+/// nothing for any other key.
+pub fn repeat(key: Key) -> Option<Act> {
+   if LAST_PRESS.get().repeats(key) { press(key) } else { None }
+}
+
 /// Takes one press of a held key: changes mode, redraws and sends Discord's
 /// keys. What it asks to do to the message under the cursor comes back, for
 /// the caller to run.
@@ -571,6 +583,7 @@ pub fn press(key: Key) -> Option<Act> {
    // it is on.
    WALK.set(None);
    let mode = MODE.get();
+   LAST_PRESS.set(LastPress::of(mode, PENDING.get(), PICKER.get(), key));
    // Escape is held only while what ? opened (the which-key box with every
    // binding, or the keys page) is open: it, or ? again, closes it and goes
    // no further.

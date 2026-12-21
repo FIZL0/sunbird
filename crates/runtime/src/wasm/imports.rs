@@ -1643,6 +1643,15 @@ impl commands::HostCommand for Guest {
 struct Mount {
    session: Weak<Session>,
    tag:     u32,
+   /// Where a held shortcut's key repeats go, if anywhere.
+   repeats: Option<u32>,
+}
+
+impl Mount {
+   /// The tag a press goes to, or a key repeat when `repeat`.
+   const fn tag_for(&self, repeat: bool) -> Option<u32> {
+      if repeat { self.repeats } else { Some(self.tag) }
+   }
 }
 
 static MOUNTS: Mutex<BTreeMap<u64, Mount>> = Mutex::new(BTreeMap::new());
@@ -1936,6 +1945,7 @@ impl Guest {
          mounts.insert(button, Mount {
             session: self.session.clone(),
             tag,
+            repeats: None,
          });
       }
       for button in &before {
@@ -2232,6 +2242,7 @@ impl ui::Host for Guest {
       lock(&MOUNTS).insert(id, Mount {
          session: self.session.clone(),
          tag:    node.tag,
+         repeats: None,
       });
       drop(node);
       self
@@ -2264,6 +2275,15 @@ impl ui::Host for Guest {
       tag: u32,
       shortcut: ui::Shortcut,
    ) -> Result<Resource<Mounted>, ui::UiError> {
+      self.add_shortcut_with_repeats(tag, Some(tag), shortcut)
+   }
+
+   fn add_shortcut_with_repeats(
+      &mut self,
+      tag: u32,
+      repeats: Option<u32>,
+      shortcut: ui::Shortcut,
+   ) -> Result<Resource<Mounted>, ui::UiError> {
       let platform = crate::platform().ok_or(ui::UiError::NotOnThisPlatform)?;
       let linux = cfg!(target_os = "linux");
       let key = shortcut_key(&shortcut.key, linux).ok_or(ui::UiError::Invalid)?;
@@ -2282,6 +2302,7 @@ impl ui::Host for Guest {
       lock(&MOUNTS).insert(id, Mount {
          session: self.session.clone(),
          tag,
+         repeats,
       });
       self
          .table
@@ -2571,15 +2592,15 @@ pub(crate) fn place_here() -> Place {
 
 /// Sends a press to the plugin that mounted the button with platform id `id`.
 pub fn pressed(id: u64) {
-   pressed_running(id, ());
+   pressed_running(id, false, ());
 }
 
-/// [`pressed`], dropping `running` once the plugin's handler returned or will
-/// never run.
-pub fn pressed_running<T: Send + 'static>(id: u64, running: T) {
+/// [`pressed`], or a key repeat of a held shortcut when `repeat`, dropping
+/// `running` once the plugin's handler returned or will never run.
+pub fn pressed_running<T: Send + 'static>(id: u64, repeat: bool, running: T) {
    let Some((session, tag)) = lock(&MOUNTS)
       .get(&id)
-      .and_then(|mount| Some((mount.session.upgrade()?, mount.tag)))
+      .and_then(|mount| Some((mount.session.upgrade()?, mount.tag_for(repeat)?)))
    else {
       return;
    };
@@ -2721,6 +2742,19 @@ mod tests {
          (UiRefusal::Failed, UiError::Failed),
       ] {
          assert_eq!(open_viewer_with(7, ATTACHMENT_URL, |_, _, _| Err(refused)), Err(error));
+      }
+   }
+
+   #[test]
+   fn a_key_repeat_goes_to_its_own_tag_or_nowhere() {
+      let mount = |repeats| super::Mount {
+         session: std::sync::Weak::new(),
+         tag: 7,
+         repeats,
+      };
+      for repeats in [None, Some(7), Some(9)] {
+         assert_eq!(mount(repeats).tag_for(false), Some(7), "a press");
+         assert_eq!(mount(repeats).tag_for(true), repeats, "a repeat");
       }
    }
 

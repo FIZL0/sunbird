@@ -40,7 +40,7 @@ static HANGS: AtomicBool = AtomicBool::new(false);
 /// A plugin with vimcord's modes: `i` goes to INSERT, Escape back to NORMAL
 /// and `j` sends Down. It takes a while over each press, as one that crosses
 /// a worker, the executor and a wasm call does.
-fn modal(shortcut: Shortcut) {
+fn modal(shortcut: Shortcut, _repeat: bool) {
    std::thread::sleep(Duration::from_millis(30));
    GOT.lock().unwrap_or_else(PoisonError::into_inner).push(shortcut);
    if shortcut == plain(b'I') {
@@ -55,7 +55,7 @@ fn modal(shortcut: Shortcut) {
 }
 
 /// A plugin that hangs on a press until the test clears [`HANGS`].
-fn stuck(_shortcut: Shortcut) {
+fn stuck(_shortcut: Shortcut, _repeat: bool) {
    while HANGS.load(Ordering::Acquire) {
       std::thread::sleep(Duration::from_millis(1));
    }
@@ -69,7 +69,7 @@ fn got() -> Vec<Shortcut> {
 struct Plugin;
 
 impl Plugin {
-   fn start(plugin: fn(Shortcut), held: &[Shortcut]) -> Self {
+   fn start(plugin: fn(Shortcut, bool), held: &[Shortcut]) -> Self {
       GOT.lock().unwrap_or_else(PoisonError::into_inner).clear();
       crate::shortcuts::KEYS
          .lock()
@@ -364,4 +364,61 @@ fn x11_keys_wait_too_and_focus_out_forgets_taken_keys() {
    XCB_QUEUE.lock().unwrap().push_back(xcb_event(FOCUS_OUT, 0));
    assert_eq!(x11_poll(), [(FOCUS_OUT, 0)]);
    assert!(!HELD.contains(ESCAPE));
+}
+
+/// Each key [`marks`] got, and whether it was a repeat.
+static MARKED: Mutex<Vec<(Shortcut, bool)>> = Mutex::new(Vec::new());
+
+fn marks(shortcut: Shortcut, repeat: bool) {
+   MARKED
+      .lock()
+      .unwrap_or_else(PoisonError::into_inner)
+      .push((shortcut, repeat));
+}
+
+fn marked() -> Vec<(Shortcut, bool)> {
+   MARKED.lock().unwrap_or_else(PoisonError::into_inner).clone()
+}
+
+/// Task B135: `p` held a moment too long pinned a message again and again, as
+/// a repeat reached the plugin as one more press.
+#[test]
+fn a_held_keys_repeats_reach_the_plugin_marked() {
+   const P: u32 = 25;
+   let _hooks = hooks();
+   let mut gpui = Loop::start();
+   MARKED.lock().unwrap_or_else(PoisonError::into_inner).clear();
+   let _plugin = Plugin::start(marks, &[plain(b'P')]);
+   REPEAT_RATE.store(100, Ordering::Relaxed);
+   REPEAT_DELAY.store(20, Ordering::Relaxed);
+   Loop::arrive(&[press(P)]);
+   gpui.run_until(|| marked().len() >= 3);
+   // The compositor's own repeat (wl_keyboard 10, state 2).
+   Loop::arrive(&[(3, [1, 20, P, 2, 0])]);
+   Loop::arrive(&[lift(P)]);
+   wait_for_plugins();
+   let held = marked();
+   assert!(held.len() >= 4, "{held:?}");
+   assert_eq!(held[0], (plain(b'P'), false), "the press");
+   assert!(held[1..].iter().all(|&key| key == (plain(b'P'), true)), "its repeats: {held:?}");
+   // Let go and pressed again: a press, however soon.
+   REPEAT_DELAY.store(600, Ordering::Relaxed);
+   Loop::arrive(&[press(P), lift(P)]);
+   wait_for_plugins();
+   REPEAT_RATE.store(25, Ordering::Relaxed);
+   assert_eq!(marked()[held.len()..], [(plain(b'P'), false)], "a second tap");
+   assert_eq!(typed(), [], "Discord sees none of it");
+}
+
+#[test]
+fn x11_repeats_reach_the_plugin_marked() {
+   let _hooks = hooks();
+   MARKED.lock().unwrap_or_else(PoisonError::into_inner).clear();
+   let _plugin = Plugin::start(marks, &[PLAIN_K]);
+   for pressed in [true, true, false, true] {
+      assert!(filter(K, pressed, 0));
+   }
+   assert!(filter(K, false, 0));
+   wait_for_plugins();
+   assert_eq!(marked(), [(PLAIN_K, false), (PLAIN_K, true), (PLAIN_K, false)]);
 }

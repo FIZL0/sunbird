@@ -267,6 +267,10 @@ interface ui {
    /// meanwhile: so change shortcuts before it returns, and `defer` what waits on a dialog or a
    /// request. Desktop only.
    add-shortcut: func(tag: u32, shortcut: shortcut) -> result<mounted, ui-error>;
+   /// `add-shortcut` for a key whose repeats are told apart from its presses: while the key is held,
+   /// each repeat sends `press` to `repeats` instead of `tag`, or goes nowhere with `none`, so
+   /// holding a key too long does not run its act again. Discord sees neither. Desktop only.
+   add-shortcut-with-repeats: func(tag: u32, repeats: option<u32>, shortcut: shortcut) -> result<mounted, ui-error>;
    /// Presses and releases `key` in Discord's focused window, past any held shortcut, so a plugin
    /// can forward a key it holds. `key` is a letter, a digit, a punctuation key, `Escape`, `Tab`,
    /// `Enter` (or `Return`), `Space`, `Up`, `Down`, `Left`, `Right`, `Home`, `End`, `PageUp` or `PageDown`,

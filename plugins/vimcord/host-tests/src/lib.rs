@@ -3,6 +3,13 @@
 #[path = "../../src/keymap.rs"]
 pub mod keymap;
 
+#[path = "../../src/key_repeat.rs"]
+pub mod key_repeat;
+
+#[cfg(test)]
+#[path = "../../src/key_repeat_tests.rs"]
+mod key_repeat_tests;
+
 #[path = "../../src/hints.rs"]
 pub mod hints;
 

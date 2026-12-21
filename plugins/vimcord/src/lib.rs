@@ -6,6 +6,7 @@ mod dm_list_walk;
 mod help;
 mod hold_speed;
 mod hints;
+mod key_repeat;
 mod keymap;
 mod look;
 mod look_shown;
@@ -172,10 +173,12 @@ impl Plugin for Vimcord {
       if !matches!(event, Event::Press) {
          return;
       }
-      if let Some(key) = Key::from_tag(tag) {
-         if let Some(act) = press::press(key) {
-            message_keys::run(act).await;
-         }
+      let act = match key_repeat::from_tag(tag) {
+         Some(key) => press::repeat(key),
+         None => Key::from_tag(tag).and_then(press::press),
+      };
+      if let Some(act) = act {
+         message_keys::run(act).await;
       }
    }
 }
