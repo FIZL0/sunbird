@@ -273,22 +273,33 @@ check_l_opens() {
 }
 
 # What of Discord's search shows: 'ring' (the blue focus ring of its box, a
-# run of 150 px in that blue) and 'popup' (its Filters popup, a run of 300 px
-# in the popup's fill), both, or nothing. It looks at the top 200 px of the
-# window's right 700, which hold both in a server and in a DM, whose box sits
-# left of the profile panel.
+# run of 150 px in that blue) and 'popup' (its Filters popup), both, or
+# nothing. It looks at the top 200 px of the window's right 700, which hold
+# both in a server and in a DM, whose box sits left of the profile panel.
+# The popup is 8 rows or more with a run in its fill as wide as it is, 354
+# px give or take 4. The width tells it from the 'Add to Channel List' banner
+# (task B156), which has the same fill: a channel outside the account's
+# channel list shows it under the header, as wide as the messages pane, and
+# with search closed only its text's few rows have shorter runs.
 check_search_open() {
    grim -t ppm -g "$((CHECK_W - 700)),20 700x200" - 2>/dev/null | tail -c $((700 * 200 * 3)) \
       | od -An -v -tu1 -w3 | awk '
-      (NR - 1) % 700 == 0 { blue = 0; fill = 0 }
+      function fill_ends() {
+         if (fill >= 350 && fill <= 358) rows++
+         fill = 0
+      }
+      (NR - 1) % 700 == 0 { blue = 0; fill_ends() }
       {
          blue = ($1 == 88 && $2 == 101 && $3 == 242) ? blue + 1 : 0
-         fill = ($1 == 29 && $2 == 29 && $3 == 29) ? fill + 1 : 0
+         if ($1 == 29 && $2 == 29 && $3 == 29) fill++; else if (fill) fill_ends()
          if (blue == 150) ring = "ring"
-         if (fill == 300) popup = "popup"
       }
       # A failed or short capture must not read as a closed search.
-      END { if (NR < 700 * 200) print "an unreadable screen"; else print ring (ring && popup ? " " : "") popup }'
+      END {
+         fill_ends()
+         if (rows >= 8) popup = "popup"
+         if (NR < 700 * 200) print "an unreadable screen"; else print ring (ring && popup ? " " : "") popup
+      }'
 }
 
 # One Escape with search open: fails when the box still has its focus ring,
@@ -396,10 +407,14 @@ check_bar_is() {
 # window title changes) and the pane stays (the status bar still names it),
 # then k opens the previous one, the channel the steps started in. They send
 # what J and K send (Alt+Down/Up), which the places steps send already.
+# From a channel outside the account's channel list (task B156) k cannot go
+# back: j and k go to the listed channels below and above its place in the
+# server. There a second j must open what the first one did.
 check_channel_keys() {
    channel_start=$(check_title)
    channel_bar=$(check_bar_hints)
    panels_move "j in the channels pane: the next channel opens" -k j || return 1
+   channel_next=$(check_title)
    if [ "$(check_bar_hints)" = "$channel_bar" ]; then
       echo "   status bar still names the channels pane"
    else
@@ -408,9 +423,34 @@ check_channel_keys() {
    panels_move "k in the channels pane: the previous channel opens" -k k || return 1
    if [ "$(check_title)" = "$channel_start" ]; then
       echo "   title back to the channel before j"
+   elif check_channel_off_list "$channel_start"; then
+      echo "   the channel before j is not on the channel list: k went to the listed one above it"
+      panels_move "j in the channels pane again: the channel below" -k j || return 1
+      if [ "$(check_title)" = "$channel_next" ]; then
+         echo "   title back to the channel the first j opened"
+      else
+         check_fail "'j' after 'k' in the channels pane did not go back to the channel the first j opened"
+      fi
    else
       check_fail "'k' after 'j' in the channels pane did not go back to the channel before j"
    fi
+}
+
+# Whether the server channel window title $1 names ("#name | server -
+# Discord") is outside the account's channel list, from Discord's cache.
+# False too when that cannot be told.
+check_channel_off_list() {
+   case "$1" in
+      "#"*" | "*" - Discord") ;;
+      *) return 1 ;;
+   esac
+   off_args=$(jq -cn --arg title "$1" '$title')
+   off_said=$(check_big_await "$CHECK_STORE_JS"'storeGuilds().then(guilds => {
+      const title = '"$off_args"';
+      const named = guilds.flatMap(g => g.channels.filter(c => "#" + c.name + " | " + g.name + " - Discord" === title));
+      globalThis.__vimcordBig = named.length && named.every(c => !c.listed) ? "off" : "on";
+   }, e => { globalThis.__vimcordBig = "error " + e; }); 1' 30)
+   [ "$off_said" = off ]
 }
 
 # For a key that moves Discord's ring in a list: fails when the window title
