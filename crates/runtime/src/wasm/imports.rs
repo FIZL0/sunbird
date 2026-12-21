@@ -2571,6 +2571,12 @@ pub(crate) fn place_here() -> Place {
 
 /// Sends a press to the plugin that mounted the button with platform id `id`.
 pub fn pressed(id: u64) {
+   pressed_running(id, ());
+}
+
+/// [`pressed`], dropping `running` once the plugin's handler returned or will
+/// never run.
+pub fn pressed_running<T: Send + 'static>(id: u64, running: T) {
    let Some((session, tag)) = lock(&MOUNTS)
       .get(&id)
       .and_then(|mount| Some((mount.session.upgrade()?, mount.tag)))
@@ -2580,6 +2586,7 @@ pub fn pressed(id: u64) {
    let place = place_here();
    session.run(Box::new(move |accessor, exports| {
       Box::pin(async move {
+         let _running = running;
          match exports.ui.as_ref() {
             Some(handler) => {
                handler

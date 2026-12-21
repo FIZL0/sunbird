@@ -161,6 +161,7 @@ impl Plugin for Vimcord {
       cursor::settled(tag, id).await;
       status::poll_place(tag).await;
       press::walked(tag, id).await;
+      message_keys::run_later(tag).await;
    }
 
    async fn ui_event(tag: u32, event: Event, _place: Place) {

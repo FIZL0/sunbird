@@ -54,4 +54,22 @@ check_insert_keys_steps() {
       check_fail "O: the box does not read xaby, w, z on three lines: $(check_box_said "$got")"
    fi
    check_step "empty the message box" -k i -M ctrl -k a -m ctrl -k BackSpace -s 300 -k Escape || exit 1
+   check_fast_mode_steps || exit 1
+}
+
+# Task B133: keys typed with no gap around a mode change, while the plugin
+# still handles the i or the Escape. Three rounds, as it was a race: each
+# types i hello Escape j k i x Escape in one go, and the box must read hellox.
+check_fast_mode_steps() {
+   for fast_round in 1 2 3; do
+      check_step "ihello Escape jk ix Escape with no gap, round $fast_round" -d 0 \
+         -k i -k h -k e -k l -k l -k o -k Escape -k j -k k -k i -k x -k Escape || return 1
+      got=$(check_box_text)
+      if [ "$got" = "hellox" ]; then
+         echo "   the box reads hellox"
+      else
+         check_fail "typed with no gap: the box does not read hellox: $(check_box_said "$got")"
+      fi
+      check_step "empty the message box" -k i -M ctrl -k a -m ctrl -k BackSpace -s 300 -k Escape || return 1
+   done
 }

@@ -37,6 +37,7 @@ mod health;
 mod holds;
 mod icons;
 mod js;
+mod key_order;
 mod located;
 mod looks;
 pub mod mana_theme;
