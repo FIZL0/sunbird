@@ -8,7 +8,8 @@
 # see (channel_access' last field) as { id, type, name, topic, listed } in
 # the order the channel list shows them. listed is false for a channel the
 # list leaves out, in a server where the account picks its channels.
-# Discord's own list_guilds and list_channels are gone from 2.0.101321.
+# Upstream 0.8.6 took out the call to Discord's named commands, which
+# listed them before.
 CHECK_STORE_JS=$(cat <<'JS'
 globalThis.storeGuilds = async () => {
    const sql = query => phoenix.stores.sql(query);

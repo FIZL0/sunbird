@@ -257,7 +257,7 @@ check_big_hold() {
 # ($2: the window title's changes, while held and after, each naming the
 # next channel) beside the opens vimcord sent, from its log line per open
 # (task B86). Before B86 vimcord sent one per key repeat (71 in a 2 s hold)
-# and the title changed once. The store's list_channels order is not the
+# and the title changed once. The order of CHECK_STORE_JS is not the
 # order Alt+Down follows, so rows are counted by the title, not by place in
 # that list; a channel Discord opens without drawing is not counted. Fails
 # when vimcord sent 4 opens or more and the channel moved fewer rows than
