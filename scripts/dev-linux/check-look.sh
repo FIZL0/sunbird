@@ -37,6 +37,8 @@ check_look_set() {
 # Saves vimcord setting <key> as <JSON value> through the debug shell.
 # Usage: check_look_put colors '"tokyo-night"'
 check_look_put() {
+   # For the next check, should this one be killed hard (check-colors.sh).
+   [ "$1" != colors ] || check_colors_note "$2"
    tok=$(cat "$DATA/debug-shell-token" 2>/dev/null || true)
    curl -fsS -X POST -H "X-Sunbird-Token: $tok" -H 'Content-Type: application/json' \
       -d "{\"key\":\"$1\",\"value\":$2}" "http://127.0.0.1:4242/plugins/vimcord/setting" >/dev/null

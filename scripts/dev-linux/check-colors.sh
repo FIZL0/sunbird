@@ -6,8 +6,9 @@
 #
 # Both functions edit $DATA/plugins.json while no Discord runs, so the first
 # frame has the colors already and Discord cannot write the file again after.
-# The person's Colors wait in CHECK_COLORS_KEPT beside it: a check killed
-# hard, whose cleanup never ran, leaves that file for the next one to use.
+# CHECK_COLORS_KEPT beside it holds the person's Colors on its first line and
+# what the check saved last on its second: a check killed hard, whose cleanup
+# never ran, leaves that file for the next one to use.
 CHECK_COLORS_KEPT="$DATA/vimcord-check-colors.json"
 
 # The saved Colors as JSON, or null when none is saved.
@@ -17,12 +18,23 @@ check_colors_saved() {
 
 # Saves Colors as <JSON value>; null takes the saved value away.
 check_colors_write() {
-   # Written in place, not renamed over, so the file keeps its mode.
    colors_new=$(jq -c --argjson value "$1" 'if $value == null
       then (if .settings.vimcord then del(.settings.vimcord.colors) else . end)
       else .settings.vimcord.colors = $value end' "$DATA/plugins.json") || return 1
    [ -n "$colors_new" ] || return 1
-   printf '%s' "$colors_new" >"$DATA/plugins.json"
+   # Renamed over, so a kill midway leaves the old file whole; the copy
+   # first keeps its mode.
+   cp -p "$DATA/plugins.json" "$DATA/plugins.json.check" \
+      && printf '%s' "$colors_new" >"$DATA/plugins.json.check" \
+      && mv -f "$DATA/plugins.json.check" "$DATA/plugins.json"
+}
+
+# Notes <JSON value> as what the check saves now, before it does (the look
+# area saves picks of its own through the debug shell).
+check_colors_note() {
+   [ -s "$CHECK_COLORS_KEPT" ] || return 0
+   colors_yours=$(head -n 1 "$CHECK_COLORS_KEPT")
+   printf '%s\n' "$colors_yours" "$1" >"$CHECK_COLORS_KEPT"
 }
 
 # Keeps the person's Colors and saves system24. Fails, with the settings as
@@ -32,15 +44,16 @@ check_colors_pin() {
    if [ ! -s "$DATA/plugins.json" ]; then
       # Nothing saved yet: vimcord starts with its default, system24. The
       # look area may save a pick, which check_colors_restore takes away.
-      echo null >"$CHECK_COLORS_KEPT"
+      printf '%s\n' null '"system24"' >"$CHECK_COLORS_KEPT"
       return
    fi
    colors_now=$(check_colors_saved) || return 1
    # A kept file from a check killed hard holds the person's Colors only
-   # while that check's system24 is still saved: another value is newer.
-   if [ ! -s "$CHECK_COLORS_KEPT" ] || [ "$colors_now" != '"system24"' ]; then
+   # while what that check saved last is still saved: another value is newer.
+   if [ ! -s "$CHECK_COLORS_KEPT" ] || [ "$colors_now" != "$(sed -n 2p "$CHECK_COLORS_KEPT")" ]; then
       printf '%s\n' "$colors_now" >"$CHECK_COLORS_KEPT" || return 1
    fi
+   check_colors_note '"system24"' || return 1
    check_colors_write '"system24"' || return 1
    echo "Colors: system24 for the check; yours are put back after it"
 }
@@ -49,7 +62,7 @@ check_colors_pin() {
 # has exited. Does nothing when check_colors_pin kept none.
 check_colors_restore() {
    [ -s "$CHECK_COLORS_KEPT" ] || return 0
-   if [ ! -s "$DATA/plugins.json" ] || check_colors_write "$(cat "$CHECK_COLORS_KEPT")"; then
+   if [ ! -s "$DATA/plugins.json" ] || check_colors_write "$(head -n 1 "$CHECK_COLORS_KEPT")"; then
       rm -f "$CHECK_COLORS_KEPT"
       echo "Colors: yours are back"
    else

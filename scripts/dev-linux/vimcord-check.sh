@@ -189,6 +189,9 @@ vimcord_check_cleanup() {
    # here (a kill of a Discord that already panicked) ended the cleanup, and
    # left its crash screen, sway and wtype running (task B120).
    set +e
+   # A second Ctrl+C must not end the cleanup before the person's Colors
+   # are back.
+   trap '' INT TERM
    # An area stopped between installing its plugin and removing it.
    [ "${CHECK_DOUBLE_CLICK_INSTALLED:-0}" = 1 ] && check_double_click_uninstall
    if [ "${VIMCORD_CHECK_LAUNCHED:-0}" = 1 ]; then
@@ -196,11 +199,18 @@ vimcord_check_cleanup() {
       vimcord_check_await_quit "${DISCORD_PID:-}"
    fi
    [ "${CHECK_COLLAPSE_INSTALLED:-0}" = 1 ] && check_collapse_restore
-   # After Discord exited, and after collapse put back the plugins.json it
-   # copied, which has the check's Colors.
-   [ "${CHECK_COLORS_PINNED:-0}" = 1 ] && check_colors_restore
    [ -n "${HOLD_PID:-}" ] && kill "$HOLD_PID" 2>/dev/null
    [ -n "${SWAY_PID:-}" ] && kill "$SWAY_PID" 2>/dev/null
+   # After collapse put back the plugins.json it copied, which has the check's
+   # Colors, and once Discord has exited: a check that failed before it knew
+   # Discord's pid ends Discord only now, with sway.
+   if [ "${CHECK_COLORS_PINNED:-0}" = 1 ]; then
+      for _ in 1 2 3 4 5 6 7 8 9 10; do
+         vimcord_check_discord_up || break
+         sleep 1
+      done
+      check_colors_restore
+   fi
    [ -n "${CHECK_DIR:-}" ] && check_look_omarchy_home_cleanup
    [ -n "${CHECK_DIR:-}" ] && rm -f "$CHECK_DIR/config" "$CHECK_DIR/env" "$CHECK_DIR/sway.log"
    [ -n "${CHECK_DIR:-}" ] && rm -f "$CHECK_DIR/bin/xdg-open" "$CHECK_DIR/xdg-open.count"

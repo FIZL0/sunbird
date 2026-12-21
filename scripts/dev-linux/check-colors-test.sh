@@ -54,6 +54,15 @@ check_colors_pin >/dev/null
 check_colors_restore >/dev/null
 expect "after a check killed hard" '"discord"' "$(check_colors_saved)"
 
+# Killed hard while the look area had a pick of its own saved.
+check_colors_pin >/dev/null
+check_colors_note '"tokyo-night"'
+check_colors_write '"tokyo-night"'
+check_colors_pin >/dev/null
+expect "a kill in look: system24 for the next check" '"system24"' "$(check_colors_saved)"
+check_colors_restore >/dev/null
+expect "after a kill in look" '"discord"' "$(check_colors_saved)"
+
 # Killed hard, then the person picked another palette: that one counts.
 check_colors_pin >/dev/null
 check_colors_write '"catppuccin-latte"'
