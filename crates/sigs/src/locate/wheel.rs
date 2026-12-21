@@ -144,9 +144,7 @@ pub fn dispatch(ix: &Index<'_>) -> Found<usize> {
    ix.source("gpui-pre/src/window.rs")
       .filter(|func| {
          func.size() > 4096
-            && func.head(24).iter().any(|step| {
-               matches!(step.op, Op::Load { base, offset: 0, size: 4, .. } if base == event)
-            })
+            && tag_load(&func.head(24), event).is_some()
             && func
                .steps()
                .iter()
@@ -156,11 +154,41 @@ pub fn dispatch(ix: &Index<'_>) -> Found<usize> {
       .map(|func| func.start)
 }
 
+/// Where `head` first loads the input's tag, a `u32` at the start of what the
+/// argument register `event` points to, and the register it loads it into.
+/// Discord 2.0.101321 copies the pointer to another register first.
+fn tag_load(head: &[Step], event: Reg) -> Option<(usize, Reg)> {
+   let mut pointers = vec![event];
+   for (at, step) in head.iter().enumerate() {
+      match step.op {
+         Op::Load {
+            reg,
+            base,
+            offset: 0,
+            size: 4,
+         } if pointers.contains(&base) => return Some((at, reg)),
+         Op::Move { dst, src } if pointers.contains(&src) => pointers.push(dst),
+         Op::Move { dst: reg, .. }
+         | Op::Load { reg, .. }
+         | Op::LoadIndexed { reg, .. }
+         | Op::Addr { reg, .. }
+         | Op::Offset { reg, .. }
+         | Op::Imm { reg, .. } => pointers.retain(|&pointer| pointer != reg),
+         _ => {},
+      }
+   }
+   None
+}
+
 /// The names [`scroll_tag`] takes for `PlatformInput::ScrollWheel`'s.
 const SCROLL_NAMES: [&[u8]; 2] = [b"scroll", b"scroll_wheel"];
 
 /// The most variants [`scroll_tag`] reads names for.
 const MOST_VARIANTS: usize = 32;
+
+/// The instructions at the dispatch's start [`scroll_tag`] reads: 2.0.101321
+/// loads the names' tables at the 36th and 38th.
+const HEAD_STEPS: usize = 44;
 
 /// `PlatformInput::ScrollWheel`'s tag, the `u32` at the input's start, which
 /// [`dispatch`] (at `dispatch`) switches on, so a wheel input can be built
@@ -171,7 +199,9 @@ const MOST_VARIANTS: usize = 32;
 /// variant's index taken below `first`) and looks the variant's name up in
 /// two tables, its lengths (bytes) and its pointers: `key_down`, `key_up`,
 /// ... `scroll` ... (build 459899112: `first` 7, `scroll` 8th, tag `0xf`).
-/// The tag is `first` plus `scroll`'s index.
+/// The tag is `first` plus `scroll`'s index. 2.0.101321 switches on the index
+/// through a jump table before it looks the name up, so the tables are the
+/// one pair of neighbouring addresses that names a scroll.
 pub fn scroll_tag(ix: &Index<'_>, dispatch: usize) -> Found<u32> {
    if ix.image.format != Format::Elf {
       return Err(LINUX_ONLY.to_owned());
@@ -183,29 +213,23 @@ pub fn scroll_tag(ix: &Index<'_>, dispatch: usize) -> Found<u32> {
    let func = ix
       .function(dispatch)
       .ok_or("the window input dispatch is no function")?;
-   let head = func.head(32);
-   let (load, tag) = head
-      .iter()
-      .enumerate()
-      .find_map(|(at, step)| {
-         match step.op {
-            Op::Load {
-               reg,
-               base,
-               offset: 0,
-               size: 4,
-            } if base == event => Some((at, reg)),
-            _ => None,
-         }
-      })
-      .ok_or("the dispatch reads no input tag")?;
+   let head = func.head(HEAD_STEPS);
+   let (load, tag) = tag_load(&head, event).ok_or("the dispatch reads no input tag")?;
    let rest = &head[load + 1..];
+   let mut tags = vec![tag];
    let first = rest
       .iter()
       .take(4)
-      .find_map(|step| sub_from(ix, step, tag))
+      .find_map(|step| {
+         if let Op::Move { dst, src } = step.op
+            && tags.contains(&src)
+         {
+            tags.push(dst);
+         }
+         tags.iter().find_map(|&tag| sub_from(ix, step, tag))
+      })
       .ok_or("the dispatch takes no first niche from the input tag")?;
-   let tables = rest
+   let addresses = rest
       .iter()
       .filter_map(|step| {
          match step.op {
@@ -213,18 +237,22 @@ pub fn scroll_tag(ix: &Index<'_>, dispatch: usize) -> Found<u32> {
             _ => None,
          }
       })
-      .take(2)
       .collect::<Vec<_>>();
-   let [lengths, pointers] = tables[..] else {
+   if addresses.len() < 2 {
       return Err("the dispatch looks up no variant names".to_owned());
-   };
-   let name = |index: usize| {
+   }
+   let name = |lengths: usize, pointers: usize, index: usize| {
       let len = *ix.image.read(lengths + index, 1)?.first()?;
       let at = ix.image.read_usize(pointers + index * 8)?;
       ix.image.read(at, usize::from(len))
    };
-   let found = (0..MOST_VARIANTS)
-      .filter(|&index| name(index).is_some_and(|name| SCROLL_NAMES.contains(&name)))
+   let found = addresses
+      .windows(2)
+      .flat_map(|pair| (0..MOST_VARIANTS).map(|index| (pair[0], pair[1], index)))
+      .filter(|&(lengths, pointers, index)| {
+         name(lengths, pointers, index).is_some_and(|name| SCROLL_NAMES.contains(&name))
+      })
+      .map(|(_, _, index)| index)
       .collect::<Vec<_>>();
    let index = crate::one("the scroll input's name", &found)?;
    u32::try_from(index)
@@ -275,3 +303,7 @@ fn line_height(ix: &Index<'_>, round: usize) -> Found<usize> {
    found.dedup();
    crate::one("Window::line_height", &found)
 }
+
+#[cfg(test)]
+#[path = "wheel_tests.rs"]
+mod tests;
