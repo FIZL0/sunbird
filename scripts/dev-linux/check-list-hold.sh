@@ -96,10 +96,45 @@ check_load() {
    echo "load $(cut -d ' ' -f 1 /proc/loadavg) on $(nproc) cores"
 }
 
-# The chat's header, which names the open channel. The channel list itself
-# is no fair mark: an animated name in the DM list changes it all the time.
+# Finds the chat's header for check_chat_header, right before a hold: 22 px
+# below the line on top of the chat, at y 58, or lower when Discord shows a
+# notice above the chat ("This build expires in 3 days" takes 48 px). A fixed
+# place watched that notice, which never changes, and the hold then read as
+# no draws at all (task B149). The line is the first grey row clearly
+# brighter than the rows beside it. Without one it keeps the usual place and
+# says so.
+check_chat_header_find() {
+   CHECK_CHAT_HEADER_Y=80
+   chat_line=$(grim -t ppm -g "382,50 440x120" - 2>/dev/null \
+      | magick ppm:- -scale '1x120!' -depth 8 rgb:- 2>/dev/null \
+      | od -An -v -tu1 -w3 \
+      | awk '
+         {
+            low = $1; high = $1
+            for (i = 2; i <= 3; i++) {
+               if ($i < low) low = $i
+               if ($i > high) high = $i
+            }
+            light = ($1 + $2 + $3) / 3
+            if (NR > 2 && grey && was - before >= 16 && was - light >= 16) { print 50 + NR - 2; exit }
+            before = was
+            was = light
+            grey = high - low <= 8
+         }')
+   if [ -z "$chat_line" ]; then
+      echo "   the line on top of the chat was not found: watching the header's usual place"
+      return 0
+   fi
+   CHECK_CHAT_HEADER_Y=$((chat_line + 22))
+   [ "$CHECK_CHAT_HEADER_Y" -eq 80 ] \
+      || echo "   a notice above the chat: its header is $((CHECK_CHAT_HEADER_Y - 80)) px lower"
+}
+
+# The chat's header, which names the open channel, where
+# check_chat_header_find found it. The channel list itself is no fair mark:
+# an animated name in the DM list changes it all the time.
 check_chat_header() {
-   grim -g "382,80 440x26" - 2>/dev/null | cksum | cut -d ' ' -f 1
+   grim -g "382,${CHECK_CHAT_HEADER_Y:-80} 440x26" - 2>/dev/null | cksum | cut -d ' ' -f 1
 }
 
 # A checksum of the window title, which names the open channel and changes
@@ -848,7 +883,9 @@ check_list_hold_steps() {
    # 300 ms after each open, so what it says is draws (a header change after
    # a window title change), and the opens after release by the window
    # title, which changes once per open (task T17).
+   check_chat_header_find
    check_hold_key j "hold j for 2 s in the channels pane: how often the chat draws" check_chat_header note 0 check_title_sum
+   check_chat_header_find
    check_hold_key k "hold k for 2 s in the channels pane: how often the chat draws" check_chat_header note 0 check_title_sum
    check_dm_list_after_holds || exit 1
    check_bar_changes "Escape: back to the messages pane" -k Escape || exit 1

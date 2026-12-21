@@ -242,6 +242,7 @@ check_big_server_hold_run() {
 # never changed, in the hold or the second after it: nothing opened.
 check_big_hold() {
    opens="$CHECK_DIR/big-opens"
+   check_chat_header_find
    log_before=$(wc -l <"$LOG")
    check_watch_changes check_title_sum >"$opens" &
    opens_pid=$!
