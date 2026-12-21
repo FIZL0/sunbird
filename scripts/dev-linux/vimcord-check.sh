@@ -165,7 +165,9 @@ in time the check ends there.
 Only when named (VIMCORD_CHECK_AREAS=edit): e on an older message of yours
 opens it to edit in its row and Escape cancels it. Nothing is typed, Return is
 never pressed, and Discord's requests that change the account are dropped
-first; the message must read the same after. It walks on with J, up to ten
+first; the message must read the same after. It checks that the open editor
+holds that message's text (copied, never printed), that the row shows as being
+edited, and that no row does after Escape. It walks on with J, up to ten
 places, for one with two of your messages among its latest.
 Only when named (VIMCORD_CHECK_AREAS=collapse): installs the bundled
 collapse-channels plugin, and Ctrl+Shift+B collapses the channel list and

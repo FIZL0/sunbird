@@ -627,7 +627,8 @@ interface ui {
    /// Discord's message commands, or what `open-reaction-picker` needs, was not found.
    reply-to: func(id: snowflake, ping: bool) -> result<_, ui-error>;
    /// Opens message `id` to edit in its row, as Edit in the message's menu does. Only your own
-   /// messages have an Edit: check the author first. Nothing is sent. Its errors are `reply-to`'s.
+   /// messages have an Edit: check the author first. Nothing is sent. Its errors are `reply-to`'s, and
+   /// `failed` too when Discord opened no edit, as on a message of yours that forwards another.
    edit-message: func(id: snowflake) -> result<_, ui-error>;
    /// Opens Discord's own media viewer full size on the image or video attachment at `url` of
    /// message `id`, as a click on it does. Escape closes the viewer. `url` is the attachment's URL

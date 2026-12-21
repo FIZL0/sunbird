@@ -24,6 +24,7 @@ use std::{
       PoisonError,
       atomic::{
          AtomicU64,
+         AtomicUsize,
          Ordering,
       },
    },
@@ -89,8 +90,12 @@ const WAIT: Duration = Duration::from_millis(1000);
 /// own source location.
 const LOCATION: &str = "sunbird/reactions/picker.rs";
 
-/// A `dyn Any` vtable's `type_id` slot.
+/// A `dyn Any` vtable's size and `type_id` slots.
+const SIZE: usize = 1;
 const TYPE_ID: usize = 3;
+
+/// The most of a pane to search for a message id; 2.0.101652's is 0x2380.
+const MAX_PANE: usize = 0x10000;
 
 struct Found {
    upgrade:   UpgradeFn,
@@ -141,6 +146,8 @@ struct Env {
    weak:    Handle,
    /// Whether the closure found the pane and did its work.
    ran:     bool,
+   /// Whether the pane has the message open to edit after [`Act::Edit`].
+   editing: bool,
 }
 
 /// `gpui::Context<ChatPaneView>`: the app, then the pane's weak handle.
@@ -409,6 +416,7 @@ fn act_now(found: &Found, queued: Queued, window: usize, app: usize) -> Outcome 
       work,
       weak,
       ran: false,
+      editing: false,
    };
    OPENED_ON.store(0, Ordering::Relaxed);
    // SAFETY: the update the Edit handler makes: the app the jump got, the
@@ -432,7 +440,10 @@ fn act_now(found: &Found, queued: Queued, window: usize, app: usize) -> Outcome 
       Act::Reply { ping } => {
          log::info!("reply: to message {message}, ping {ping}, ran {}", env.ran);
       },
-      Act::Edit => log::info!("edit: message {message}, ran {}", env.ran),
+      Act::Edit => {
+         log::info!("edit: message {message}, ran {}, opened {}", env.ran, env.editing);
+         return if env.editing { Outcome::Done } else { Outcome::Failed };
+      },
    }
    if act != Act::Pick {
       return if env.ran { Outcome::Done } else { Outcome::Failed };
@@ -450,6 +461,36 @@ fn act_now(found: &Found, queued: Queued, window: usize, app: usize) -> Outcome 
          Outcome::Failed
       },
       (false, false) => Outcome::Failed,
+   }
+}
+
+/// Where a pane keeps the message it has open to edit, once an edit showed
+/// it; `usize::MAX` before.
+static EDIT_FIELD: AtomicUsize = AtomicUsize::new(usize::MAX);
+
+/// The offsets in `pane` that hold `message`'s id.
+fn places_of(pane: &[u8], message: u64) -> Vec<usize> {
+   pane
+      .chunks_exact(size_of::<u64>())
+      .enumerate()
+      .filter(|(_, word)| **word == message.to_ne_bytes())
+      .map(|(index, _)| index * size_of::<u64>())
+      .collect()
+}
+
+/// Whether Edit opened the message, from where the pane held its id `before`
+/// and `after` the command, and where it keeps an edit's message when that is
+/// told. Discord runs Edit on a message it cannot edit (a forwarded one of
+/// yours, another person's) without a word, and the pane then takes no id;
+/// for one it opens, the pane holds the id when the command returns. With the
+/// edit's place not known yet, an id held all along counts as an edit that
+/// was open already.
+fn edit_opened(field: Option<usize>, before: &[usize], after: &[usize]) -> (bool, Option<usize>) {
+   let mut new = after.iter().copied().filter(|at| !before.contains(at));
+   match (new.next(), new.next()) {
+      (Some(at), None) => (true, Some(at)),
+      (Some(_), Some(_)) => (true, field),
+      (None, _) => (field.map_or(!after.is_empty(), |at| after.contains(&at)), field),
    }
 }
 
@@ -480,6 +521,15 @@ unsafe extern "C" fn picker_closure(
       app,
       weak: env.weak,
    };
+   // SAFETY: a `dyn Any` vtable holds its type's size after its drop.
+   let size = unsafe { any_vtable.add(SIZE).read() }.min(MAX_PANE);
+   let message = env.message;
+   let places = || {
+      phoenix_hook::x86::read_memory(pane.addr(), size)
+         .map_or_else(Vec::new, |bytes| places_of(&bytes, message))
+   };
+   let editing = matches!(env.work, Work::Command { command: EDIT, .. });
+   let before = if editing { places() } else { Vec::new() };
    match &env.work {
       // SAFETY: `at_point` as the hover bar calls it: the leased pane, the
       // message, no extras, the anchor's bounds, not centered, and the window
@@ -510,6 +560,12 @@ unsafe extern "C" fn picker_closure(
          );
       },
    }
+   if editing {
+      let field = Some(EDIT_FIELD.load(Ordering::Relaxed)).filter(|&at| at != usize::MAX);
+      let (opened, field) = edit_opened(field, &before, &places());
+      env.editing = opened;
+      EDIT_FIELD.store(field.unwrap_or(usize::MAX), Ordering::Relaxed);
+   }
    env.ran = true;
 }
 
@@ -526,6 +582,8 @@ mod tests {
       Queued,
       STALE,
       anchor,
+      edit_opened,
+      places_of,
       take_queued,
    };
 
@@ -550,6 +608,27 @@ mod tests {
       assert_eq!(Act::Reply { ping: true }.command(), Some((0, false)));
       assert_eq!(Act::Reply { ping: false }.command(), Some((0, true)));
       assert_eq!(Act::Pick.command(), None);
+   }
+
+   #[test]
+   fn an_ignored_edit_is_told_from_an_opened_one() {
+      // As seen live: Discord ignores Edit on a forwarded message, and the
+      // pane holds its id nowhere, before or after.
+      assert_eq!(edit_opened(None, &[], &[]), (false, None));
+      assert_eq!(edit_opened(None, &[], &[0x1668]), (true, Some(0x1668)));
+      // Open already when e was pressed.
+      assert_eq!(edit_opened(None, &[0x1668], &[0x1668]), (true, None));
+      assert_eq!(edit_opened(Some(0x1668), &[0x1668], &[0x1668]), (true, Some(0x1668)));
+      // Another field held the id all along, and no edit opened.
+      assert_eq!(edit_opened(Some(0x1668), &[0x40], &[0x40]), (false, Some(0x1668)));
+   }
+
+   #[test]
+   fn a_panes_words_are_searched_for_the_message() {
+      let mut pane = [0u8; 36];
+      pane[16..24].copy_from_slice(&77u64.to_ne_bytes());
+      assert_eq!(places_of(&pane, 77), [16]);
+      assert_eq!(places_of(&pane, 78), [0usize; 0]);
    }
 
    #[test]
