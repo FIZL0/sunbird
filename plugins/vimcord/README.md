@@ -329,6 +329,13 @@ Ctrl+i, Ctrl+e, Ctrl+y, Ctrl+d, Ctrl+u, Ctrl+f, Ctrl+b, Ctrl+h, Ctrl+l and Ctrl+
 to Discord once vimcord is in INSERT; the other ten never reach it in NORMAL, so its Ctrl+F search
 is still `/`.
 
+Holding a key repeats it at the system's repeat rate only for these keys: `j`, `k`, `J`, `K`, `u`,
+`d`, Ctrl+e, Ctrl+y, Ctrl+d, Ctrl+u, Ctrl+f and Ctrl+b. In a list pane `j`, `k`, Ctrl+d and Ctrl+u
+move the ring, and while the reaction picker is open `h`, `j`, `k` and `l` move its selection. Every
+other key runs once per press, however long it is held, so Ctrl+o, Ctrl+i, `g` `g`, `G`, `Space`
+`Space` and Backspace never repeat. Whether a hold repeats is settled at its first press, so the last
+key of a sequence never repeats: holding `g` `d` does not page down.
+
 A key that does not finish a pending `g`, `y` or `Space` clears it and does nothing else. `t` and
 `T` alone do nothing; Escape in NORMAL is not held. Any other printable key does nothing too.
 

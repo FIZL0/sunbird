@@ -1,8 +1,8 @@
 # Vimcord: the key API change to offer upstream
 
-For a Sunbird pull request. The person submits it. Two small changes to the plugin UI API let
-a plugin hold plain keys and press keys in Discord, which is all Vimcord (`plugins/vimcord`)
-needs from the host.
+For a Sunbird pull request. The person submits it. Three small changes to the plugin UI API let
+a plugin hold plain keys, press keys in Discord and tell a held key from a second tap, which is
+all Vimcord (`plugins/vimcord`) needs from the host.
 
 ## F1: plain keys, Escape and Space as shortcuts
 
@@ -40,7 +40,27 @@ so on by sending Discord's own keys.
 `crates/runtime/src/wasm/imports.rs`, `crates/runtime-desktop/src/lib.rs`,
 `crates/runtime-desktop/src/shortcuts.rs`.
 
+## F3: `add-shortcut-with-repeats`, so a plugin can tell a held key from a second tap
+
+**What.** New `ui.add-shortcut-with-repeats(tag, repeats, shortcut)`. The first press of a held key
+goes to `tag` as `press`, as with `add-shortcut`. Each repeat that the system sends while the key
+stays down goes to `repeats` as `press`, or to no tag at all when `repeats` is `none`.
+`add-shortcut` is unchanged: its repeats still arrive as presses to the same tag. Linux desktop
+only, like F1 and F2.
+
+**Why.** The Linux host sent one press per key repeat, and a plugin could not tell a repeat from a
+press. A held `p` in a modal keymap pinned and unpinned the message by turns, and a held `Space` `p`
+opened the pins and then pinned the message under the cursor. Vimcord holds all its keys with the
+new call and lets only its motions repeat.
+
+Why a new function and not a new case of the `event` variant: a component built against the old
+variant would no longer match the host's type, so installed plugins would stop loading. A new
+function leaves them as they are.
+
+**Files.** `wit/ui.wit`, `crates/runtime/src/wasm/imports.rs`, `crates/runtime/src/lib.rs`,
+`crates/runtime-desktop/src/shortcuts.rs`.
+
 ## Before the PR
 
-Both are Linux desktop only and change a WIT interface, so plugin authors get the new
-function with the next `sunbird-sdk`. Vimcord is the example user.
+All three are Linux desktop only and change a WIT interface, so plugin authors get the changes
+with the next `sunbird-sdk`. Vimcord is the example user.
