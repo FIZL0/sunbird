@@ -72,6 +72,11 @@ check_keys() {
 check_snap() { :; }
 check_alive() { :; }
 sleep() { :; }
+# Reading the box for a draft (task B158) has its own test,
+# check-box-draft-test.sh: here it only looks at BOXTEXT, and never at the
+# real clipboard.
+check_box_has_text() { [ -n "$BOXTEXT" ]; }
+check_box_reads_q() { [ "$BOXTEXT" = q ]; }
 
 TEST_FAILED=0
 # test_case <case> <wanted CHECK_FAILED>: judges the check just run.

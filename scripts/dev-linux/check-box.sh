@@ -2,11 +2,49 @@
 # vimcord-check's steps for the message box and the modes (NORMAL, INSERT).
 # Sourced by vimcord-check.sh.
 
-# Whether the open place has a message box: i and q must change the box's
-# area, and deleting the q must bring it back (task B14: an announcements
-# channel has a Follow bar there, where typing changes nothing). An area
-# that changes by itself (more than a blinking cursor's two looks) is no
-# box. The q is never sent and is deleted after.
+# Left on the clipboard before the message box is read: Discord copies
+# nothing when nothing is selected, so reading it back means no text there.
+CHECK_BOX_MARK="vimcord-check: nothing in the box"
+
+# Whether the message box holds text, a draft of the person's (task B158):
+# returns 0 when it does, 1 when it reads empty, 2 when it cannot be read.
+# Only the letter on each side of the caret is selected and copied, one at a
+# time, and nothing stays selected after: a letter typed next replaces
+# nothing. It says nothing of what it read. An attached file is not seen.
+check_box_has_text() {
+   if ! command -v wl-copy >/dev/null 2>&1 || ! command -v wl-paste >/dev/null 2>&1; then
+      check_fail "needs wl-copy and wl-paste to see whether the message box holds a draft"
+      return 2
+   fi
+   if ! wl-copy "$CHECK_BOX_MARK" 9>&-; then
+      check_fail "could not mark the clipboard to read the message box"
+      return 2
+   fi
+   if ! check_keys -k i -s 300 -M shift -k Left -m shift -M ctrl -k c -m ctrl -s 200 \
+      -M shift -k Right -m shift -M ctrl -k c -m ctrl -s 200 -k Left -k Escape; then
+      check_fail "wtype could not send the keys that read the message box"
+      return 2
+   fi
+   sleep 0.5
+   check_alive "reading the message box" || return 2
+   [ "$(check_clipboard)" != "$CHECK_BOX_MARK" ]
+}
+
+# In INSERT with a q just typed: whether the q reads back from the message
+# box. When it does not, an empty read before it proves nothing.
+check_box_reads_q() {
+   wl-copy "$CHECK_BOX_MARK" 9>&- || return 1
+   check_keys -M shift -k Left -m shift -M ctrl -k c -m ctrl -s 200 -k Right || return 1
+   sleep 0.5
+   [ "$(check_clipboard)" = q ]
+}
+
+# Whether the open place has a message box the check may type in: it holds no
+# text, i and q must change the box's area, and deleting the q must bring it
+# back (task B14: an announcements channel has a Follow bar there, where
+# typing changes nothing). An area that changes by itself (more than a
+# blinking cursor's two looks) is no box. The q is never sent. It is deleted
+# with one BackSpace, never Ctrl+A: a draft that was not seen stays whole.
 check_box_probe() {
    echo "-- i q: does this place have a message box?"
    before=$(check_box_shots)
@@ -14,21 +52,47 @@ check_box_probe() {
       echo "   the box's area changes by itself"
       return 1
    fi
+   has_text=0
+   check_box_has_text || has_text=$?
+   case $has_text in
+      0)
+         echo "   the box holds text (a draft?): left as it is"
+         return 1
+         ;;
+      2) return 2 ;;
+   esac
    if ! check_keys -k i -k q -s 300; then
       check_fail "wtype could not send 'i q'"
       return 2
    fi
    sleep 1
    after=$(check_box_shots)
-   check_keys -M ctrl -k a -m ctrl -k BackSpace -s 300 -k Escape || return 2
+   reads_q=0
+   check_box_reads_q || reads_q=1
+   check_keys -k BackSpace -s 300 -k Escape || return 2
    sleep 1
    check_alive "i q" || return 2
    check_shots_meet "$before" "$after" && return 1
-   check_shots_meet "$before" "$(check_box_shots)"
+   if [ "$reads_q" -ne 0 ]; then
+      echo "   the q did not read back, so whether the box held a draft cannot be told"
+      return 1
+   fi
+   check_shots_meet "$before" "$(check_box_shots)" || return 1
+   # wtype's Shift can get lost on its way (check-insert-keys.sh), and a
+   # draft then reads as empty: with the q gone, the box must read empty again.
+   has_text=0
+   check_box_has_text || has_text=$?
+   case $has_text in
+      0)
+         echo "   the box holds text after all (a draft?): left as it is"
+         return 1
+         ;;
+      2) return 2 ;;
+   esac
 }
 
-# Leaves Discord in a place with a message box: the open channel, else your
-# DMs (Space `), else the next place (J), at most 10 tries. Opening a place
+# Leaves Discord in a place with an empty message box: the open channel,
+# else your DMs (Space `), else the next place (J), at most 10 tries. Opening a place
 # sends nothing. Space ` can land on Friends, five places (Friends, Message
 # Requests, Nitro, Shop, Quests) above the first DM, so it takes up to 6 J.
 check_box_place() {
@@ -37,7 +101,7 @@ check_box_place() {
       found=0
       # Never i q in a server's honeypot channel (task B109): a J can open
       # one; the walk moves on from it as from a place with no box.
-      none="no message box"
+      none="no message box to use"
       # Under load the title changes late (task B117): read before it
       # did, it names the place before, and a honeypot passes as safe. A
       # move whose title never changes fails the walk: the place open
@@ -75,7 +139,7 @@ check_box_place() {
          check_step "J: try the next place" -M shift -k j -m shift -s 1500 || return 1
       fi
    done
-   check_fail "no place of 10 had a message box to type in"
+   check_fail "no place of 10 had an empty message box to type in"
    return 1
 }
 
@@ -204,7 +268,8 @@ check_box_steps() {
    # NORMAL's keys must leave it alone: k must not open the last message to
    # edit, gg and G must not move the cursor, so x lands after abc. Look at
    # the screenshots: the status bar shows the mode, the box reads abcx.
-   # Nothing is sent: no Return, and the box is emptied after.
+   # Nothing is sent: no Return, and the box is emptied after, with one
+   # BackSpace a letter typed: Ctrl+A could take a draft too (task B158).
    check_step "i abc Escape in the message box" -k i -k a -k b -k c -s 300 -k Escape || exit 1
    check_step "gg with text in the message box" -k g -k g || exit 1
    check_step "G with text in the message box" -M shift -k g -m shift || exit 1
@@ -218,7 +283,7 @@ check_box_steps() {
    # bar drops the last hints whole, and the open channel's name stays.
    check_bar_changes "Space: the status bar shows Space's next keys" -k space || exit 1
    check_bar_changes "j clears the pending Space" -k j || exit 1
-   check_step "empty the message box" -k i -M ctrl -k a -m ctrl -k BackSpace -s 300 -k Escape || exit 1
+   check_step "empty the message box" -k i -k BackSpace -k BackSpace -k BackSpace -k BackSpace -s 300 -k Escape || exit 1
    check_caret_steps || exit 1
    # NORMAL holds every printable key, bound or not, so none of them types
    # into the empty message box: the box stays as it was, whatever animates
@@ -229,7 +294,7 @@ check_box_steps() {
    check_box_same "qwz567; X ! in NORMAL: the box stays empty" -k q -k w -k z -k 5 -k 6 -k 7 \
       -k semicolon -M shift -k x -k 1 -m shift || exit 1
    check_box_changes "i def: INSERT still types" -k i -k d -k e -k f || exit 1
-   check_step "empty the message box again" -M ctrl -k a -m ctrl -k BackSpace -s 300 -k Escape || exit 1
+   check_step "empty the message box again" -k BackSpace -k BackSpace -k BackSpace -s 300 -k Escape || exit 1
    # Escape after i only comes back to NORMAL: Discord's own Escape would
    # jump the scrolled-up message list back to the newest message. u scrolls
    # a page; k only moves the message cursor, and a list left at the newest

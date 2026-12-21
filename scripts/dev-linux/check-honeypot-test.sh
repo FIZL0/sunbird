@@ -240,6 +240,11 @@ check_box_shots() {
       echo "box:$BOXTEXT"
    fi
 }
+# Reading the box for a draft (task B158) has its own test,
+# check-box-draft-test.sh: here it only looks at BOXTEXT, and never at the
+# real clipboard.
+check_box_has_text() { [ -n "$BOXTEXT" ]; }
+check_box_reads_q() { [ "$BOXTEXT" = q ]; }
 # The debug shell: every topic reads as safe; the pick is #general.
 check_big_await() {
    case "$1" in
