@@ -15,6 +15,7 @@ use std::{
       Condvar,
       OnceLock,
       atomic::{
+         AtomicBool,
          AtomicU64,
          Ordering,
       },
@@ -22,9 +23,9 @@ use std::{
    time::Duration,
 };
 
-/// How long keys wait for the plugin. Past `ui.focus-list`'s 1.5 s, the
-/// longest a host call keeps a press; a plugin that hangs must not keep the
-/// keyboard.
+/// How long keys wait for the plugin: longer than one `ui.focus-list` (1.5 s),
+/// but a plugin that hangs, or tries several times, must not keep the
+/// keyboard. Keys past it go by the shortcuts held then.
 #[cfg(target_os = "linux")]
 const LIMIT: Duration = Duration::from_secs(2);
 
@@ -87,9 +88,10 @@ impl Drop for Running {
 /// Whether a key pressed now waits: for a plugin to be done with an earlier
 /// press, or for the keys it `sent` to reach Discord.
 #[cfg(target_os = "linux")]
-pub fn busy(sent: bool) -> bool {
+pub fn busy(sent: &AtomicBool) -> bool {
    let state = state();
-   (state.running > 0 || sent) && !state.let_go
+   // `sent` second: a plugin sends its keys before it is done.
+   (state.running > 0 || sent.load(Ordering::Acquire)) && !state.let_go
 }
 
 /// Lets the keys waiting now go without waiting any longer, until
@@ -176,6 +178,11 @@ impl<E> Waiting<E> {
 
    pub fn is_empty(&self) -> bool {
       self.0.is_empty()
+   }
+
+   /// Whether a key pressed after those handed on waits.
+   pub fn has_press(&self) -> bool {
+      self.0.iter().any(|(kind, _)| matches!(kind, Kind::Press(_)))
    }
 
    /// Whether an event of `kind` behind the first `earlier` ones waits. A

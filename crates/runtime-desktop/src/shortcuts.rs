@@ -601,12 +601,6 @@ pub mod linux {
       }
    }
 
-   /// Whether a key pressed now waits: for a plugin to be done with an
-   /// earlier press, or for GPUI to get the keys it sent (`sent`).
-   fn busy(sent: &AtomicBool) -> bool {
-      key_order::busy(sent.load(Ordering::Acquire))
-   }
-
    /// Puts `event` behind the ones in `waiting`, or gives it back when it
    /// goes to [`filter`] now.
    fn wait_turn<E>(
@@ -616,7 +610,7 @@ pub mod linux {
       event: E,
    ) -> Option<E> {
       let mut events = waiting.lock().unwrap_or_else(PoisonError::into_inner);
-      if !events.next_waits(kind, busy(sent)) || !key_order::wake_when_done(wake_gpui) {
+      if !events.next_waits(kind, key_order::busy(sent)) || !key_order::wake_when_done(wake_gpui) {
          return Some(event);
       }
       events.push(kind, event);
@@ -636,7 +630,7 @@ pub mod linux {
       if events.is_empty() {
          return None;
       }
-      let event = events.pop(busy(sent));
+      let event = events.pop(key_order::busy(sent));
       if events.is_empty() {
          key_order::none_wait();
       } else if event.is_none() && !key_order::wake_when_done(wake_gpui) {
@@ -1321,7 +1315,14 @@ pub mod linux {
             }
             let fresh = state == 1 && !HELD.contains(code);
             if filter(code, state != 0, mods) {
+               // No repeat for a key that waited with another behind it:
+               // the later key ended it, as in `wait_turn`.
+               let last = !WAYLAND_WAITING
+                  .lock()
+                  .unwrap_or_else(PoisonError::into_inner)
+                  .has_press();
                if fresh
+                  && last
                   && let Some(shortcut) = shortcut(code, mods)
                   && !devtools(shortcut)
                {
@@ -1446,7 +1447,8 @@ pub mod linux {
       /// which else reaches the next test's plugin.
       fn wait_for_plugins() {
          let deadline = Instant::now() + Duration::from_secs(6);
-         while crate::key_order::busy(false) && Instant::now() < deadline {
+         let sent = AtomicBool::new(false);
+         while crate::key_order::busy(&sent) && Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(1));
          }
       }

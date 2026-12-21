@@ -246,6 +246,23 @@ fn a_burst_through_both_modes_keeps_its_order_and_shift() {
    assert_eq!(got(), [plain(b'I'), ESCAPE_KEY, plain(b'J'), plain(b'I')]);
 }
 
+/// `h` and `j` still down behind Escape: `h`'s repeat, which would come
+/// faster than the plugin handles it, must not run ahead of `j`.
+#[test]
+fn a_waiting_key_is_not_overtaken_by_the_repeat_of_the_one_before() {
+   let _hooks = hooks();
+   let mut gpui = Loop::start();
+   let _plugin = Plugin::start(modal, &[ESCAPE_KEY]);
+   REPEAT_RATE.store(200, Ordering::Relaxed);
+   REPEAT_DELAY.store(1, Ordering::Relaxed);
+   Loop::arrive(&[press(ESCAPE), lift(ESCAPE), press(H), press(J)]);
+   gpui.run_until(|| got().len() >= 3);
+   Loop::arrive(&[lift(H), lift(J)]);
+   REPEAT_RATE.store(25, Ordering::Relaxed);
+   REPEAT_DELAY.store(600, Ordering::Relaxed);
+   assert_eq!(got()[..3], [ESCAPE_KEY, plain(b'H'), plain(b'J')]);
+}
+
 #[test]
 fn a_plugin_that_hangs_gives_the_keys_back() {
    let _hooks = hooks();
