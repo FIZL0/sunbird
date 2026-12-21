@@ -17,8 +17,13 @@
 //! a scroll of less than a page [`crate::nudge_rows`] decides instead. A
 //! Discord id grows with time, so sorting the rows by id puts them top to
 //! bottom.
+//!
+//! Search results, pins and the inbox draw their messages with the same
+//! render, beside the chat. Only a render called from the chat's own row
+//! ([`crate::row_callers`]) counts as a row on screen and shows the cursor.
 
 use std::{
+   ops::Range,
    sync::{
       Mutex,
       PoisonError,
@@ -80,6 +85,8 @@ struct Frames {
    /// [`Self::rows`] decides which rows are on screen.
    nudged: bool,
    rows: NudgeRows,
+   /// The function that renders the chat's own rows, where it was found.
+   chat: Option<Range<usize>>,
 }
 
 impl Frames {
@@ -95,7 +102,22 @@ impl Frames {
          whole_seen: Vec::new(),
          nudged: false,
          rows: NudgeRows::new(),
+         chat: None,
       }
+   }
+
+   /// Notes the row of message `id`, whose render has `callers`, when it is
+   /// a row of the chat's own list. Whether it is: every row is where the
+   /// chat's was not found.
+   fn note_from(&mut self, id: u64, callers: &[usize], now: Instant) -> bool {
+      let chat = self
+         .chat
+         .as_ref()
+         .is_none_or(|chat| callers.iter().any(|caller| chat.contains(caller)));
+      if chat {
+         self.note(id, now);
+      }
+      chat
    }
 
    /// Notes that the row of message `id` rendered at `now`.
@@ -307,6 +329,24 @@ pub fn note(id: u64) {
       .note(id, Instant::now());
 }
 
+/// Sets the function that renders the chat's own rows, for
+/// [`note_from_render`].
+pub fn chat_rows(chat: Range<usize>) {
+   FRAMES.lock().unwrap_or_else(PoisonError::into_inner).chat = Some(chat);
+}
+
+/// [`note`] from inside the row's render. Whether the row may show the
+/// cursor: a search result, a pin or an inbox message is not a row of the
+/// chat, and does not.
+pub fn note_from_render(id: u64) -> bool {
+   id != 0
+      && wanted()
+      && FRAMES
+         .lock()
+         .unwrap_or_else(PoisonError::into_inner)
+         .note_from(id, &crate::row_callers::callers(), Instant::now())
+}
+
 /// Notes that the list scrolled, by less than a page for a `nudge`, so its
 /// next frame draws every row: from the page scroll's detour.
 pub fn list_moved(nudge: bool) {
@@ -483,6 +523,24 @@ mod tests {
       let mut frames = Frames::new();
       frame(&mut frames, start, 0, &[30, 10, 20]);
       assert_eq!(frames.drawn(at(start, 20)), vec![10, 20, 30]);
+   }
+
+   #[test]
+   fn rows_of_a_second_list_are_not_on_screen() {
+      const RENDER: usize = 0x500;
+      const CHAT: usize = 0x1500;
+      const RESULTS: usize = 0x9000;
+      let start = Instant::now();
+      let mut frames = Frames::new();
+      frames.chat = Some(0x1000..0x2000);
+      for id in [100, 200, 300] {
+         assert!(frames.note_from(id, &[RENDER, CHAT], start));
+      }
+      // The search results beside the chat, 200 among them.
+      for id in [50, 150, 200, 250] {
+         assert!(!frames.note_from(id, &[RENDER, RESULTS], start));
+      }
+      assert_eq!(frames.drawn(at(start, 20)), vec![100, 200, 300]);
    }
 
    #[test]

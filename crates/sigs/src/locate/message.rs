@@ -48,6 +48,10 @@ pub struct MessageRow {
    /// render and not the helper itself. vimcord's message cursor hooks it to
    /// see each row drawn.
    pub helper:      Option<usize>,
+   /// Start and end of the function that draws a row of the chat's own list
+   /// and calls `func` for it, where found. Search results, pins and the
+   /// inbox call `func` from elsewhere.
+   pub chat_row:    Option<(usize, usize)>,
 }
 
 /// The one caller of every helper formatting `message-content-{id}`. One
@@ -115,6 +119,7 @@ pub fn message_row(ix: &Index<'_>) -> Found<MessageRow> {
    let helper = inlined
       .filter(|helper| helper.start != func && takes_row(ix, helper, rc))
       .map(|helper| helper.start);
+   let chat_row = ix.func(func).ok().and_then(|render| chat_row(ix, &render));
    Ok(MessageRow {
       func,
       id,
@@ -124,7 +129,20 @@ pub fn message_row(ix: &Index<'_>) -> Found<MessageRow> {
       any_element,
       redraw,
       helper,
+      chat_row,
    })
+}
+
+/// The function that draws a row of the chat's own list: the one naming the
+/// `useMessageConversation` hook that reaches `render`, itself or through two
+/// adapters on stable 2.0.101652.
+fn chat_row(ix: &Index<'_>, render: &Func<'_>) -> Option<(usize, usize)> {
+   const ADAPTERS: usize = 2;
+   let named = ix.literal(b"useMessageConversation").one("chat row").ok()?;
+   std::iter::successors(Some(render.callers()), |callers| Some(callers.callers()))
+      .take(ADAPTERS + 1)
+      .any(|callers| callers.iter().any(|caller| caller.start == named.start))
+      .then_some((named.start, named.end))
 }
 
 /// Whether `render` reads `row.rc` straight off the row, its first argument

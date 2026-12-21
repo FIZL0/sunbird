@@ -114,6 +114,7 @@ mod redraw;
 mod restart;
 #[cfg(any(target_os = "linux", test))] mod ring_slot;
 mod roles;
+mod row_callers;
 mod row_place;
 mod rows;
 mod safe_mode;

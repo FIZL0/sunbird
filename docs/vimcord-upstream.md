@@ -39,8 +39,8 @@ Smaller changes to offer with them:
 
 The table's functions rest on these locators in `crates/sigs/src/locate`, which the fork adds to
 upstream's: `caret.rs`, `focus.rs`, `member_list.rs`, `message_viewer.rs`, `page_scroll.rs`,
-`pane_update.rs` and `reaction_picker.rs`, plus `MessageRow::helper` and `MessageBody::highlight`
-in `message.rs`. They pass on Linux 2.0.100825. `page_scroll.rs` misses on 2.0.101321, so
+`pane_update.rs` and `reaction_picker.rs`, plus `MessageRow::helper`, `MessageRow::chat_row` and
+`MessageBody::highlight` in `message.rs`. They pass on Linux 2.0.100825. `page_scroll.rs` misses on 2.0.101321, so
 `scroll-list` and `align-message` are `not-found-in-this-build` there.
 
 ## Fork only

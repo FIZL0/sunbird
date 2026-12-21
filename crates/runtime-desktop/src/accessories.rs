@@ -804,6 +804,15 @@ pub fn install(image: &Image<'static>, ix: &crate::located::LazyIndex<'_>) {
    if let Some(args) = row.redraw {
       let _ = RENDER_ARGS.set(args);
    }
+   match row.chat_row {
+      Some((start, end)) => crate::message_cursor::chat_rows(start..end),
+      None => {
+         log::warn!(
+            "desktop accessories: the chat's own rows were not found, so the message cursor also \
+             visits search results"
+         );
+      },
+   }
 
    // SAFETY: runs from `prepare` before Discord threads execute;
    // the detour forwards the render's sret, integer slots, and SysV float.
@@ -1211,8 +1220,8 @@ unsafe extern "C" fn render_row_detour(
       // from its `message-content-{id}` formatting read.
       unsafe { row.cast::<u8>().add(offset).cast::<u64>().read_unaligned() }
    };
+   let in_chat = crate::message_cursor::note_from_render(message_id);
    if !row.is_null() {
-      crate::message_cursor::note(message_id);
       double_click::pane::note(message_id, &[a2]);
       // SAFETY: `row` is the live `&MessageRow` being rendered.
       unsafe { row_rendering(row, message_id) };
@@ -1227,7 +1236,9 @@ unsafe extern "C" fn render_row_detour(
 
    if !sret.is_null() {
       decorate(sret, message_id, render);
-      crate::message_cursor::mark(sret, message_id);
+      if in_chat {
+         crate::message_cursor::mark(sret, message_id);
+      }
    }
    out
 }
