@@ -78,6 +78,10 @@ pub fn release(shortcut: Shortcut) {
 /// On Discord's UI thread: whether a plugin holds `shortcut`, queueing its
 /// handlers when one does. `repeat` when it is a key repeat of a held key.
 pub fn take(shortcut: Shortcut, repeat: bool) -> bool {
+   // The settings' shortcut recorder hears it from GPUI.
+   if (shortcut.ctrl || shortcut.alt) && crate::shortcuts::recording() {
+      return false;
+   }
    let held = KEYS
       .lock()
       .unwrap_or_else(PoisonError::into_inner)

@@ -561,7 +561,7 @@ interface ui {
    /// is `add-shortcut`, whose key needs Ctrl or Alt. Desktop only.
    add-shortcut-with-repeats: func(tag: u32, repeats: option<u32>, shortcut: shortcut) -> result<mounted, ui-error>;
    /// Presses and releases `key` in Discord's focused window, past any held shortcut, so a plugin
-   /// can forward a key it holds. `key` is a letter, a digit, a punctuation key, `Escape`, `Tab`,
+   /// can forward a key it holds. (On X11 an `add-shortcut` one still takes it.) `key` is a letter, a digit, a punctuation key, `Escape`, `Tab`,
    /// `Enter` (or `Return`), `Space`, `Up`, `Down`, `Left`, `Right`, `Home`, `End`, `PageUp` or `PageDown`,
    /// by its place on a US QWERTY keyboard. Linux desktop only: `invalid` on macOS and Windows and
    /// for other keys, `failed` before Discord's window has had a key or pointer event.
@@ -584,11 +584,9 @@ interface ui {
    /// lines, down when positive, as a wheel there would, wherever the pointer is: Discord's DM
    /// list, for one. It runs on Discord's next key or pointer event. Discord then takes `x`, `y`
    /// as the pointer's place until the pointer moves, so what lies there shows as hovered (a DM
-   /// row's close button). It works from Discord's start; where the wheel input's shape cannot be
-   /// read from the build, it is `failed` until a mouse wheel has scrolled the chat list once.
-   /// `invalid` for a negative `x` or `y` or a huge `lines`. Linux desktop only:
-   /// `not-found-in-this-build` where Discord's input dispatch, or both that shape and the chat
-   /// list's wheel, were not found.
+   /// row's close button). `invalid` for a negative `x` or `y` or a huge `lines`. Linux desktop
+   /// only: `not-found-in-this-build` where Discord's input dispatch or its wheel input's shape was
+   /// not found.
    scroll-at: func(x: f32, y: f32, lines: f32) -> result<_, ui-error>;
    /// Scrolls the which-key box's column by `pages` of the lines it shows at once, up when
    /// negative, as Ctrl-d (0.5) and Ctrl-u (-0.5) do in LazyVim's which-key. It stops at the
@@ -626,7 +624,7 @@ interface ui {
    /// does. `ping` mentions its author; your own messages never ping you. Nothing is sent.
    /// `failed` when `id` was not drawn lately, its chat pane is gone, or Discord did not take the
    /// call within a second. `invalid` for id 0. Linux desktop only: `not-found-in-this-build` where
-   /// Discord's message commands, the chat pane's update or F6 was not found.
+   /// Discord's message commands, or what `open-reaction-picker` needs, was not found.
    reply-to: func(id: snowflake, ping: bool) -> result<_, ui-error>;
    /// Opens Discord's own media viewer full size on the image or video attachment at `url` of
    /// message `id`, as a click on it does. Escape closes the viewer. `url` is the attachment's URL

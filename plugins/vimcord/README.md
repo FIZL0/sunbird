@@ -284,8 +284,8 @@ Return is the exception: with no cursor on screen, it sends a plain Enter to Dis
 
 | Keys | Sends to Discord | Does |
 | --- | --- | --- |
-| `r` | Phoenix's set_pending_reply command | puts the reply bar on the message, pinging its author, and enters INSERT; Escape drops the reply unsent |
-| `R` (Shift+r) | Phoenix's set_pending_reply command | the same, without the ping |
+| `r` | the message menu's Reply | puts the reply bar on the message, pinging its author, and enters INSERT; Escape drops the reply unsent |
+| `R` (Shift+r) | the message menu's Reply | the same, without the ping |
 | `e` | Up | edits your newest message on screen when the box is empty, and enters INSERT; Escape cancels |
 | `x` | Discord API request (delete) | asks "Delete message" first, quoting the start of the message; Cancel keeps it |
 | `y` `y` | nothing | copies the message's text |

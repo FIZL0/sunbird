@@ -5,9 +5,10 @@
 
 # JavaScript for the debug shell: storeGuilds() resolves to the servers in
 # Discord's cache, each { id, name, channels }, the channels the account can
-# see (channel_access' last field) as { id, type, name, topic } in the order
-# the channel list shows them. Discord's own list_guilds and list_channels
-# are gone from 2.0.101321.
+# see (channel_access' last field) as { id, type, name, topic, listed } in
+# the order the channel list shows them. listed is false for a channel the
+# list leaves out, in a server where the account picks its channels.
+# Discord's own list_guilds and list_channels are gone from 2.0.101321.
 CHECK_STORE_JS=$(cat <<'JS'
 globalThis.storeGuilds = async () => {
    const sql = query => phoenix.stores.sql(query);
@@ -24,10 +25,21 @@ globalThis.storeGuilds = async () => {
          "AND json_extract(CAST(a.v AS TEXT), '$[4]') = 1 " +
          "LEFT JOIN channel_topics t ON t.k = c.k"
    );
+   const settings = await sql("SELECT CAST(v AS TEXT) AS v FROM user_guild_settings");
+   // The guild's 1 << 14: the account picks its channels. A channel's or a
+   // category's 1 << 12: it is picked.
+   const picks = {};
+   for (const row of settings) {
+      const set = JSON.parse(row.v);
+      if (!set.guild_id || !(set.flags & 16384)) continue;
+      const on = (set.channel_overrides || []).filter(o => o.flags & 4096);
+      picks[set.guild_id] = new Set(on.map(o => String(o.channel_id)));
+   }
    const id = key => String(key).replace(/^0+/, "");
    const byGuild = {};
    for (const row of rows) {
       const [guild, channel] = String(row.k).split(":");
+      const picked = picks[id(guild)];
       (byGuild[guild] = byGuild[guild] || []).push({
          id: id(channel),
          type: row.type,
@@ -35,6 +47,7 @@ globalThis.storeGuilds = async () => {
          position: row.position || 0,
          parent: row.parent ? String(row.parent) : "",
          topic: typeof row.topic === "string" ? row.topic : null,
+         listed: !picked || picked.has(id(channel)) || picked.has(String(row.parent)),
       });
    }
    // Voice and stage channels come after the text ones of their category.

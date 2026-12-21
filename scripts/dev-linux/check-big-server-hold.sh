@@ -58,7 +58,7 @@ check_big_pick() {
       let best = null;
       for (const g of guilds) {
          if (!/^[ -~]+$/.test(g.name || "")) continue;
-         const rows = g.channels;
+         const rows = g.channels.filter(c => c.listed);
          const n = t => rows.filter(c => c.type === t).length;
          if (n(2) < 2 || n(4) < 2) continue;
          if (best && rows.length <= best.rows) continue;

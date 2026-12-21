@@ -29,6 +29,12 @@ pub fn record(then: impl FnOnce(&Shortcut) -> bool + Send + 'static) {
    *RECORDING.lock().unwrap_or_else(PoisonError::into_inner) = Some(Box::new(then));
 }
 
+/// Whether a [`record`] waits for its key.
+#[cfg(target_os = "linux")]
+pub fn recording() -> bool {
+   RECORDING.lock().unwrap_or_else(PoisonError::into_inner).is_some()
+}
+
 /// Stops a [`record`] that has caught no key yet.
 pub fn stop_recording() {
    RECORDING.lock().unwrap_or_else(PoisonError::into_inner).take();
@@ -115,6 +121,11 @@ pub struct Modifiers {
 
 /// Matches GPUI's key name without allocating or waiting for a plugin.
 pub fn take(key: &str, mods: Modifiers, held: bool) -> bool {
+   // A key a plugin sends is for Discord, whoever holds it.
+   #[cfg(target_os = "linux")]
+   if linux::sending() {
+      return false;
+   }
    // A modifier pressed alone comes as a key of its own name.
    const MODIFIERS: [&str; 7] = ["control", "shift", "alt", "platform", "cmd", "super", "fn"];
    if !held && !MODIFIERS.iter().any(|name| key.eq_ignore_ascii_case(name)) {
@@ -1047,6 +1058,18 @@ pub mod linux {
       event
    }
 
+   std::thread_local! {
+      /// Whether GPUI is handling a key [`dispatch_sent`] hands it, on this
+      /// thread.
+      static SENDING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+   }
+
+   /// Whether the key GPUI is handling now is one a plugin sent. Wayland only:
+   /// on X11 GPUI reads its events first and handles them after.
+   pub fn sending() -> bool {
+      SENDING.get()
+   }
+
    /// Inside a dispatch of the `wl_keyboard`'s own queue: hands the sent
    /// keys to its dispatcher, each a press and a release, with
    /// `wl_keyboard.modifiers` around them when their modifiers differ from
@@ -1084,6 +1107,7 @@ pub mod linux {
          MODIFIER_STATE.each_ref().map(|word| word.load(Ordering::Relaxed));
       let send = |opcode: u32, message: &AtomicPtr<c_void>, words: &[u32]| {
          let args = words.iter().map(|&word| u64::from(word)).collect::<Vec<_>>();
+         let outer = SENDING.replace(true);
          // SAFETY: the dispatcher libwayland would call for this event on
          // this `wl_keyboard`, with its arguments as `wl_argument` words.
          unsafe {
@@ -1095,6 +1119,7 @@ pub mod linux {
                args.as_ptr(),
             )
          };
+         SENDING.set(outer);
       };
       let mut count = 0;
       for (code, mods) in keys {
@@ -2684,6 +2709,51 @@ pub mod linux {
                alt,
             })
          )
+      }
+
+      #[test]
+      fn a_recording_hears_a_key_a_plugin_holds() {
+         let _hooks = hooks();
+         let held = Shortcut {
+            key:   b'K',
+            ctrl:  true,
+            shift: true,
+            alt:   true,
+         };
+         crate::physical_keys::hold(held);
+         crate::shortcuts::record(|_| true);
+         assert!(!crate::physical_keys::take(held, false), "the recorder's");
+         crate::shortcuts::stop_recording();
+         assert!(crate::physical_keys::take(held, false), "the plugin's again");
+         crate::physical_keys::release(held);
+      }
+
+      #[test]
+      fn a_sent_key_passes_every_shortcut() {
+         let _hooks = hooks();
+         let held = crate::shortcuts::Shortcut {
+            key:   "9".into(),
+            ctrl:  true,
+            shift: true,
+            alt:   true,
+         };
+         let take = || {
+            crate::shortcuts::take(
+               "9",
+               crate::shortcuts::Modifiers {
+                  ctrl:  true,
+                  shift: true,
+                  alt:   true,
+               },
+               false,
+            )
+         };
+         crate::shortcuts::hold(&held);
+         SENDING.set(true);
+         assert!(!take(), "one a plugin sent goes to Discord");
+         SENDING.set(false);
+         assert!(take());
+         crate::shortcuts::release(&held);
       }
 
       /// Drives `send_key` through the same detours GPUI's event loops call,

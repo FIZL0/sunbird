@@ -6,7 +6,8 @@
 # NORMAL, but a step that slipped into INSERT would post. A channel counts
 # as one when its name reads like do-not-type or honeypot, or its topic (the
 # line Discord shows at the channel's top) says not to send or that senders
-# are banned. Names and topics are never printed; the debug shell's log
+# are banned, or a bot's message among its newest 20 does (task C5: one had
+# a plain name, no topic, and a bot's warning). Names and topics are never printed; the debug shell's log
 # (SUNBIRD_LOG) has them, as it has every eval's answer.
 
 # Names that mark a honeypot channel, for grep -Ei on the window title and,
@@ -14,6 +15,23 @@
 CHECK_HONEYPOT_NAME='do-?(not|nt)-?(type|send|post|write|talk|chat|message)|no-?(typing|posting|messages)|honey-?pot|(bot|spam)-?trap'
 # Topics that mark one, for JavaScript (case-insensitive).
 CHECK_HONEYPOT_TOPIC="(do not|don.?t|never) (type|send|post|write|talk|chat|message)|honey ?pot|(soft|auto|insta)[- ]?ban|(will|get|gets|be) (soft)?banned|(bot|spam) trap"
+
+# JavaScript: botWarns(messages) says whether a bot's message among them
+# reads as CHECK_HONEYPOT_TOPIC, and warned(id) reads a channel's newest 20
+# (a read) and resolves to "honeypot", "ok" or "unknown".
+CHECK_HONEYPOT_JS='globalThis.botWarns = messages => {
+   const re = new RegExp('"$(jq -cn --arg s "$CHECK_HONEYPOT_TOPIC" '$s')"', "i");
+   return messages.some(m => m.author && m.author.bot &&
+      re.test(JSON.stringify([m.content, m.embeds, m.components]).replace(/[*_~`]/g, "")));
+};
+globalThis.warned = async id => {
+   try {
+      const r = await phoenix.discord.get("/channels/" + id + "/messages?limit=20");
+      const got = r.ok ? r.json() : null;
+      return !Array.isArray(got) ? "unknown" : botWarns(got) ? "honeypot" : "ok";
+   } catch (e) { return "unknown"; }
+};
+'
 
 # Whether the open channel, named by the window title ("#name | server -
 # Discord"), is a honeypot. Prints the reason and returns 0 when it is;
@@ -34,10 +52,11 @@ check_honeypot_open() {
    hp_guild=${hp_guild%" - Discord"}
    hp_args=$(jq -cn --arg name "$hp_name" --arg guild "$hp_guild" '[$name, $guild]')
    # The topic from Discord's store, else from Discord's API (a read).
-   hp_said=$(check_big_await "$CHECK_STORE_JS"'storeGuilds().then(async guilds => {
+   hp_said=$(check_big_await "$CHECK_STORE_JS$CHECK_HONEYPOT_JS"'storeGuilds().then(async guilds => {
       const [name, guild] = '"$hp_args"';
       const re = new RegExp('"$(jq -cn --arg s "$CHECK_HONEYPOT_TOPIC" '$s')"', "i");
       let topic = null;
+      let warns = "ok";
       for (const g of guilds) {
          if (g.name !== guild) continue;
          const rows = g.channels;
@@ -50,29 +69,32 @@ check_honeypot_open() {
                if (r.ok) topic = String(r.json().topic || "");
             } catch (e) {}
          }
+         // A forum or a voice channel has no messages of its own to read.
+         if (c.type === 0 || c.type === 5) warns = await warned(c.id);
          break;
       }
-      globalThis.__vimcordBig = topic === null ? "unknown" : re.test(topic) ? "honeypot" : "ok";
+      globalThis.__vimcordBig = topic === null ? "unknown" : re.test(topic) ? "honeypot" : warns;
    }, e => { globalThis.__vimcordBig = "error " + e; }); 1' 30)
    case "$hp_said" in
       honeypot)
-         echo "its topic says not to send messages there, or that senders are banned"
+         echo "its topic or a bot's message there says not to send messages, or that senders are banned"
          return 0
          ;;
       ok) return 1 ;;
    esac
    # Unread, it may say not to send: leave it as a honeypot would be left.
-   echo "its topic could not be read (${hp_said:-no answer from the debug shell}), so it may say not to send messages there"
+   echo "its topic or messages could not be read (${hp_said:-no answer from the debug shell}), so it may say not to send messages there"
    return 0
 }
 
-# Picks a server text channel that is no honeypot by name or topic, from
+# Picks a server text channel on the channel list that is no honeypot by
+# name, topic or a bot's message (20 channels asked at most), from
 # Discord's store: printable ASCII without spaces, found once among all the
 # servers and not inside another's name (as check_walk_long_pick, so
 # "#name" in the quick switcher finds it). Prints "ok", its name and its
 # server's, or "none" (or what went wrong).
 check_honeypot_pick() {
-   check_big_await "$CHECK_STORE_JS"'storeGuilds().then(async guilds => {
+   check_big_await "$CHECK_STORE_JS$CHECK_HONEYPOT_JS"'storeGuilds().then(async guilds => {
       const bad = new RegExp('"$(jq -cn --arg s "$CHECK_HONEYPOT_NAME" '$s')"', "i");
       const badTopic = new RegExp('"$(jq -cn --arg s "$CHECK_HONEYPOT_TOPIC" '$s')"', "i");
       const ascii = s => /^[ -~]+$/.test(s || "") && !/\s/.test(s);
@@ -85,13 +107,21 @@ check_honeypot_pick() {
             if (c.type !== 0 && c.type !== 5) continue;
             seen[c.name] = (seen[c.name] || 0) + 1;
             names.push(String(c.name || "").toLowerCase());
-            if (c.type !== 0 || !ascii(c.name) || !/^[ -~]+$/.test(g.name || "")) continue;
+            if (!c.listed || c.type !== 0 || !ascii(c.name) || !/^[ -~]+$/.test(g.name || "")) continue;
             if (bad.test(c.name) || badTopic.test(String(c.topic || ""))) continue;
-            all.push({ name: c.name, guild: g.name });
+            all.push({ id: c.id, name: c.name, guild: g.name });
          }
       }
       const inside = n => names.some(o => o !== n && o.includes(n));
-      const ok = all.find(c => seen[c.name] === 1 && !inside(c.name.toLowerCase()));
+      let ok;
+      let asked = 0;
+      for (const c of all) {
+         if (asked >= 20) break;
+         if (seen[c.name] !== 1 || inside(c.name.toLowerCase())) continue;
+         asked++;
+         if (await warned(c.id) === "ok") { ok = c; break; }
+         await phoenix.sleep(250);
+      }
       globalThis.__vimcordBig = ok ? "ok " + ok.name + " " + ok.guild : "none (" + all.length + " channels)";
    }, e => { globalThis.__vimcordBig = "error " + e; }); 1' 90
 }

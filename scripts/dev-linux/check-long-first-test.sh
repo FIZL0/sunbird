@@ -16,22 +16,31 @@ REPO=$(cd "$(dirname "$0")/../.." && pwd)
 TEST_FAILED=0
 
 # The pick's own JavaScript, run by node on a stand-in Discord whose first
-# two long channels are honeypots, by name and by topic.
+# long channels but the last are honeypots, by name, by topic and by a bot's
+# message, or not on the account's channel list.
 check_big_await() {
    node -e '
       const rows = [
          { k: "9:1", type: 0, name: "do-not-type", topic: "", position: 1 },
          { k: "9:2", type: 0, name: "lobby", topic: "Do not send messages here", position: 2 },
-         { k: "9:3", type: 0, name: "tavern", topic: "Talk about anything", position: 3 },
+         { k: "9:3", type: 0, name: "nuker", position: 3 },
+         { k: "9:4", type: 0, name: "hidden", position: 4 },
+         { k: "9:5", type: 0, name: "tavern", topic: "Talk about anything", position: 5 },
       ];
-      const messages = { ok: true, json: () => Array(100).fill({}) };
+      const settings = { guild_id: "9", flags: 16384, channel_overrides:
+         ["1", "2", "3", "5"].map(channel_id => ({ channel_id, flags: 4096 })) };
+      const warning = { author: { bot: true }, embeds: [{ title: "DO **NOT** SEND messages here" }] };
+      const said = { author: {}, content: "do not send messages at night, please" };
+      const messages = path => ({ ok: true, json: () =>
+         Array(99).fill(said).concat(path.includes("/3/") ? warning : said) });
       globalThis.phoenix = {
          sleep: async () => {},
          stores: {
-            sql: async query => (/FROM guilds/.test(query) ? [{ k: "9", name: "Srv" }] : rows),
+            sql: async query => /FROM guilds/.test(query) ? [{ k: "9", name: "Srv" }] :
+               /FROM user_guild_settings/.test(query) ? [{ v: JSON.stringify(settings) }] : rows,
          },
          discord: {
-            get: async () => messages,
+            get: async path => messages(path),
          },
       };
       (0, eval)(process.argv[1]);
@@ -45,6 +54,25 @@ else
    echo "FAIL: the pick passes over honeypots: got '$picked'" >&2
    TEST_FAILED=1
 fi
+
+picked=$(check_honeypot_pick)
+if [ "$picked" = "ok tavern Srv" ]; then
+   echo "ok: the pick to leave a honeypot passes over the others"
+else
+   echo "FAIL: the pick to leave a honeypot passes over the others: got '$picked'" >&2
+   TEST_FAILED=1
+fi
+for open_case in "nuker 0" "hidden 1" "tavern 1"; do
+   OPEN_NAME=${open_case% *}
+   check_title() { echo "#$OPEN_NAME | Srv - Discord"; }
+   check_honeypot_open >/dev/null
+   if [ "$?" = "${open_case#* }" ]; then
+      echo "ok: the open channel $OPEN_NAME is read right"
+   else
+      echo "FAIL: the open channel $OPEN_NAME is read wrong" >&2
+      TEST_FAILED=1
+   fi
+done
 
 # The opening itself is check-cursor-walk-test.sh's: here it works or not.
 check_walk_open_long() {
