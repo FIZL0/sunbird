@@ -592,10 +592,17 @@ check_folder_back() {
 # step ends, and the check ends here when they stay open: the later steps
 # would picture them too (task B160). Closed means the channel list looks as
 # it did before: a changed screen alone may be another page of settings.
+# Settings that did not open end the check too, as they may open late.
 check_settings_steps() {
    check_open_side "$CHECK_DIR/settings-before.png" || true
    check_private_step "Space comma: Discord settings open" -k space -k comma
+   check_open_side "$CHECK_DIR/settings-open.png" || true
+   settings_opened=$(check_open_differs "$CHECK_DIR/settings-before.png" "$CHECK_DIR/settings-open.png")
    check_private_step "Escape closes Discord settings" -k Escape
+   if [ "$settings_opened" != yes ]; then
+      check_fail "Discord settings did not show over the channel list after Space comma"
+      check_settings_end
+   fi
    check_open_side "$CHECK_DIR/settings-after.png" || true
    settings_covered=$(check_open_differs "$CHECK_DIR/settings-before.png" "$CHECK_DIR/settings-after.png")
    case "$settings_covered" in
@@ -603,11 +610,14 @@ check_settings_steps() {
       yes) check_fail "Discord settings are still open after Escape (the channel list does not show as before)" ;;
       *) check_fail "cannot tell whether Discord settings closed: no pictures of the channel list to compare (grim, magick)" ;;
    esac
-   if [ "$settings_covered" != no ]; then
-      echo "   the check ends here, so no later screenshot shows the account's email and phone" >&2
-      exit 1
-   fi
+   [ "$settings_covered" = no ] || check_settings_end
    check_private_drop
+}
+
+# Ends the check where settings may be open or still open.
+check_settings_end() {
+   echo "   the check ends here, so no later screenshot shows the account's email and phone" >&2
+   exit 1
 }
 
 # The screenshots in SHOT_DIR that may show private account details, by name
@@ -621,7 +631,7 @@ check_private_drop() {
       rm -f "$SHOT_DIR/$private_name.png"
    done
    CHECK_PRIVATE_SHOTS=""
-   rm -f "$CHECK_DIR/settings-before.png" "$CHECK_DIR/settings-after.png"
+   rm -f "$CHECK_DIR/settings-before.png" "$CHECK_DIR/settings-open.png" "$CHECK_DIR/settings-after.png"
 }
 
 # panels_main_changes for a step whose screen shows private account details:

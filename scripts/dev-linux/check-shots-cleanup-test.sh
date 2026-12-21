@@ -41,6 +41,8 @@ check_title() { echo title; }
 # as $CASE says; any other key opens something else.
 check_keys() {
    case "$CASE $(cat "$WORK/screen") $*" in
+      "late "*"-k space -k comma" | "late channel -k Escape") ;;
+      "late "*"-k 2") echo "settings page" >"$WORK/screen" ;;
       *"-k space -k comma") echo "settings page" >"$WORK/screen" ;;
       "half settings"*"-k Escape") echo "settings page, its search left" >"$WORK/screen" ;;
       "stuck settings"* | "half settings"*) ;;
@@ -92,7 +94,8 @@ expect "settings close: the check goes on" "0 1" "$ENDED $(later_shots)"
 expect "settings close: pictures of settings" 0 "$(settings_shots)"
 expect "settings close: CHECK_DIR" gone "$(check_dir)"
 
-for CASE in stuck half; do
+# late: settings do not open in time, but after the steps for them.
+for CASE in stuck half late; do
    run check_panels_steps
    expect "settings $CASE: the check ends there" "1 0" "$ENDED $(later_shots)"
    expect "settings $CASE: pictures of settings" 0 "$(settings_shots)"
