@@ -71,7 +71,7 @@ The "Colors" setting picks the palette the TUI look draws Discord in. The choice
 
 - **Discord**: Discord's own colors, or a theme you applied from the themes folder.
 - **system24** (the default): one dark flat background on every pane (#141414), raised things a step up (#1d1d1d), normal text #aeaeae with headings #cecece, channels and muted text #808080, faint grey borders (#262626), a soft purple accent (#b589d6), and square corners on buttons, rows and boxes (system24's unrounding; avatars and server icons keep their round masks, unlike system24's square avatars). These are system24 2.1.0's oklch values in sRGB.
-- **Omarchy**: your current Omarchy theme's colors: its background on every pane, its text, its accent (or else its blue), and its brightest white for headings. Raised things, borders, muted and dimmest text are the text mixed into the background, so light themes work too. The colors are meant to come from the theme's colors.toml or its alacritty colors. Sunbird plugins cannot read files yet, so today Omarchy draws system24's palette until Sunbird can read the theme file.
+- **Omarchy**: your current Omarchy theme's colors: its background on every pane, its text, its accent (or else its blue), and its brightest white for headings. Raised things, borders, muted and dimmest text are the text mixed into the background, so light themes work too. The colors come from `colors.toml` in `~/.config/omarchy/current/theme`, or else from its `alacritty.toml`. vimcord reads the file again at start, when a vimcord setting changes and when you pick another pane, so a new Omarchy theme shows from then. With no such file, or one with no background and text color, Omarchy draws system24's palette.
 - **Tokyo Night**: the "night" style, with a #1a1b26 background and a blue #7aa2f7 accent.
 - **Catppuccin Mocha**, **Catppuccin Macchiato**, **Catppuccin Frappe** and **Catppuccin Latte**: the four flavors, with a mauve accent. Latte is the light flavor.
 
@@ -85,14 +85,14 @@ This works on Linux desktop only, like the status bar. Where Sunbird cannot draw
 
 ## Which-key box
 
-While a prefix waits (`g`, `y`, `z`, `Space`, `]`, `[`, `Space` `v` or `Space` `s`), a box spans the
-window's width near the bottom, just above the status bar, as LazyVim's which-key does. It is a
-rounded box with a thin border and a dark background. Its title sits centred in the top border:
+While a prefix waits (`g`, `y`, `z`, `Space`, `]`, `[`, `Space` `v` or `Space` `s`), a box shows
+in the window's bottom right corner, just above the status bar, like the helix preset of LazyVim's
+which-key. It is a rounded box with a thin border and a dark background. Its title sits centred in the top border:
 the keys typed so far and their group name, with one space between, such as `Space +leader`,
 `g +go` or `y +copy`.
 
-The keys sit in an even grid. Every cell is as wide as the widest entry, and the cells run left
-to right, then wrap onto the next line where the window ends. Each cell reads `key → what it does`:
+The keys sit in one column, and the box is only as wide as its widest line needs, from 30 to 50
+characters; a longer line is cut short with `…`. Each line reads `key → what it does`:
 the key in bold cyan, a dim arrow, then what the key does. A key that starts a longer sequence
 shows `+name` in purple instead: after Space, `s` shows `+search` and `v` shows `+voice`.
 
@@ -101,8 +101,9 @@ A row can be a pair of keys that do opposite things, shown as `keyA/B → wordA/
 never repeat the group's name; FEEL.md's "Hint rule" has the rule. The rows, and the status bar's
 hints, come from one table in `hints.rs`.
 
-The box takes at most 80% of the window's height. Past that its last lines are cut off, and the
-title stays in view. Its bottom border holds the hints `<esc> close` and `<bs> back`, centred.
+The box takes at most 80% of the window's height, and stops short of Discord's title bar, channel
+header and banners at the top. Lines that don't fit are left out of view, and the bottom border
+counts them (`↓ 12 more`). That border also holds the hints `<esc> close` and `<bs> back`, centred.
 
 The box lets clicks through. It goes away when the sequence finishes, when a key the prefix does
 not take is pressed, or on Escape. While a prefix waits, vimcord holds Escape, so Escape only
@@ -131,7 +132,8 @@ headings. It lists single keys and `+groups` (`g +go`, `y +copy`, `z +align`, `]
 `[ +previous`, `Space +leader`), and nothing else. A group's keys show in its own box once its
 prefix is typed. In the box, the `?` row reads `all keys`.
 
-Its bottom border shows `<esc> close` and `? close`. Escape or `?` again closes it. While the box
+Its bottom border shows `<esc> close`, `? close` and `<c-d>/<c-u> scroll`. When not every line fits,
+Ctrl+d and Ctrl+u scroll the column by half the lines in view. Escape or `?` again closes it. While the box
 is open, vimcord holds Escape, so Escape only closes the box. Other keys still work, and no prefix
 box shows then, since this box already lists the top level. Going to INSERT (`i`, `r`, `R`, `e`,
 search and so on) closes it.
