@@ -98,6 +98,8 @@ launch() {
 . "$REPO/scripts/dev-linux/vimcord.sh"
 # shellcheck source=dev-linux/vimcord-check.sh
 . "$REPO/scripts/dev-linux/vimcord-check.sh"
+# shellcheck source=dev-linux/app-user.sh
+. "$REPO/scripts/dev-linux/app-user.sh"
 
 cmd="${1:-run}"
 case "$cmd" in
@@ -138,6 +140,10 @@ case "$cmd" in
    vimcord-check)
       vimcord_check "${2:-}"
       ;;
+   app-user)
+      shift
+      app_user "$@"
+      ;;
    vimcord-install)
       vimcord_install "${2:-}"
       ;;
@@ -168,6 +174,8 @@ Usage: $0 <command>
   vimcord [profile] Build and install vimcord, relaunch Discord, turn it on
   vimcord-check [profile]
                     Test vimcord's keys in Discord in a headless sway
+  app-user <what>   Hold vimcord open in that sway for agent-runner's app user:
+                    start, key, type, click, shot, stop ('app-user help')
   vimcord-install   Install this fork's release loader and vimcord with a
                     "Sunbird (vimcord)" menu entry, for everyday use
   vimcord-uninstall Remove what vimcord-install added
