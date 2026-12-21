@@ -454,6 +454,16 @@ check_look_friends() {
    fi
 }
 
+# Whether the window title names a server channel ("#name | server -
+# Discord"). " | " alone does not say so: a DM's title ("@name - Discord")
+# or a group DM's (no "@") can hold it in the name (task B157).
+check_look_in_server() {
+   case "$(check_title)" in
+      "#"*" | "*" - Discord") return 0 ;;
+   esac
+   return 1
+}
+
 # check_look_dm_profile, then check_look_side for the member list in a
 # server channel: g t goes to the next server until one is open, and g T as
 # many times goes back after. A server channel that is a honeypot (task
@@ -464,26 +474,19 @@ check_look_side_panels() {
    honeypot=0
    check_honeypot_moved && honeypot=1
    while [ "$went" -lt 4 ]; do
-      case "$(check_title)" in
-         *" | "*)
-            [ "$honeypot" -eq 0 ] && break
-            ;;
-      esac
+      check_look_in_server && [ "$honeypot" -eq 0 ] && break
       check_look_move "g t: the next server, for a member list" -k g -k t || return 1
       went=$((went + 1))
       honeypot=0
       check_honeypot_moved && honeypot=1
    done
-   case "$(check_title)" in
-      *" | "*)
-         if [ "$honeypot" -eq 0 ]; then
-            check_look_side "member list" 265
-         else
-            check_fail "no server channel to show the member list in after $went g t, but honeypots"
-         fi
-         ;;
-      *) check_fail "no server channel to show the member list in after $went g t" ;;
-   esac
+   if ! check_look_in_server; then
+      check_fail "no server channel to show the member list in after $went g t"
+   elif [ "$honeypot" -eq 0 ]; then
+      check_look_side "member list" 265
+   else
+      check_fail "no server channel to show the member list in after $went g t, but honeypots"
+   fi
    while [ "$went" -gt 0 ]; do
       check_look_move "g T: back where the check was" -k g -M shift -k t -m shift || return 1
       went=$((went - 1))
