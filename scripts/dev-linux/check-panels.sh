@@ -173,7 +173,8 @@ check_panels_steps() {
 
 # The panes: 2 picks the channel list (the status bar names it) and puts
 # Discord's focus there, ringing the open channel; j opens the next channel
-# and k the previous one, back where it was (check_channel_keys). Return
+# and k the previous one, back where it was (check_channel_keys; from a
+# channel off the channel list it ends in the listed one below). Return
 # opens the ringed row, but a ringed voice channel would be joined, so Return
 # is checked in the servers pane instead: 1 rings the row Discord remembers
 # in the server list (the DMs, or a server rung or opened before), j moves

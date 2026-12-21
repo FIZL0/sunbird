@@ -66,6 +66,7 @@ expect "banner popup" "popup"
 expect "ring" "ring"
 expect "banner ring" "ring"
 
+# shellcheck disable=SC2329 # check_search_open calls it.
 grim() { return 1; }
 expect "no picture" "an unreadable screen"
 
