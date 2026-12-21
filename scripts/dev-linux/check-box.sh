@@ -77,11 +77,22 @@ check_box_probe() {
       echo "   the q did not read back, so whether the box held a draft cannot be told"
       return 1
    fi
-   check_shots_meet "$before" "$(check_box_shots)"
+   check_shots_meet "$before" "$(check_box_shots)" || return 1
+   # wtype's Shift can get lost on its way (check-insert-keys.sh), and a
+   # draft then reads as empty: with the q gone, the box must read empty again.
+   has_text=0
+   check_box_has_text || has_text=$?
+   case $has_text in
+      0)
+         echo "   the box holds text after all (a draft?): left as it is"
+         return 1
+         ;;
+      2) return 2 ;;
+   esac
 }
 
-# Leaves Discord in a place with an empty message box: the open channel, else your
-# DMs (Space `), else the next place (J), at most 10 tries. Opening a place
+# Leaves Discord in a place with an empty message box: the open channel,
+# else your DMs (Space `), else the next place (J), at most 10 tries. Opening a place
 # sends nothing. Space ` can land on Friends, five places (Friends, Message
 # Requests, Nitro, Shop, Quests) above the first DM, so it takes up to 6 J.
 check_box_place() {

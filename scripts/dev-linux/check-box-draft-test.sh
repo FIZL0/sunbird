@@ -29,6 +29,7 @@ fake_reset() {
    BAD=""
    CHECK_FAILED=0
    COPY_WORKS=1
+   SHIFT_LOST=0
    : >"$WORK/clipboard"
 }
 
@@ -79,6 +80,14 @@ fake_key() {
       esac
       return 0
    fi
+   case "$1" in
+      shift+*)
+         if [ "$SHIFT_LOST" -gt 0 ]; then
+            SHIFT_LOST=$((SHIFT_LOST - 1))
+            set -- "${1#shift+}"
+         fi
+         ;;
+   esac
    case "$1" in
       Escape) INSERT=0 ;;
       Left) fake_move -1 "" ;;
@@ -181,6 +190,16 @@ problem=""
 [ "$TEXT" = draft ] || problem="the draft now reads '$TEXT'"
 test_case "probe: a draft the clipboard does not show" "$problem"
 
+# Shift is lost in the first read (its two arrows) and works after it.
+fake_reset draft 5
+SHIFT_LOST=2
+found=0
+check_box_probe >/dev/null 2>&1 || found=$?
+problem=""
+[ "$found" -eq 1 ] || problem="the probe answered $found, not 1 (not usable)"
+[ "$TEXT" = draft ] || problem="the draft now reads '$TEXT'"
+test_case "probe: a draft, Shift lost in the first read" "$problem"
+
 fake_reset "" 0
 found=0
 check_box_probe >/dev/null 2>&1 || found=$?
@@ -189,8 +208,8 @@ problem=""
 [ -z "$TEXT" ] || problem="the box now reads '$TEXT'"
 test_case "probe: an empty box is usable and left empty" "$problem"
 
-# The whole area: it goes on to a place with an empty box and leaves both
-# boxes as they were. The steps may exit, so they run in a subshell.
+# The whole area: it goes on to a place with an empty box and leaves that
+# empty; BAD holds what was sent to the first box. The steps may exit, so they run in a subshell.
 # test_area <case> <text> <moves wanted>
 test_area() {
    fake_reset "$2" "${#2}"
