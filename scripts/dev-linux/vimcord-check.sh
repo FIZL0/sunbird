@@ -352,10 +352,8 @@ check_open_channel() {
    what="open a channel (Ctrl+K Return)"
    open_before=$(check_title)
    for open_try in 1 2; do
-      if ! check_keys -M ctrl -k k -m ctrl; then
-         check_fail "wtype could not send Ctrl+K"
-         return 1
-      fi
+      # check_step's wait lets the switcher draw its rows.
+      check_step "Ctrl+K" -M ctrl -k k -m ctrl || return 1
       check_switcher_return "$what" || return 1
       if [ "$open_before" != "$(check_title)" ]; then
          echo "   title changed"
@@ -372,6 +370,12 @@ check_open_channel() {
          echo "   title unchanged; Escape and Ctrl+K Return once more"
          check_keys -k Escape || true
          sleep 1
+         # Escape can leave it open (task T95): the next Ctrl+K would close it.
+         if [ "$(check_switcher_open)" = open ]; then
+            echo "   Escape left the quick switcher open: Ctrl+K closes it"
+            check_keys -M ctrl -k k -m ctrl -s 800 -k Escape || true
+            sleep 1
+         fi
       fi
    done
    check_fail "'$what' left the window title as it was"

@@ -12,7 +12,7 @@
 HERE=$(cd "$(dirname "$0")/../.." && pwd)
 REPO="${CHECK_REPO:-$HERE}"
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/check-switcher-return-test.XXXXXX")
-trap 'rm -f "$WORK/sent" "$WORK/shots" "$WORK/title" "$WORK/up" "$WORK/opens"; rmdir "$WORK"' EXIT
+trap 'rm -f "$WORK/sent" "$WORK/shots" "$WORK/title" "$WORK/up" "$WORK/opens" "$WORK/stuck"; rmdir "$WORK"' EXIT
 # shellcheck source=vimcord-check.sh
 . "$REPO/scripts/dev-linux/vimcord-check.sh"
 
@@ -41,10 +41,16 @@ fake_key() {
             fake_switcher
          fi
          ;;
-      Escape) rm -f "$WORK/up" ;;
+      # Live, Escape can leave it open after a Return that opened nothing.
+      Escape) [ -e "$WORK/stuck" ] || rm -f "$WORK/up" ;;
       Return)
          if [ -e "$WORK/up" ]; then
             echo "Return in the switcher" >>"$WORK/sent"
+            if [ -e "$WORK/stuck" ]; then
+               # Opens nothing, once.
+               [ "$(wc -l <"$WORK/sent")" -gt 1 ] || return 0
+               rm -f "$WORK/stuck"
+            fi
             rm -f "$WORK/up"
             # Its top row: the channel open before, or the typed name's.
             case "$SEARCH $(cat "$WORK/title")" in
@@ -139,6 +145,10 @@ swaymsg() { :; }
 # --- The places -----------------------------------------------------------
 
 place_open_channel() { check_open_channel; }
+place_open_stuck() {
+   : >"$WORK/stuck"
+   check_open_channel
+}
 place_steps() { check_switcher_steps; }
 place_click() { check_switcher_clicked_away; }
 place_long() { check_walk_open_long; }
@@ -161,7 +171,7 @@ test_place() {
    UNREADABLE=$3
    : >"$WORK/sent"
    : >"$WORK/shots"
-   rm -f "$WORK/up"
+   rm -f "$WORK/up" "$WORK/stuck"
    out=$(CHECK_FAILED=0; SEARCH=""; CHECK_WALK_LOSE_FIRST=0; CHECK_WALK_ABOVE=""; "$6" 2>&1; echo "the check goes on")
    why=""
    if grep -q BARE "$WORK/sent"; then
@@ -198,6 +208,7 @@ test_place "place_long_back: no switcher to go back with" 1 0 yes 1 place_long_b
 test_place "place_leave_long: no switcher after leaving" 1 0 yes 1 place_leave_long
 test_place "place_hold_end: no switcher to go back with" 1 0 yes 1 place_hold_end
 test_place "place_open_channel: the switcher opens" 99 0 no 1 place_open_channel
+test_place "place_open_stuck: Escape leaves the switcher open, the second try opens a channel" 99 0 no 2 place_open_stuck
 test_place "place_steps: the switcher opens" 99 0 no 3 place_steps
 test_place "place_click: the switcher opens" 99 0 no 1 place_click
 test_place "place_long: the switcher opens" 99 0 no 1 place_long
