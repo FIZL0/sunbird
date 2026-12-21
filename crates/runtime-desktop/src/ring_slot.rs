@@ -78,8 +78,8 @@ pub const GD033504: Layout = Layout {
 };
 
 /// Discord 2.0.101321 for Linux, measured by T69: chain A in R28's shape,
-/// the same path in 4 of 4 starts, though a read can still miss it and leave
-/// the page to the heap scan.
+/// the same path in snapshots of 4 of 4 starts, though the runtime's own read
+/// missed it in 2 of 3 and the heap scan found the page.
 pub const V2_0_101321: Layout = Layout {
    build:     "26e9f236452a9e7954f29fdb326c02c4d29ada31",
    chain:     Some(Chain { root: 0x18ce_cc20, entry_next: 5248, page_pointer: 6456 }),

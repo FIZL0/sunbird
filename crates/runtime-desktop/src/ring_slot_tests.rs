@@ -443,7 +443,11 @@ fn an_unknown_build_finds_no_page_even_where_one_looks_right() {
    heap_2_0_1(&mut newer);
    let mut older = Fake::default();
    heap(&mut older, &[(0x4090, 0x4071, KEY, true)]);
-   for (fake, known) in [(newer, GD033504), (older, G66C2368)] {
+   let mut newest = Fake::default();
+   heap(&mut newest, &[]);
+   newest.put(HEAP + 0x4090 - 8, V2_0_101321.page_size | 1);
+   newest.put(HEAP + 0x4090 + V2_0_101321.slot - KIND_BEFORE_ID, KEY);
+   for (fake, known) in [(newest, V2_0_101321), (newer, GD033504), (older, G66C2368)] {
       let page = Ok(HEAP + 0x4090);
       let found = |build| {
          find_page_in(&fake, &layouts_for(build), BASE, range.as_ref())
