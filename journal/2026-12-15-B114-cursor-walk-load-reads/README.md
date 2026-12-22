@@ -1,6 +1,6 @@
 # B114: cursor_walk under load: the long-channel pick, and when the check reads the log
 
-Not reproduced. In 11 runs (5 on the installed Discord, 6 on 2.0.1) at machine load 9 to 68, neither of B114's failures came back: "j: the fast burst down did not walk back over the messages the burst up visited" and "a held j of 16 messages". The question is answered from timing logs: the check does not read the bursts too early (each move was logged within about 110 ms of its key, inside check_step's 1.5 s), and under load Discord itself sends fewer key repeats (a held key repeats inside Discord on Wayland). One real bug in the same check was found and fixed: under load the long-channel pick never answered, so the held k's rate was silently not checked. Blocked on a DECIDE: close the task or keep it open.
+Not reproduced. In 11 runs (5 on the installed Discord, 6 on 2.0.1) at machine load 9 to 68, neither of B114's failures came back: "j: the fast burst down did not walk back over the messages the burst up visited" and "a held j of 16 messages". The question is answered from timing logs: the check does not read the bursts too early (each move was logged within about 110 ms of its key, inside check_step's 1.5 s), and under load Discord itself sends fewer key repeats (a held key repeats inside Discord on Wayland). One real bug in the same check was found and fixed: under load the long-channel pick never answered, so the held k's rate was silently not checked. Closed by the taken answer: not seen in 11 runs.
 
 ## What changed
 
@@ -39,9 +39,9 @@ The check now prints a NOTE when burst moves come late. The B112 commit on the s
 - It said the 5 s cap ended silently while the log could still be busy, which is the too-early read the wait is for; it now prints a NOTE then, and the offline test covers it.
 - Kept against the review: the long-channel pick fix (without it the held k's rate went unchecked in 3 of 3 runs, so the task's check could pass without checking it) and the new offline test (it is the before and after for the late read). The held j path was not changed: its moves after release are already counted for 1.5 s and fail at more than 1, so a late read there fails loudly rather than reading too few; the timing logs above answer the dropped-repeats half.
 
-## Decision needed
+## Decision
 
-Blocked on a DECIDE: close the task or keep it open.
+On 2026-12-22 the runner took the recommended answer after 3 days unanswered: close the task, since neither failure was seen in 11 runs. It can be asked again with `./run plan plan undo-taken B114`. No code changed in this closing session; the check changes landed earlier in commit eca35ae5.
 
 ## Mistake
 
