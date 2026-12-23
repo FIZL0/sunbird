@@ -36,6 +36,9 @@ vimcord's own requests are not, so its keys for them (p x f + U, and Space r,
 Space v m, Space v d) are refused in NORMAL, and so is typing text there:
 press a key's prefix and the key in one call (key Space p). Joining voice or
 a call is only noticed after it happened, and closes Discord: do not.
+Discord's session bus lets only the keyring through, so its Open File dialog
+(Space a, Ctrl+Shift+U, the upload button), notifications and link opening
+do nothing: they would open on the person's own desktop.
 It closes by itself after APP_USER_MAX seconds (default 3600).
 HELP
 }
@@ -87,6 +90,45 @@ app_user_records() {
       2>/dev/null || echo unknown
 }
 
+# Gives Discord a session bus of its own: the person's, through
+# xdg-dbus-proxy, with only the keyring (where Discord keeps its sign-in) let
+# through. Discord's Open File dialog (Space a, Ctrl+Shift+U, its upload
+# button), its notifications and its link opening go to portals and services
+# drawn on the person's desktop, not in the headless sway, so they are hidden
+# from it (T140). Sets APP_USER_PROXY to the proxy's pid.
+app_user_private_bus() {
+   if ! command -v xdg-dbus-proxy >/dev/null 2>&1; then
+      app_user_say "Needs xdg-dbus-proxy (Arch: pacman -S xdg-dbus-proxy), so Discord's Open File dialog stays off the person's desktop"
+      return 1
+   fi
+   XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+   app_user_bus_from="${DBUS_SESSION_BUS_ADDRESS:-unix:path=$XDG_RUNTIME_DIR/bus}"
+   # In the runtime folder: a socket's path has at most 107 bytes.
+   app_user_bus="$XDG_RUNTIME_DIR/sunbird-app-user-bus.$$"
+   rm -f "$app_user_bus"
+   xdg-dbus-proxy "$app_user_bus_from" "$app_user_bus" --filter \
+      --talk=org.freedesktop.secrets >"$APP_USER_STATE/bus.log" 2>&1 </dev/null 9>&- &
+   APP_USER_PROXY=$!
+   tries=0
+   while [ ! -S "$app_user_bus" ]; do
+      if [ "$tries" -ge 50 ] || ! kill -0 "$APP_USER_PROXY" 2>/dev/null; then
+         app_user_say "xdg-dbus-proxy did not start:"
+         cat "$APP_USER_STATE/bus.log" >&2
+         return 1
+      fi
+      sleep 0.1
+      tries=$((tries + 1))
+   done
+   DBUS_SESSION_BUS_ADDRESS="unix:path=$app_user_bus"
+   export DBUS_SESSION_BUS_ADDRESS
+}
+
+app_user_private_bus_end() {
+   kill "$APP_USER_PROXY" 2>/dev/null || true
+   wait "$APP_USER_PROXY" 2>/dev/null || true
+   rm -f "$app_user_bus"
+}
+
 # The background half: holds the lock and Discord until stop.
 app_user_serve() {
    vimcord_check_lock || exit 1
@@ -98,6 +140,8 @@ app_user_serve() {
       app_user_say "Discord Phoenix is running; close it first"
       exit 1
    fi
+   # Before the person's files are kept aside, so a failure leaves none there.
+   app_user_private_bus || exit 1
    # Built from another checkout into this one's target folder: warm.
    CARGO_TARGET_DIR="$TARGET"
    export CARGO_TARGET_DIR
@@ -139,6 +183,7 @@ app_user_serve() {
    (set -e; vimcord_check "${APP_USER_PROFILE:-dev-fast}")
    app_user_status=$?
    kill "$app_user_early" 2>/dev/null
+   app_user_private_bus_end
    set -e
    # Also after a timeout or a crash, when nobody runs stop.
    app_user_drop_shots
