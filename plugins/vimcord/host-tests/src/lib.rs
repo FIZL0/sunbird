@@ -29,6 +29,13 @@ pub mod cursor_steps;
 #[path = "../../src/cursor_steps_tests.rs"]
 mod cursor_steps_tests;
 
+#[path = "../../src/fresh_rows.rs"]
+pub mod fresh_rows;
+
+#[cfg(test)]
+#[path = "../../src/fresh_rows_tests.rs"]
+mod fresh_rows_tests;
+
 #[path = "../../src/channel_open.rs"]
 pub mod channel_open;
 

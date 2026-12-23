@@ -754,3 +754,113 @@ check_cursor_hold_steps() {
       fi
    fi
 }
+
+# How many times the cursor_open area opens a channel and presses k k at
+# once, and then G k k k (the person saw both, task F56).
+CHECK_OPEN_TIMES=10
+CHECK_OPEN_G_TIMES=4
+
+# Opens the quick switcher's most recent other channel (Ctrl+K Return) and,
+# 40 ms after Return, presses keys $2... before the channel's first draw;
+# $1 says what. Fails, and returns 1, when the title is neither $open_a nor
+# $open_b after it (no key of the check's own goes there then), or when the
+# cursor's bar is not on screen 1.5 s on: right after a channel opened, a k
+# left the cursor on a row entirely above the view (task B182).
+check_cursor_open_once() {
+   open_what="$1"
+   shift
+   open_was=$(check_title)
+   check_keys -M ctrl -k k -m ctrl || return 1
+   check_switcher_must "$open_what"
+   echo "-- $open_what"
+   check_keys -k Return "$@" || return 1
+   check_honeypot_title_moved "$open_was" || true
+   sleep 1.5
+   check_snap "$open_what"
+   check_alive "$open_what" || return 1
+   open_now=$(check_title)
+   if [ "$open_now" != "$open_a" ] && [ "$open_now" != "$open_b" ]; then
+      check_fail "'$open_what' opened neither of the two channels: the area stops"
+      return 1
+   fi
+   open_bar=$(check_cursor_bar)
+   if [ -z "$open_bar" ]; then
+      check_fail "'$open_what': no cursor bar on screen"
+   else
+      echo "   cursor bar at rows $open_bar"
+   fi
+}
+
+# VIMCORD_CHECK_AREAS=cursor_open (task B182): opens a channel and at once
+# presses k k, $CHECK_OPEN_TIMES times, then G k k k, back and forth
+# between the long channel and the one before it (both checked for a
+# honeypot first), and the cursor's bar must be on screen after each.
+check_cursor_open_steps() {
+   echo "-- open a channel and press k k at once, $CHECK_OPEN_TIMES times (then G k k k $CHECK_OPEN_G_TIMES times): the cursor's bar stays on screen"
+   if ! check_walk_open_long; then
+      check_fail "cursor_open: no channel with many messages opened"
+      return 1
+   fi
+   open_b=$(check_title)
+   open_a=${CHECK_WALK_LONG_FROM:-}
+   if [ -z "$open_a" ]; then
+      # The long channel was open already: the switcher's most recent other
+      # channel is the second one, once it is safe.
+      check_step "Ctrl+K" -M ctrl -k k -m ctrl || return 1
+      check_switcher_return "cursor_open: the other channel (Ctrl+K Return)" || return 1
+      check_honeypot_title_moved "$open_b" || true
+      open_a=$(check_title)
+      if [ "$open_a" = "$open_b" ]; then
+         check_fail "cursor_open: Ctrl+K Return opened no other channel"
+         return 1
+      fi
+   fi
+   # The long one is picked safe and the area's first was looked at when it
+   # opened; this is the one open now.
+   if open_why=$(check_honeypot_open); then
+      check_fail "cursor_open: the channel open is not safe to press keys in: $open_why"
+      return 1
+   fi
+   check_cursor_open_tries "" || return 1
+   [ "${VIMCORD_CHECK_OPEN_ACCESSORY:-0}" = 1 ] || return 0
+   # A plugin's line under every message (addMessageAccessory) makes each
+   # row taller (F56 had none installed). It goes in through the debug
+   # shell as the double_click area's does, under its name variable, so an
+   # interrupted check removes it too.
+   source='// @description vimcord-check: a line under every message.
+phoenix.ui.addMessageAccessory({ render: () => "vimcord-check accessory line" });
+'
+   open_plugin=$CHECK_DOUBLE_CLICK_PLUGIN
+   CHECK_DOUBLE_CLICK_PLUGIN=check-cursor-open-accessory
+   echo "-- install a plugin that draws a line under every message"
+   if printf '%s' "$source" | check_double_click_api PUT "/plugins/$CHECK_DOUBLE_CLICK_PLUGIN" \
+      --data-binary @- >/dev/null; then
+      CHECK_DOUBLE_CLICK_INSTALLED=1
+      if check_double_click_api POST "/plugins/$CHECK_DOUBLE_CLICK_PLUGIN/enable" >/dev/null; then
+         sleep 2
+         check_cursor_open_tries "with accessory lines, " || true
+      else
+         check_fail "could not turn the accessory plugin on"
+      fi
+      check_double_click_uninstall
+   else
+      check_fail "could not install the accessory plugin through the debug shell"
+   fi
+   CHECK_DOUBLE_CLICK_PLUGIN=$open_plugin
+}
+
+# The opens of check_cursor_open_steps, each step named after $1:
+# $CHECK_OPEN_TIMES with k k, then $CHECK_OPEN_G_TIMES with G k k k, as
+# many into each channel.
+check_cursor_open_tries() {
+   open_n=1
+   while [ "$open_n" -le "$CHECK_OPEN_TIMES" ]; do
+      check_cursor_open_once "${1}open $open_n: Return k k" -s 40 -k k -s 40 -k k || return 1
+      open_n=$((open_n + 1))
+   done
+   open_n=1
+   while [ "$open_n" -le "$CHECK_OPEN_G_TIMES" ]; do
+      check_cursor_open_once "${1}open $open_n: Return G k k k" -s 40 -M shift -k g -m shift -k k -k k -k k || return 1
+      open_n=$((open_n + 1))
+   done
+}

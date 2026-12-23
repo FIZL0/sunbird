@@ -173,6 +173,11 @@ places, for one with two of your messages among its latest.
 Only when named (VIMCORD_CHECK_AREAS=collapse): installs the bundled
 collapse-channels plugin, and Ctrl+Shift+B collapses the channel list and
 brings it back three times, with Discord still up; the plugin is removed after.
+Only when named (VIMCORD_CHECK_AREAS=cursor_open): opens the long channel and
+the one before it in turn with Ctrl+K Return and presses k k at once, 10 times,
+then G k k k 4 times; the cursor's bar must be on screen after each. With
+VIMCORD_CHECK_OPEN_ACCESSORY=1 it does it all again with a small plugin, put in
+through the debug shell and removed after, drawing a line under every message.
 
 The steps look for system24's colors on screen, so the check saves system24
 as vimcord's Colors setting before it starts Discord, and puts yours back once
