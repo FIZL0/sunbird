@@ -10,6 +10,12 @@
 /// count as its rows, in milliseconds.
 pub const STILL_MS: u64 = 120;
 
+/// How long after a channel opened rows that were all on screen before
+/// still count as the last channel's, in milliseconds. A thread's first row
+/// is the message it was started from, in its parent channel too: a thread
+/// of that one row would never count as drawn.
+pub const OLD_MS: u64 = 1000;
+
 /// What the rows on screen are, after [`Seen::look`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Fresh {
@@ -31,28 +37,40 @@ pub struct Seen {
    looked:  bool,
    /// The new channel's rows seen first, and when, while they hold still.
    first:   Option<(Vec<u64>, u64)>,
+   /// The channel that opened, and when it was first looked at.
+   opened:  Option<(Option<u64>, u64)>,
 }
 
 impl Seen {
    pub const fn new() -> Self {
-      Self { channel: None, rows: Vec::new(), looked: false, first: None }
+      Self { channel: None, rows: Vec::new(), looked: false, first: None, opened: None }
    }
 
    /// The rows `drawn` at `now`, in milliseconds, with `channel` open, which
-   /// the host names. A channel that opened is drawn once its rows share
-   /// none with the rows seen before it (a message is in one channel only)
-   /// and stayed the same for [`STILL_MS`].
+   /// the host names. A channel that opened is drawn once its rows are not
+   /// all rows seen before it (the host keeps the last frame's rows until a
+   /// frame of others), or [`OLD_MS`] went by, and stayed the same for
+   /// [`STILL_MS`].
    pub fn look(&mut self, channel: Option<u64>, drawn: &[u64], now: u64) -> Fresh {
       if !self.looked || channel == self.channel {
          self.looked = true;
          self.channel = channel;
          self.first = None;
+         self.opened = None;
          if !drawn.is_empty() {
             drawn.clone_into(&mut self.rows);
          }
          return Fresh::Same;
       }
-      if drawn.is_empty() || drawn.iter().any(|row| self.rows.contains(row)) {
+      let since = match self.opened {
+         Some((opened, since)) if opened == channel => since,
+         _ => {
+            self.opened = Some((channel, now));
+            now
+         },
+      };
+      let old = drawn.iter().all(|row| self.rows.contains(row));
+      if drawn.is_empty() || (old && now.saturating_sub(since) < OLD_MS) {
          self.first = None;
          return Fresh::Stale;
       }
@@ -69,6 +87,7 @@ impl Seen {
       }
       self.channel = channel;
       self.first = None;
+      self.opened = None;
       drawn.clone_into(&mut self.rows);
       Fresh::New
    }

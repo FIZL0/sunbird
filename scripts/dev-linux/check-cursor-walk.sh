@@ -755,8 +755,10 @@ check_cursor_hold_steps() {
    fi
 }
 
-# How many times the cursor_open area opens a channel and presses k at once.
+# How many times the cursor_open area opens a channel and presses k k at
+# once, and then G k k k (the person saw both, task F56).
 CHECK_OPEN_TIMES=10
+CHECK_OPEN_G_TIMES=4
 
 # Opens the quick switcher's most recent other channel (Ctrl+K Return) and,
 # 40 ms after Return, presses keys $2... before the channel's first draw;
@@ -790,12 +792,11 @@ check_cursor_open_once() {
 }
 
 # VIMCORD_CHECK_AREAS=cursor_open (task B182): opens a channel and at once
-# presses k k, or G k k k, $CHECK_OPEN_TIMES times in all, back and forth
-# (the person saw both, task F56)
+# presses k k, $CHECK_OPEN_TIMES times, then G k k k, back and forth
 # between the long channel and the one before it (both checked for a
 # honeypot first), and the cursor's bar must be on screen after each.
 check_cursor_open_steps() {
-   echo "-- open a channel and press k at once, $CHECK_OPEN_TIMES times: the cursor's bar stays on screen"
+   echo "-- open a channel and press k k at once, $CHECK_OPEN_TIMES times (then G k k k $CHECK_OPEN_G_TIMES times): the cursor's bar stays on screen"
    if ! check_walk_open_long; then
       check_fail "cursor_open: no channel with many messages opened"
       return 1
@@ -805,8 +806,8 @@ check_cursor_open_steps() {
    if [ -z "$open_a" ]; then
       # The long channel was open already: the switcher's most recent other
       # channel is the second one, once it is safe.
-      check_step "Ctrl+K" -M ctrl -k k -m ctrl || exit 1
-      check_switcher_return "cursor_open: the other channel (Ctrl+K Return)" || exit 1
+      check_step "Ctrl+K" -M ctrl -k k -m ctrl || return 1
+      check_switcher_return "cursor_open: the other channel (Ctrl+K Return)" || return 1
       check_honeypot_title_moved "$open_b" || true
       open_a=$(check_title)
       if [ "$open_a" = "$open_b" ]; then
@@ -848,17 +849,18 @@ phoenix.ui.addMessageAccessory({ render: () => "vimcord-check accessory line" })
    CHECK_DOUBLE_CLICK_PLUGIN=$open_plugin
 }
 
-# The $CHECK_OPEN_TIMES opens of check_cursor_open_steps, each step named
-# after $1.
+# The opens of check_cursor_open_steps, each step named after $1:
+# $CHECK_OPEN_TIMES with k k, then $CHECK_OPEN_G_TIMES with G k k k, as
+# many into each channel.
 check_cursor_open_tries() {
    open_n=1
    while [ "$open_n" -le "$CHECK_OPEN_TIMES" ]; do
-      # Two of each in turn, so both channels get both.
-      if [ $(((open_n - 1) / 2 % 2)) = 0 ]; then
-         check_cursor_open_once "${1}open $open_n: Return k k" -s 40 -k k -s 40 -k k || return 1
-      else
-         check_cursor_open_once "${1}open $open_n: Return G k k k" -s 40 -M shift -k g -m shift -k k -k k -k k || return 1
-      fi
+      check_cursor_open_once "${1}open $open_n: Return k k" -s 40 -k k -s 40 -k k || return 1
+      open_n=$((open_n + 1))
+   done
+   open_n=1
+   while [ "$open_n" -le "$CHECK_OPEN_G_TIMES" ]; do
+      check_cursor_open_once "${1}open $open_n: Return G k k k" -s 40 -M shift -k g -m shift -k k -k k -k k || return 1
       open_n=$((open_n + 1))
    done
 }

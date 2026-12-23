@@ -4,6 +4,7 @@
 
 use crate::fresh_rows::{
    Fresh,
+   OLD_MS,
    STILL_MS,
    Seen,
 };
@@ -47,6 +48,25 @@ fn the_rows_of_the_channel_before_stay_stale_after_more_looks() {
    seen.look(A, &[10, 11, 12], 0);
    assert_eq!(seen.look(B, &[11, 12], 500), Fresh::Stale);
    assert_eq!(seen.look(B, &[12], 1000), Fresh::Stale);
+}
+
+#[test]
+fn a_thread_drawn_with_its_starter_message_counts() {
+   let mut seen = Seen::new();
+   seen.look(A, &[10, 11, 12], 0);
+   // The thread's first row is message 11, on screen in A too.
+   assert_eq!(seen.look(B, &[11, 60, 61], 10), Fresh::Stale);
+   assert_eq!(seen.look(B, &[11, 60, 61], 10 + STILL_MS), Fresh::New);
+}
+
+#[test]
+fn a_thread_of_only_its_starter_message_counts_after_a_while() {
+   let mut seen = Seen::new();
+   seen.look(A, &[10, 11, 12], 0);
+   assert_eq!(seen.look(B, &[11], 10), Fresh::Stale);
+   assert_eq!(seen.look(B, &[11], 10 + OLD_MS - 1), Fresh::Stale);
+   assert_eq!(seen.look(B, &[11], 10 + OLD_MS), Fresh::Stale);
+   assert_eq!(seen.look(B, &[11], 10 + OLD_MS + STILL_MS), Fresh::New);
 }
 
 #[test]
