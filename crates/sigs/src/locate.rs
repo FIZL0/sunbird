@@ -2135,7 +2135,7 @@ pub const LOCATORS: &[Locator] = &[
       name:     "caret paint",
       families: DESKTOP,
       run:      |ix| {
-         on_linux(ix, || caret::caret_paint(ix).map(|patch| format!("{patch:x?}")))
+         on_linux_x86(ix, || caret::caret_paint(ix).map(|patch| format!("{patch:x?}")))
       },
    },
    #[cfg(desktop_locators)]
@@ -2162,7 +2162,7 @@ pub const LOCATORS: &[Locator] = &[
       name:     "page scroll",
       families: DESKTOP,
       run:      |ix| {
-         on_linux(ix, || page_scroll::page_scroll(ix).map(|found| format!("{found:x?}")))
+         on_linux_x86(ix, || page_scroll::page_scroll(ix).map(|found| format!("{found:x?}")))
       },
    },
    #[cfg(desktop_locators)]
@@ -2170,7 +2170,7 @@ pub const LOCATORS: &[Locator] = &[
       name:     "focus jump",
       families: DESKTOP,
       run:      |ix| {
-         on_linux(ix, || focus::focus_jump(ix).map(|found| format!("{found:x?}")))
+         on_linux_x86(ix, || focus::focus_jump(ix).map(|found| format!("{found:x?}")))
       },
    },
    #[cfg(desktop_locators)]
@@ -2178,7 +2178,7 @@ pub const LOCATORS: &[Locator] = &[
       name:     "message media viewer",
       families: DESKTOP,
       run:      |ix| {
-         on_linux(ix, || {
+         on_linux_x86(ix, || {
             let found = message_viewer::message_viewer(ix)?;
             Ok(format!(
                "open {:#x}, hook {:#x} at +{:#x}, show {:#x}",
@@ -2681,6 +2681,22 @@ fn on_linux(ix: &Index<'_>, find: impl FnOnce() -> Found<String>) -> Found<Strin
       find()
    } else {
       Ok(LINUX_ONLY.to_owned())
+   }
+}
+
+/// Why Linux arm64 reports nothing for the vimcord locators only read on
+/// Linux x86-64 (Linux arm64 Phoenix stops at 0.1.0.2498).
+#[cfg(desktop_locators)]
+pub const LINUX_X86_ONLY: &str = "Linux x86-64 only";
+
+/// `find` on a Linux x86-64 build; Linux arm64 reports [`LINUX_X86_ONLY`]
+/// and the others [`LINUX_ONLY`], not a miss.
+#[cfg(desktop_locators)]
+fn on_linux_x86(ix: &Index<'_>, find: impl FnOnce() -> Found<String>) -> Found<String> {
+   if ix.isa == Isa::Aarch64 && ix.image.format == phoenix_hook::image::Format::Elf {
+      Ok(LINUX_X86_ONLY.to_owned())
+   } else {
+      on_linux(ix, find)
    }
 }
 
