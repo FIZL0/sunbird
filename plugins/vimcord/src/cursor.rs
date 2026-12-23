@@ -34,6 +34,10 @@ use crate::{
       view,
       way_back,
    },
+   fresh_rows::{
+      Fresh,
+      Seen,
+   },
    hold_speed::Hold,
    keymap::{
       JUMP_PAGES,
@@ -58,6 +62,7 @@ use crate::{
          Mounted,
          Shortcut,
          align_message,
+         current_place,
          drawn_messages,
          scroll_list,
          send_key,
@@ -131,6 +136,10 @@ const BACK_TRIES: u8 = 3;
 /// messages.
 const END_SETTLE_MS: u32 = 150;
 
+/// How long a wait gives a channel that just opened to draw its rows before
+/// it gives up (task B182).
+const FIRST_DRAW_MS: u32 = 1500;
+
 /// Where the cursor goes once the list has drawn after a scroll.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Then {
@@ -178,6 +187,8 @@ thread_local! {
    /// Messages the last j or k moves: more than one once a held key sped
    /// up, and its nudges scroll that much further.
    static SPEED: Cell<usize> = const { Cell::new(1) };
+   /// The channel the rows on screen were last seen in ([`rows`]).
+   static SEEN: RefCell<Seen> = const { RefCell::new(Seen::new()) };
 }
 
 /// Asks for the rows on screen once, so the host notes them from now on and
@@ -186,20 +197,46 @@ pub fn start() {
    let _ = drawn_messages();
 }
 
+/// The rows on screen, oldest first; None while another channel opened and
+/// the list still shows the last one's (task B182). Once it drew, the
+/// cursor's message there and a j or k's wait from it are dropped: the next
+/// j or k starts on the newest row.
+fn rows() -> Option<Vec<u64>> {
+   let drawn = drawn_messages();
+   let fresh = SEEN.with_borrow_mut(|seen| seen.look(current_place().channel, &drawn, now()));
+   match fresh {
+      Fresh::Same => {},
+      Fresh::Stale => return None,
+      Fresh::New => {
+         if AT.get().is_some_and(|at| !drawn.contains(&at)) {
+            AT.set(None);
+            SHOWN.set(None);
+         }
+         if let Some((Then::Along(wait), _)) = THEN.get()
+            && wait.from.is_some_and(|from| !drawn.contains(&from))
+         {
+            cancel_settle();
+         }
+      },
+   }
+   Some(drawn)
+}
+
 /// The rows on screen for a j (`down`) or k: for a held key, with the
 /// cursor's row put back when a nudge took it just off screen ([`stitch`]).
-/// A tap may follow `u` or `d`, which page it off for good.
-fn rows_for(down: bool) -> Vec<u64> {
-   let drawn = drawn_messages();
+/// A tap may follow `u` or `d`, which page it off for good. None as for
+/// [`rows`].
+fn rows_for(down: bool) -> Option<Vec<u64>> {
+   let drawn = rows()?;
    let at = AT.get();
    if at.is_some_and(|at| drawn.contains(&at)) {
       BEFORE.with_borrow_mut(|before| before.clone_from(&drawn));
-      return drawn;
+      return Some(drawn);
    }
    if !HOLD.get().repeating() {
-      return drawn;
+      return Some(drawn);
    }
-   BEFORE.with_borrow(|before| stitch(drawn, before, at, down))
+   Some(BEFORE.with_borrow(|before| stitch(drawn, before, at, down)))
 }
 
 /// Looks for a held key's cursor once no press came for [`BACK_MS`], unless a
@@ -212,7 +249,9 @@ fn look_back() {
 
 /// Scrolls the list back to the cursor's row when it is off screen.
 fn bring_back(tries: u8) {
-   let drawn = drawn_messages();
+   let Some(drawn) = rows() else {
+      return;
+   };
    let Some(down) = way_back(&drawn, AT.get()) else {
       return;
    };
@@ -253,7 +292,7 @@ pub fn go(step: Move) {
 /// `H`, `M`, `L`: the cursor to the top, middle or bottom row on screen,
 /// without scrolling.
 fn to_screen_row(spot: Spot) {
-   let drawn = drawn_messages();
+   let drawn = rows().unwrap_or_default();
    if drawn.is_empty() || REFUSED.get() {
       return;
    }
@@ -266,7 +305,7 @@ fn to_screen_row(spot: Spot) {
 /// screen ([`align_pages`]). The cursor stays on it. With no cursor on
 /// screen it does nothing, as there is no message to scroll.
 fn align(spot: Spot) {
-   let drawn = drawn_messages();
+   let drawn = rows().unwrap_or_default();
    let Some((id, here)) = AT
       .get()
       .and_then(|id| Some((id, drawn.iter().position(|&row| row == id)?)))
@@ -290,14 +329,14 @@ pub fn at() -> Option<u64> {
    if SHOWN.with_borrow(Option::is_none) {
       return None;
    }
-   drawn_messages().contains(&id).then_some(id)
+   rows()?.contains(&id).then_some(id)
 }
 
 /// Puts the cursor on message `id`: at once when its row is on screen,
 /// else after scrolling up a page at a time, at most [`FIND_PAGES`] times,
 /// and a toast says so when it is not found then.
 pub fn go_to(id: u64) {
-   if drawn_messages().contains(&id) {
+   if rows().is_some_and(|drawn| drawn.contains(&id)) {
       put(id);
       return;
    }
@@ -349,7 +388,13 @@ fn along(down: bool) {
          Some((Then::Along(rows), _)) => Some(rows),
          _ => None,
       };
-      let drawn = rows_for(down);
+      // The channel that just opened has not drawn: the cursor waits for
+      // its rows and goes on the newest (task B182). Presses meanwhile go
+      // no further, as during a nudge.
+      let Some(drawn) = rows_for(down) else {
+         settle(Then::Along(Rows::new(None, sign, &[])), SETTLE_MS);
+         return;
+      };
       let age = now().saturating_sub(NUDGED_AT.get());
       if NUDGED.get().is_some_and(|seen| seen != view(&drawn))
          || !still_due(NUDGE.get(), age, down)
@@ -596,11 +641,20 @@ pub async fn settled(tag: u32, number: u64) {
    let Some((_, ms)) = THEN.get() else {
       return;
    };
-   // A j or k's wait ends as soon as the list draws, the rest after `ms`.
+   // A j or k's wait ends as soon as the list draws, the rest after `ms`;
+   // either waits on, up to [`FIRST_DRAW_MS`], for a channel that just
+   // opened to draw (task B182).
    let mut waited = 0;
    loop {
       let polls = matches!(THEN.get(), Some((Then::Along(_), _)));
-      let nap = if polls { POLL_MS.min(ms - waited) } else { ms };
+      let left = ms.saturating_sub(waited);
+      let nap = if left == 0 {
+         POLL_MS
+      } else if polls {
+         POLL_MS.min(left)
+      } else {
+         left
+      };
       sleep(nap).await;
       waited += nap;
       // A later key's settle came meanwhile and does the move instead.
@@ -608,23 +662,29 @@ pub async fn settled(tag: u32, number: u64) {
          return;
       }
       let drew = match THEN.get() {
-         Some((Then::Along(wait), _)) => {
-            let drawn = rows_for(wait.rows >= 0);
+         Some((Then::Along(wait), _)) => rows_for(wait.rows >= 0).map(|drawn| {
             crate::cursor_steps::drew(&drawn, wait)
                || (waited >= MORE_MS && needs_more(&drawn, wait))
                || (waited >= STILL_MS && at_edge(&drawn, wait))
-         },
-         _ => false,
+         }),
+         _ => rows().map(|_| false),
       };
-      if drew || waited >= ms {
-         break;
+      match drew {
+         Some(drew) if drew || waited >= ms => break,
+         None if waited >= FIRST_DRAW_MS => {
+            cancel_settle();
+            return;
+         },
+         _ => {},
       }
    }
    let Some((then, _)) = THEN.take() else {
       return;
    };
    if let Then::Along(wait) = then {
-      land(&rows_for(wait.rows >= 0), wait);
+      if let Some(drawn) = rows_for(wait.rows >= 0) {
+         land(&drawn, wait);
+      }
       look_back();
       return;
    }
@@ -632,10 +692,9 @@ pub async fn settled(tag: u32, number: u64) {
       bring_back(tries);
       return;
    }
-   let drawn = drawn_messages();
-   if drawn.is_empty() {
+   let Some(drawn) = rows().filter(|drawn| !drawn.is_empty()) else {
       return;
-   }
+   };
    let here = AT.get().and_then(|id| drawn.iter().position(|&row| row == id));
    let last = drawn.len() - 1;
    let id = match (then, here) {
