@@ -18,6 +18,7 @@
 
 - Main's cursor.rs, 2026-12-23: FAIL on opens 3, 5, 7 and 9 (all "Return k k" into the first channel) with "no cursor bar on screen".
 - Open 1 and every G k k k try passed (bar at rows 396 to 465).
+- Second before run, 2026-12-23: main's cursor.rs put back for the run, then restored. The cursor_open area failed 5 of its 14 opens with no cursor bar on screen: 3 of the 10 k k opens and 2 of the 4 G k k k opens.
 
 ## The cause
 
@@ -40,6 +41,7 @@
 
 - First fix took the new channel's first rows at once. Its first after run passed 10 of 10, but the run started from the other channel, so k k only went into one of the two. The check then changed to two of each in turn.
 - The second after run failed opens 5 and 9: k k into a DM right after G k k k in the long channel. The DM's list first drew where it had been left, then jumped to its newest message. The cursor landed on the newest row of that first draw, which then went off screen. A temporary log line (removed before commit) showed the row count changing during the wait, for example 8 rows, then 9. Fix: the rows must hold still for 120 ms.
+- A click step for the person's first case (click a server icon, then G k k k at once) with virtual-pointer.py. Two runs. The first clicked where the long channel's server showed its white pill while open. From the other channel (a DM) the servers column is scrolled differently, so the click opened nothing. The second looked for the icon by its picture (a strip of its pixels). From the DM the icon was not on screen. The screenshot showed why: in this account the long channel's server sits inside a collapsed server folder near the bottom of the column. Reaching it would mean opening the folder, which changes the person's layout. The click step was taken out of the check again.
 
 ## Review
 
@@ -61,5 +63,5 @@ All runs on 2026-12-23 on this machine. All but the last were on the code before
 
 ## Not verified
 
-- The person's exact first case (a click on a server, not the quick switcher) was not driven. The check opens by the quick switcher. A click on a server goes through the same channel change and first draw.
+- The person's first case (a click on a server, then G k k k) was not driven. It was tried as above. It needs a server icon outside a folder that is on screen from both channels. A click opens a channel through the same channel change and first draw that the quick-switcher tries reproduced and the fix covers.
 - The held-k miss in the combined run was not reproduced and not looked into further. It happened in one run in three.
