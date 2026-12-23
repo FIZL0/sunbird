@@ -2690,7 +2690,7 @@ fn on_linux(ix: &Index<'_>, find: impl FnOnce() -> Found<String>) -> Found<Strin
 pub const LINUX_X86_ONLY: &str = "Linux x86-64 only";
 
 /// `find` on a Linux x86-64 build; Linux arm64 reports [`LINUX_X86_ONLY`]
-/// and the others [`LINUX_ONLY`], not a miss.
+/// and builds for other systems [`LINUX_ONLY`], not a miss.
 #[cfg(desktop_locators)]
 fn on_linux_x86(ix: &Index<'_>, find: impl FnOnce() -> Found<String>) -> Found<String> {
    if ix.isa == Isa::Aarch64 && ix.image.format == phoenix_hook::image::Format::Elf {
