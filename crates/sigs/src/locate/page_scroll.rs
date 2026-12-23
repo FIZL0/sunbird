@@ -30,6 +30,7 @@ use crate::{
       Func,
       Index,
       Op,
+      Reg,
    },
    locate::LINUX_ONLY,
 };
@@ -52,8 +53,9 @@ const VIRTUAL_LIST_STATE: &str = "virtual_list/state.rs";
 const MOST_BYTES: usize = 0x200;
 
 /// How far ahead of the page scroll call a caller asks Reduced Motion (0x6a
-/// bytes in the chat pane on the 2026-11-23 build, less in the others).
-const ASK_REACH: usize = 0x100;
+/// bytes in the chat pane on the 2026-11-23 build, 0x227 on the Linux build
+/// 2.0.101652, less in the others).
+const ASK_REACH: usize = 0x300;
 
 /// A caller this small is a stub jumping on to the page scroll (6 bytes on
 /// the 2026-12-02 build), not a caller asking Reduced Motion.
@@ -175,17 +177,28 @@ fn func(ix: &Index<'_>) -> Found<usize> {
       .chain(page_target(ix).iter().flat_map(|helper| helper.callers().into_iter()))
       .filter(|func| func.size() < MOST_BYTES)
       .filter(|func| func.calls().iter().any(|callee| state.binary_search(callee).is_ok()))
-      .filter(|func| {
-         func
-            .head(16)
-            .iter()
-            .any(|step| matches!(step.op, Op::Move { src, .. } if src == animate))
-      })
+      .filter(|func| keeps_animate(func, animate))
       .map(|func| func.start)
       .collect::<Vec<_>>();
    found.sort_unstable();
    found.dedup();
    crate::one("virtual list page scroll", &found)
+}
+
+/// Whether `func` saves its third argument in its first steps and later tests
+/// the register it saved it to: the page scroll's branch on `animate`. On the
+/// Linux build 2.0.101652 another small page target caller takes a handle
+/// third and `animate` fourth, and saves the handle without testing it.
+fn keeps_animate(func: &Func<'_>, animate: Reg) -> bool {
+   let steps = func.steps();
+   steps
+      .iter()
+      .take(16)
+      .filter_map(|step| match step.op {
+         Op::Move { dst, src } if src == animate => Some(dst),
+         _ => None,
+      })
+      .any(|kept| steps.iter().any(|step| matches!(step.op, Op::Test { lhs, .. } if lhs == kept)))
 }
 
 /// The helpers that work out a page's target, `(offset, viewport, max,
