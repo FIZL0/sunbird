@@ -43,7 +43,7 @@ New: `scripts/dev-linux/check-microcord.sh` runs vimcord-check against Microcord
 - Run 2: Phoenix got "Network is unreachable". nsswitch's `resolve` comes before `files` and asks the host's systemd-resolved, which answered discord.com's real address. Fixed by hiding `/run/systemd/resolve` with a tmpfs in the namespace.
 - Ctrl+K Return opens nothing on a fresh account. The areas open places by their discord:// links instead, and the start area clears that one failure with a printed note.
 - In run 2 the DM link left the message box focused, so `i` was typed into the box ("ihello" was sent). An Escape now comes first.
-- Clicking the picker's first result after the Return reaction took back the emoji the account already had. The check now clicks the third result.
+- In run 2 the click hit the picker's first result, 👍, the emoji the account had just added with Return. Microcord's count stayed at 1. The check now clicks the third result, which nothing has used yet.
 - vimcord-check's honeypot guard took the fixture's server channels as unreadable, though `phoenix.discord.get` answered 200. vimcord-steps.sh answers it from the fixture's server names. Filed T148 to find out why.
 
 ## Not verified
