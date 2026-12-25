@@ -306,16 +306,14 @@ phoenix.ui.onEvent("rowDoubleTap", (ev) => {
 # text, name or ID is printed. Uses the edit area's helpers (check-edit.sh):
 # the ground of a row being edited, the open channel's ID and the checksum.
 
-# Whether channel $1's newest message is a plain one of yours: prints, for it
-# and each plain one of yours right above it (one author's group, as k may
-# step to the one above, check_double_click_measure), its ID and a checksum
-# of its text and edit time, separated by ';'; or none, or an error.
+# Whether channel $1's newest message is a plain one of yours: prints its ID
+# and a checksum of its text and edit time, or none, or an error.
 check_double_click_edit_pick() {
    check_big_await '(async () => {
       '"$CHECK_EDIT_SUM_JS"'
       const get = async path => (await phoenix.discord.get(path)).json();
       const me = (await get("/users/@me")).id;
-      const latest = await get("/channels/'"$1"'/messages?limit=6");
+      const latest = await get("/channels/'"$1"'/messages?limit=1");
       // As check_edit_pick: letters, digits and plain punctuation only. A
       // mention gives the row a ground of its own, which hides the ground of
       // a row being edited (check_edit_ground).
@@ -323,12 +321,8 @@ check_double_click_edit_pick() {
          && /^[A-Za-z0-9 ,.!?]+$/.test(m.content || "") && !m.mentions?.length
          && !m.mention_everyone && !m.embeds?.length && !m.attachments?.length
          && !m.message_snapshots && !m.poll;
-      const mine = [];
-      for (const m of latest) {
-         if (!plain(m)) break;
-         mine.push(m.id + " " + sumOf(m.content + "|" + m.edited_timestamp));
-      }
-      return mine.length ? mine.join(";") : "none";
+      const m = latest[0];
+      return m && plain(m) ? m.id + " " + sumOf(m.content + "|" + m.edited_timestamp) : "none";
    })().then(said => { globalThis.__vimcordBig = said; },
       e => { globalThis.__vimcordBig = "error " + e; }); 1' 30
 }
