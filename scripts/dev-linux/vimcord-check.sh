@@ -170,6 +170,14 @@ holds that message's text (copied, never printed), that the row shows as being
 edited, and that no row does after Escape; and, where the place has a
 forwarded message of yours, that e there leaves vimcord in NORMAL. It walks on with J, up to ten
 places, for one with two of your messages among its latest.
+Only when named (VIMCORD_CHECK_AREAS=double_click_edit): with Discord's
+requests that change the account dropped first, it walks on with J, up to
+ten places, for one whose newest message is a plain one of yours, installs
+a small plugin through the debug shell whose double-click handler answers
+edit, double-clicks that row (at the place Phoenix logs for it on z b), and
+checks the row shows as being edited, that Escape leaves no row edited and
+that the message reads the same; the plugin is removed after. Nothing is
+typed and Return is never pressed.
 Only when named (VIMCORD_CHECK_AREAS=collapse): installs the bundled
 collapse-channels plugin, and Ctrl+Shift+B collapses the channel list and
 brings it back three times, with Discord still up; the plugin is removed after.
