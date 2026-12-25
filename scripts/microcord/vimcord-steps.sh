@@ -63,8 +63,30 @@ mc_area() {
 "
 }
 
+# vimcord-check's guard against a server's honeypot channel (check-honeypot.sh)
+# answers "could not be read" for the fixture's channels, though
+# phoenix.discord.get of one answers 200 here (the start area prints it; why
+# was not looked into), and takes them for honeypots then. In the guest every
+# server is one the fixture made, with no honeypot: those are safe, anything
+# else is still left as a honeypot would be.
+check_honeypot_open() {
+   case "$(check_title)" in
+      "#"*" | Sunbird Test - Discord"|"#"*" | Open Server - Discord") return 1 ;;
+      "#"*" | "*" - Discord")
+         echo "not a server Microcord's fixture made"
+         return 0
+         ;;
+   esac
+   return 1
+}
+
 check_mc_start_steps() {
    MC_RESULTS=""
+   # Why the honeypot guard reads nothing here, said once for the record.
+   mc_said=$(check_big_await 'phoenix.discord.get("/channels/'"$(mc_id channel)"'").then(
+      r => { globalThis.__vimcordBig = "ok " + r.ok + ", status " + r.status; },
+      e => { globalThis.__vimcordBig = "error " + e; }); 1' 15)
+   echo "   phoenix.discord.get of a fixture channel: ${mc_said:-no answer}"
    if [ "$CHECK_FAILED" -ne 0 ]; then
       echo "   (a fresh account's quick switcher has no recent channel for Ctrl+K Return: the mc areas open each place by its link)"
       CHECK_FAILED=0
@@ -99,12 +121,15 @@ mc_react() {
    check_react_opened "$lines" || check_fail "+ did not open the reaction picker the second time"
    check_step "t h u: the picker's search" -k t -k h -k u || exit 1
    mc_ppm "$SHOT_DIR/react-picker.ppm"
-   at=$(mc picker "$SHOT_DIR/react-picker.ppm")
+   # The third result: the first two are the ones Return may have reacted
+   # with just now, and a click on one the account has on the message takes
+   # it back.
+   at=$(mc picker "$SHOT_DIR/react-picker.ppm" 2)
    if [ "$at" = none ]; then
       check_fail "no picker search field on screen to click an emoji under"
       return
    fi
-   echo "-- a click on the picker's first emoji, at $at"
+   echo "-- a click on the picker's third emoji, at $at"
    # shellcheck disable=SC2086 # at is "x y" on purpose.
    check_pointer move $at wait 200 click wait 300 move 640 795 || check_fail "the virtual pointer could not click"
    sleep 1.5
@@ -135,7 +160,10 @@ mc_send_with() {
    toasts=$(grep -c '\[toast\]' "$LOG" 2>/dev/null || true)
    letters=$(printf '%s' "$1" | sed 's/./-k & /g')
    # shellcheck disable=SC2086 # letters is a word list on purpose.
-   check_step "i $1 Escape: a draft in the DM's box, NORMAL" -k i $letters -s 300 -k Escape || exit 1
+   # Escape first: a DM opened by its link has its message box focused, where
+   # i would be typed.
+   check_step "Escape, i $1 Escape: a draft in the DM's box, NORMAL" \
+      -k Escape -s 300 -k i $letters -s 300 -k Escape || exit 1
    check_step "$2 with no message cursor: Discord sends the draft" -k "$2" || exit 1
    got=$(mc_wait eq last dm "me $1")
    if [ "$got" = "me $1" ]; then

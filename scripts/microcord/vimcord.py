@@ -8,7 +8,7 @@ local Microcord on loopback:
    reactions KEY        how many reactions the newest 50 messages of channel KEY hold
    last KEY             the newest message of channel KEY: "me <text>" or "other <text>"
    changed A B          the box round the pixels that differ between two PPM shots: x y w h
-   picker SHOT          where the reaction picker's first result is in a PPM shot: x y, or none
+   picker SHOT [N]      where the reaction picker's result N (default 0) is in a PPM shot: x y, or none
 
 KEY is a channel's key in data/microcord.json (channel, open_channel, dm, group).
 """
@@ -146,11 +146,14 @@ def changed(a, b):
 # border's top-left corner, at 100% zoom (measured on 2.0.101321).
 SEARCH_BORDER = bytes((88, 101, 242))
 FIRST_RESULT = (64, 84)
+# From one result's middle to the next one's, along a row.
+RESULT_STEP = 48
 
 
-def picker(shot):
-    """Where the reaction picker's first result is, or "none" with no picker:
-    the top-left of the first row holding 100 px of the search field's border."""
+def picker(shot, index="0"):
+    """Where the reaction picker's result number INDEX (0: the first) of its
+    first row is, or "none" with no picker: found from the top-left of the
+    first row holding 100 px of the search field's border."""
     width, height, pixels = ppm(shot)
     for y in range(height):
         row = pixels[y * width * 3:(y + 1) * width * 3]
@@ -159,7 +162,7 @@ def picker(shot):
             run = run + 1 if row[x * 3:x * 3 + 3] == SEARCH_BORDER else 0
             if run == 100:
                 left = x - 99
-                print(left + FIRST_RESULT[0], y + FIRST_RESULT[1])
+                print(left + FIRST_RESULT[0] + RESULT_STEP * int(index), y + FIRST_RESULT[1])
                 return
     print("none")
 
