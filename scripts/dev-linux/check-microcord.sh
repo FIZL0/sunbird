@@ -14,7 +14,7 @@ Runs vimcord-check (scripts/dev-linux.sh vimcord-check) in a private user,
 network, mount and process namespace with only loopback, against a local
 Microcord seeded with disposable accounts (scripts/microcord): no sudo, no
 real Discord, and nothing of the person's own account or desktop. Then it
-runs these areas of scripts/microcord/vimcord-steps.sh (default: all four),
+runs these areas of scripts/microcord/vimcord-steps.sh (default: the first four),
 prints each one's result and fails when one fails:
 
   mc_react        + on a message then Return adds the reaction, and + then
@@ -25,6 +25,10 @@ prints each one's result and fails when one fails:
                   and its member list step from a group DM named so (B157)
   mc_click_open   a click on a server icon outside any server folder, then
                   at once G k k k, leaves the cursor's bar on screen (B182)
+  mc_hold         a k held for 2 s in a channel of 150 messages keeps up with
+                  the key repeats until the oldest message loaded (B111);
+                  not in the default run, as it measures time. For a loaded
+                  machine: MICROCORD_HOLD_LOOPS=6 taskset -c 0,1 $0 mc_hold
 
 Needs: Discord Phoenix (as for '$0 vimcord'), the cargo toolchain, sway,
 swaymsg, wtype, grim, jq, socat, openssl, curl, python3, dbus-daemon,
@@ -34,9 +38,10 @@ initdb and postgres: on PATH, in SUNBIRD_PG_BIN, or unpacked under
 Microcord's dcb comes from MICROCORD_DCB, or is cloned at flake.lock's
 revision and built under ~/.cache/sunbird the first time.
 
-MICROCORD_LAG_MS=50 (needs tc) makes every packet to Microcord take that
-long, as over a real network: a channel opened for the first time then draws
-late, and mc_click_open's first click failed more often before B183.
+MICROCORD_LAG_MS=50 (needs tc) makes every packet between Discord and
+Microcord take that long, as over a real network: a channel opened for the
+first time then draws late (mc_click_open, B183), and a held k waits longer
+for older messages (mc_hold, B111).
 
 Screenshots and the logs go to MICROCORD_CHECK_OUT (default: a new
 ~/.cache/sunbird/microcord-check.* folder). They show only the disposable
@@ -133,7 +138,14 @@ as_root() {
    mount -t tmpfs -o mode=1777 tmpfs /tmp
    ip link set lo up
    if [[ -n ${MICROCORD_LAG_MS:-} ]]; then
-      tc qdisc add dev lo root netem delay "${MICROCORD_LAG_MS}ms"
+      # Only Discord's own traffic, port 443: a delay on all of loopback
+      # held up the client itself, and a held key with it.
+      local port
+      tc qdisc add dev lo root handle 1: prio bands 4
+      tc qdisc add dev lo parent 1:4 netem delay "${MICROCORD_LAG_MS}ms"
+      for port in dport sport; do
+         tc filter add dev lo parent 1: protocol ip u32 match ip "$port" 443 0xffff flowid 1:4
+      done
    fi
    sysctl -qw net.ipv4.ip_unprivileged_port_start=0
    echo "127.0.0.1 localhost discord.com gateway.discord.gg remote-auth-gateway.discord.gg cdn.discordapp.com media.discordapp.net" >/tmp/hosts
@@ -150,6 +162,7 @@ as_root() {
    # where it wrote a new login keyring over theirs (task T143).
    exec unshare --user --map-user="$uid" --map-group="$gid" \
       env -i PATH="$PATH" LANG=C.UTF-8 DISCORD_APP="$DISCORD_APP" \
+      ${MICROCORD_HOLD_LOOPS:+MICROCORD_HOLD_LOOPS="$MICROCORD_HOLD_LOOPS"} \
       ${VIMCORD_CHECK_W:+VIMCORD_CHECK_W="$VIMCORD_CHECK_W"} \
       ${VIMCORD_CHECK_H:+VIMCORD_CHECK_H="$VIMCORD_CHECK_H"} \
       bash "$0" --guest "$@"

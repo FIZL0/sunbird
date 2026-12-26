@@ -4,13 +4,13 @@ Runs inside that check's isolated guest only, after fixture.py's seed. Its
 subcommands read data/microcord.json (MICROCORD_DATA) and only talk to the
 local Microcord on loopback:
 
-   seed DATA            adds what the four checks need to the seeded fixture
+   seed DATA            adds what the checks need to the seeded fixture
    reactions KEY        how many reactions the newest 50 messages of channel KEY hold
    last KEY             the newest message of channel KEY: "me <text>" or "other <text>"
    changed A B          the box round the pixels that differ between two PPM shots: x y w h
    picker SHOT [N]      where the reaction picker's result N (default 0) is in a PPM shot: x y, or none
 
-KEY is a channel's key in data/microcord.json (channel, open_channel, dm, group).
+KEY is a channel's key in data/microcord.json (channel, open_channel, long_channel, dm, group).
 """
 import json
 import os
@@ -26,6 +26,8 @@ GROUP_NAME = "Sunny | Visitor"
 # Enough rows that the newest message is far below the top of the view, so a
 # cursor left on a row above it shows no bar (task B182).
 HISTORY = 40
+# More than the 50 messages Discord loads at once, for a held k (task B111).
+LONG_HISTORY = 150
 
 
 def data_dir():
@@ -36,8 +38,8 @@ def load(data):
     return json.loads((data / "microcord.json").read_text())
 
 
-def history(path, tokens, label):
-    for n in range(1, HISTORY + 1):
+def history(path, tokens, label, count=HISTORY):
+    for n in range(1, count + 1):
         token = tokens[n % len(tokens)]
         words = " ".join(["line"] * (1 + n % 4))
         request("POST", path, token, {"content": f"{label} {n}: a {words} of history"})
@@ -70,13 +72,15 @@ def seed(data):
     request("POST", "/invites/" + invite["code"], friend, {})
     history(f"/channels/{test['channel']}/messages", [friend, me], "General")
     history(f"/channels/{channel}/messages", [friend, me], "Lobby")
+    long = int(request("POST", f"/guilds/{test['server']}/channels", me, {"name": "long", "type": 0})["id"])
+    history(f"/channels/{long}/messages", [friend, me], "Long", LONG_HISTORY)
     dm = int(request("POST", "/users/@me/channels", me, {"recipient_id": friend_id})["id"])
     request("POST", f"/channels/{dm}/messages", friend, {"content": "Hi from your DM"})
     group = request("POST", "/users/@me/channels", me, {"recipients": [friend_id, visitor_id]})
     group = int(group["id"])
     request("PATCH", f"/channels/{group}", me, {"name": GROUP_NAME})
     request("POST", f"/channels/{group}/messages", stranger, {"content": "Hi from the group"})
-    test.update(open_server=server, open_channel=channel, dm=dm, group=group)
+    test.update(open_server=server, open_channel=channel, long_channel=long, dm=dm, group=group)
     pending = data / "microcord.tmp"
     pending.write_text(json.dumps(test))
     pending.replace(data / "microcord.json")

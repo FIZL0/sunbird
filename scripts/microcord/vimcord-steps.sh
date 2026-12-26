@@ -275,6 +275,32 @@ mc_click_open() {
    done
 }
 
+# B111: a held k in a channel of 150 messages keeps up with the key repeats
+# until it reaches the oldest message Discord has loaded, or to the end of
+# the hold. MICROCORD_HOLD_LOOPS busy loops run beside it, on the cores
+# check-microcord.sh was started on (taskset).
+mc_hold() {
+   mc_open "$(mc_id server)" "$(mc_id long_channel)" "#long" || exit 1
+   check_step "G: to #long's newest message" -M shift -k g -m shift || exit 1
+   swaymsg -q 'input type:keyboard repeat_rate 40' 2>/dev/null
+   swaymsg -q 'input type:keyboard repeat_delay 250' 2>/dev/null
+   mc_loops=""
+   mc_n=0
+   while [ "$mc_n" -lt "${MICROCORD_HOLD_LOOPS:-0}" ]; do
+      sh -c 'while :; do :; done' 9>&- &
+      mc_loops="$mc_loops $!"
+      mc_n=$((mc_n + 1))
+   done
+   echo "   $mc_n busy loops beside the hold"
+   [ "$mc_n" -eq 0 ] || sleep 2
+   check_cursor_hold_key k 40 250 "$CHECK_HOLD_LEAST" repeats
+   # shellcheck disable=SC2086 # mc_loops is a list of pids on purpose.
+   [ -z "$mc_loops" ] || kill $mc_loops
+   swaymsg -q 'input type:keyboard repeat_rate 25' 2>/dev/null
+   swaymsg -q 'input type:keyboard repeat_delay 600' 2>/dev/null
+   check_alive "held k" || exit 1
+}
+
 check_mc_react_steps() {
    mc_area mc_react mc_react "+ then Return reacts; + then a click on an emoji closes the picker (F38a1b)"
 }
@@ -289,6 +315,10 @@ check_mc_look_steps() {
 
 check_mc_click_open_steps() {
    mc_area mc_click_open mc_click_open "a click on a server icon outside a folder, then G k k k, keeps the cursor bar on screen (B182)"
+}
+
+check_mc_hold_steps() {
+   mc_area mc_hold mc_hold "a held k keeps up with the key repeats to the oldest message loaded (B111)"
 }
 
 check_mc_end_steps() {
