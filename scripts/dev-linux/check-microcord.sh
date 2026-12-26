@@ -36,7 +36,7 @@ revision and built under ~/.cache/sunbird the first time.
 
 MICROCORD_LAG_MS=50 (needs tc) makes every packet to Microcord take that
 long, as over a real network: a channel opened for the first time then draws
-late, which mc_click_open's first click needs to fail (B183).
+late, and mc_click_open's first click failed more often before B183.
 
 Screenshots and the logs go to MICROCORD_CHECK_OUT (default: a new
 ~/.cache/sunbird/microcord-check.* folder). They show only the disposable

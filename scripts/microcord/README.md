@@ -123,6 +123,8 @@ The areas:
   in a group DM named with " | " (B157).
 - `mc_click_open`: a click on a server icon outside any folder, then at once `G k k k`,
   keeps the cursor's bar on screen, 4 times, for both servers in turn (B182).
+  With `MICROCORD_LAG_MS=50` (needs `tc`) every packet on the guest's loopback is delayed,
+  so a channel opened for the first time draws late. B183's failure comes more often then.
 
 Each area prints `RESULT <area>: PASS|FAIL (...)`, repeated at the end. The run fails when
 any area fails.
