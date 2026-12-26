@@ -123,8 +123,20 @@ The areas:
   in a group DM named with " | " (B157).
 - `mc_click_open`: a click on a server icon outside any folder, then at once `G k k k`,
   keeps the cursor's bar on screen, 4 times, for both servers in turn (B182).
-  With `MICROCORD_LAG_MS=50` (needs `tc`) every packet on the guest's loopback is delayed,
-  so a channel opened for the first time draws late. B183's failure comes more often then.
+  With `MICROCORD_LAG_MS=50` (needs `tc`) only Discord's own traffic to Microcord (port 443)
+  is delayed, so a channel opened for the first time draws late. B183's failure comes more often then.
+- `mc_hold`: a 2 s held `k` in #long, a channel of 150 messages, on the disposable account.
+  It keeps up with the key repeats until the oldest message Discord has loaded (B111). It is not
+  in the default run, as it measures time. It fails when messages are skipped: Microcord says how
+  far up the cursor ended, and the check compares that with the moves. If the held `k` moved at
+  least 60 messages and did not stop at the oldest message loaded, the check also holds `j` back
+  down and judges it the same way. For a loaded machine:
+  `MICROCORD_HOLD_LOOPS=6 taskset -c 0,1 scripts/dev-linux/check-microcord.sh mc_hold`.
+- `mc_tall`: a held `k`, then 14 single presses of `k`, in #tall, a channel of 30 messages where
+  one has 45 lines and one has 80, so both are taller than the screen. It fails when the held `k`
+  does not reach the oldest message, when the presses move less than 12 messages up, or when a
+  message is skipped. It is not in the default run. Run it as
+  `MICROCORD_LAG_MS=150 scripts/dev-linux/check-microcord.sh mc_tall`.
 
 Each area prints `RESULT <area>: PASS|FAIL (...)`, repeated at the end. The run fails when
 any area fails.
