@@ -61,8 +61,12 @@ const NO_ITEMS: Items = [0, 8, 0];
 /// an F6 that comes after its call gave up is still swallowed and moves no
 /// focus.
 const STALE: Duration = Duration::from_secs(2);
-/// How long a call waits to hear whether the viewer opened.
+/// How long a call waits for Discord's thread to take it.
 const WAIT: Duration = Duration::from_millis(1000);
+/// How long a call Discord's thread took waits for its outcome. `show` can no
+/// longer be called off, so only a Discord that is stuck runs this out: the
+/// call then fails, though the viewer may still open.
+const TAKEN_WAIT: Duration = Duration::from_secs(10);
 
 /// The app's media viewer `show`.
 static SHOW: OnceLock<ShowFn> = OnceLock::new();
@@ -86,7 +90,17 @@ enum Outcome {
 }
 
 static CALLS: AtomicU64 = AtomicU64::new(0);
-static OUTCOME: Mutex<Option<(u64, Outcome)>> = Mutex::new(None);
+
+/// How far Discord's thread is with the last call it took.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Stage {
+   Taken,
+   Settled(Outcome),
+}
+
+/// The last call Discord's thread took. A call is taken and gives up under
+/// this lock, so it never does both.
+static STAGE: Mutex<Option<(u64, Stage)>> = Mutex::new(None);
 static SETTLED: Condvar = Condvar::new();
 
 /// Finds the viewer's `show`, from [`crate::prepare`].
@@ -126,30 +140,51 @@ pub fn open(channel: u64, message: u64, attachment: u64) -> Result<(), UiRefusal
       Some(Outcome::Opened) => Ok(()),
       Some(Outcome::Failed) => Err(UiRefusal::Failed),
       None => {
-         // Its F6 has not come: it stays queued until it is stale, so if it
-         // comes late it is swallowed, but opens nothing for a call that
-         // already failed.
-         CALLS.fetch_add(1, Ordering::Relaxed);
-         log::info!("media viewer: Discord did not take the call in {WAIT:?}");
+         log::info!("media viewer: Discord did not take the call in {WAIT:?}, or hung in it");
          Err(UiRefusal::Failed)
       },
    }
 }
 
+/// The outcome of `call`, None once it gave up.
 fn wait_for(call: u64, wait: Duration) -> Option<Outcome> {
-   let last = *SETTLED
-      .wait_timeout_while(
-         OUTCOME.lock().unwrap_or_else(PoisonError::into_inner),
-         wait,
-         |outcome| !matches!(*outcome, Some((settled, _)) if settled == call),
-      )
-      .unwrap_or_else(PoisonError::into_inner)
-      .0;
-   last.filter(|&(settled, _)| settled == call).map(|(_, outcome)| outcome)
+   let settled = |stage: &Option<(u64, Stage)>| match *stage {
+      Some((of, Stage::Settled(outcome))) if of == call => Some(outcome),
+      _ => None,
+   };
+   let wait_on = |stage, wait| {
+      SETTLED
+         .wait_timeout_while(stage, wait, |stage| settled(stage).is_none())
+         .unwrap_or_else(PoisonError::into_inner)
+         .0
+   };
+   let mut stage = wait_on(STAGE.lock().unwrap_or_else(PoisonError::into_inner), wait);
+   if *stage == Some((call, Stage::Taken)) {
+      stage = wait_on(stage, TAKEN_WAIT);
+   }
+   let outcome = settled(&stage);
+   if outcome.is_none() {
+      // An F6 that has not come stays queued until it is stale, so if it
+      // comes late it is swallowed, but opens nothing for a call that
+      // already failed.
+      CALLS.fetch_add(1, Ordering::Relaxed);
+   }
+   drop(stage);
+   outcome
+}
+
+/// Takes `call` for Discord's thread, unless it gave up.
+fn take(call: u64) -> bool {
+   let mut stage = STAGE.lock().unwrap_or_else(PoisonError::into_inner);
+   let wanted = CALLS.load(Ordering::Relaxed) == call;
+   if wanted {
+      *stage = Some((call, Stage::Taken));
+   }
+   wanted
 }
 
 fn settle(call: u64, outcome: Outcome) {
-   *OUTCOME.lock().unwrap_or_else(PoisonError::into_inner) = Some((call, outcome));
+   *STAGE.lock().unwrap_or_else(PoisonError::into_inner) = Some((call, Stage::Settled(outcome)));
    SETTLED.notify_all();
 }
 
@@ -185,7 +220,7 @@ pub fn on_jump(window: usize, app: usize) -> bool {
    ) else {
       return false;
    };
-   if CALLS.load(Ordering::Relaxed) != queued.call {
+   if !take(queued.call) {
       log::info!("media viewer: an F6 came after its call gave up, swallowed");
       return true;
    }
