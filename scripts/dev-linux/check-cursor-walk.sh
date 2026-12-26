@@ -331,7 +331,8 @@ check_hold_judge() {
 # the key repeats (check_hold_judge): only where the channel is long enough.
 # A held k that reached the oldest message loaded (check_hold_top) is judged
 # up to there, and need not move $4.
-# Sets CHECK_HOLD_MOVED to how many messages it moved.
+# Sets CHECK_HOLD_MOVED to how many messages it moved, and CHECK_HOLD_TOP to
+# how many it had moved at the oldest one loaded, or to nothing.
 check_cursor_hold_key() {
    key="$1"
    rate="$2"
@@ -383,6 +384,7 @@ check_cursor_hold_key() {
       check_fail "$key held: the cursor moved $after more times after the key was let go"
    fi
    judged_to="$released"
+   CHECK_HOLD_TOP=""
    if [ "$judge" = repeats ]; then
       if [ -e "$CHECK_DIR/hold-stamps" ]; then
          if [ "$key" = k ]; then
@@ -390,6 +392,7 @@ check_cursor_hold_key() {
             if [ -n "$top" ]; then
                judged_to=${top#* }
                least=${top% *}
+               CHECK_HOLD_TOP="$least"
                echo "   held k reached the oldest message Discord has loaded: $least messages up, $((judged_to - released + 2000)) ms into the hold; judged up to there"
             fi
          fi

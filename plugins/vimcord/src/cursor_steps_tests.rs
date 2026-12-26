@@ -9,14 +9,15 @@
 use crate::hold_speed::Hold;
 use crate::cursor_steps::{
    Along,
+   AtEdge,
    Landing,
    Rows,
    RECHECKS,
    STALLS,
    along,
+   at_edge_does,
    drew,
    ends_at_oldest,
-   holds_in_middle,
    landing,
    lands_near_edge,
    margin,
@@ -785,14 +786,12 @@ fn a_k_that_gives_up_on_the_oldest_row_waits_there() {
 }
 
 #[test]
-fn a_wait_at_the_edge_holds_the_row_in_the_middle() {
-   // One press scrolls a nudge first.
-   assert!(!holds_in_middle(&[10, 20, 30], 0, false));
-   assert!(holds_in_middle(&[10, 20, 30], 1, false));
-   assert!(holds_in_middle(&[10, 20, 30], 0, true));
-   assert!(holds_in_middle(&[10, 20, 30], 4, true));
-   // In the middle with hardly a neighbor, it is taller than the screen: it
-   // needs another nudge.
-   assert!(holds_in_middle(&[10, 20], 1, true));
-   assert!(!holds_in_middle(&[10, 20], 2, true));
+fn a_wait_at_the_edge_holds_the_row_and_lets_it_draw() {
+   // One press scrolls a nudge first, a held key holds the row at once.
+   assert_eq!(at_edge_does(0, false), AtEdge::Nudge);
+   assert_eq!(at_edge_does(0, true), AtEdge::Hold);
+   for repeating in [false, true] {
+      let does: Vec<_> = (1..STALLS).map(|stalls| at_edge_does(stalls, repeating)).collect();
+      assert_eq!(does, [AtEdge::Hold, AtEdge::Rest, AtEdge::Hold, AtEdge::Rest, AtEdge::Hold]);
+   }
 }

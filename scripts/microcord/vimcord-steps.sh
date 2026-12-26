@@ -275,6 +275,36 @@ mc_click_open() {
    done
 }
 
+# Checks that the cursor is as many messages up in channel $1 as its moves
+# from log line $2 on went, from the newest message: none was skipped.
+mc_none_skipped() {
+   went=$(check_walk_messages "$2")
+   up=$(mc above "$1" "$(check_walk_at "$2")")
+   if [ "$up" = "$went" ]; then
+      echo "   Microcord: the cursor is $up messages up, as many as it moved"
+   else
+      check_fail "the cursor moved $went messages but is $up up: it skipped some"
+   fi
+}
+
+# B111: a held k gets past messages taller than the screen, 4 and 9 above
+# the newest of 30, to the oldest, and then single presses of k do: neither
+# stands still in one. Its speed is not judged.
+mc_tall() {
+   mc_open "$(mc_id server)" "$(mc_id tall_channel)" "#tall" || exit 1
+   check_step "G: to #tall's newest message" -M shift -k g -m shift || exit 1
+   mc_from=$(($(wc -l <"$LOG") + 1))
+   check_step "hold k for 4 s" -P k -s 4000 -p k || exit 1
+   check_walk_quiet "the held k"
+   mc_none_skipped tall_channel "$mc_from"
+   [ "$up" -ge 29 ] || check_fail "the held k went only $up of 29 messages up"
+   check_step "G: to the newest message again" -M shift -k g -m shift || exit 1
+   mc_from=$(($(wc -l <"$LOG") + 1))
+   check_walk_slow k "" 14 >/dev/null || exit 1
+   mc_none_skipped tall_channel "$mc_from"
+   [ "$up" -ge 12 ] || check_fail "14 presses of k went only $up messages up"
+}
+
 # B111: a held k in a channel of 150 messages keeps up with the key repeats
 # until it reaches the oldest message Discord has loaded, or to the end of
 # the hold, and skips none. MICROCORD_HOLD_LOOPS busy loops run beside it, on the cores
@@ -293,16 +323,12 @@ mc_hold() {
    done
    echo "   $mc_n busy loops beside the hold"
    [ "$mc_n" -eq 0 ] || sleep 2
-   from=$(($(wc -l <"$LOG") + 1))
+   mc_from=$(($(wc -l <"$LOG") + 1))
    check_cursor_hold_key k 40 250 "$CHECK_HOLD_LEAST" repeats
-   # The cursor began on the newest message: it is as many up as it moved,
-   # unless it skipped some while older ones loaded.
-   went=$(check_walk_messages "$from")
-   up=$(mc above long_channel "$(check_walk_at "$from")")
-   if [ "$up" = "$went" ]; then
-      echo "   Microcord: the cursor is $up messages up, as many as it moved"
-   else
-      check_fail "k held: the cursor moved $went messages but is $up up: it skipped some"
+   mc_none_skipped long_channel "$mc_from"
+   # Discord opens a channel with 10 messages and loads 20 more at a time.
+   if [ -n "$CHECK_HOLD_TOP" ] && [ $(((CHECK_HOLD_TOP + 1) % 20)) -ne 10 ]; then
+      check_fail "k held: it stopped $CHECK_HOLD_TOP messages up, where Discord had more loaded"
    fi
    # shellcheck disable=SC2086 # mc_loops is a list of pids on purpose.
    [ -z "$mc_loops" ] || kill $mc_loops
@@ -329,6 +355,10 @@ check_mc_click_open_steps() {
 
 check_mc_hold_steps() {
    mc_area mc_hold mc_hold "a held k keeps up with the key repeats to the oldest message loaded (B111)"
+}
+
+check_mc_tall_steps() {
+   mc_area mc_tall mc_tall "a held k, and single ones, get past messages taller than the screen (B111)"
 }
 
 check_mc_end_steps() {

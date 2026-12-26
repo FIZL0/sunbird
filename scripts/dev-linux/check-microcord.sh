@@ -29,6 +29,8 @@ prints each one's result and fails when one fails:
                   the key repeats until the oldest message loaded (B111);
                   not in the default run, as it measures time. For a loaded
                   machine: MICROCORD_HOLD_LOOPS=6 taskset -c 0,1 $0 mc_hold
+  mc_tall         a held k, and single ones, get past messages taller than
+                  the screen (B111); not in the default run either
 
 Needs: Discord Phoenix (as for '$0 vimcord'), the cargo toolchain, sway,
 swaymsg, wtype, grim, jq, socat, openssl, curl, python3, dbus-daemon,

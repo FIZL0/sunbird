@@ -18,12 +18,13 @@ use std::cell::{
 use crate::{
    cursor_steps::{
       Along,
+      AtEdge,
       EDGE_REACH,
       Landing,
       Rows,
       at_edge,
+      at_edge_does,
       ends_at_oldest,
-      holds_in_middle,
       landing,
       margin,
       nearest,
@@ -420,7 +421,7 @@ fn along(down: bool) {
          },
          // Where the list cannot scroll by a share of a page, it pages.
          Along::Wait(rows) => {
-            if hold_row(&drawn, 0) || nudge_list(&drawn, down) {
+            if hold_row(&drawn, down, 0) || nudge_list(&drawn, down) {
                settle(Then::Along(scaled(rows)), SETTLE_MS);
             } else {
                page(down, 1);
@@ -493,21 +494,36 @@ fn nudge_by(drawn: &[u64], pages: f64) -> bool {
    true
 }
 
-/// Puts the cursor's row in the middle of the screen, where a wait there
-/// calls for it ([`holds_in_middle`]). A row the cursor only just came to is
-/// not drawn with it yet, so the host cannot tell where it is: the wait goes
-/// on, with no scroll, for two looks. False when a nudge is due instead.
-fn hold_row(drawn: &[u64], stalls: u8) -> bool {
-   let Some(at) = AT.get().filter(|_| holds_in_middle(drawn, stalls, HOLD.get().repeating())) else {
+/// Holds the cursor's row on screen, half a page from the edge a j (`down`)
+/// or k goes to, where a wait there calls for it ([`at_edge_does`]). A row
+/// the cursor only just came to is not drawn with it yet, so the host cannot
+/// tell where it is: the wait goes on, with no scroll, for two looks. False
+/// when a nudge is due instead.
+fn hold_row(drawn: &[u64], down: bool, stalls: u8) -> bool {
+   let Some(at) = AT.get() else {
       return false;
    };
-   match align_message(at, ListSpot::Middle) {
+   match at_edge_does(stalls, HOLD.get().repeating()) {
+      AtEdge::Nudge => return false,
+      AtEdge::Rest => return true,
+      AtEdge::Hold => {},
+   }
+   let (edge, pages) = if down {
+      (ListSpot::Bottom, MOST_NUDGE_PAGES)
+   } else {
+      (ListSpot::Top, -MOST_NUDGE_PAGES)
+   };
+   match align_message(at, edge) {
       Ok(()) => {},
       Err(UiError::Failed) if stalls <= 1 => return true,
       Err(_) => return false,
    }
+   if !scroll(pages) {
+      return false;
+   }
    NUDGED.set(Some(view(drawn)));
    NUDGED_AT.set(now());
+   NUDGE.set(pages);
    // Every row draws again, as after a nudge ([`nudge_list`]).
    put(at);
    true
@@ -781,7 +797,7 @@ fn land(drawn: &[u64], wait: Rows) {
          // A nudge that brought no row past the cursor met messages not
          // loaded yet, or a tall row: there the next goes as far as one may
          // (task B126b).
-         let scrolled = if hold_row(drawn, rest.stalls) {
+         let scrolled = if hold_row(drawn, down, rest.stalls) {
             true
          } else if rest.stalls > 0 {
             nudge_by(drawn, if rest.rows > 0 { MOST_NUDGE_PAGES } else { -MOST_NUDGE_PAGES })

@@ -380,17 +380,33 @@ pub fn landing(drawn: &[u64], wait: Rows) -> Option<Landing> {
    Some(Landing::Further(id, Rows { from: Some(id), rows: left, stalls, looks: 0, view: now, seen: true }))
 }
 
-/// Whether a wait on the edge row puts the cursor's row in the middle of the
-/// screen instead of scrolling a nudge: one that `stalls` nudges did not
-/// end, and any of a held key (`repeating`), whose nudges are half a page
-/// too. Where
-/// Discord still loads the messages past it, the list scrolls on into empty
-/// space: the row went off screen, and once they loaded the cursor skipped
-/// a dozen of them (task B111). In the middle, a row shorter than the screen
-/// shows its neighbors. Where fewer than three rows are `drawn` after that,
-/// it is a taller one, which only another nudge gets past (task B126b).
-pub const fn holds_in_middle(drawn: &[u64], stalls: u8, repeating: bool) -> bool {
-   (stalls > 0 || repeating) && (stalls <= 1 || drawn.len() >= 3)
+/// What a wait on the edge row does to the list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AtEdge {
+   /// Scrolls a nudge.
+   Nudge,
+   /// Puts the cursor's row half a page from the edge, whatever its height,
+   /// so what is past it shows. Where Discord still loads the messages past
+   /// it, nudges scrolled the list on into empty space: the row went off
+   /// screen, and once they loaded the cursor skipped a dozen of them
+   /// (task B111).
+   Hold,
+   /// Lets the last hold draw: another one now would count from where the
+   /// row was before it.
+   Rest,
+}
+
+/// What a wait on the edge row does after `stalls` looks that found no row
+/// past the cursor: one press scrolls a nudge first, and a held key
+/// (`repeating`), whose nudges are half a page too, holds the row at once.
+pub const fn at_edge_does(stalls: u8, repeating: bool) -> AtEdge {
+   if stalls == 0 && !repeating {
+      AtEdge::Nudge
+   } else if stalls == 0 || stalls % 2 == 1 {
+      AtEdge::Hold
+   } else {
+      AtEdge::Rest
+   }
 }
 
 /// Whether a k's `wait` that ended on the rows `drawn` with `landing` gave
