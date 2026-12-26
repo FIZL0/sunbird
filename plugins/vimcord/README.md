@@ -290,7 +290,7 @@ Return is the exception: with no cursor on screen, it sends a plain Enter to Dis
 | `y` `y` | nothing | copies the message's text |
 | `y` `l` | nothing | copies the message's link, as Discord's Copy Message Link does |
 | `y` `i` | nothing | copies the message's ID |
-| `+` | Phoenix's own reaction picker (ui.open-reaction-picker) | opens the picker beside the message in typing mode (INSERT): letters go to its search box. Escape switches to moving (NORMAL): h j k l move the emoji selection, i goes back to typing, a second Escape closes the picker. Return reacts with the selected emoji in either mode and comes back to NORMAL (Return has not been tried on a real message). Where the picker cannot be opened, it picks from a list of 8 and adds it |
+| `+` | Phoenix's own reaction picker (ui.open-reaction-picker) | opens the picker beside the message in typing mode (INSERT): letters go to its search box. Escape switches to moving (NORMAL): h j k l move the emoji selection, i goes back to typing, a second Escape closes the picker. Return reacts with the selected emoji in either mode and comes back to NORMAL (Return has not been tried on a real message). A mouse click on an emoji, or outside the picker, also comes back to NORMAL. Where the picker cannot be opened, it picks from a list of 8 and adds it |
 | `p` | Discord API request (pin) | pins the message, or unpins it when it is pinned |
 | `f` | Discord API request (forward) | forwards it to one of your 8 latest DMs or group DMs, picked from a list |
 | `U` (Shift+u) | Discord API request (mark unread) | marks the channel unread from this message on |
@@ -414,7 +414,7 @@ Every other key reaches Discord as typed.
   message, so if you have a newer message below the screen, Up edits that one instead, and if the
   box has text, Up only moves the caret.
 - `+` opens Phoenix's reaction picker only on Linux desktop (Discord Phoenix 2.0.100825, where
-  its calls were found). Elsewhere `+` offers only the 8 listed reactions. While the picker is open, vimcord does not notice it closing some other way (a click outside it); then the next Escape still goes to Discord and comes back to NORMAL.
+  its calls were found). Elsewhere `+` offers only the 8 listed reactions. While the picker is open, vimcord reads Discord's keyboard focus every 100 ms, so a click on an emoji or outside the picker closes it and comes back to NORMAL (B184). vimcord notes the focus's key at each `+` and each list pane pick, and once the picker has taken the focus, a noted key again means it closed. A click that puts the focus on a key never noted (another list's row, say) is not seen: vimcord then stays in INSERT until Escape, as before. A click within 100 ms of the picker opening is not covered, and Shift+click on an emoji is not verified.
 - `f` forwards only to DMs and group DMs, not to server channels, and only to your 8 latest.
 - `g` `d` looks only within 10 pages of loaded messages; past that it shows a toast.
 - Delete, pin, forward and mark unread have never been tried on a real message. React has opened

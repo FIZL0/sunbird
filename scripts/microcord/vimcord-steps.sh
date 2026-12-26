@@ -161,7 +161,7 @@ mc_react() {
    if [ "$(check_bar)" = "$bar" ]; then
       echo "   NOTE: the status bar is back as before + (NORMAL)"
    else
-      check_fail "NOTE: the status bar is not back as before + after the click (B184: vimcord still in the picker's typing mode)"
+      check_fail "the status bar is not back as before + after the click: vimcord still in the picker's typing mode (B184)"
    fi
    mc_react_open_clicks
 }

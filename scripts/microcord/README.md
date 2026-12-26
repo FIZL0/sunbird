@@ -115,8 +115,12 @@ server names.
 The areas:
 
 - `mc_react`: + on a message, then Return, adds the reaction. + then a mouse click on an
-  emoji closes the picker and reacts (F38a1b). A NOTE line says whether the status bar
-  went back to NORMAL after the click.
+  emoji closes the picker and reacts (F38a1b), and vimcord goes back to NORMAL (B184; the
+  area fails when it stays in INSERT). Then, with a list holding Discord's focus before +,
+  a click on a category in the picker leaves INSERT, and a click outside it comes back to NORMAL.
+- `mc_first_gg`: with `2`, `j`, `j`, `G`, then `g` `g` in a DM list with 40 extra group DMs,
+  `g` `g` goes by the wheel and rings Friends, with the first row's key unknown, known and
+  stale after `j` onto Nitro (B185).
 - `mc_dm_send`: in a DM, `i`, a word, Escape, Return sends the draft with no toast, and so
   does the numpad's Enter (B125).
 - `mc_look`: vimcord-check's look area in a DM named with " | ", then the members pane step
