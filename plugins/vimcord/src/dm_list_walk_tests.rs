@@ -514,28 +514,35 @@ fn first_rows_are_kept_per_list() {
    assert_eq!(rows.get(Some("A server")), Some(9));
 }
 
-/// The ring's keys as `g` `g` reads them on a list of `rows`, from row `at`,
-/// once its Ups went: after them, after a Down and after an Up.
-fn reads(rows: &[u64], at: usize) -> (Option<u64>, Option<u64>, Option<u64>) {
+/// What [`first_row`] says of the list `rows` with the ring on row `at` once
+/// `g` `g`'s Ups went: read there, after a Down, an Up and one more Up.
+fn proven(rows: &[u64], at: usize) -> Option<u64> {
    let below = (at + 1).min(rows.len() - 1);
-   (Some(rows[at]), Some(rows[below]), Some(rows[below.saturating_sub(1)]))
+   let back = below.saturating_sub(1);
+   let still = back.saturating_sub(1);
+   first_row(Some(rows[at]), Some(rows[below]), Some(rows[back]), Some(rows[still]))
 }
 
 #[test]
-fn the_first_row_is_learned_once_a_down_leaves_it_and_an_up_comes_back() {
-   let (top, below, back) = reads(&[0x28, 0x29, 0x2a], 0);
-   assert_eq!(first_row(top, below, back), Some(0x28));
+fn only_the_first_row_is_learned() {
+   let rows = [0x28, 0x29, 0x2a, 0x2b];
+   assert_eq!(proven(&rows, 0), Some(0x28));
+   // The Ups stopped short, as when a busy Discord dropped some: a Down and
+   // an Up come back to these rows too, and the last Up leaves them.
+   for at in 1..rows.len() {
+      assert_eq!(proven(&rows, at), None, "row {at}");
+   }
 }
 
 #[test]
-fn a_row_that_is_not_proven_first_is_not_learned() {
+fn a_ring_that_cannot_be_told_is_not_learned() {
    // Beside the list, on its search button: Down and Up move nothing. B115
    // read that button's key as the first row's, right after the focus jump.
-   assert_eq!(first_row(Some(0x76), Some(0x76), Some(0x76)), None);
+   let button = Some(0x76);
+   assert_eq!(first_row(button, button, button, button), None);
    // Read before Discord took the Ups: the Up does not come back to it.
-   assert_eq!(first_row(Some(0x76), Some(0x28), Some(0x28)), None);
-   assert_eq!(first_row(Some(0x2a), Some(0x29), Some(0x28)), None);
+   assert_eq!(first_row(button, Some(0x29), Some(0x28), Some(0x28)), None);
    // The ring could not be read.
-   assert_eq!(first_row(None, Some(0x29), None), None);
-   assert_eq!(first_row(Some(0x28), None, Some(0x28)), None);
+   assert_eq!(first_row(None, Some(0x29), None, None), None);
+   assert_eq!(first_row(Some(0x28), None, Some(0x28), Some(0x28)), None);
 }

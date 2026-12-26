@@ -163,7 +163,7 @@ lists (servers, channels, members).
 | `Ctrl+l` | F6 into the list, if it lands on one | the pane to the right; stops at members |
 | `j` in a list pane | Down | moves Discord's ring one row down; nothing opens or is read (in the channels pane it sends Alt+Down and opens the next channel, see below) |
 | `k` in a list pane | Up | moves Discord's ring one row up (in the channels pane it sends Alt+Up and opens the previous channel, see below) |
-| `g` `g` in a list pane | Home (in the channels pane, Up 8 at a time every 30 ms, up to 60 times) | moves the ring to the list's first row; nothing opens |
+| `g` `g` in a list pane | Home (in the channels pane, the mouse wheel takes the list to its top and the ring goes to the first row; where the wheel is refused, Ups in batches of 40) | moves the ring to the list's first row; nothing opens |
 | `G` (Shift+g) in a list pane | End (in the channels pane, Down 8 at a time every 30 ms, up to 60 times) | moves the ring to the list's last row; nothing opens |
 | `Ctrl+d` in a list pane | Down, 8 times | moves the ring 8 rows down (about half the channel list on a laptop screen); nothing opens |
 | `Ctrl+u` in a list pane | Up, 8 times | moves the ring 8 rows up (about half the channel list on a laptop screen); nothing opens |
@@ -429,8 +429,8 @@ Every other key reaches Discord as typed.
   finds the member list by its place among Discord's F6 sections, so with another panel in its
   place (a DM's profile panel) `4` may put the focus in that panel instead (not tried).
 - When the row Discord rang last in the DM list has scrolled out of view (after holding `j` over
-  many DMs, a wheel scroll, or the list re-sorting), Shift+Tab and Tab ring no row, and `G`, `g` `g`,
-  `Ctrl+d` and Return do nothing there until a row is ringed again (pressing `2` after the list has
+  many DMs, a wheel scroll, or the list re-sorting), Shift+Tab and Tab ring no row, and `G`,
+  `Ctrl+d` and Return do nothing there until a row is ringed again (`g` `g`, pressing `2` after the list has
   scrolled back, or clicking a row). Checked in a headless check on Linux only, not yet on a desktop.
 - Return does what Discord's own Enter does on the ringed row: on a voice channel that would
   join it, so look before pressing Return on one (not tried). On a server folder it opened no

@@ -200,7 +200,10 @@ mc_first_gg() {
    mc_g_then_gg "the first row's key known"
    check_bar_changes "2: the channels pane (the DM list)" -k 2 || exit 1
    check_step "j: Nitro opens" -k j || exit 1
+   stale=$(check_log_count "is no longer the channel list's first row")
    mc_g_then_gg "the key known gone stale"
+   [ "$(check_log_count "is no longer the channel list's first row")" -gt "$stale" ] \
+      || check_fail "j onto Nitro left Friends' key as it was: the stale key was not tried"
 }
 
 # Types word $1 (its letters as keys) after i, Escape, then sends with key

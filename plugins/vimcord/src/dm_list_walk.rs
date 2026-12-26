@@ -469,13 +469,18 @@ pub const fn by_wheel(walk: Walk) -> bool {
 }
 
 /// The first row's key, when the ring's keys read after enough Ups to reach
-/// it (`top`), then after a Down (`below`), then after an Up (`back`) prove
-/// that the ring is on a row of the list with none above it (task B185): the
-/// Down left it and the Up came back. A focus beside the list (its search
-/// button, the pane divider) takes neither, and a key read before Discord
-/// took the keys does not fit.
-pub fn first_row(top: Option<u64>, below: Option<u64>, back: Option<u64>) -> Option<u64> {
-   top.filter(|_| below.is_some() && below != top && back == top)
+/// it (`top`), then after a Down (`below`), an Up (`back`) and one more Up
+/// (`still`) prove that the ring is on a row of the list with none above it
+/// (task B185): the Down left it, the Up came back and the next moved
+/// nothing. A focus beside the list (its search button, the pane divider)
+/// takes no Down, and a row the Ups stopped short on takes the last Up.
+pub fn first_row(
+   top: Option<u64>,
+   below: Option<u64>,
+   back: Option<u64>,
+   still: Option<u64>,
+) -> Option<u64> {
+   top.filter(|_| below.is_some() && below != top && back == top && still == top)
 }
 
 /// The key of each channel list's first row, once [`first_row`] proved it,

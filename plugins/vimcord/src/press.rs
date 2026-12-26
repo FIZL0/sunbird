@@ -533,7 +533,8 @@ async fn ring_known_first(number: u64, started: u64, first: u64) -> Result<bool,
 /// on screen first. The jump and its Shift+Tab and Tab then enter the list
 /// on its first row, or, in a list short enough to show whole, on the row
 /// ringed last. The Ups from there pass only rows in view, which never made
-/// Discord panic. The first row's key, when a Down and an Up prove it.
+/// Discord panic. The first row's key, when a Down and
+/// two Ups prove it.
 async fn enter_first(number: u64) -> Result<Option<u64>, &'static str> {
    walk_key(number, "Tab", true)?;
    // Until the jump is done, a key that stops the walk puts the focus back.
@@ -557,7 +558,12 @@ async fn enter_first(number: u64) -> Result<Option<u64>, &'static str> {
    let below = ring_left(number, top).await?;
    walk_key(number, "Up", false)?;
    let back = ring_left(number, below).await?;
-   Ok(dm_list_walk::first_row(top, below, back))
+   walk_key(number, "Up", false)?;
+   sleep(dm_list_walk::UP_WHEEL_READ_MS).await;
+   if let Some(why) = walk_stops(number) {
+      return Err(why);
+   }
+   Ok(dm_list_walk::first_row(top, below, back, ringed_row().ok()))
 }
 
 /// The ring's row once it is no longer `from`, or as it is after
