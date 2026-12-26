@@ -4,9 +4,9 @@
 
 Partly fixed.
 
-- The answer the person gave is built. Yes: a held k passes once it reaches the oldest message Discord has loaded. vimcord logs "message cursor: k waits at the oldest loaded message". check-cursor-walk.sh (new check_hold_top) judges the hold up to the move onto that message.
-- Found and fixed on the way: while Discord loaded older messages, a held k kept scrolling the list into empty space. The cursor left the screen and skipped 20 to 26 messages.
-- Not fixed: at 6 busy loops on 2 cores the hold still often moves under 60 messages, because drawing itself is starved.
+- The hold is judged up to the oldest message Discord has loaded. This was the DECIDE's Yes; the runner took it after 48 h unanswered, and no person answered. vimcord logs "message cursor: k waits at the oldest loaded message", and check-cursor-walk.sh (new check_hold_top) judges the hold up to the move onto that message.
+- Fixed: while Discord loads older messages, a held k scrolled on into empty space. It lost the cursor bar and skipped messages.
+- Not fixed: at 6 busy loops on 2 cores, a held k still moves under 60 messages in 2 s, and 4 loops still fail the pace. Follow-up B189.
 
 ## Continues
 
@@ -30,41 +30,73 @@ Traced with temporary log lines and a relay that wrote only the paths of message
 
 ## Before the fix
 
-MICROCORD_LAG_MS=150, 3 runs: FAIL.
+The code before B111, with the check failing.
+
+MICROCORD_LAG_MS=150, 3 runs, all FAIL.
 
 - Moved 23, 25 and 26 messages, but ended 49, 49 and 46 up ("it skipped some").
-- No cursor bar on screen after the hold, in all 3.
+- No cursor bar on screen after the hold in 2 of the 3.
 - Longest gap 615 to 714 ms.
+
+6 loops, 4 runs, all FAIL: 46, 46, 23 and 8 messages.
 
 ## The fix
 
-- A wait on the edge row puts the cursor's row in the middle of the screen (align-message) instead of scrolling on. It does this at once for a held key, and after one nudge for a single press (cursor_steps.rs holds_in_middle, cursor.rs hold_row).
-- With under 3 rows on screen after that, the row is taller than the screen, and the nudges go on as before (B126b).
+- A wait on the edge row holds the row once. A k puts the row at the top of the screen, and a j at the bottom (align_message in cursor.rs hold_row). Then the list scrolls half a page (MOST_NUDGE_PAGES), whatever the row's height.
+- A held key does this at once. A single press first takes one nudge (cursor_steps.rs at_edge_does).
+- It is not done again for HELD_MS (1500 ms) while the cursor waits. Another direction or another move forgets it.
+- A held key's nudge that brought no new edge row is not followed by another for EDGE_MS (300 ms) (cursor.rs nudge_list).
+- Why once: Discord draws nothing while it loads, so the host still gives the row's old place, and repeats add up.
 
 ## After the fix
 
-MICROCORD_LAG_MS=150, 5 runs: 4 passed.
+Final code, commit "a held key retries a lost scroll after 300 ms". Each run had a machine load of 8 to 38 from other work.
 
-- 1 failed only on "no cursor bar 1.2 s into the hold". That was one screenshot; the bar was there after.
-- Moved 40 to 47 messages.
-- The skip check came in for the last of these runs: 46 moved, 46 up.
+MICROCORD_LAG_MS=150, 4 runs:
 
-## No lag, no loops
+- mc_hold 4 of 4 PASS: 35, 35, 42 and 38 messages, none skipped.
+- mc_tall 4 of 4 PASS.
 
-- 3 runs of the final code: 2 passed (123 and 126 messages, 70 and 71 of 72 repeats, none skipped). 1 failed at a machine load of 17 (50 messages, gap 475 ms, none skipped).
-- An earlier build of the fix passed at a machine load of 50: 125 messages, 70 of 72 repeats.
+No lag, no loops, 2 runs:
 
-## Busy loops
+- k: 115 and 119 messages, 71 of 72 repeats both times, none skipped.
+- 1 PASS, 1 FAIL on the held j only: 49 messages, and the cursor stood still for 593 ms. The cause was not found. Seen once.
 
-- 4 busy loops on 2 cores (load 16 to 34), 2 runs: 99 and 87 messages (over 60), none skipped. But 58 and 53 of 72 repeats moved it (under 9 in 10), so it is still FAIL.
-- 6 busy loops on 2 cores. Before: 4 runs, 46, 46, 23 and 8 messages. After: 3 runs, 50, 24 and 54. 2 of the after runs skipped 6 messages, and one k went to a newer message once.
-- The 6-loop after runs came from a build before the centring step. Starved key repeats come so far apart that vimcord takes the key as let go (hold_speed). So a missing cursor row takes the nearest row either way.
+4 loops, alternating with the code before B111, 3 pairs. All 6 FAIL on pace.
+
+- Before: k moved 108, 67 and 66 messages. One skipped 5, and its j skipped 26.
+- After: 82, 63 and 81 messages, none skipped.
+- So the pace is about the same, with fewer skips. 3 pairs are few.
+
+6 loops, 3 runs, all FAIL: 28, 58 and 38 messages, one skipped 2. No better than before.
+
+mc_click_open (B183) with lag 50: 2 of 2 PASS.
+
+213 vimcord host tests pass, and the 3 check-cursor-walk*-test.sh.
 
 ## Tried and failed
 
-- A guard that only 45 moves or more count as reaching the oldest loaded message (from the old journal's 50 at a time). Discord now loads 10 first, so the count is 9.
-- Centring only with 3 rows or more on screen. A later wait began with 1 or 2 rows and scrolled away.
+- A row in the middle of the screen. It got stuck 15 up on a message taller than the screen, and the check passed wrongly. That led to mc_tall, and to the rule in mc_hold that a stop must be at 9, 29, 49... messages up (Discord loads 10, then 20 at a time).
+- Holding the row on every look, or every other look. The repeats added up. At lag 150, 0 of 3 runs passed, with up to 27 skipped.
+- Holding once but still nudging. 4 runs; 3 skipped 7 to 10 messages at the second wait.
+- A nudge limit of 1500 ms. The lag was fine, but a scroll lost under load was not retried. 4 loops gave 73, 16, 27 and 60 messages, against 39, 61, 64 and 56 before B111, with pauses of 725 and 792 ms. So 300 ms. In that version mc_tall also failed once in 7 runs: single presses moved 14 but ended 17 up. The cause was not found, and it was not seen in the 4 final runs.
+- A guard that only 45 moves or more count as reaching the oldest loaded message. Discord now loads 10 first, so the count is 9.
 - Scrolling when the row's place was not known yet. Same result.
+
+## Spec review
+
+Fixed:
+
+- A held row was remembered after a key of the other direction.
+- A wait that gave up scrolled a held row again.
+
+Left on purpose:
+
+- After 1.5 s of loading, the row can be held a second time from an old place.
+- An unmeasured row waits, then is nudged when the wait gives up.
+- A list frozen after 9 or more moves looks like waiting. Only mc_hold checks the 9/29/49 rule; cursor_walk does not.
+
+Allowance: one lost repeat is allowed in a short stretch before the oldest loaded message, as 8 of 9 is under 9 in 10.
 
 ## Limit of the check
 
@@ -73,10 +105,11 @@ A list frozen for about 250 ms with the cursor on the edge row, after 9 moves or
 ## Tests
 
 - 2 new host tests in cursor_steps_tests.rs.
-- 5 new cases in check-cursor-walk-repeats-test.sh.
+- 7 new cases in check-cursor-walk-repeats-test.sh.
 
 ## Not verified
 
 - The person's own account (cursor_walk). Discord cannot sign in on this machine until they log out and back in (T142).
-- A quiet machine. Load was 10 to 90 from other work all session.
-- A load of about 52 held on purpose. Only the one run at 50 above.
+- A deliberately held machine load of about 52. It would slow other agents. No-lag runs of earlier builds happened at loads of 45 to 91, with mixed results.
+- 4 loops on a quiet machine. The lowest load at a start was about 7.
+- Real slow networks. Only the simulated delay was tested.
