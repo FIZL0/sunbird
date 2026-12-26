@@ -348,8 +348,8 @@ mod tests {
    /// One test, as both halves use the one `CALLS` and `QUEUED`.
    #[test]
    fn a_call_fails_only_when_its_viewer_never_opens() {
-      let (shows, shown) = mpsc::channel();
-      SHOWS.set(shows).expect("only this test sets it");
+      let (sender, shown) = mpsc::channel();
+      SHOWS.set(sender).expect("only this test sets it");
       assert!(SHOW.set(slow_show).is_ok(), "only this test sets it");
 
       let slow = queue_call();
