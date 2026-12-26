@@ -24,9 +24,14 @@ use crate::{
       UP_TAIL_MS,
       UP_TAIL_STEPS,
       UP_WATCH,
+      UP_WHEEL_READ_MS,
+      UP_WHEEL_STEPS,
+      WheelStep,
+      FirstRows,
       Walk,
       WalkEnd,
       Watch,
+      by_wheel,
       refocus_rounds,
       take_ends,
    },
@@ -458,4 +463,50 @@ fn big_g_goes_on_past_batches_a_busy_discord_dropped() {
    let mut discord = Discord { row: 150, frame: 300, dropped: |batch| batch == 3 || batch == 4, batches: vec![], step: G_STEP };
    let (_, took, end, row) = walk_down(&mut discord);
    assert_eq!(row, 0, "{end:?} in {took} ms");
+}
+
+#[test]
+fn g_g_goes_by_the_wheel_and_g_by_downs() {
+   // g g's Ups made Discord panic once a batch ended with the ring above
+   // the view (B115); G's Downs never did.
+   assert!(by_wheel(Walk::Up));
+   assert!(!by_wheel(Walk::Down));
+}
+
+#[test]
+fn g_g_by_the_wheel_rings_the_first_row_after_a_slow_frame() {
+   // The Home runs the wheel; the first row is rung after a frame as slow
+   // as the 930 ms seen at load 37, and all ends within vimcord-check's
+   // 15 s wait for the walk's end.
+   assert_eq!(UP_WHEEL_STEPS[0], (0, WheelStep::Key("Home")));
+   assert!(UP_WHEEL_STEPS.windows(2).all(|pair| pair[0].0 < pair[1].0));
+   let ring = UP_WHEEL_STEPS.iter().find(|(_, step)| *step == WheelStep::RingFirst).map(|(at, _)| *at);
+   assert!(ring >= Some(930), "{ring:?}");
+   assert!(UP_WHEEL_STEPS[UP_WHEEL_STEPS.len() - 1].0 + UP_WHEEL_READ_MS < UP_MAX_MS);
+}
+
+#[test]
+fn g_g_by_the_wheel_draws_the_ring_with_a_down_then_an_up() {
+   // The ring put on the first row draws at the list's next update: a Down
+   // steps to the second row, and the Up back to the first. No Up before
+   // the Down, which would step from the first row to nothing.
+   let after: Vec<WheelStep> = UP_WHEEL_STEPS.iter().map(|(_, step)| *step).skip_while(|step| *step != WheelStep::RingFirst).collect();
+   assert_eq!(after, [WheelStep::RingFirst, WheelStep::Key("Down"), WheelStep::Key("Up")]);
+}
+
+#[test]
+fn first_rows_are_kept_per_list() {
+   let mut rows = FirstRows::default();
+   assert_eq!(rows.get(None), None);
+   rows.learn(None, 7);
+   rows.learn(Some("A server".to_owned()), 9);
+   assert_eq!(rows.get(None), Some(7));
+   assert_eq!(rows.get(Some("A server")), Some(9));
+   assert_eq!(rows.get(Some("Another")), None);
+   // A list's row learned again replaces the old one.
+   rows.learn(None, 8);
+   assert_eq!(rows.get(None), Some(8));
+   rows.forget(None);
+   assert_eq!(rows.get(None), None);
+   assert_eq!(rows.get(Some("A server")), Some(9));
 }
