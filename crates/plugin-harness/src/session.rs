@@ -111,6 +111,22 @@ impl Paths {
    }
 }
 
+/// Takes every log line and prints none.
+struct Unprinted;
+
+static CONSOLE: phoenix_runtime::console::Tee<Unprinted> =
+   phoenix_runtime::console::Tee(Unprinted);
+
+impl log::Log for Unprinted {
+   fn enabled(&self, _metadata: &log::Metadata<'_>) -> bool {
+      true
+   }
+
+   fn log(&self, _record: &log::Record<'_>) {}
+
+   fn flush(&self) {}
+}
+
 /// The plugin a process started. The runtime starts once per process, so a
 /// process holds one.
 pub struct Session {
@@ -165,6 +181,11 @@ impl Session {
       }
 
       RECORDER.run_as(host);
+      // The runtime's console keeps the lines, for `App::logged`. A logger
+      // set before stays.
+      if log::set_logger(&CONSOLE).is_ok() {
+         log::set_max_level(log::LevelFilter::Info);
+      }
 
       let start = |err: phoenix_runtime::Error| Error::Start(err.to_string());
       let image = phoenix_runtime::target().map_err(start)?;

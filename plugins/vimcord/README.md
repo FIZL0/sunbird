@@ -2,7 +2,11 @@
 
 Vim keys for Discord, as a Sunbird plugin. Linux desktop only: it needs plain-key
 shortcuts (`add-shortcut-with-repeats`) and sending keys (`send-key`), which macOS and Windows
-refuse.
+refuse. On macOS and Windows vimcord tries one plain key at start, sees it refused, and holds no
+keys: no mode, message cursor or status bar. It logs `vimcord's keys are off: it needs Linux
+desktop (invalid)`.
+Discord keeps all its own keys. The TUI look's colors and font still apply there. `?` is typed as
+text and opens no keys page, and `+` opens no picker.
 
 The plugin ships disabled and unlisted. Enable it in the plugin settings.
 
@@ -52,8 +56,8 @@ when the chat has no name. It follows a channel opened with the mouse within a s
 Clicking the bar does nothing. The bar lies over the window's last 20 pixels and does not push Discord's layout
 up. Sunbird's own dialogs draw over it.
 
-This works on Linux desktop only. On Windows and macOS, and if Sunbird cannot draw it on
-this Discord build, vimcord works without it and logs `no status bar`.
+This works on Linux desktop only. On a Linux desktop Discord build where Sunbird cannot draw it,
+vimcord works without it and logs `no status bar`.
 
 ## TUI look
 
@@ -81,7 +85,7 @@ A palette takes the place of a theme you applied from the themes folder, and Sun
 
 Settings (Settings -> Sunbird -> vimcord): "TUI look" (on by default) turns all of this off, and brings back Discord's own layout, fonts and colors at once. "Colors" (key `colors`) picks one of the palettes above, system24 by default; Discord keeps Discord's colors or your theme while the rest of the TUI look stays. Someone who had the old "system24 colors" switch off gets Discord's colors, and the settings page shows system24 picked for them until they pick a choice, since the plugin cannot change what the page shows. "Terminal font" names the font family, in any case; a family that is not installed keeps Discord's fonts.
 
-This works on Linux desktop only, like the status bar. Where Sunbird cannot draw the frames on a Discord build, vimcord logs `no pane frames on this build` and works without them.
+This works on Linux desktop only, like the status bar. On Windows and macOS there are no pane frames, only the colors and font. On a Linux desktop Discord build where Sunbird cannot draw the frames, vimcord logs `no pane frames on this build` and works without them.
 
 ## Which-key box
 
@@ -138,9 +142,10 @@ is open, vimcord holds Escape, so Escape only closes the box. Other keys still w
 box shows then, since this box already lists the top level. Going to INSERT (`i`, `r`, `R`, `e`,
 search and so on) closes it.
 
-Where Sunbird cannot draw the box (anything but Linux desktop), `?` opens the old keys page
+Where Sunbird cannot draw the box on a Linux desktop Discord build, `?` opens the old keys page
 instead: one page with every binding in one code block, closed by Escape or its Close button.
-vimcord logs `no which-key box for ?, opening the keys page` then.
+vimcord logs `no which-key box for ?, opening the keys page` then. On Windows and macOS `?` is not
+held: it is typed as text and opens nothing.
 
 ## Keymap
 
@@ -297,7 +302,7 @@ Return is the exception: with no cursor on screen, it sends a plain Enter to Dis
 | `g` `d` | nothing | moves the cursor to the message this one replies to |
 | `Return` | Phoenix's own media viewer (ui.open-media-viewer); with no cursor on screen, Enter | opens the message's first image or video in the viewer, full size: Escape closes it. Else its first link opens in the browser: the first http/https link in its text, else its first embed's link, else its first attachment; a toast "The message has no image, video or link" when there is none. With no cursor on a message on screen, Return sends a plain Enter to Discord and shows no toast, so Discord sends what is in its message box (a draft left after Escape, a pasted file). With the cursor on a message on screen, it does not send the draft |
 
-Where the viewer cannot be opened (another platform or build), Return opens the image or video in the browser at full size instead. On a forwarded message Return opens what it forwards, in the same order. Checked live on Discord 2.0.101652, a forwarded picture opens in Phoenix's own media viewer, showing the picture itself, and the browser did not open. If the viewer refuses it, the browser opens it instead. A forwarded video has not been tried.
+Where the viewer cannot be opened (another Discord build), Return opens the image or video in the browser at full size instead. On a forwarded message Return opens what it forwards, in the same order. Checked live on Discord 2.0.101652, a forwarded picture opens in Phoenix's own media viewer, showing the picture itself, and the browser did not open. If the viewer refuses it, the browser opens it instead. A forwarded video has not been tried.
 
 Links outside Discord (any site but Discord's own) need Sunbird's `http` grant, which vimcord holds
 so that Return can hand a link to the browser; vimcord makes no web requests of its own
@@ -380,8 +385,8 @@ it comes to the nearest row on screen. The cursor shows in NORMAL only: INSERT h
 Escape brings it back.
 
 Where the host cannot draw the cursor, `j` and `k` fall back to Page Down and Page Up. Where it
-cannot scroll by a share of a page (not Linux desktop, or Discord's page scroll is not found on
-that build), the cursor still moves over the rows on screen, `j` or `k` on the edge row pages
+cannot scroll by a share of a page (Discord's page scroll is not found on that build), the cursor
+still moves over the rows on screen, `j` or `k` on the edge row pages
 instead of nudging, and `gg` and `G` page 10 times toward the oldest or newest messages; press
 again to go further.
 
@@ -410,11 +415,11 @@ Every other key reaches Discord as typed.
   jump_to_message) need Discord's async runtime, which a plugin's command call cannot drive:
   they come back pending, and one crashed Discord in a test that used made-up IDs.
 - `e` edits only your newest message on screen, and only where the host lacks `ui.edit-message`
-  (Windows, macOS, or a Discord build without the command). There Discord's Up edits your last
+  (a Linux desktop Discord build without the command). There Discord's Up edits your last
   message, so if you have a newer message below the screen, Up edits that one instead, and if the
   box has text, Up only moves the caret.
 - `+` opens Phoenix's reaction picker only on Linux desktop (Discord Phoenix 2.0.100825, where
-  its calls were found). Elsewhere `+` offers only the 8 listed reactions. While the picker is open, vimcord reads Discord's keyboard focus every 100 ms, so a click on an emoji or outside the picker closes it and comes back to NORMAL (B184). vimcord notes the focus's key at each `+` and each list pane pick, and once the picker has taken the focus, a noted key again means it closed. A click that puts the focus on a key never noted (another list's row, say) is not seen: vimcord then stays in INSERT until Escape, as before. A click within 100 ms of the picker opening is not covered, and Shift+click on an emoji is not verified.
+  its calls were found). On another Discord build `+` offers only the 8 listed reactions. While the picker is open, vimcord reads Discord's keyboard focus every 100 ms, so a click on an emoji or outside the picker closes it and comes back to NORMAL (B184). vimcord notes the focus's key at each `+` and each list pane pick, and once the picker has taken the focus, a noted key again means it closed. A click that puts the focus on a key never noted (another list's row, say) is not seen: vimcord then stays in INSERT until Escape, as before. A click within 100 ms of the picker opening is not covered, and Shift+click on an emoji is not verified.
 - `f` forwards only to DMs and group DMs, not to server channels, and only to your 8 latest.
 - `g` `d` looks only within 10 pages of loaded messages; past that it shows a toast.
 - Delete, pin, forward and mark unread have never been tried on a real message. React has opened

@@ -30,6 +30,7 @@ use crate::{
          Held,
          take,
       },
+      ui::UiError,
    },
 };
 
@@ -65,6 +66,8 @@ fn hold_frames(shown: &mut Shown, lit: Option<u8>) {
    };
    match take(&sunbird_sdk::pane_frames(lit)) {
       Ok(held) => shown.frames = Some((lit, held)),
+      // Not Linux desktop, which vimcord said at start.
+      Err(UiError::NotOnThisPlatform) => shown.frames = None,
       Err(err) => {
          shown.frames = None;
          write(Level::Info, &format!("no pane frames on this build: {}", err.name()));

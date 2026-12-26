@@ -683,6 +683,30 @@ pub fn mode() -> Mode {
    MODE.get()
 }
 
+/// Whether the host lets plugins hold plain keys, tried with one that is let
+/// go at once. macOS and Windows refuse them, and `send-key` with them: a Ctrl
+/// key held there could not be sent on to Discord, so vimcord then holds
+/// nothing and says so, once (task B186).
+pub fn host_has_keys() -> bool {
+   let (name, shift) = Key::J.shortcut();
+   let plain = Shortcut {
+      key: name.to_owned(),
+      ctrl: false,
+      shift,
+      alt: false,
+   };
+   match add_shortcut_with_repeats(keymap::UNBOUND_TAG, None, &plain) {
+      Ok(_let_go) => true,
+      Err(err) => {
+         write(
+            Level::Warn,
+            &format!("vimcord's keys are off: it needs Linux desktop ({})", err.name()),
+         );
+         false
+      },
+   }
+}
+
 /// Starts over in NORMAL with no pending keys.
 pub fn start() {
    PENDING.set(None);

@@ -140,6 +140,12 @@ fn picked_colors(options: &Options) -> look::Colors {
 )]
 impl Plugin for Vimcord {
    async fn init() -> Result<(), String> {
+      // With no keys there is no mode, cursor or status bar: only the look.
+      if !press::host_has_keys() {
+         let options = Options::load();
+         look_shown::set(options.tui, picked_colors(&options), &options.font);
+         return Ok(());
+      }
       // Pages jump instead of gliding; where the host cannot, they glide and
       // the rest of vimcord still works.
       match take(Tweak::NoPageGlide.name()) {

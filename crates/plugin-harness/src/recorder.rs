@@ -35,6 +35,7 @@ use phoenix_runtime::{
    Here,
    Holding,
    ImageLens,
+   KeySpec,
    Look,
    LookError,
    MenuTarget,
@@ -45,6 +46,7 @@ use phoenix_runtime::{
    PanelSpec,
    Picker,
    Platform,
+   SentKey,
    Share,
    ShareSources,
    ShortcutSpec,
@@ -150,6 +152,9 @@ struct State {
    icons:    Vec<(u64, u64, String)>,
    /// The keys the user holds down.
    held:     HeldKeys,
+   /// The shortcuts in Discord's window the plugins hold, oldest first, as
+   /// [`shortcut_name`] writes them.
+   window:   Vec<(u64, String)>,
    /// The global shortcuts the plugins hold, oldest first.
    global:   Vec<(u64, ShortcutSpec)>,
    /// The keys the user presses at the recordings still to come.
@@ -207,6 +212,23 @@ impl Host {
          .ok_or(UiRefusal::NotOnThisPlatform)
    }
 
+   /// Whether `ui.add-shortcut-with-repeats` takes `key`: Linux takes any,
+   /// macOS and Windows only one with Ctrl or Alt.
+   fn window_key(self, key: KeySpec) -> Result<(), UiRefusal> {
+      self.desktop_ui()?;
+      (matches!(self, Self::Linux) || key.ctrl || key.alt)
+         .then_some(())
+         .ok_or(UiRefusal::Invalid)
+   }
+
+   /// `ui.send-key` works on Linux alone.
+   fn sends_keys(self) -> Result<(), UiRefusal> {
+      self.desktop_ui()?;
+      matches!(self, Self::Linux)
+         .then_some(())
+         .ok_or(UiRefusal::Invalid)
+   }
+
    fn windows_share(self) -> Result<(), DiscordError> {
       matches!(self, Self::Windows)
          .then_some(())
@@ -262,6 +284,15 @@ impl Display for Host {
    }
 }
 
+/// A shortcut as tests name it, like `ctrl+K` or `shift+J`.
+fn shortcut_name(ctrl: bool, shift: bool, alt: bool, key: &str) -> String {
+   [(ctrl, "ctrl+"), (shift, "shift+"), (alt, "alt+")]
+      .into_iter()
+      .filter_map(|(held, name)| held.then_some(name))
+      .chain([key])
+      .collect()
+}
+
 /// The font families installed where the plugins run.
 pub const FONTS: [&str; 3] = ["Inter", "Inter Display", "JetBrains Mono"];
 
@@ -313,6 +344,7 @@ impl Recorder {
             buttons:  Vec::new(),
             icons:    Vec::new(),
             held:     HeldKeys::default(),
+            window:   Vec::new(),
             global:   Vec::new(),
             pressing: VecDeque::new(),
             settings: false,
@@ -510,6 +542,11 @@ impl Recorder {
    /// Has the user press `keys` at the next shortcut recording.
    pub fn press_next(&self, keys: ShortcutSpec) {
       self.with(|state| state.pressing.push_back(keys));
+   }
+
+   /// The shortcuts in Discord's window the plugins hold, oldest first.
+   pub fn shortcuts(&self) -> Vec<String> {
+      self.with(|state| state.window.iter().map(|(_, name)| name.clone()).collect())
    }
 
    /// The global shortcuts the plugins hold, oldest first.
@@ -878,6 +915,7 @@ impl Platform for Recorder {
    fn remove_shortcut(&self, id: u64) {
       record(format!("remove_shortcut {id:?}"));
       self.free(&format!("shortcut {id}"));
+      self.with(|state| state.window.retain(|(held, _)| *held != id));
    }
 
    fn show_user_panel(&self, id: u64, panel: Option<&PanelSpec>) {
@@ -1026,7 +1064,23 @@ impl Platform for Recorder {
       )?;
 
       self.keep(format!("shortcut {id}"));
+      let name = shortcut_name(shortcut.ctrl, shortcut.shift, shortcut.alt, &shortcut.key);
+      self.with(|state| state.window.push((id, name)));
       Ok(())
+   }
+
+   fn add_key(&self, id: u64, key: KeySpec) -> Result<(), UiRefusal> {
+      self.asked(format!("add_key {id:?} {key:?}"), |host| host.window_key(key))?;
+
+      self.keep(format!("shortcut {id}"));
+      let char = char::from(key.key).escape_default().to_string();
+      let name = shortcut_name(key.ctrl, key.shift, key.alt, &char);
+      self.with(|state| state.window.push((id, name)));
+      Ok(())
+   }
+
+   fn send_key(&self, key: &SentKey) -> Result<(), UiRefusal> {
+      self.asked(format!("send_key {key:?}"), Host::sends_keys)
    }
 
    fn add_global_shortcut(&self, id: u64, shortcut: ShortcutSpec) -> Result<(), UiRefusal> {

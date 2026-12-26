@@ -1347,6 +1347,7 @@ dependencies = [
  "base64",
  "flub",
  "libc",
+ "log",
  "misstep",
  "phoenix-hook",
  "phoenix-runtime",

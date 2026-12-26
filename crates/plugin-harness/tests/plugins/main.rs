@@ -83,4 +83,5 @@ mod unsuppress_embeds;
 mod valid_user;
 mod view_icons;
 mod view_raw;
+mod vimcord;
 mod voice_indicator;

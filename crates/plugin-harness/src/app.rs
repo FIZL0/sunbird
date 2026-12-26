@@ -1742,6 +1742,25 @@ impl App {
       tweaks
    }
 
+   /// The shortcuts in Discord's window the plugin holds, oldest first, like
+   /// `ctrl+K`, `shift+J` or `J`.
+   #[must_use]
+   pub fn shortcuts(&self) -> Vec<String> {
+      RECORDER.shortcuts()
+   }
+
+   /// What the plugin wrote to the log, oldest first, of the last 200 lines
+   /// the runtime keeps.
+   #[must_use]
+   pub fn logged(&self) -> Vec<String> {
+      let from = format!("[{}] ", self.session.name());
+      phoenix_runtime::console::lines()
+         .into_iter()
+         .rev()
+         .filter_map(|line| line.text.strip_prefix(&from).map(str::to_owned))
+         .collect()
+   }
+
    /// The active replacement for a bundled desktop sound.
    #[must_use]
    pub fn sound(&self, name: &str) -> Option<SoundSource> {
