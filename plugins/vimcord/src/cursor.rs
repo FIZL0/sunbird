@@ -17,6 +17,7 @@ use std::cell::{
 
 use crate::{
    cursor_steps::{
+      EDGE_MS,
       HELD_MS,
       Along,
       AtEdge,
@@ -489,14 +490,14 @@ fn along(down: bool) {
 /// holds them all.
 ///
 /// A held key's nudge that brought no new edge row yet is not followed by
-/// another: where Discord still loads messages they added up, and took the
+/// another for [`EDGE_MS`]: where Discord still loads messages they added up, and took the
 /// cursor's row off screen (task B111).
 fn nudge_list(drawn: &[u64], down: bool) -> bool {
    let edge = if down { drawn.last() } else { drawn.first() };
    if let Some(&edge) = edge
       && HOLD.get().repeating()
    {
-      if recent(EDGE.get(), edge, down) {
+      if recent(EDGE.get(), edge, down, EDGE_MS) {
          return true;
       }
       EDGE.set(Some((edge, down, now())));
@@ -504,11 +505,11 @@ fn nudge_list(drawn: &[u64], down: bool) -> bool {
    nudge_by(drawn, nudge_pages(down, drawn.len()))
 }
 
-/// Whether `noted` is row `row` for a j (`down`) or k, less than [`HELD_MS`]
-/// ago.
-fn recent(noted: Option<(u64, bool, u64)>, row: u64, down: bool) -> bool {
+/// Whether `noted` is row `row` for a j (`down`) or k, less than `within`
+/// milliseconds ago.
+fn recent(noted: Option<(u64, bool, u64)>, row: u64, down: bool, within: u64) -> bool {
    noted.is_some_and(|(noted, way, when)| {
-      noted == row && way == down && now().saturating_sub(when) < HELD_MS
+      noted == row && way == down && now().saturating_sub(when) < within
    })
 }
 
@@ -545,7 +546,8 @@ fn hold_row(drawn: &[u64], down: bool, stalls: u8) -> bool {
    let Some(at) = AT.get() else {
       return false;
    };
-   match at_edge_does(stalls, HOLD.get().repeating(), recent(HELD.get(), at, down)) {
+   let held = recent(HELD.get(), at, down, HELD_MS);
+   match at_edge_does(stalls, HOLD.get().repeating(), held) {
       AtEdge::Nudge => return false,
       AtEdge::Rest => return true,
       AtEdge::Hold => {},
@@ -821,7 +823,7 @@ fn land(drawn: &[u64], wait: Rows) {
          // unless a nudge for these rows is on its way (task B112), or the
          // wait gave up on a row it holds ([`hold_row`]).
          if wait.rows != 0
-            && !recent(HELD.get(), id, down)
+            && !recent(HELD.get(), id, down, HELD_MS)
             && scrolls_after(drawn, id, down, nudging())
             && NUDGED.get() != Some(view(drawn))
          {

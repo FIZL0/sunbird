@@ -402,6 +402,11 @@ pub enum AtEdge {
 /// for one who scrolled it back to the edge.
 pub const HELD_MS: u64 = 1500;
 
+/// How long a held key's nudge that brought no new edge row holds back the
+/// next, in milliseconds: longer than a slow frame takes to draw, and short
+/// for a scroll that a busy machine lost.
+pub const EDGE_MS: u64 = 300;
+
 /// What a wait on the edge row does after `stalls` looks that found no row
 /// past the cursor. One press scrolls a nudge first, and a held key
 /// (`repeating`), whose nudges are half a page too, holds the row at once;
