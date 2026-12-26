@@ -17,6 +17,7 @@
 //! ([`phoenix_sigs::locate::chat::DeleteCommand`]).
 
 use std::{
+   panic::UnwindSafe,
    sync::{
       Condvar,
       Mutex,
@@ -308,7 +309,13 @@ fn ask(message: u64, act: Act) -> Result<(), UiRefusal> {
       QUEUED.lock().unwrap_or_else(PoisonError::into_inner).take();
       return Err(err);
    }
-   match wait_for(call, WAIT) {
+   answer(call, WAIT)
+}
+
+/// What the call tells its plugin, once Discord's thread is done with it or
+/// `wait` runs out before that thread took it.
+fn answer(call: u64, wait: Duration) -> Result<(), UiRefusal> {
+   match wait_for(call, wait) {
       Some(Outcome::Done) => Ok(()),
       Some(Outcome::Failed) => Err(UiRefusal::Failed),
       None => {
@@ -316,7 +323,7 @@ fn ask(message: u64, act: Act) -> Result<(), UiRefusal> {
          // comes late it is swallowed, but opens nothing for a call that
          // already failed.
          CALLS.fetch_add(1, Ordering::Relaxed);
-         log::info!("reaction picker: Discord did not take the call in {WAIT:?}");
+         log::info!("reaction picker: Discord did not take the call in {wait:?}");
          Err(UiRefusal::Failed)
       },
    }
@@ -367,14 +374,17 @@ pub fn on_jump(window: usize, app: usize) -> bool {
    ) else {
       return false;
    };
-   if CALLS.load(Ordering::Relaxed) != queued.call {
-      log::info!("reaction picker: an F6 came after its call gave up, swallowed");
-      return true;
-   }
-   let outcome = std::panic::catch_unwind(|| act_now(found, queued, window, app))
-      .unwrap_or(Outcome::Failed);
-   settle(queued.call, outcome);
+   run(queued.call, || act_now(found, queued, window, app));
    true
+}
+
+/// Runs `act` for `call` and settles it, unless the call gave up.
+fn run(call: u64, act: impl FnOnce() -> Outcome + UnwindSafe) {
+   if CALLS.load(Ordering::Relaxed) != call {
+      log::info!("reaction picker: an F6 came after its call gave up, swallowed");
+      return;
+   }
+   settle(call, std::panic::catch_unwind(act).unwrap_or(Outcome::Failed));
 }
 
 fn act_now(found: &Found, queued: Queued, window: usize, app: usize) -> Outcome {
@@ -580,19 +590,30 @@ unsafe extern "C" fn picker_closure(
 
 #[cfg(test)]
 mod tests {
-   use std::time::{
-      Duration,
-      Instant,
+   use std::{
+      sync::{
+         atomic::Ordering,
+         mpsc,
+      },
+      thread,
+      time::{
+         Duration,
+         Instant,
+      },
    };
 
    use super::{
       Act,
       BUTTON,
+      CALLS,
+      Outcome,
       Queued,
       STALE,
       anchor,
+      answer,
       edit_opened,
       places_of,
+      run,
       take_queued,
    };
 
@@ -667,5 +688,28 @@ mod tests {
       let mut queued = Some(first);
       assert_eq!(take_queued(&mut queued, at), Some(first));
       assert_eq!(take_queued(&mut queued, at), None);
+   }
+
+   /// One test, as both halves use the one `CALLS`.
+   #[test]
+   fn a_call_fails_only_when_its_act_never_runs() {
+      let wait = Duration::from_millis(20);
+
+      let slow = CALLS.fetch_add(1, Ordering::Relaxed) + 1;
+      let (taken, was_taken) = mpsc::channel();
+      let discord = thread::spawn(move || {
+         run(slow, move || {
+            taken.send(()).expect("the test waits for this");
+            thread::sleep(wait * 10);
+            Outcome::Done
+         });
+      });
+      was_taken.recv().expect("the act runs");
+      assert!(answer(slow, wait).is_ok(), "the act ran past the wait and opened the picker");
+      discord.join().expect("the act ends");
+
+      let untaken = CALLS.fetch_add(1, Ordering::Relaxed) + 1;
+      assert!(answer(untaken, wait).is_err());
+      run(untaken, || panic!("an act ran for a call that gave up"));
    }
 }
