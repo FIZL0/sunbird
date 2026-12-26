@@ -14,11 +14,13 @@ Runs vimcord-check (scripts/dev-linux.sh vimcord-check) in a private user,
 network, mount and process namespace with only loopback, against a local
 Microcord seeded with disposable accounts (scripts/microcord): no sudo, no
 real Discord, and nothing of the person's own account or desktop. Then it
-runs these areas of scripts/microcord/vimcord-steps.sh (default: all four),
+runs these areas of scripts/microcord/vimcord-steps.sh (default: all five),
 prints each one's result and fails when one fails:
 
   mc_react        + on a message then Return adds the reaction, and + then
                   a mouse click on an emoji closes the picker (F38a1b)
+  mc_first_gg     with j j G, then g g, as the first keys in a long DM list,
+                  g g goes by the wheel and rings Friends (B185)
   mc_dm_send      in a DM, i, a word, Escape, Return sends the draft with
                   no toast, and the numpad's Enter sends it too (B125)
   mc_look         vimcord-check's look area in a DM whose name holds ' | ',
@@ -178,7 +180,7 @@ guest() {
    python3 "$FILES/fixture.py" keyring /tmp/mc/data
    echo onboarded=true >/tmp/mc/data/sunbird/launcher.conf
    local areas="$*"
-   [[ -n $areas ]] || areas="mc_react mc_dm_send mc_look mc_click_open"
+   [[ -n $areas ]] || areas="mc_react mc_dm_send mc_look mc_click_open mc_first_gg"
    echo "Microcord ready; vimcord-check runs: $areas"
    LIBDISCORD_DATA_DIR=/tmp/mc/data CARGO_NET_OFFLINE=true \
       VIMCORD_CHECK_STEPS="$FILES/vimcord-steps.sh" VIMCORD_CHECK_AREAS="mc_start $areas mc_end" \

@@ -6,6 +6,7 @@ local Microcord on loopback:
 
    seed DATA            adds what the four checks need to the seeded fixture
    reactions KEY        how many reactions the newest 50 messages of channel KEY hold
+   groups N             adds N more group DMs, for a DM list longer than the window
    last KEY             the newest message of channel KEY: "me <text>" or "other <text>"
    changed A B          the box round the pixels that differ between two PPM shots: x y w h
    picker SHOT [N]      where the reaction picker's result N (default 0) is in a PPM shot: x y, or none
@@ -80,6 +81,17 @@ def seed(data):
     pending = data / "microcord.tmp"
     pending.write_text(json.dumps(test))
     pending.replace(data / "microcord.json")
+
+
+def groups(count):
+    """COUNT group DMs with a message each, so the DM list scrolls (task B185)."""
+    test = load(data_dir())
+    friend_id = request("GET", "/users/@me", test["friend"])["id"]
+    for n in range(1, int(count) + 1):
+        group = request("POST", "/users/@me/channels", test["me"],
+                        {"recipients": [friend_id, str(test["visitor"])]})["id"]
+        request("PATCH", f"/channels/{group}", test["me"], {"name": f"Group {n}"})
+        request("POST", f"/channels/{group}/messages", test["friend"], {"content": f"Hi from group {n}"})
 
 
 def newest(test, key):
@@ -173,6 +185,8 @@ if __name__ == "__main__":
         seed(Path(args[0]))
     elif cmd == "reactions":
         reactions(*args)
+    elif cmd == "groups":
+        groups(*args)
     elif cmd == "last":
         last(*args)
     elif cmd == "changed":

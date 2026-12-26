@@ -11,9 +11,11 @@
 //! the rows below between steps, then slower steps for a list Discord draws
 //! slowly under load ([`TAIL_STEPS`]); `g` `g`'s Ups go in batches with longer
 //! waits, as paced Ups made Discord panic ([`UP_STEP_ROWS`]), then batches
-//! with longer waits still ([`UP_TAIL_STEPS`]). Where the list's first row
-//! is known, `g` `g` sends no Ups: it wheels the list to its top and rings
-//! that row by its key ([`UP_WHEEL_STEPS`], task B115). vimcord cannot
+//! with longer waits still ([`UP_TAIL_STEPS`]). Where the runtime can wheel
+//! the list, `g` `g` walks no Ups: it wheels the list to its top and rings
+//! the first row there, by its key where that is known ([`UP_WHEEL_STEPS`],
+//! task B115), else by entering the list anew ([`first_row`], task B185).
+//! vimcord cannot
 //! tell the DM list from a server's channel list (the desktop's place names
 //! no server), and the walk
 //! reaches a server's last and first rows too, so it walks in both.
@@ -432,16 +434,28 @@ pub enum WheelStep {
 /// The wheel runs on Discord's next input, the Home. After it, the row
 /// Discord keeps the ring on (the last DM, after `G`) is out of view, and
 /// Home, Down and Up all went to it: nothing showed a ring, and Ctrl-d after
-/// moved nothing. So once Discord has drawn the list at its top (a frame
-/// took up to 930 ms at a load of 37 on 16 cores) the ring goes to the first
-/// row by its key, and a Down and an Up draw it there: both ring rows in
-/// view.
-pub const UP_WHEEL_STEPS: [(u32, WheelStep); 4] = [
+/// moved nothing. So once Discord has drawn the list at its top
+/// ([`UP_WHEEL_DRAWN_MS`]) the ring goes to the first row by its key, and a
+/// Down and an Up draw it there: both ring rows in view. The second Up moves
+/// nothing from the first row; from any other it leaves the row whose key
+/// was learned, which tells that the key is no longer the first row's (task
+/// B185).
+pub const UP_WHEEL_STEPS: [(u32, WheelStep); 5] = [
    (0, WheelStep::Key("Home")),
-   (1_000, WheelStep::RingFirst),
+   (UP_WHEEL_DRAWN_MS, WheelStep::RingFirst),
    (1_200, WheelStep::Key("Down")),
    (1_400, WheelStep::Key("Up")),
+   (1_600, WheelStep::Key("Up")),
 ];
+
+/// Milliseconds after the Home by which Discord has drawn the list at its
+/// top: a frame took up to 930 ms at a load of 37 on 16 cores.
+pub const UP_WHEEL_DRAWN_MS: u32 = 1_000;
+
+/// Milliseconds after the Shift+Tab that takes Discord's focus off the row
+/// the wheel scrolled out of view, before the focus jump back into the list
+/// (task B185). Discord's jump fails from a row it does not draw.
+pub const UP_LEAVE_MS: u32 = 200;
 
 /// Milliseconds after its last step that `g` `g` by the wheel reads the
 /// ring, to tell whether it is on the first row.
@@ -454,10 +468,22 @@ pub const fn by_wheel(walk: Walk) -> bool {
    matches!(walk, Walk::Up)
 }
 
-/// The key of each channel list's first row, as `ringed-row` read it with
-/// the ring there, for `g` `g` by the wheel (task B115). Discord hands keys
-/// out per start, so this lives as long as the plugin, which starts with
-/// Discord. A list is told by its server's name, none for the DM list.
+/// The first row's key, when the ring's keys read after enough Ups to reach
+/// it (`top`), then after a Down (`below`), then after an Up (`back`) prove
+/// that the ring is on a row of the list with none above it (task B185): the
+/// Down left it and the Up came back. A focus beside the list (its search
+/// button, the pane divider) takes neither, and a key read before Discord
+/// took the keys does not fit.
+pub fn first_row(top: Option<u64>, below: Option<u64>, back: Option<u64>) -> Option<u64> {
+   top.filter(|_| below.is_some() && below != top && back == top)
+}
+
+/// The key of each channel list's first row, once [`first_row`] proved it,
+/// for `g` `g` by the wheel (task B115). Discord hands keys out per start,
+/// so this lives as long as the plugin, which starts with Discord, and hands
+/// a row a new one at times (Friends got one when `j` opened Nitro, which
+/// adds a row to the DM list, task B185): a key that no longer holds the ring
+/// is forgotten. A list is told by its server's name, none for the DM list.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct FirstRows {
    rows: Vec<(Option<String>, u64)>,

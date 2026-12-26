@@ -755,6 +755,22 @@ check_dm_list_start() {
    check_step "2: the channels pane (the DM list), for G" -k 2
 }
 
+# j, j, G, g g as the first keys in the DM list since Discord started (task
+# B185): g g must go by the wheel. It walked batches of Ups, which made
+# Discord panic (B115), until vimcord knew the list's first row.
+check_dm_list_first_gg() {
+   check_step "j: the DM list's next channel opens, before any g g" -k j || return 1
+   check_step "j: and the next" -k j || return 1
+   check_walk_step "G after j j in the DM list" -M shift -k g -m shift || return 1
+   wheeled=$(check_log_count 'walked Up by the wheel.*the ring is on the first row')
+   check_walk_step "the first g g in the DM list, after j j G" -k g -k g || return 1
+   if [ "$(check_log_count 'walked Up by the wheel.*the ring is on the first row')" -le "$wheeled" ]; then
+      check_fail "the first g g in the DM list did not go by the wheel to the first row"
+      return 1
+   fi
+   echo "   g g went by the wheel and the ring is on the first row"
+}
+
 # G, g g and Ctrl-d in the DM list (tasks B74, B75). Discord's jump lands
 # on the DM list itself, not on a row, and its End and Home ring rows it
 # has not drawn: vimcord rings a row with Shift+Tab and Tab, then steps the
@@ -872,6 +888,7 @@ check_list_hold_steps() {
    # row Discord keeps for its Tab out of view (see check_dm_list_jumps).
    # And before check_dm_open: G's Return opens the last DM, often a group
    # DM, whose title names no @; Ctrl-d's Return opens one near the top.
+   check_dm_list_first_gg || exit 1
    check_dm_list_jumps || exit 1
    check_dm_open || exit 1
    # Each change is a channel drawn: the chat's header names it. Discord

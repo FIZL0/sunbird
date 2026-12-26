@@ -108,6 +108,7 @@ check_ring_scrolls() { :; }
 check_pointer() { :; }
 check_list_ring_moves() { :; }
 check_walk_step() { check_step "$@"; }
+check_dm_list_first_gg() { :; }
 check_dm_ring_opens() { :; }
 
 # The message box: BOX_READS holds what each look at it finds, in order, the

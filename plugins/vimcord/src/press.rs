@@ -124,9 +124,6 @@ thread_local! {
    /// The key of each channel list's first row, for `g` `g` by the wheel
    /// (task B115).
    static FIRST_ROWS: RefCell<FirstRows> = RefCell::new(FirstRows::default());
-   /// Whether the walk under way began with the ring on the list's first
-   /// row, as far as vimcord's keys tell ([`RingPlace::start`]).
-   static WALK_FROM_FIRST: Cell<bool> = const { Cell::new(false) };
 }
 
 /// Whether the channel open `open` goes now: once the channel the last open
@@ -271,7 +268,6 @@ fn focus_servers_tries(why: &str) -> Result<(), UiError> {
 /// Starts walking the channel list's ring `walk`'s way, replacing a walk under
 /// way.
 fn start_walk(walk: Walk) {
-   WALK_FROM_FIRST.set(RING_PLACE.get() == RingPlace::start());
    // Known again once the walk reaches its end.
    RING_PLACE.set(RingPlace::unknown());
    WALK.set(Some(walk));
@@ -294,9 +290,6 @@ pub async fn walked(tag: u32, number: u64) {
       return;
    };
    let started = now();
-   if WALK_FROM_FIRST.replace(false) {
-      learn_first_row("the walk began there");
-   }
    if dm_list_walk::by_wheel(walk) && wheeled_to_top(walk, number, started).await {
       return;
    }
@@ -392,9 +385,6 @@ pub async fn walked(tag: u32, number: u64) {
       // A walk whose time ran out may have stopped short of the end.
       if end != WalkEnd::Time {
          RING_PLACE.set(RingPlace::walked(walk));
-         if walk == Walk::Up {
-            learn_first_row("g g's Ups ended there");
-         }
       }
    }
 }
@@ -423,28 +413,36 @@ fn this_list() -> Option<String> {
    current_place_names().guild
 }
 
-/// Notes the row the ring is on now as the first row of this list.
-fn learn_first_row(why: &str) {
-   let Ok(key) = ringed_row() else {
-      return;
+/// Milliseconds since `started`.
+fn ms_since(started: u64) -> u32 {
+   u32::try_from(now().saturating_sub(started)).unwrap_or(u32::MAX)
+}
+
+/// Sends plain `key` to Discord, or says why the walk under way, number
+/// `number`, stops instead.
+fn walk_key(number: u64, key: &str, shift: bool) -> Result<(), &'static str> {
+   if let Some(why) = walk_stops(number) {
+      return Err(why);
+   }
+   let shortcut = Shortcut {
+      key: key.to_owned(),
+      ctrl: false,
+      shift,
+      alt: false,
    };
-   let list = this_list();
-   write(Level::Info, &format!("the first row of the channel list is {key} ({why})"));
-   FIRST_ROWS.with_borrow_mut(|rows| rows.learn(list, key));
+   send_key(&shortcut).map_err(|err| {
+      write(Level::Warn, &format!("cannot send {key}: {}", err.name()));
+      "a key could not be sent"
+   })
 }
 
 /// `g` `g` by the wheel (task B115): asks `scroll-at` to wheel the channel
-/// list to its top, then takes [`dm_list_walk::UP_WHEEL_STEPS`], which ring
-/// the first row by its key once Discord has drawn it. Batches of Ups made
-/// Discord panic when one ended with the ring above the view. False, having
-/// sent nothing, when the list's first row is not known or `scroll-at`
-/// refuses: the walk of Ups goes as before.
+/// list to its top, then rings the first row there, by its key where vimcord
+/// knows it ([`ring_known_first`]), else by entering the list anew
+/// ([`enter_first`], task B185). Batches of Ups made Discord panic when one
+/// ended with the ring above the view. False, having sent nothing, when
+/// `scroll-at` refuses: the walk of Ups goes as before.
 async fn wheeled_to_top(walk: Walk, number: u64, started: u64) -> bool {
-   let list = this_list();
-   let Some(first) = FIRST_ROWS.with_borrow(|rows| rows.get(list.as_deref())) else {
-      write(Level::Info, &format!("the channel list's first row is not known: walking {}", walk.key()));
-      return false;
-   };
    if let Err(err) = scroll_at(LIST_X, LIST_Y, -dm_list_scroll::END_LINES) {
       write(
          Level::Info,
@@ -452,65 +450,131 @@ async fn wheeled_to_top(walk: Walk, number: u64, started: u64) -> bool {
       );
       return false;
    }
-   let since = || u32::try_from(now().saturating_sub(started)).unwrap_or(u32::MAX);
-   let steps = dm_list_walk::UP_WHEEL_STEPS;
-   for (taken, (at, step)) in steps.into_iter().enumerate() {
-      let wait = at.saturating_sub(since());
-      if wait > 0 {
-         sleep(wait).await;
-      }
-      let why = walk_stops(number).or_else(|| match step {
-         WheelStep::Key(key) => {
-            let shortcut = Shortcut {
-               key:   key.to_owned(),
-               ctrl:  false,
-               shift: false,
-               alt:   false,
-            };
-            let err = send_key(&shortcut).err()?;
-            write(Level::Warn, &format!("cannot send {key}: {}", err.name()));
-            Some("a key could not be sent")
-         },
-         WheelStep::RingFirst => {
-            let err = ring_row(first).err()?;
-            write(Level::Warn, &format!("cannot ring the first row: {}", err.name()));
-            Some("the first row could not be rung")
-         },
-      });
-      if let Some(why) = why {
+   match ring_first(number, started).await {
+      Ok(first) => {
+         // vimcord-check waits for this line before it looks at the list (B83).
+         let words = if first {
+            "the ring is on the first row".to_owned()
+         } else {
+            format!("the ring is on {:?}, not known to be the first row", ringed_row().ok())
+         };
+         write(Level::Info, &format!("walked {} by the wheel in {} ms: {words}", walk.key(), ms_since(started)));
+         WALK.set(None);
+         if first {
+            RING_PLACE.set(RingPlace::walked(walk));
+         }
+      },
+      Err(why) => {
          write(
             Level::Info,
-            &format!("walk of {} by the wheel stopped after {taken} of {} steps in {} ms: {why}", walk.key(), steps.len(), since()),
+            &format!("walk of {} by the wheel stopped in {} ms: {why}", walk.key(), ms_since(started)),
          );
          if WALKS.get() == number {
             WALK.set(None);
          }
-         return true;
+      },
+   }
+   true
+}
+
+/// Rings the first row of the channel list the wheel takes to its top.
+/// Whether the ring is known to be there, or why the walk stopped.
+async fn ring_first(number: u64, started: u64) -> Result<bool, &'static str> {
+   let list = this_list();
+   let known = FIRST_ROWS.with_borrow(|rows| rows.get(list.as_deref()));
+   if let Some(first) = known {
+      if ring_known_first(number, started, first).await? {
+         return Ok(true);
+      }
+      write(Level::Info, &format!("{first} is no longer the channel list's first row: entering the list anew"));
+      FIRST_ROWS.with_borrow_mut(|rows| rows.forget(list.as_deref()));
+   } else {
+      // The wheel runs on Discord's next input.
+      walk_key(number, "Home", false)?;
+      sleep(dm_list_walk::UP_WHEEL_DRAWN_MS).await;
+   }
+   let Some(first) = enter_first(number).await? else {
+      return Ok(false);
+   };
+   write(Level::Info, &format!("the first row of the channel list is {first}"));
+   FIRST_ROWS.with_borrow_mut(|rows| rows.learn(list, first));
+   Ok(true)
+}
+
+/// Takes [`dm_list_walk::UP_WHEEL_STEPS`], which ring row `first` by its key.
+/// Whether the ring is there after them.
+async fn ring_known_first(number: u64, started: u64, first: u64) -> Result<bool, &'static str> {
+   for (at, step) in dm_list_walk::UP_WHEEL_STEPS {
+      let wait = at.saturating_sub(ms_since(started));
+      if wait > 0 {
+         sleep(wait).await;
+      }
+      match step {
+         WheelStep::Key(key) => walk_key(number, key, false)?,
+         WheelStep::RingFirst => {
+            if let Some(why) = walk_stops(number) {
+               return Err(why);
+            }
+            if let Err(err) = ring_row(first) {
+               write(Level::Warn, &format!("cannot ring the first row: {}", err.name()));
+               return Ok(false);
+            }
+         },
       }
    }
    sleep(dm_list_walk::UP_WHEEL_READ_MS).await;
+   // A key moved the ring on: where it is says nothing of the first row.
+   walk_stops(number).map_or_else(|| Ok(ringed_row().ok() == Some(first)), Err)
+}
+
+/// Rings the first row of the channel list, wheeled to its top, with no key
+/// known (task B185). The row Discord had ringed is out of view, and the
+/// focus jump fails from there, so a Shift+Tab takes the focus to something
+/// on screen first. The jump and its Shift+Tab and Tab then enter the list
+/// on its first row, or, in a list short enough to show whole, on the row
+/// ringed last. The Ups from there pass only rows in view, which never made
+/// Discord panic. The first row's key, when a Down and an Up prove it.
+async fn enter_first(number: u64) -> Result<Option<u64>, &'static str> {
+   walk_key(number, "Tab", true)?;
+   // Until the jump is done, a key that stops the walk puts the focus back.
+   LIST_FOCUSED.set(false);
+   sleep(dm_list_walk::UP_LEAVE_MS).await;
    if WALKS.get() != number || WALK.get().is_none() {
-      // A key moved the ring on: where it is says nothing of the first row.
-      write(Level::Info, &format!("walk of {} by the wheel stopped in {} ms: a key was pressed", walk.key(), since()));
-      return true;
+      return Err("a key was pressed");
    }
-   let ring = ringed_row().ok();
-   let on_first = ring == Some(first);
-   if !on_first {
-      // A key that no longer holds the ring is learned again later.
-      FIRST_ROWS.with_borrow_mut(|rows| rows.forget(list.as_deref()));
+   if let Err(err) = focus_pane_list(Pane::Channels, DiscordList::Channels, false) {
+      write(Level::Warn, &format!("cannot focus the channel list at its top: {}", err.name()));
+      return Err("the list could not be focused");
    }
-   // vimcord-check waits for this line before it looks at the list (B83).
-   let words = if on_first { "the ring is on the first row".to_owned() } else { format!("the ring is on {ring:?}, not the first row {first}") };
-   write(
-      Level::Info,
-      &format!("walked {} by the wheel: {} steps in {} ms; {words}", walk.key(), steps.len(), since()),
-   );
-   WALK.set(None);
-   if on_first {
-      RING_PLACE.set(RingPlace::walked(walk));
+   LIST_FOCUSED.set(true);
+   sleep(dm_list_walk::UP_WHEEL_READ_MS).await;
+   for _ in 0..dm_list_walk::UP_STEP_ROWS {
+      walk_key(number, "Up", false)?;
    }
-   true
+   sleep(dm_list_walk::UP_WHEEL_READ_MS).await;
+   let top = ringed_row().ok();
+   walk_key(number, "Down", false)?;
+   let below = ring_left(number, top).await?;
+   walk_key(number, "Up", false)?;
+   let back = ring_left(number, below).await?;
+   Ok(dm_list_walk::first_row(top, below, back))
+}
+
+/// The ring's row once it is no longer `from`, or as it is after
+/// [`dm_list_walk::UP_STILL_MS`].
+async fn ring_left(number: u64, from: Option<u64>) -> Result<Option<u64>, &'static str> {
+   let mut waited = 0;
+   loop {
+      sleep(dm_list_walk::UP_POLL_MS).await;
+      waited += dm_list_walk::UP_POLL_MS;
+      if let Some(why) = walk_stops(number) {
+         return Err(why);
+      }
+      let ring = ringed_row().ok();
+      if ring != from || waited >= dm_list_walk::UP_STILL_MS {
+         return Ok(ring);
+      }
+   }
 }
 
 /// The keys [`CANCEL`] holds, each with and without Shift. NORMAL holds Tab

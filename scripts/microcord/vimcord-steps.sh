@@ -166,6 +166,43 @@ mc_react() {
    fi
 }
 
+# G, then g g in the DM list ($1: which), which must wheel the list to its
+# top and ring Friends, with no walk of Ups; Return then opens Friends.
+mc_g_then_gg() {
+   check_walk_step "G ($1): the ring goes to the last DM" -M shift -k g -m shift || exit 1
+   wheeled=$(check_log_count 'walked Up by the wheel.*the ring is on the first row')
+   check_walk_step "g g ($1): the ring goes to Friends" -k g -k g || exit 1
+   grep -a '\[vimcord\] .*\(first row\|walk\)' "$LOG" | tail -n 3 | sed 's/^.*\[vimcord\]/   log:/' | cut -c1-200
+   if [ "$(check_log_count 'walked Up by the wheel.*the ring is on the first row')" -gt "$wheeled" ]; then
+      echo "   g g went by the wheel and the ring is on the first row"
+   else
+      check_fail "g g ($1) did not go by the wheel to the first row"
+   fi
+   check_step "Return ($1): the first row opens" -k Return || exit 1
+   case "$(check_title)" in
+      Friends*) echo "   Friends opened" ;;
+      *) check_fail "Return after g g ($1) did not open Friends" ;;
+   esac
+}
+
+# B185: the first keys in the DM list since Discord started are j, j, G,
+# then g g. The second g g rings Friends by the key the first learned, and
+# the third finds that key stale: j onto Nitro gives Friends a new one.
+mc_first_gg() {
+   mc groups 40 || { check_fail "Microcord did not add the group DMs"; return; }
+   check_bar_changes "1: the servers pane" -k 1 || exit 1
+   check_step "g g, Return: the DMs open" -k g -k g -s 300 -k Return || exit 1
+   check_bar_changes "2: the channels pane (the DM list)" -k 2 || exit 1
+   check_step "j: the next page opens" -k j || exit 1
+   check_step "j: the next page opens" -k j || exit 1
+   mc_g_then_gg "after j j"
+   check_bar_changes "2: the channels pane (the DM list)" -k 2 || exit 1
+   mc_g_then_gg "the first row's key known"
+   check_bar_changes "2: the channels pane (the DM list)" -k 2 || exit 1
+   check_step "j: Nitro opens" -k j || exit 1
+   mc_g_then_gg "the key known gone stale"
+}
+
 # Types word $1 (its letters as keys) after i, Escape, then sends with key
 # $2 and checks Microcord got it from the account, with no toast.
 mc_send_with() {
@@ -277,6 +314,10 @@ mc_click_open() {
 
 check_mc_react_steps() {
    mc_area mc_react mc_react "+ then Return reacts; + then a click on an emoji closes the picker (F38a1b)"
+}
+
+check_mc_first_gg_steps() {
+   mc_area mc_first_gg mc_first_gg "j j G, then the first g g in a long DM list, goes by the wheel (B185)"
 }
 
 check_mc_dm_send_steps() {
