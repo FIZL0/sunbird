@@ -88,7 +88,8 @@ const STALE: Duration = Duration::from_secs(2);
 const WAIT: Duration = Duration::from_millis(1000);
 /// How long a call Discord's thread took waits for its outcome. The act can
 /// no longer be called off, and that thread has been seen to hang 1.3 s in it
-/// under load, so only a Discord that is stuck runs this out.
+/// under load, so only a Discord that is stuck runs this out: the call then
+/// fails, though the act may still end.
 const TAKEN_WAIT: Duration = Duration::from_secs(10);
 
 /// Where the panic message of a failed update points, as Discord passes its
@@ -745,6 +746,11 @@ mod tests {
 
       let untaken = CALLS.fetch_add(1, Ordering::Relaxed) + 1;
       assert!(answer(untaken, wait).is_err());
-      run(untaken, || panic!("an act ran for a call that gave up"));
+      let (acted, acts) = mpsc::channel();
+      run(untaken, move || {
+         acted.send(()).expect("the test holds the other end");
+         Outcome::Done
+      });
+      assert!(acts.try_recv().is_err(), "an act ran for a call that gave up");
    }
 }
