@@ -786,12 +786,14 @@ fn a_k_that_gives_up_on_the_oldest_row_waits_there() {
 }
 
 #[test]
-fn a_wait_at_the_edge_holds_the_row_and_lets_it_draw() {
+fn a_wait_at_the_edge_holds_the_row_once() {
    // One press scrolls a nudge first, a held key holds the row at once.
-   assert_eq!(at_edge_does(0, false), AtEdge::Nudge);
-   assert_eq!(at_edge_does(0, true), AtEdge::Hold);
-   for repeating in [false, true] {
-      let does: Vec<_> = (1..STALLS).map(|stalls| at_edge_does(stalls, repeating)).collect();
-      assert_eq!(does, [AtEdge::Hold, AtEdge::Rest, AtEdge::Hold, AtEdge::Rest, AtEdge::Hold]);
+   assert_eq!(at_edge_does(0, false, false), AtEdge::Nudge);
+   assert_eq!(at_edge_does(0, true, false), AtEdge::Hold);
+   assert_eq!(at_edge_does(1, false, false), AtEdge::Hold);
+   // Then it waits, through this wait and the next press's.
+   for stalls in 0..STALLS {
+      assert_eq!(at_edge_does(stalls, false, true), AtEdge::Rest);
+      assert_eq!(at_edge_does(stalls, true, true), AtEdge::Rest);
    }
 }

@@ -391,21 +391,28 @@ pub enum AtEdge {
    /// screen, and once they loaded the cursor skipped a dozen of them
    /// (task B111).
    Hold,
-   /// Lets the last hold draw: another one now would count from where the
-   /// row was before it.
+   /// Waits. While Discord loads, it draws nothing, so the host still tells
+   /// where the row was before the last hold: a second one would count from
+   /// there and go on past the screen.
    Rest,
 }
 
+/// How long after a row was held it is held again, in milliseconds, when the
+/// cursor still waits on it: longer than Discord takes to load, and short
+/// for one who scrolled it back to the edge.
+pub const HELD_MS: u64 = 1500;
+
 /// What a wait on the edge row does after `stalls` looks that found no row
-/// past the cursor: one press scrolls a nudge first, and a held key
-/// (`repeating`), whose nudges are half a page too, holds the row at once.
-pub const fn at_edge_does(stalls: u8, repeating: bool) -> AtEdge {
-   if stalls == 0 && !repeating {
-      AtEdge::Nudge
-   } else if stalls == 0 || stalls % 2 == 1 {
-      AtEdge::Hold
-   } else {
+/// past the cursor. One press scrolls a nudge first, and a held key
+/// (`repeating`), whose nudges are half a page too, holds the row at once;
+/// either only once, while the row is `held` ([`HELD_MS`]).
+pub const fn at_edge_does(stalls: u8, repeating: bool, held: bool) -> AtEdge {
+   if held {
       AtEdge::Rest
+   } else if stalls == 0 && !repeating {
+      AtEdge::Nudge
+   } else {
+      AtEdge::Hold
    }
 }
 

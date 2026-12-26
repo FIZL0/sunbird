@@ -17,6 +17,7 @@ use std::cell::{
 
 use crate::{
    cursor_steps::{
+      HELD_MS,
       Along,
       AtEdge,
       EDGE_REACH,
@@ -186,6 +187,8 @@ thread_local! {
    static NUDGE: Cell<f64> = const { Cell::new(0.0) };
    /// [`NUDGED`] when a nudge ahead of it was asked: one per nudge.
    static AHEAD: Cell<Option<u64>> = const { Cell::new(None) };
+   /// The row [`hold_row`] last held, whether for a j, and when.
+   static HELD: Cell<Option<(u64, bool, u64)>> = const { Cell::new(None) };
    /// The presses of j and k so far, for a held key's speed (task B94).
    static HOLD: Cell<Hold> = const { Cell::new(Hold::new()) };
    /// The rows on screen when the cursor's row was last among them.
@@ -272,6 +275,10 @@ fn bring_back(tries: u8) {
 
 /// Moves the cursor or scrolls for `step`'s cursor move.
 pub fn go(step: Move) {
+   if !matches!(step, Move::Down | Move::Up) {
+      // It scrolls the row from where it was held.
+      HELD.set(None);
+   }
    match step {
       Move::Down => {
          along(true);
@@ -503,7 +510,10 @@ fn hold_row(drawn: &[u64], down: bool, stalls: u8) -> bool {
    let Some(at) = AT.get() else {
       return false;
    };
-   match at_edge_does(stalls, HOLD.get().repeating()) {
+   let held = HELD.get().is_some_and(|(row, way, when)| {
+      row == at && way == down && now().saturating_sub(when) < HELD_MS
+   });
+   match at_edge_does(stalls, HOLD.get().repeating(), held) {
       AtEdge::Nudge => return false,
       AtEdge::Rest => return true,
       AtEdge::Hold => {},
@@ -521,9 +531,11 @@ fn hold_row(drawn: &[u64], down: bool, stalls: u8) -> bool {
    if !scroll(pages) {
       return false;
    }
+   HELD.set(Some((at, down, now())));
    NUDGED.set(Some(view(drawn)));
    NUDGED_AT.set(now());
-   NUDGE.set(pages);
+   // No nudge ahead of it ([`nudge_ahead`]): the row is as far as it goes.
+   NUDGE.set(MOST_AHEAD_PAGES.copysign(pages));
    // Every row draws again, as after a nudge ([`nudge_list`]).
    put(at);
    true
