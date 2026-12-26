@@ -11,7 +11,9 @@
 //! the rows below between steps, then slower steps for a list Discord draws
 //! slowly under load ([`TAIL_STEPS`]); `g` `g`'s Ups go in batches with longer
 //! waits, as paced Ups made Discord panic ([`UP_STEP_ROWS`]), then batches
-//! with longer waits still ([`UP_TAIL_STEPS`]). vimcord cannot
+//! with longer waits still ([`UP_TAIL_STEPS`]). Where the list's first row
+//! is known, `g` `g` sends no Ups: it wheels the list to its top and rings
+//! that row by its key ([`UP_WHEEL_STEPS`], task B115). vimcord cannot
 //! tell the DM list from a server's channel list (the desktop's place names
 //! no server), and the walk
 //! reaches a server's last and first rows too, so it walks in both.
@@ -407,33 +409,78 @@ impl Walk {
    }
 }
 
-/// The keys `g` `g` sends after asking the runtime's `scroll-at` to wheel
-/// the list to its top (task B115), each with the milliseconds into the walk
-/// it goes at. The wheel runs on Discord's next input, the first Home. The
-/// Homes after it come once Discord has drawn the list at its top, under
-/// load too (a frame took up to 930 ms at a load of 37 on 16 cores), in case
-/// the first one came before the wheel's frame. With the list at its top,
-/// Home rings the button above the DM list's rows ("Find or start a
-/// conversation"), where Ctrl-d moved nothing and Return opened the quick
-/// switcher; the Down then rings the first row (Friends), and the Up rings
-/// the first row in a list whose Home rang that row itself, as Ups stop
-/// there (a walk of Ups from Friends never moved the ring).
+/// One step of `g` `g` by the wheel ([`UP_WHEEL_STEPS`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WheelStep {
+   /// Send this key to Discord.
+   Key(&'static str),
+   /// Put the ring on the list's first row by its key (`ring-row`).
+   RingFirst,
+}
+
+/// What `g` `g` does after asking the runtime's `scroll-at` to wheel the
+/// list to its top (task B115), each step with the milliseconds into the
+/// walk it goes at.
 ///
 /// Ups made Discord panic ("attempted to dereference an ArenaRef after its
 /// Arena was cleared") whenever their batch ended with the ring on a row
 /// above the view: on this account the pinned DM at the DM list's top,
 /// every walk from the bottom since 2026-12-15 (B115), and Discord alone,
 /// with no Sunbird hook, on batched Ups (R79). The wheel scrolls the whole
-/// list with no ring on the way, and the keys after it ring rows that are
-/// drawn and in view, so none makes the ring go above the view.
-pub const UP_WHEEL_KEYS: [(u32, &str); 5] = [(0, "Home"), (400, "Home"), (1_200, "Home"), (1_400, "Down"), (1_600, "Up")];
+/// list with no ring on the way.
+///
+/// The wheel runs on Discord's next input, the Home. After it, the row
+/// Discord keeps the ring on (the last DM, after `G`) is out of view, and
+/// Home, Down and Up all went to it: nothing showed a ring, and Ctrl-d after
+/// moved nothing. So once Discord has drawn the list at its top (a frame
+/// took up to 930 ms at a load of 37 on 16 cores) the ring goes to the first
+/// row by its key, and a Down and an Up draw it there: both ring rows in
+/// view.
+pub const UP_WHEEL_STEPS: [(u32, WheelStep); 4] = [
+   (0, WheelStep::Key("Home")),
+   (1_000, WheelStep::RingFirst),
+   (1_200, WheelStep::Key("Down")),
+   (1_400, WheelStep::Key("Up")),
+];
 
-/// Whether `walk` goes by the wheel and the keys of [`UP_WHEEL_KEYS`] where
-/// `scroll-at` works, rather than by batches of its key: only `g` `g`.
-/// `G`'s Downs never made Discord panic, and End after a wheel was not
-/// tried.
+/// Milliseconds after its last step that `g` `g` by the wheel reads the
+/// ring, to tell whether it is on the first row.
+pub const UP_WHEEL_READ_MS: u32 = 400;
+
+/// Whether `walk` goes by the wheel ([`UP_WHEEL_STEPS`]) where `scroll-at`
+/// works and the list's first row is known, rather than by batches of its
+/// key: only `g` `g`. `G`'s Downs never made Discord panic.
 pub const fn by_wheel(walk: Walk) -> bool {
    matches!(walk, Walk::Up)
+}
+
+/// The key of each channel list's first row, as `ringed-row` read it with
+/// the ring there, for `g` `g` by the wheel (task B115). Discord hands keys
+/// out per start, so this lives as long as the plugin, which starts with
+/// Discord. A list is told by its server's name, none for the DM list.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct FirstRows {
+   rows: Vec<(Option<String>, u64)>,
+}
+
+impl FirstRows {
+   /// Notes that `key` is the first row of `list`'s channel list.
+   pub fn learn(&mut self, list: Option<String>, key: u64) {
+      match self.rows.iter_mut().find(|(seen, _)| *seen == list) {
+         Some(row) => row.1 = key,
+         None => self.rows.push((list, key)),
+      }
+   }
+
+   /// The key of `list`'s first row, when known.
+   pub fn get(&self, list: Option<&str>) -> Option<u64> {
+      self.rows.iter().find(|(seen, _)| seen.as_deref() == list).map(|(_, key)| *key)
+   }
+
+   /// Forgets `list`'s first row, whose key did not hold the ring.
+   pub fn forget(&mut self, list: Option<&str>) {
+      self.rows.retain(|(seen, _)| seen.as_deref() != list);
+   }
 }
 
 /// `sends`, as they go to `pane`'s list, without End or Home in the

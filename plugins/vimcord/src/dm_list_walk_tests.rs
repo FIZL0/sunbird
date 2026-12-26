@@ -24,7 +24,10 @@ use crate::{
       UP_TAIL_MS,
       UP_TAIL_STEPS,
       UP_WATCH,
-      UP_WHEEL_KEYS,
+      UP_WHEEL_READ_MS,
+      UP_WHEEL_STEPS,
+      WheelStep,
+      FirstRows,
       Walk,
       WalkEnd,
       Watch,
@@ -471,24 +474,39 @@ fn g_g_goes_by_the_wheel_and_g_by_downs() {
 }
 
 #[test]
-fn g_g_by_the_wheel_sends_home_at_once_then_after_slow_frames() {
-   // The first Home runs the wheel; a later one comes after a frame as slow
-   // as the 930 ms seen at load 37, and all within vimcord-check's 15 s wait
-   // for the walk's end.
-   assert_eq!(UP_WHEEL_KEYS[0], (0, "Home"));
-   assert!(UP_WHEEL_KEYS.windows(2).all(|pair| pair[0].0 < pair[1].0));
-   let last_home = UP_WHEEL_KEYS.iter().rev().find(|(_, key)| *key == "Home").map(|(at, _)| *at);
-   assert!(last_home >= Some(930), "{last_home:?}");
-   assert!(UP_WHEEL_KEYS[UP_WHEEL_KEYS.len() - 1].0 < UP_MAX_MS);
+fn g_g_by_the_wheel_rings_the_first_row_after_a_slow_frame() {
+   // The Home runs the wheel; the first row is rung after a frame as slow
+   // as the 930 ms seen at load 37, and all ends within vimcord-check's
+   // 15 s wait for the walk's end.
+   assert_eq!(UP_WHEEL_STEPS[0], (0, WheelStep::Key("Home")));
+   assert!(UP_WHEEL_STEPS.windows(2).all(|pair| pair[0].0 < pair[1].0));
+   let ring = UP_WHEEL_STEPS.iter().find(|(_, step)| *step == WheelStep::RingFirst).map(|(at, _)| *at);
+   assert!(ring >= Some(930), "{ring:?}");
+   assert!(UP_WHEEL_STEPS[UP_WHEEL_STEPS.len() - 1].0 + UP_WHEEL_READ_MS < UP_MAX_MS);
 }
 
 #[test]
-fn g_g_by_the_wheel_ends_with_a_down_then_an_up() {
-   // Home rang the button above the DM list's rows: a Down rings Friends,
-   // and an Up after it stays on the first row where Home rang it already.
-   // No Up comes before the Down, or a list whose Home rang its first row
-   // would have nothing above to ring but what Ups never reach.
-   let keys: Vec<&str> = UP_WHEEL_KEYS.iter().map(|(_, key)| *key).collect();
-   assert_eq!(keys[keys.len() - 2..], ["Down", "Up"]);
-   assert!(keys[..keys.len() - 2].iter().all(|key| *key == "Home"));
+fn g_g_by_the_wheel_draws_the_ring_with_a_down_then_an_up() {
+   // The ring put on the first row draws at the list's next update: a Down
+   // steps to the second row, and the Up back to the first. No Up before
+   // the Down, which would step from the first row to nothing.
+   let after: Vec<WheelStep> = UP_WHEEL_STEPS.iter().map(|(_, step)| *step).skip_while(|step| *step != WheelStep::RingFirst).collect();
+   assert_eq!(after, [WheelStep::RingFirst, WheelStep::Key("Down"), WheelStep::Key("Up")]);
+}
+
+#[test]
+fn first_rows_are_kept_per_list() {
+   let mut rows = FirstRows::default();
+   assert_eq!(rows.get(None), None);
+   rows.learn(None, 7);
+   rows.learn(Some("A server".to_owned()), 9);
+   assert_eq!(rows.get(None), Some(7));
+   assert_eq!(rows.get(Some("A server")), Some(9));
+   assert_eq!(rows.get(Some("Another")), None);
+   // A list's row learned again replaces the old one.
+   rows.learn(None, 8);
+   assert_eq!(rows.get(None), Some(8));
+   rows.forget(None);
+   assert_eq!(rows.get(None), None);
+   assert_eq!(rows.get(Some("A server")), Some(9));
 }
