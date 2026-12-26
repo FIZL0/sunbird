@@ -219,16 +219,36 @@ fn show_now(show: ShowFn, queued: Queued, window: usize, app: usize) -> Outcome 
 
 #[cfg(test)]
 mod tests {
-   use std::time::{
-      Duration,
-      Instant,
+   use std::{
+      sync::{
+         OnceLock,
+         PoisonError,
+         atomic::Ordering,
+         mpsc::{
+            self,
+            Sender,
+         },
+      },
+      thread,
+      time::{
+         Duration,
+         Instant,
+      },
    };
 
    use super::{
+      CALLS,
+      Items,
+      Outcome,
+      QUEUED,
       Queued,
+      Request,
+      SHOW,
       STALE,
+      on_jump,
       request,
       take_queued,
+      wait_for,
    };
 
    #[test]
@@ -266,5 +286,50 @@ mod tests {
       let mut slot = Some(queued(2, at));
       assert_eq!(take_queued(&mut slot, at), Some(queued(2, at)));
       assert_eq!(take_queued(&mut slot, at), None);
+   }
+
+   const SHORT_WAIT: Duration = Duration::from_millis(20);
+
+   /// Told each time [`slow_show`] runs.
+   static SHOWS: OnceLock<Sender<()>> = OnceLock::new();
+
+   /// Stands in for Discord's `show`, and outlasts [`SHORT_WAIT`].
+   unsafe extern "C" fn slow_show(_: *mut Request, _: *mut Items, _: usize, _: usize) -> bool {
+      SHOWS
+         .get()
+         .expect("the test sets this first")
+         .send(())
+         .expect("the test holds the other end");
+      thread::sleep(SHORT_WAIT * 10);
+      true
+   }
+
+   fn queue_call() -> u64 {
+      let call = CALLS.fetch_add(1, Ordering::Relaxed) + 1;
+      *QUEUED.lock().unwrap_or_else(PoisonError::into_inner) = Some(queued(call, Instant::now()));
+      call
+   }
+
+   /// One test, as both halves use the one `CALLS` and `QUEUED`.
+   #[test]
+   fn a_call_fails_only_when_its_viewer_never_opens() {
+      let (shows, shown) = mpsc::channel();
+      SHOWS.set(shows).expect("only this test sets it");
+      assert!(SHOW.set(slow_show).is_ok(), "only this test sets it");
+
+      let slow = queue_call();
+      let discord = thread::spawn(|| on_jump(0, 0));
+      shown.recv().expect("the viewer's show runs");
+      assert_eq!(
+         wait_for(slow, SHORT_WAIT),
+         Some(Outcome::Opened),
+         "show ran past the wait and opened the viewer"
+      );
+      assert!(discord.join().expect("the jump ends"));
+
+      let untaken = queue_call();
+      assert_eq!(wait_for(untaken, SHORT_WAIT), None);
+      assert!(on_jump(0, 0), "a late F6 is swallowed");
+      assert!(shown.try_recv().is_err(), "the viewer opened for a call that gave up");
    }
 }
