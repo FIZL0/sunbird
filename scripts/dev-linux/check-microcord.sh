@@ -34,6 +34,10 @@ initdb and postgres: on PATH, in SUNBIRD_PG_BIN, or unpacked under
 Microcord's dcb comes from MICROCORD_DCB, or is cloned at flake.lock's
 revision and built under ~/.cache/sunbird the first time.
 
+MICROCORD_LAG_MS=50 (needs tc) makes every packet to Microcord take that
+long, as over a real network: a channel opened for the first time then draws
+late, which mc_click_open's first click needs to fail (B183).
+
 Screenshots and the logs go to MICROCORD_CHECK_OUT (default: a new
 ~/.cache/sunbird/microcord-check.* folder). They show only the disposable
 accounts.
@@ -128,6 +132,9 @@ as_root() {
    shift 2
    mount -t tmpfs -o mode=1777 tmpfs /tmp
    ip link set lo up
+   if [[ -n ${MICROCORD_LAG_MS:-} ]]; then
+      tc qdisc add dev lo root netem delay "${MICROCORD_LAG_MS}ms"
+   fi
    sysctl -qw net.ipv4.ip_unprivileged_port_start=0
    echo "127.0.0.1 localhost discord.com gateway.discord.gg remote-auth-gateway.discord.gg cdn.discordapp.com media.discordapp.net" >/tmp/hosts
    mount --bind /tmp/hosts /etc/hosts

@@ -63,6 +63,7 @@ use crate::{
          Shortcut,
          align_message,
          current_place,
+         drawn_message,
          drawn_messages,
          scroll_list,
          send_key,
@@ -203,7 +204,8 @@ pub fn start() {
 /// j or k starts on the newest row.
 fn rows() -> Option<Vec<u64>> {
    let drawn = drawn_messages();
-   let fresh = SEEN.with_borrow_mut(|seen| seen.look(current_place().channel, &drawn, now()));
+   let home = |id| drawn_message(id)?.channel();
+   let fresh = SEEN.with_borrow_mut(|seen| seen.look(current_place().channel, &drawn, now(), home));
    match fresh {
       Fresh::Same => {},
       Fresh::Stale => return None,
