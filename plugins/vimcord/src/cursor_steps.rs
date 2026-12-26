@@ -380,6 +380,57 @@ pub fn landing(drawn: &[u64], wait: Rows) -> Option<Landing> {
    Some(Landing::Further(id, Rows { from: Some(id), rows: left, stalls, looks: 0, view: now, seen: true }))
 }
 
+/// What a wait on the edge row does to the list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AtEdge {
+   /// Scrolls a nudge.
+   Nudge,
+   /// Puts the cursor's row half a page from the edge, whatever its height,
+   /// so what is past it shows. Where Discord still loads the messages past
+   /// it, nudges scrolled the list on into empty space: the row went off
+   /// screen, and once they loaded the cursor skipped a dozen of them
+   /// (task B111).
+   Hold,
+   /// Waits. While Discord loads, it draws nothing, so the host still tells
+   /// where the row was before the last hold: a second one would count from
+   /// there and go on past the screen.
+   Rest,
+}
+
+/// How long after a row was held it is held again, in milliseconds, when the
+/// cursor still waits on it: longer than Discord takes to load, and short
+/// for one who scrolled it back to the edge.
+pub const HELD_MS: u64 = 1500;
+
+/// How long a held key's nudge that brought no new edge row holds back the
+/// next, in milliseconds: longer than a slow frame takes to draw, and short
+/// for a scroll that a busy machine lost.
+pub const EDGE_MS: u64 = 300;
+
+/// What a wait on the edge row does after `stalls` looks that found no row
+/// past the cursor. One press scrolls a nudge first, and a held key
+/// (`repeating`), whose nudges are half a page too, holds the row at once;
+/// either only once, while the row is `held` ([`HELD_MS`]).
+pub const fn at_edge_does(stalls: u8, repeating: bool, held: bool) -> AtEdge {
+   if held {
+      AtEdge::Rest
+   } else if stalls == 0 && !repeating {
+      AtEdge::Nudge
+   } else {
+      AtEdge::Hold
+   }
+}
+
+/// Whether a k's `wait` that ended on the rows `drawn` with `landing` gave
+/// up on the oldest row: [`STALLS`] nudges brought none past it, so it is
+/// the oldest message Discord has loaded, or the list stood still that long
+/// (task B111).
+pub fn ends_at_oldest(drawn: &[u64], wait: Rows, landing: Landing) -> bool {
+   wait.rows < 0
+      && wait.stalls + 1 >= STALLS
+      && drawn.first().is_some_and(|&oldest| wait.from == Some(oldest) && landing == Landing::Put(oldest))
+}
+
 /// The row nearest to message `id` by time, or the newest row without one.
 pub fn nearest(drawn: &[u64], id: Option<u64>) -> u64 {
    let newest = drawn.last().copied().unwrap_or_default();

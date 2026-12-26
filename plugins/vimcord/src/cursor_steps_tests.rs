@@ -9,12 +9,15 @@
 use crate::hold_speed::Hold;
 use crate::cursor_steps::{
    Along,
+   AtEdge,
    Landing,
    Rows,
    RECHECKS,
    STALLS,
    along,
+   at_edge_does,
    drew,
+   ends_at_oldest,
    landing,
    lands_near_edge,
    margin,
@@ -761,4 +764,36 @@ fn the_list_scrolls_back_to_a_cursor_off_screen() {
    assert_eq!(way_back(&drawn, Some(110)), None);
    assert_eq!(way_back(&drawn, None), None);
    assert_eq!(way_back(&[], Some(90)), None);
+}
+
+#[test]
+fn a_k_that_gives_up_on_the_oldest_row_waits_there() {
+   let drawn = [10, 20, 30];
+   let mut wait = Rows::new(Some(10), -1, &drawn);
+   let mut waits = 0;
+   // Every nudge finds the same rows: Discord has not loaded older ones.
+   while let Some(Landing::Further(_, rest)) = landing(&drawn, wait) {
+      assert!(!ends_at_oldest(&drawn, wait, Landing::Further(10, rest)));
+      wait = rest;
+      waits += 1;
+   }
+   assert_eq!(waits, STALLS - 1);
+   assert!(ends_at_oldest(&drawn, wait, Landing::Put(10)));
+   // Not a j at the newest row, nor a k that moved on.
+   let newest = Rows { from: Some(30), rows: 1, stalls: STALLS - 1, ..wait };
+   assert!(!ends_at_oldest(&drawn, newest, Landing::Put(30)));
+   assert!(!ends_at_oldest(&[5, 10, 20], wait, Landing::Put(5)));
+}
+
+#[test]
+fn a_wait_at_the_edge_holds_the_row_once() {
+   // One press scrolls a nudge first, a held key holds the row at once.
+   assert_eq!(at_edge_does(0, false, false), AtEdge::Nudge);
+   assert_eq!(at_edge_does(0, true, false), AtEdge::Hold);
+   assert_eq!(at_edge_does(1, false, false), AtEdge::Hold);
+   // Then it waits, through this wait and the next press's.
+   for stalls in 0..STALLS {
+      assert_eq!(at_edge_does(stalls, false, true), AtEdge::Rest);
+      assert_eq!(at_edge_does(stalls, true, true), AtEdge::Rest);
+   }
 }
