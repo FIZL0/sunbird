@@ -489,15 +489,16 @@ async fn wheeled_to_top(walk: Walk, number: u64, started: u64) -> bool {
       }
    }
    sleep(dm_list_walk::UP_WHEEL_READ_MS).await;
+   if WALKS.get() != number || WALK.get().is_none() {
+      // A key moved the ring on: where it is says nothing of the first row.
+      write(Level::Info, &format!("walk of {} by the wheel stopped in {} ms: a key was pressed", walk.key(), since()));
+      return true;
+   }
    let ring = ringed_row().ok();
    let on_first = ring == Some(first);
    if !on_first {
       // A key that no longer holds the ring is learned again later.
       FIRST_ROWS.with_borrow_mut(|rows| rows.forget(list.as_deref()));
-   }
-   if WALKS.get() != number || WALK.get().is_none() {
-      write(Level::Info, &format!("walk of {} by the wheel stopped in {} ms: a key was pressed", walk.key(), since()));
-      return true;
    }
    // vimcord-check waits for this line before it looks at the list (B83).
    let words = if on_first { "the ring is on the first row".to_owned() } else { format!("the ring is on {ring:?}, not the first row {first}") };
