@@ -94,6 +94,9 @@ got=$(check_hold_count "$STAMPS" k 10000 10505 40 250)
 [ "$got" = "12 12 25 255" ] || fail "judged up to the oldest message loaded: '$got'"
 echo "11200 message cursor: k on 7" >>"$STAMPS"
 test_top "goes on once older ones loaded" "36 10505"
+# Of 9 repeats before it one may be lost, two may not.
+[ "$(check_hold_judge k 9 8 30 300 2>&1 | grep -c '^FAIL:')" = 0 ] || fail "one repeat of 9 lost"
+[ "$(check_hold_judge k 9 7 30 300 2>&1 | grep -c '^FAIL:')" = 1 ] || fail "two repeats of 9 lost"
 # vimcord says so a few hundred milliseconds late, maybe after the release.
 made_up "i <= 70"
 echo "12300 message cursor: k waits at the oldest loaded message" >>"$STAMPS"

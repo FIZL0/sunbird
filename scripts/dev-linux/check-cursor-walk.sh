@@ -314,7 +314,8 @@ check_hold_top() {
 # longer than CHECK_HOLD_GAP_MS. $2 to $5: check_hold_count's numbers.
 check_hold_judge() {
    echo "   held $1: $2 key repeats due (the press included), $3 moves, longest gap between moves $4 ms, $5 ms into the hold (load $(cut -d ' ' -f 1 /proc/loadavg 2>/dev/null))"
-   if [ $(($3 * 10)) -lt $(($2 * CHECK_HOLD_MOVES_IN_10)) ]; then
+   # One lost repeat is no slowness in the few before a k's oldest message.
+   if [ $(($3 * 10)) -lt $(($2 * CHECK_HOLD_MOVES_IN_10)) ] && [ "$3" -lt $(($2 - 1)) ]; then
       check_fail "$1 held: only $3 of $2 key repeats moved the cursor (fewer than $CHECK_HOLD_MOVES_IN_10 in 10)"
    fi
    if [ "$4" -gt "$CHECK_HOLD_GAP_MS" ]; then

@@ -189,6 +189,11 @@ thread_local! {
    static AHEAD: Cell<Option<u64>> = const { Cell::new(None) };
    /// The row [`hold_row`] last held, whether for a j, and when.
    static HELD: Cell<Option<(u64, bool, u64)>> = const { Cell::new(None) };
+   /// Whether the host ever told where a row is ([`hold_row`]).
+   static PLACED: Cell<bool> = const { Cell::new(false) };
+   /// The edge row when a held key last scrolled a nudge, whether for a j,
+   /// and when ([`nudge_list`]).
+   static EDGE: Cell<Option<(u64, bool, u64)>> = const { Cell::new(None) };
    /// The presses of j and k so far, for a held key's speed (task B94).
    static HOLD: Cell<Hold> = const { Cell::new(Hold::new()) };
    /// The rows on screen when the cursor's row was last among them.
@@ -278,6 +283,7 @@ pub fn go(step: Move) {
    if !matches!(step, Move::Down | Move::Up) {
       // It scrolls the row from where it was held.
       HELD.set(None);
+      EDGE.set(None);
    }
    match step {
       Move::Down => {
@@ -474,8 +480,29 @@ fn along(down: bool) {
 /// the host can take those few for the rows on screen for a while (task
 /// B69). Showing the cursor again redraws every row, so the next frame
 /// holds them all.
+///
+/// A held key's nudge that brought no new edge row yet is not followed by
+/// another: where Discord still loads messages they added up, and took the
+/// cursor's row off screen (task B111).
 fn nudge_list(drawn: &[u64], down: bool) -> bool {
+   let edge = if down { drawn.last() } else { drawn.first() };
+   if let Some(&edge) = edge
+      && HOLD.get().repeating()
+   {
+      if recent(EDGE.get(), edge, down) {
+         return true;
+      }
+      EDGE.set(Some((edge, down, now())));
+   }
    nudge_by(drawn, nudge_pages(down, drawn.len()))
+}
+
+/// Whether `noted` is row `row` for a j (`down`) or k, less than [`HELD_MS`]
+/// ago.
+fn recent(noted: Option<(u64, bool, u64)>, row: u64, down: bool) -> bool {
+   noted.is_some_and(|(noted, way, when)| {
+      noted == row && way == down && now().saturating_sub(when) < HELD_MS
+   })
 }
 
 /// Whether the last nudge is too recent for the rows on screen to show it.
@@ -504,16 +531,14 @@ fn nudge_by(drawn: &[u64], pages: f64) -> bool {
 /// Holds the cursor's row on screen, half a page from the edge a j (`down`)
 /// or k goes to, where a wait there calls for it ([`at_edge_does`]). A row
 /// the cursor only just came to is not drawn with it yet, so the host cannot
-/// tell where it is: the wait goes on, with no scroll, for two looks. False
-/// when a nudge is due instead.
+/// tell where it is: the wait goes on, with no scroll, for two looks, or as
+/// long as it takes where the host has told before. False when a nudge is
+/// due instead.
 fn hold_row(drawn: &[u64], down: bool, stalls: u8) -> bool {
    let Some(at) = AT.get() else {
       return false;
    };
-   let held = HELD.get().is_some_and(|(row, way, when)| {
-      row == at && way == down && now().saturating_sub(when) < HELD_MS
-   });
-   match at_edge_does(stalls, HOLD.get().repeating(), held) {
+   match at_edge_does(stalls, HOLD.get().repeating(), recent(HELD.get(), at, down)) {
       AtEdge::Nudge => return false,
       AtEdge::Rest => return true,
       AtEdge::Hold => {},
@@ -524,8 +549,8 @@ fn hold_row(drawn: &[u64], down: bool, stalls: u8) -> bool {
       (ListSpot::Top, -MOST_NUDGE_PAGES)
    };
    match align_message(at, edge) {
-      Ok(()) => {},
-      Err(UiError::Failed) if stalls <= 1 => return true,
+      Ok(()) => PLACED.set(true),
+      Err(UiError::Failed) if stalls <= 1 || PLACED.get() => return true,
       Err(_) => return false,
    }
    if !scroll(pages) {
