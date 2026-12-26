@@ -342,8 +342,12 @@ async fn delete(message: &Message, channel: u64, id: u64) {
 /// (another platform or build), the person picks from [`REACTIONS`]. Whether
 /// the picker opened.
 fn react(id: u64) -> bool {
+   press::note_focus();
    match open_reaction_picker(id) {
-      Ok(()) => true,
+      Ok(()) => {
+         press::picker_opened();
+         true
+      },
       Err(UiError::NotOnThisPlatform | UiError::NotFoundInThisBuild) => {
          later(Act::React, Some(id));
          false

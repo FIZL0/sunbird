@@ -14,6 +14,7 @@ mod look_shown;
 mod message;
 mod message_keys;
 mod open;
+mod picker_watch;
 mod press;
 mod status;
 mod which_key;
@@ -163,6 +164,7 @@ impl Plugin for Vimcord {
       cursor::settled(tag, id).await;
       status::poll_place(tag).await;
       press::walked(tag, id).await;
+      press::watch_picker(tag, id).await;
       message_keys::run_later(tag).await;
    }
 

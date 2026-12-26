@@ -57,6 +57,13 @@ pub mod dm_list_scroll;
 #[path = "../../src/dm_list_scroll_tests.rs"]
 mod dm_list_scroll_tests;
 
+#[path = "../../src/picker_watch.rs"]
+pub mod picker_watch;
+
+#[cfg(test)]
+#[path = "../../src/picker_watch_tests.rs"]
+mod picker_watch_tests;
+
 #[path = "../../src/hold_speed.rs"]
 pub mod hold_speed;
 

@@ -157,13 +157,13 @@ mc_react() {
    else
       check_fail "the click on an emoji added no reaction (Microcord: $now, $was before)"
    fi
-   # Not part of F38a1b's check, so only said: vimcord's mode after the
-   # click (task B184: it stayed in the picker's typing mode).
+   # Task B184: vimcord stayed in the picker's typing mode after the click.
    if [ "$(check_bar)" = "$bar" ]; then
       echo "   NOTE: the status bar is back as before + (NORMAL)"
    else
-      echo "   NOTE: the status bar is not back as before + after the click (B184: vimcord still in the picker's typing mode)"
+      check_fail "NOTE: the status bar is not back as before + after the click (B184: vimcord still in the picker's typing mode)"
    fi
+   mc_react_open_clicks
 }
 
 # G, then g g in the DM list ($1: which), which must wheel the list to its
@@ -204,6 +204,45 @@ mc_first_gg() {
    mc_g_then_gg "the key known gone stale"
    [ "$(check_log_count "is no longer the channel list's first row")" -gt "$stale" ] \
       || check_fail "j onto Nitro left Friends' key as it was: the stale key was not tried"
+}
+
+# Task B184: with the picker open a click on one of its category buttons
+# leaves it open and vimcord in INSERT; one outside it closes it, and vimcord
+# comes back to NORMAL, also when a list had Discord's focus before +.
+mc_react_open_clicks() {
+   check_step "2, Escape: a list keeps Discord's focus" -k 2 -s 500 -k Escape || exit 1
+   check_step "G then k: the cursor on that message" -M shift -k g -m shift -s 300 -k k || exit 1
+   bar=$(check_bar)
+   lines=$(check_react_lines)
+   check_step "+: the picker, for the clicks" -M shift -k equal -m shift || exit 1
+   check_react_opened "$lines" || check_fail "+ did not open the reaction picker for the clicks"
+   typing=$(check_bar)
+   mc_ppm "$SHOT_DIR/react-clicks.ppm"
+   at=$(mc picker "$SHOT_DIR/react-clicks.ppm")
+   if [ "$at" = none ]; then
+      check_fail "no picker search field on screen to click beside"
+      return
+   fi
+   x=${at% *}
+   y=${at#* }
+   echo "-- a click on a category button in the picker"
+   check_pointer move $((x - 50)) $((y + 73)) wait 200 click wait 300 || check_fail "the virtual pointer could not click"
+   sleep 1
+   check_snap "click on a category in the picker"
+   if [ "$(check_bar)" = "$typing" ]; then
+      echo "   the status bar is as it was: INSERT"
+   else
+      check_fail "a click on a category in the picker changed the status bar"
+   fi
+   echo "-- a click outside the picker"
+   check_pointer move 585 171 wait 200 click wait 300 move 640 795 || check_fail "the virtual pointer could not click"
+   sleep 1
+   check_snap "click outside the picker"
+   if [ "$(check_bar)" = "$bar" ]; then
+      echo "   the status bar is back as before + (NORMAL)"
+   else
+      check_fail "the status bar is not back as before + after a click outside the picker"
+   fi
 }
 
 # Types word $1 (its letters as keys) after i, Escape, then sends with key
@@ -316,7 +355,7 @@ mc_click_open() {
 }
 
 check_mc_react_steps() {
-   mc_area mc_react mc_react "+ then Return reacts; + then a click on an emoji closes the picker (F38a1b)"
+   mc_area mc_react mc_react "+ then Return reacts; + then a click on an emoji closes the picker (F38a1b), and vimcord is in NORMAL (B184)"
 }
 
 check_mc_first_gg_steps() {

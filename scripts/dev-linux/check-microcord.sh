@@ -18,7 +18,9 @@ runs these areas of scripts/microcord/vimcord-steps.sh (default: all five),
 prints each one's result and fails when one fails:
 
   mc_react        + on a message then Return adds the reaction, and + then
-                  a mouse click on an emoji closes the picker (F38a1b)
+                  a mouse click on an emoji closes the picker (F38a1b), and
+                  vimcord comes back to NORMAL, as after a click outside it,
+                  but not after one on its category buttons (B184)
   mc_first_gg     with j j G, then g g, as the first keys in a long DM list,
                   g g goes by the wheel and rings Friends (B185)
   mc_dm_send      in a DM, i, a word, Escape, Return sends the draft with

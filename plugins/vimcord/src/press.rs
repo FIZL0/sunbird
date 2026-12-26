@@ -45,6 +45,11 @@ use crate::{
       step_at,
    },
    message::Act,
+   picker_watch::{
+      self,
+      Outside,
+      PickerWatch,
+   },
    status::redraw,
    sunbird::plugin::{
       host::{
@@ -76,6 +81,9 @@ use crate::{
 /// The deferred tag of a walk of the channel list's ring ([`dm_list_walk`]).
 const WALK_TAG: u32 = 600;
 
+/// The deferred tag of [`watch_picker`].
+const PICKER_TAG: u32 = 650;
+
 thread_local! {
    /// The walk of the channel list's ring under way, for `G` or `g` `g`.
    static WALK: Cell<Option<Walk>> = const { Cell::new(None) };
@@ -102,6 +110,10 @@ thread_local! {
    /// Whether Discord's reaction picker, which `+` opened, is open, and
    /// whether the keys type into its search box or move its selection.
    static PICKER: Cell<Option<Picker>> = const { Cell::new(None) };
+   /// Keys Discord's focus had with no reaction picker open (task B184).
+   static OUTSIDE: RefCell<Outside> = RefCell::new(Outside::default());
+   /// The latest opened picker's number; the watch of an earlier one stops.
+   static PICKERS: Cell<u64> = const { Cell::new(0) };
    /// The shortcuts held for the current mode. Dropping one lets the key through.
    static HELD: RefCell<Vec<Mounted>> = const { RefCell::new(Vec::new()) };
    /// Escape, held while a prefix waits, so it reaches vimcord, which drops
@@ -780,6 +792,42 @@ pub fn act_opened_nothing(asked: &Asked) {
    show_pending();
 }
 
+/// Notes what has Discord's focus now, with no reaction picker open.
+pub fn note_focus() {
+   if let Ok(key) = ringed_row() {
+      OUTSIDE.with_borrow_mut(|outside| outside.note(key));
+   }
+}
+
+/// Starts watching the reaction picker that just opened ([`watch_picker`]).
+pub fn picker_opened() {
+   let number = PICKERS.get().wrapping_add(1);
+   PICKERS.set(number);
+   defer(PICKER_TAG, number);
+}
+
+/// The deferred side of [`picker_opened`], when `tag` is its tag; `number` is
+/// the picker's. Comes back to NORMAL once the picker closed with no key: a
+/// click on an emoji or outside it (task B184, [`picker_watch`]).
+pub async fn watch_picker(tag: u32, number: u64) {
+   if tag != PICKER_TAG {
+      return;
+   }
+   let mut watch = PickerWatch::default();
+   while PICKERS.get() == number && PICKER.get().is_some() {
+      let focus = ringed_row().ok();
+      if OUTSIDE.with_borrow(|outside| watch.closed(outside, focus)) {
+         write(Level::Info, "the reaction picker closed without a key: NORMAL");
+         forget_opened();
+         hold(Mode::Normal);
+         redraw(MODE.get(), PANE.get(), None);
+         show_pending();
+         return;
+      }
+      sleep(picker_watch::POLL_MS).await;
+   }
+}
+
 /// Nothing vimcord opened is open any more.
 fn forget_opened() {
    OPENED.set(false);
@@ -873,6 +921,7 @@ pub fn press(key: Key) -> Option<Asked> {
    if next.focus
       && let Some(list) = discord_list(next.pane)
    {
+      note_focus();
       let focused = focus_pane_list(next.pane, list, list_held && next.pane == pane);
       if let Err(err) = &focused {
          write(Level::Warn, &format!("cannot focus the {list:?} list: {}", err.name()));
