@@ -22,6 +22,8 @@ use crate::{
       Landing,
       Rows,
       at_edge,
+      ends_at_oldest,
+      holds_in_middle,
       landing,
       margin,
       nearest,
@@ -61,6 +63,7 @@ use crate::{
          ListSpot,
          Mounted,
          Shortcut,
+         UiError,
          align_message,
          current_place,
          drawn_message,
@@ -417,7 +420,7 @@ fn along(down: bool) {
          },
          // Where the list cannot scroll by a share of a page, it pages.
          Along::Wait(rows) => {
-            if nudge_list(&drawn, down) {
+            if hold_row(&drawn, 0) || nudge_list(&drawn, down) {
                settle(Then::Along(scaled(rows)), SETTLE_MS);
             } else {
                page(down, 1);
@@ -487,6 +490,26 @@ fn nudge_by(drawn: &[u64], pages: f64) -> bool {
    if let Some(at) = AT.get() {
       put(at);
    }
+   true
+}
+
+/// Puts the cursor's row in the middle of the screen, where a wait there
+/// calls for it ([`holds_in_middle`]). A row the cursor only just came to is
+/// not drawn with it yet, so the host cannot tell where it is: the wait goes
+/// on, with no scroll, for two looks. False when a nudge is due instead.
+fn hold_row(drawn: &[u64], stalls: u8) -> bool {
+   let Some(at) = AT.get().filter(|_| holds_in_middle(drawn, stalls, HOLD.get().repeating())) else {
+      return false;
+   };
+   match align_message(at, ListSpot::Middle) {
+      Ok(()) => {},
+      Err(UiError::Failed) if stalls <= 1 => return true,
+      Err(_) => return false,
+   }
+   NUDGED.set(Some(view(drawn)));
+   NUDGED_AT.set(now());
+   // Every row draws again, as after a nudge ([`nudge_list`]).
+   put(at);
    true
 }
 
@@ -722,7 +745,13 @@ pub async fn settled(tag: u32, number: u64) {
 /// ([`crate::cursor_steps::landing`]).
 fn land(drawn: &[u64], wait: Rows) {
    let down = wait.rows >= 0;
-   match landing(drawn, wait) {
+   let landing = landing(drawn, wait);
+   // For vimcord-check's held k: no more of its repeats can move the cursor
+   // until Discord loads older messages (task B111).
+   if landing.is_some_and(|landing| ends_at_oldest(drawn, wait, landing)) {
+      write(Level::Info, "message cursor: k waits at the oldest loaded message");
+   }
+   match landing {
       None => {},
       Some(Landing::Put(id)) => {
          if Some(id) != AT.get() || SHOWN.with_borrow(Option::is_none) {
@@ -749,9 +778,12 @@ fn land(drawn: &[u64], wait: Rows) {
          if Some(id) != AT.get() {
             moved(down, drawn, id);
          }
-         // A nudge that brought no row past the cursor met a tall one: the
-         // next goes as far as one may (task B126b).
-         let scrolled = if rest.stalls > 0 {
+         // A nudge that brought no row past the cursor met messages not
+         // loaded yet, or a tall row: there the next goes as far as one may
+         // (task B126b).
+         let scrolled = if hold_row(drawn, rest.stalls) {
+            true
+         } else if rest.stalls > 0 {
             nudge_by(drawn, if rest.rows > 0 { MOST_NUDGE_PAGES } else { -MOST_NUDGE_PAGES })
          } else {
             nudge_list(drawn, rest.rows > 0)

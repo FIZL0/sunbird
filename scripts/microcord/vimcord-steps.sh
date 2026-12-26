@@ -277,7 +277,7 @@ mc_click_open() {
 
 # B111: a held k in a channel of 150 messages keeps up with the key repeats
 # until it reaches the oldest message Discord has loaded, or to the end of
-# the hold. MICROCORD_HOLD_LOOPS busy loops run beside it, on the cores
+# the hold, and skips none. MICROCORD_HOLD_LOOPS busy loops run beside it, on the cores
 # check-microcord.sh was started on (taskset).
 mc_hold() {
    mc_open "$(mc_id server)" "$(mc_id long_channel)" "#long" || exit 1
@@ -293,7 +293,17 @@ mc_hold() {
    done
    echo "   $mc_n busy loops beside the hold"
    [ "$mc_n" -eq 0 ] || sleep 2
+   from=$(($(wc -l <"$LOG") + 1))
    check_cursor_hold_key k 40 250 "$CHECK_HOLD_LEAST" repeats
+   # The cursor began on the newest message: it is as many up as it moved,
+   # unless it skipped some while older ones loaded.
+   went=$(check_walk_messages "$from")
+   up=$(mc above long_channel "$(check_walk_at "$from")")
+   if [ "$up" = "$went" ]; then
+      echo "   Microcord: the cursor is $up messages up, as many as it moved"
+   else
+      check_fail "k held: the cursor moved $went messages but is $up up: it skipped some"
+   fi
    # shellcheck disable=SC2086 # mc_loops is a list of pids on purpose.
    [ -z "$mc_loops" ] || kill $mc_loops
    swaymsg -q 'input type:keyboard repeat_rate 25' 2>/dev/null

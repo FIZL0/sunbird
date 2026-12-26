@@ -236,8 +236,13 @@ CHECK_HOLD_LEAST=60
 CHECK_HOLD_MOVES_IN_10=9
 CHECK_HOLD_GAP_MS=100
 
-# Copies each 'message cursor: j|k on' line that comes into LOG from now on
-# to file $1, the time it came first, in milliseconds since 1970: the log's
+# Discord opens a channel with its newest 10 messages and loads 20 more each
+# time the list reaches the oldest: a k that waits (vimcord's "k waits" line)
+# after fewer moves than this stands still for another reason (task B111).
+CHECK_HOLD_LOADED=9
+
+# Copies each 'message cursor: j|k on' line that comes into LOG from now on,
+# and each 'k waits at the oldest loaded message' one, to file $1, the time it came first, in milliseconds since 1970: the log's
 # own lines carry no time. Looks every 2 ms, for 20 s at most. Runs until
 # killed: start it with &. Makes $1 once it watches.
 check_hold_stamps() {
@@ -246,7 +251,7 @@ import re, sys, time
 log = open(sys.argv[1], "rb")
 log.seek(0, 2)
 out = open(sys.argv[2], "w", buffering=1)
-move = re.compile(rb"message cursor: [jk] on \d+(?: by \d+)?")
+move = re.compile(rb"message cursor: (?:[jk] on \d+(?: by \d+)?|k waits at the oldest loaded message)")
 end = time.monotonic() + 20
 rest = b""
 while time.monotonic() < end:
@@ -279,7 +284,7 @@ check_hold_count() {
          last = to
       }
       BEGIN { first = press + delay; last = first; gap = 0; at = delay }
-      $2 == "message" && $3 == "cursor:" && $4 == key && $1 >= press && $1 <= release + 100 {
+      $2 == "message" && $3 == "cursor:" && $4 == key && $5 == "on" && $1 >= press && $1 <= release + 100 {
          moves++
          if ($1 > first && $1 <= release) still($1)
       }
@@ -288,6 +293,20 @@ check_hold_count() {
          presses = 1 + (release >= first ? int((release - first) * rate / 1000) + 1 : 0)
          print presses, moves + 0, gap, at
       }' "$1"
+}
+
+# Whether the held key $2 of file $1 (check_hold_stamps), pressed at $3 and
+# let go at $4 with the cursor on the newest message, reached the oldest
+# message Discord has loaded: vimcord says it waits there, a few hundred
+# milliseconds after the move onto it, which may be after the release.
+# Prints how many messages it moved by then and the time of that move, or
+# nothing. The keys can move no more until Discord loads older ones, so the
+# hold is judged up to there (the person's answer to task B111).
+check_hold_top() {
+   awk -v key="$2" -v press="$3" -v release="$4" -v loaded="$CHECK_HOLD_LOADED" '
+      $2 != "message" || $3 != "cursor:" || $4 != key || $1 < press { next }
+      $5 == "waits" { if (moved >= loaded && last <= release) { print moved, last; exit } next }
+      $5 == "on" { moved += ($7 == "by" ? $8 : 1); last = $1 }' "$1"
 }
 
 # Says how many of the presses of held key $1 moved the cursor, and fails
@@ -310,6 +329,8 @@ check_hold_judge() {
 # on screen halfway through the hold and after it: the list keeps up with
 # the cursor (task B94). With $5 "repeats", also that the moves keep up with
 # the key repeats (check_hold_judge): only where the channel is long enough.
+# A held k that reached the oldest message loaded (check_hold_top) is judged
+# up to there, and need not move $4.
 # Sets CHECK_HOLD_MOVED to how many messages it moved.
 check_cursor_hold_key() {
    key="$1"
@@ -361,12 +382,21 @@ check_cursor_hold_key() {
    if [ "$after" -gt 1 ]; then
       check_fail "$key held: the cursor moved $after more times after the key was let go"
    fi
+   judged_to="$released"
    if [ "$judge" = repeats ]; then
       if [ -e "$CHECK_DIR/hold-stamps" ]; then
+         if [ "$key" = k ]; then
+            top=$(check_hold_top "$CHECK_DIR/hold-stamps" k "$start" "$released")
+            if [ -n "$top" ]; then
+               judged_to=${top#* }
+               least=${top% *}
+               echo "   held k reached the oldest message Discord has loaded: $least messages up, $((judged_to - released + 2000)) ms into the hold; judged up to there"
+            fi
+         fi
          # wtype holds the key 2000 ms by its own clock and then exits, so
          # the press is counted back from there: its start takes a while.
          # shellcheck disable=SC2046 # four numbers, four words.
-         check_hold_judge "$key" $(check_hold_count "$CHECK_DIR/hold-stamps" "$key" $((released - 2000)) "$released" "$rate" "$delay")
+         check_hold_judge "$key" $(check_hold_count "$CHECK_DIR/hold-stamps" "$key" $((released - 2000)) "$judged_to" "$rate" "$delay")
       else
          check_fail "$key held: the moves could not be timed, so the key repeats are not checked (needs python3)"
       fi

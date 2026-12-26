@@ -7,6 +7,7 @@ local Microcord on loopback:
    seed DATA            adds what the checks need to the seeded fixture
    reactions KEY        how many reactions the newest 50 messages of channel KEY hold
    last KEY             the newest message of channel KEY: "me <text>" or "other <text>"
+   above KEY ID         how many messages of channel KEY are newer than message ID
    changed A B          the box round the pixels that differ between two PPM shots: x y w h
    picker SHOT [N]      where the reaction picker's result N (default 0) is in a PPM shot: x y, or none
 
@@ -106,6 +107,23 @@ def last(key):
     print(who, rows[0]["content"])
 
 
+def above(key, message):
+    """Reads back to message `message`, 100 at a time."""
+    test = load(data_dir())
+    newer, before = 0, ""
+    while True:
+        rows = request("GET", f"/channels/{test[key]}/messages?limit=100{before}", test["me"])
+        for row in rows:
+            if int(row["id"]) <= int(message):
+                print(newer)
+                return
+            newer += 1
+        if not rows:
+            print("none")
+            return
+        before = "&before=" + rows[-1]["id"]
+
+
 def ppm(path):
     raw = Path(path).read_bytes()
     fields, at = [], 0
@@ -179,6 +197,8 @@ if __name__ == "__main__":
         reactions(*args)
     elif cmd == "last":
         last(*args)
+    elif cmd == "above":
+        above(*args)
     elif cmd == "changed":
         changed(*args)
     elif cmd == "picker":

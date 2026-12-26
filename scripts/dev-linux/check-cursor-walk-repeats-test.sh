@@ -4,6 +4,7 @@
 # - check_hold_count: presses, moves and the longest gap of a stamped log.
 # - check_hold_judge: fails under 9 moves in 10 repeats, or a gap over
 #   100 ms, however many messages the moves went.
+# - check_hold_top: when a k reached the oldest message Discord has loaded.
 # - check_hold_stamps: each move that comes into the log is stamped once,
 #   with the time it came, and nothing from before.
 # Run: sh scripts/dev-linux/check-cursor-walk-repeats-test.sh
@@ -76,6 +77,31 @@ test_hold "no move at all" "72 0 1750 250" 2
    echo "12200 message cursor: k on 2"
 } >"$STAMPS"
 test_hold "only this key's moves, of this hold" "72 2 1750 250" 2
+
+# test_top <what> <check_hold_top's answer wanted>
+test_top() {
+   got=$(check_hold_top "$STAMPS" k 10000 12000)
+   if [ "$got" = "$2" ]; then echo "ok: $1"; else fail "$1: '$got', not '$2'"; fi
+}
+
+# A k that reached the oldest message loaded is judged up to there (task
+# B111): 12 presses in, 36 messages up, then nothing for the rest.
+made_up "i <= 11"
+test_top "stands still, and vimcord does not say why" ""
+echo "10800 message cursor: k waits at the oldest loaded message" >>"$STAMPS"
+test_top "waits at the oldest message loaded" "36 10505"
+got=$(check_hold_count "$STAMPS" k 10000 10505 40 250)
+[ "$got" = "12 12 25 255" ] || fail "judged up to the oldest message loaded: '$got'"
+echo "11200 message cursor: k on 7" >>"$STAMPS"
+test_top "goes on once older ones loaded" "36 10505"
+# vimcord says so a few hundred milliseconds late, maybe after the release.
+made_up "i <= 70"
+echo "12300 message cursor: k waits at the oldest loaded message" >>"$STAMPS"
+test_top "reaches it as the key is let go" "213 11980"
+# Two moves are fewer than Discord loads at first: the list froze.
+made_up "i <= 1"
+echo "10600 message cursor: k waits at the oldest loaded message" >>"$STAMPS"
+test_top "stands still after two moves" ""
 
 # The stamps of a log written meanwhile.
 rm -f "$STAMPS"

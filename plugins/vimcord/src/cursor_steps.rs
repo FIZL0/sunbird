@@ -380,6 +380,29 @@ pub fn landing(drawn: &[u64], wait: Rows) -> Option<Landing> {
    Some(Landing::Further(id, Rows { from: Some(id), rows: left, stalls, looks: 0, view: now, seen: true }))
 }
 
+/// Whether a wait on the edge row puts the cursor's row in the middle of the
+/// screen instead of scrolling a nudge: one that `stalls` nudges did not
+/// end, and any of a held key (`repeating`), whose nudges are half a page
+/// too. Where
+/// Discord still loads the messages past it, the list scrolls on into empty
+/// space: the row went off screen, and once they loaded the cursor skipped
+/// a dozen of them (task B111). In the middle, a row shorter than the screen
+/// shows its neighbors. Where fewer than three rows are `drawn` after that,
+/// it is a taller one, which only another nudge gets past (task B126b).
+pub const fn holds_in_middle(drawn: &[u64], stalls: u8, repeating: bool) -> bool {
+   (stalls > 0 || repeating) && (stalls <= 1 || drawn.len() >= 3)
+}
+
+/// Whether a k's `wait` that ended on the rows `drawn` with `landing` gave
+/// up on the oldest row: [`STALLS`] nudges brought none past it, so it is
+/// the oldest message Discord has loaded, or the list stood still that long
+/// (task B111).
+pub fn ends_at_oldest(drawn: &[u64], wait: Rows, landing: Landing) -> bool {
+   wait.rows < 0
+      && wait.stalls + 1 >= STALLS
+      && drawn.first().is_some_and(|&oldest| wait.from == Some(oldest) && landing == Landing::Put(oldest))
+}
+
 /// The row nearest to message `id` by time, or the newest row without one.
 pub fn nearest(drawn: &[u64], id: Option<u64>) -> u64 {
    let newest = drawn.last().copied().unwrap_or_default();
