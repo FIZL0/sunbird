@@ -4,15 +4,15 @@ No. vimcord's wheel scroll does not move the DM list on arm64 Linux, neither bef
 
 This corrects F52's journal, which says arm64 scroll-at waits for a wheel as before. Today it refuses always.
 
-![The DM list: after 15 j, after g g before any wheel, after 5 real wheel notches, after g g again](list.png)
+![The DM list: after 14 j, after g g before any wheel, after 5 real wheel notches, after g g again](list.png)
 
 ## Results
 
-Final run (run 5). The first session, driven by hand, and run 3 gave the same.
+From run 8, the final script, whose picture this is. The first session, driven by hand, and runs 3 and 5 gave the same with the list off its top.
 
 | Step | Result | What was seen |
 | --- | --- | --- |
-| 15 `j` in the channels pane | Opens DMs | Each `j` opened the next DM. The list left its top (Friends is out of view), with no wheel event yet. |
+| 14 `j` in the channels pane | Opens DMs | They opened the next row each time, down to Group 30. The list left its top (Friends is out of view), with no wheel event yet. |
 | `g g` before any wheel | Does nothing | The list did not move. Log: "cannot scroll the channel list to its Top for its ring: not-on-this-platform". |
 | Real wheel, 5 notches down at (225, 500) | Scrolls | The list moved. |
 | `g g` after the wheel | Does nothing | The list did not move. Same log line. |
@@ -42,6 +42,9 @@ So `G` and `g g` do nothing in the DM list on arm64 Linux. `j` and `k` there do 
 - Run 1 hung at ssh. Inside the user namespace ssh refuses /etc/ssh's config files for their owner, and reads the user's own ~/.ssh/config. Fixed with `-F /dev/null`.
 - Run 3 took both answers but did not end until wtype was killed by hand, because the held wtype kept ssh's output open. Fixed by redirecting it. Run 4 ended by itself with exit 0.
 - Run 4's before-wheel answer proved nothing by its picture: the slow guest lost half of the 18 `j`, so the list was still at its top, where `g g` cannot move it. The script had taken the moved selection for a scroll. It now presses `j` until a group DM is open and the rows under Friends have moved, and fails if they do not. Run 5 is with that fix.
+- The spec review found two ways the script could say "moved" wrongly: a row lit under the pointer, and a list changed by what follows a refused wheel. The pointer now goes there before the picture the wheel is compared with, and a refused wheel is never counted.
+- Run 6 had the list at its top again before the wheel: the picture it was compared with was taken before Discord had drawn its window. The script now waits until the list is drawn.
+- Run 7 stopped: it waited for one of Group 36 to 40 to be the open DM and saw none in 30 `j`, though vimcord's log says the channel changed. Why was not found, as it kept no picture. The script no longer goes by those names. It prints what each `j` opened, and keeps a picture (lost.png) when it stops. Run 8 is with all this.
 
 ## Left as found
 

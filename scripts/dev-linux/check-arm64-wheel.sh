@@ -310,6 +310,15 @@ list_head() {
    grim -t ppm -g '90,155 270x130' - | cksum
 }
 
+# Whether the DM list is drawn: Discord's window is one flat color at first,
+# and rows of text and icons have many.
+list_drawn() {
+   grim -t ppm -g '90,120 270x600' - | python3 -c '
+import sys
+pixels = sys.stdin.buffer.read()[-270 * 600 * 3:]
+sys.exit(len({pixels[i:i + 3] for i in range(0, len(pixels), 3)}) < 50)'
+}
+
 # g g in the DM list, away from its top: sets MOVED and SAID, what vimcord
 # logged about its wheel scroll.
 gg() {
@@ -318,38 +327,53 @@ gg() {
    check_keys -k g -k g
    sleep 10
    look "$1"
-   MOVED=no
-   [[ $LIST == "$was" ]] || MOVED=yes
    SAID=$(tail -n "+$from" discord.log | grep -aoE '\[vimcord\] (scrolling the channel list|cannot scroll the channel list|cannot wheel the channel list|walked Up by the wheel).*' | cut -c11-200 | sort -u | paste -sd ';' || true)
    [[ -n $SAID ]] || die "vimcord logged nothing about its wheel scroll: $1"
-   say "g g $1: the list moved: $MOVED; vimcord: $SAID"
+   # What follows a refused wheel (the walk of Ups) can change the list too.
+   MOVED=no
+   [[ $LIST == "$was" || $SAID == *cannot* ]] || MOVED=yes
+   say "g g $1: the wheel scroll moved the list: $MOVED; vimcord: $SAID"
+}
+
+# Ends the check with a picture of what was on screen.
+lost() {
+   grim -o HEADLESS-1 shots/lost.png || true
+   [[ -z ${titles:-} ]] || echo "   j opened: $titles"
+   die "$1 (the window's title: $(check_title))"
 }
 
 wheel_steps() {
-   local top before before_said tries=0
+   local top before before_said tries=0 titles=''
+   wait_for 300 "the DM list is drawn" list_drawn
    check_keys -k 2
    sleep 4
    look top
+   list_drawn && [[ $(check_title) == Friends* ]] || lost "Discord did not start on Friends"
    top=$(list_head)
    # j opens the next DM and Discord scrolls the list to it: away from the
    # top with no wheel event yet. Keys can get lost on a slow guest, so it
-   # goes on until a group DM is open and the rows under Friends are gone. A
-   # moved selection alone does not count: it changes no such row by then.
+   # goes on until a group DM is open and the rows under Friends have moved.
+   # With the list at its top, those look the same as with Friends open.
    until [[ $(check_title) == Group* && $(list_head) != "$top" ]]; do
-      ((++tries <= 60)) || die "60 j left the DM list at its top"
+      ((++tries <= 60)) || lost "60 j left the DM list at its top"
       check_keys -k j
       sleep 2
+      titles+="$(check_title | cut -d' ' -f1,2), "
    done
+   echo "   j opened: $titles"
    look walked-down
-   [[ $(list_head) != "$top" ]] || die "the DM list went back to its top"
+   [[ $(list_head) != "$top" ]] || lost "the DM list went back to its top"
    say "$tries j: the list left its top, with no wheel event yet"
    gg before-wheel
    before=$MOVED before_said=$SAID
-   # From the top again when g g worked, else from where j left it.
+   # From the top again when g g worked, else from where j left it. The
+   # pointer goes there first, so a row lit under it is no scroll.
+   python3 /payload/virtual-pointer.py "$WIDTH" "$HEIGHT" move 225 500 wait 500
+   look pointer-there
    local was=$LIST
    python3 /payload/virtual-pointer.py "$WIDTH" "$HEIGHT" move 225 500 wait 500 wheel 5 wait 500
    look real-wheel
-   [[ $LIST != "$was" ]] || die "a real wheel did not move the DM list, so this check cannot tell"
+   [[ $LIST != "$was" ]] || lost "a real wheel did not move the DM list, so this check cannot tell"
    say "a real wheel, 5 notches down: the list moved"
    gg after-wheel
    kill -0 "$DISCORD" || die "Discord ended"
