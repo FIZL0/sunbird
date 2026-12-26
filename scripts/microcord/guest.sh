@@ -12,12 +12,7 @@ files=$(dirname "$0")
 if (( $# > 5 )); then export DCB__BUS__KIND=postgres; fi
 source "$files/backend.sh"
 start_microcord "$1" "$HOME/data" "$files" 18080
-export SSL_CERT_FILE=$HOME/ca.pem
-openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=Harness -keyout ca.key -out ca.pem 2>/dev/null
-openssl req -newkey rsa:2048 -nodes -subj /CN=discord.com -keyout leaf.key -out leaf.csr 2>/dev/null
-echo 'subjectAltName=DNS:discord.com,DNS:*.discord.com,DNS:*.discord.gg,DNS:*.discordapp.com,DNS:*.discordapp.net' >names
-openssl x509 -req -in leaf.csr -CA ca.pem -CAkey ca.key -CAcreateserial -days 1 -extfile names -out leaf.pem 2>/dev/null
-socat OPENSSL-LISTEN:443,bind=127.0.0.1,fork,reuseaddr,cert=leaf.pem,key=leaf.key,verify=0 TCP:127.0.0.1:18080 2>/dev/null &
+start_tls_proxy 18080
 for plugin in "$5"/*.wasm; do
   [[ ${plugin##*/} == canary.wasm ]] || cp "$plugin" data/sunbird/plugins/
 done

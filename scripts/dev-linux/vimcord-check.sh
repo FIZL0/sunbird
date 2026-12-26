@@ -557,6 +557,10 @@ EOF
    check_alive "start" || exit 1
    check_signed_in || exit 1
 
+   # VIMCORD_CHECK_STEPS names one more file of areas (check-microcord.sh's),
+   # which may also redefine the steps here, as the first channel's open.
+   # shellcheck disable=SC1090
+   [ -z "${VIMCORD_CHECK_STEPS:-}" ] || . "$VIMCORD_CHECK_STEPS"
    # Ctrl+K and Return are not vimcord's: they open the most recent channel
    # from the quick switcher, so J/K and j/k have a channel to act on.
    check_open_channel || exit 1

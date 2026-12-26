@@ -26,3 +26,14 @@ start_microcord() {
   echo "Microcord did not become ready" >&2
   return 1
 }
+
+# A throwaway CA in the current folder, trusted through SSL_CERT_FILE only, and
+# socat serving discord.com's names on 127.0.0.1:443 for Microcord on port $1.
+start_tls_proxy() {
+  export SSL_CERT_FILE=$PWD/ca.pem
+  openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=Harness -keyout ca.key -out ca.pem 2>/dev/null
+  openssl req -newkey rsa:2048 -nodes -subj /CN=discord.com -keyout leaf.key -out leaf.csr 2>/dev/null
+  echo 'subjectAltName=DNS:discord.com,DNS:*.discord.com,DNS:*.discord.gg,DNS:*.discordapp.com,DNS:*.discordapp.net' >names
+  openssl x509 -req -in leaf.csr -CA ca.pem -CAkey ca.key -CAcreateserial -days 1 -extfile names -out leaf.pem 2>/dev/null
+  socat OPENSSL-LISTEN:443,bind=127.0.0.1,fork,reuseaddr,cert=leaf.pem,key=leaf.key,verify=0 "TCP:127.0.0.1:$1" 2>/dev/null &
+}

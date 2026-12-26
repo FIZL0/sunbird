@@ -102,12 +102,45 @@ def open_channel(phoenix, client, fixture):
     raise RuntimeError("Phoenix did not sign in to Microcord")
 
 
-def main(harness, loader, client, plugins, *command):
-    if Path.cwd() != Path("/tmp/home") or [name for _, name in socket.if_nameindex()] != ["lo"]:
-        raise SystemExit("Use run.sh in an isolated network")
-    fixture = json.loads(Path("data/microcord.json").read_text())
+def private_session():
+    """The environment for the keyring tools, or SystemExit outside an isolated guest.
+
+    gnome-keyring-daemon --unlock writes a new login keyring, with a random
+    password, to $XDG_DATA_HOME/keyrings (else ~/.local/share/keyrings), and
+    secret-tool talks to whatever DBUS_SESSION_BUS_ADDRESS names. Run with the
+    person's HOME, XDG_DATA_HOME or session bus, that replaced their own login
+    keyring (task T143). So: only loopback, HOME, the runtime folder and the bus
+    under /tmp (a private tmpfs in both guests), and the daemon gets only these.
+    """
+    home = Path(os.environ.get("HOME", "")).resolve()
+    runtime = Path(os.environ.get("XDG_RUNTIME_DIR", "")).resolve()
+    data = Path(os.environ.get("XDG_DATA_HOME") or home / ".local/share").resolve()
+    bus = os.environ.get("DBUS_SESSION_BUS_ADDRESS", "")
+    tmp = Path("/tmp")
+    inside = lambda path: path != tmp and tmp in path.parents
+    problems = []
+    if [name for _, name in socket.if_nameindex()] != ["lo"]:
+        problems.append("the network has more than loopback")
+    if not os.path.exists("/tmp/hosts"):
+        problems.append("no /tmp/hosts (not the guest's private /tmp)")
+    if not inside(home) or not inside(runtime) or not inside(data):
+        problems.append("HOME, XDG_RUNTIME_DIR or XDG_DATA_HOME is outside /tmp")
+    if not bus.startswith("unix:path=") or not inside(Path(bus[len("unix:path="):]).resolve()):
+        problems.append("the session bus is not a socket under /tmp")
+    if problems:
+        raise SystemExit("Refusing to start a keyring: " + "; ".join(problems)
+                         + ". Use run.sh or check-microcord.sh")
+    return {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": str(home),
+            "XDG_RUNTIME_DIR": str(runtime), "XDG_DATA_HOME": str(data),
+            "XDG_CONFIG_HOME": str(home / ".config"), "DBUS_SESSION_BUS_ADDRESS": bus}
+
+
+def keyring(fixture):
+    """Start a fresh keyring on the session bus holding the test account's token.
+    Returns the daemon, which the caller ends."""
+    env = private_session()
     uid = str(fixture["account"])
-    quiet = dict(stdout=sp.DEVNULL, stderr=sp.DEVNULL)
+    quiet = dict(stdout=sp.DEVNULL, stderr=sp.DEVNULL, env=env)
     daemon = sp.Popen(["gnome-keyring-daemon", "--foreground", "--unlock", "--components=secrets"],
                       stdin=sp.PIPE, **quiet)
     daemon.stdin.write(secrets.token_bytes(32).hex().encode())
@@ -121,6 +154,15 @@ def main(harness, loader, client, plugins, *command):
             sp.run(["secret-tool", "store", "--label=Microcord", "application", "rust-keyring",
                     "service", service, "target", "default", "username", key],
                    input=fixture["me"].encode(), check=True, timeout=10, **quiet)
+    return daemon
+
+
+def main(harness, loader, client, plugins, *command):
+    if Path.cwd() != Path("/tmp/home") or [name for _, name in socket.if_nameindex()] != ["lo"]:
+        raise SystemExit("Use run.sh in an isolated network")
+    fixture = json.loads(Path("data/microcord.json").read_text())
+    quiet = dict(stdout=sp.DEVNULL, stderr=sp.DEVNULL)
+    keyring(fixture)
     print("Microcord ready, starting Phoenix")
     phoenix = sp.Popen([client], env=dict(os.environ, LD_PRELOAD=loader), **quiet)
     try:
@@ -139,5 +181,8 @@ def main(harness, loader, client, plugins, *command):
 if __name__ == "__main__":
     if sys.argv[1] == "seed":
         seed(Path(sys.argv[2]))
+    elif sys.argv[1] == "keyring":
+        # The daemon outlives this command: the isolated guest's end stops it.
+        keyring(json.loads((Path(sys.argv[2]) / "microcord.json").read_text()))
     else:
         sys.exit(main(*sys.argv[1:]))

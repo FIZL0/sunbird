@@ -89,6 +89,65 @@ request("DELETE", path, test["me"])
 request("POST", messages, test["friend"], {"content": "Hello from another member"})
 ```
 
+## vimcord's checks
+
+`scripts/dev-linux/check-microcord.sh [area ...]` runs the vimcord checks that change an
+account (react, send) against Microcord's disposable accounts, never the person's own.
+It needs no sudo. It uses an unprivileged user namespace
+(`unshare --user --map-root-user --net --mount --pid`) with only loopback, a private
+`/tmp` and a private hosts file. Then it maps back to the person's uid for the guest,
+since PostgreSQL refuses to run as root. Inside, the host's systemd-resolved socket
+(`/run/systemd/resolve`) is hidden, because nsswitch's `resolve` module would answer
+discord.com's real address and skip the hosts file.
+
+The guest starts with `env -i`, and HOME and every XDG folder sit under `/tmp`.
+`fixture.py`'s keyring step (`private_session()`) refuses to start unless the network is
+loopback only, `/tmp/hosts` exists, and HOME, XDG_RUNTIME_DIR, XDG_DATA_HOME and the
+session bus are all under `/tmp`. An inherited XDG_DATA_HOME once let the keyring write
+into the person's own keyrings (T143).
+
+The guest runs `scripts/dev-linux.sh vimcord-check` with its own headless sway and wtype,
+using the areas in `scripts/microcord/vimcord-steps.sh` (passed as `VIMCORD_CHECK_STEPS`).
+Its honeypot guard answers "could not be read" for the fixture's channels, though
+phoenix.discord reads answer there, so those steps answer it from the fixture's two
+server names.
+
+The areas:
+
+- `mc_react`: + on a message, then Return, adds the reaction. + then a mouse click on an
+  emoji closes the picker and reacts (F38a1b). A NOTE line says whether the status bar
+  went back to NORMAL after the click.
+- `mc_dm_send`: in a DM, `i`, a word, Escape, Return sends the draft with no toast, and so
+  does the numpad's Enter (B125).
+- `mc_look`: vimcord-check's look area in a DM named with " | ", then the members pane step
+  in a group DM named with " | " (B157).
+- `mc_click_open`: a click on a server icon outside any folder, then at once `G k k k`,
+  keeps the cursor's bar on screen, 4 times, for both servers in turn (B182).
+
+Each area prints `RESULT <area>: PASS|FAIL (...)`, repeated at the end. The run fails when
+any area fails.
+
+`scripts/microcord/vimcord.py seed` adds the friend's display name "Sunny | away", a second
+server "Open Server" in the harness ID range (no server folders exist, so both sit outside
+any), 40 messages in each server's channel, a DM with the friend, and a group DM named
+"Sunny | Visitor". A fresh account's quick switcher has no recent channel, so the steps
+replace vimcord-check's first open (Ctrl+K Return) with #general's discord:// link, and
+each area opens its place by its link too.
+
+It needs Discord Phoenix (`DISCORD_APP` or `~/.local/opt/discord-phoenix`), the cargo
+toolchain, sway, swaymsg, wtype, grim, jq, socat, openssl, curl, python3, dbus-daemon,
+gnome-keyring-daemon, secret-tool, busctl, unshare and ip, plus PostgreSQL's `initdb` and
+`postgres` on PATH, in `SUNBIRD_PG_BIN`, or under `~/.cache/sunbird/postgresql/usr/bin`.
+On Arch-based systems without the postgresql package, download
+`postgresql-<version>-x86_64.pkg.tar.zst` and its `.sig`, check it with
+`pacman-key --verify <file>.sig`, then run `tar -C ~/.cache/sunbird/postgresql -xf <file> usr`.
+
+Microcord's dcb comes from `MICROCORD_DCB`, or the script clones microcord/server at
+flake.lock's revision into `~/.cache/sunbird/microcord-server` and builds it the first
+time. Screenshots and Discord's log go to `MICROCORD_CHECK_OUT` (default a new
+`~/.cache/sunbird/microcord-check.*` folder) and show only disposable accounts. A full run
+takes about 8 minutes.
+
 The Linux, Windows and macOS live checks share the Microcord revision pinned in
 `flake.lock`. Linux runs it inside the VM. The Windows and macOS guests reach
 the builder's server through QEMU and SSH respectively. The profile files are
