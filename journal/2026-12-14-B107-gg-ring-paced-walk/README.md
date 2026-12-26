@@ -1,5 +1,7 @@
 # B107: g g in the DM list at load 85 and up
 
+On 2026-12-25 the task's check passes on main, 3 valid runs in a row, load about 87 to 97. No code change was needed in this session. The scrolled-short failure was not reproduced, not even with B98's old walk, so these runs do not prove which change fixed it. Everything below up to '## Privacy' is the 2026-12-14/15 record.
+
 ## Question
 
 T78 (2026-12-14) found that g g still ends in time at load 85 and up. But the DM list still scrolled 1814 and 8618 pixels up after it in 2 of 3 runs. So the ring fell short of Friends.
@@ -99,3 +101,27 @@ The spec review found: a failed ring read mid-walk counted as a still batch (fix
 ## Privacy
 
 Screenshot folders from my runs were deleted unviewed. Discord's logs stay in the session scratchpad. Nothing private is committed.
+
+## 2026-12-25: retest after B115, B116 and B185
+
+Why retest: since B115 and B185, g g no longer walks Ups in the DM list where the runtime's scroll-at works. It wheels the list to its top and rings the first row, then checks the ring. B115 and B185 had not been run at load 85 and up (B185's Not verified says so).
+
+Setup: command `VIMCORD_CHECK_AREAS=list_hold sh scripts/dev-linux.sh vimcord-check`, LIBDISCORD_DATA_DIR=~/.local/share/discord-phoenix, SUNBIRD_LOG in the session scratchpad, code = main at 39f58680. A scratchpad steps file (given by VIMCORD_CHECK_STEPS, never committed) starts the busy loops after the servers-pane steps, waits until the 1-minute load average is 86, and prints the load around each walk; all the area's steps and pass conditions were otherwise the repo's. So the servers-pane holds ran at ambient load, and everything from the first key in the DM list ran under load. 16 cores.
+
+Runs on main: main1, main4, main5 all passed the whole area ('vimcord-check passed: no panic, every key had its effect'), 0 'panicked' lines. Load printed around the walks: main1 90 to 93; main4 87 to 97 (above the 85-95 band for a moment: 96 to 97 around 'g g in the DM list'); main5 89 to 96. 'g g in the DM list': the wheel moved the list 0 pixels in all three. 'g g in the channels pane' passed in all three. Every g g walk logged 'walked Up by the wheel in N ms: the ring is on the first row', N = 2001 to 4693 ms, so well inside the 15 s wait. main2 and main3 are void: they never started, as another Discord Phoenix was open ('Discord Phoenix is running; close it first').
+
+Control: to see whether this setup shows the reported bug, a temporary local edit (reverted, never committed) turned the wheel off (`by_wheel` false) and gave g g B98's fixed pace (`watch: None` for Walk::Up). The steps file skipped B185's 'went by the wheel' condition for these. Runs old1 (load 89 to 97) and old2 (load 87 to 97): both passed the whole area too, no panic; 40 steps in 12.6 to 12.9 s each, 0 pixels moved after 'g g in the DM list'. So neither T78's shortfall nor B115's panic showed today with the old walk. The failure was intermittent (2 of 3 runs in T78), and Discord or the account's DM list may have changed since; which is not known.
+
+What follows: the task's check is met on main. That the wheel is what makes it pass is a reasoned conclusion, not shown: the wheel sends no batches of Ups that a busy Discord can drop on the way, and takes 2 to 5 s instead of about 12.7 s.
+
+Host tests for the pace were already there, from this task's 2026-12-15 session, B115 and B116: `cargo test --locked -p vimcord-host-tests dm_list_walk`, 25 pass. None added.
+
+State put back: the control runs had installed the old-walk vimcord.wasm in the real data folder; main's build was packed over it afterwards. Screenshots deleted unviewed.
+
+### Not verified (2026-12-25)
+
+- The reported failure itself: not reproduced, on main or with the old walk.
+- A physical keyboard under this load (only wtype).
+- The servers-pane steps at this load.
+- Loads above 97.
+- Where scroll-at refuses, g g still walks Ups, and that path was not run live at this load with the ring-paced walk (UP_WATCH).
