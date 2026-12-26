@@ -330,6 +330,22 @@ mc_hold() {
    if [ -n "$CHECK_HOLD_TOP" ] && [ $(((CHECK_HOLD_TOP + 1) % 20)) -ne 10 ]; then
       check_fail "k held: it stopped $CHECK_HOLD_TOP messages up, where Discord had more loaded"
    fi
+   # Back down with j, with room so that it does not reach the newest (the
+   # walk's own way), unless the k had to wait for older messages.
+   if [ -z "$CHECK_HOLD_TOP" ] && [ "$CHECK_HOLD_MOVED" -ge "$CHECK_HOLD_LEAST" ]; then
+      check_step "hold k for 1 s more: room for the held j" -P k -s 1000 -p k || exit 1
+      check_walk_quiet "the held k"
+      mc_was=$(mc above long_channel "$(check_walk_at "$mc_from")")
+      mc_from=$(($(wc -l <"$LOG") + 1))
+      check_cursor_hold_key j 40 250 "$CHECK_HOLD_LEAST" repeats
+      went=$(check_walk_messages "$mc_from")
+      up=$(mc above long_channel "$(check_walk_at "$mc_from")")
+      if [ $((mc_was - up)) = "$went" ]; then
+         echo "   Microcord: the j went $went messages down, as many as it moved"
+      else
+         check_fail "j held: the cursor moved $went messages but went $((mc_was - up)) down: it skipped some"
+      fi
+   fi
    # shellcheck disable=SC2086 # mc_loops is a list of pids on purpose.
    [ -z "$mc_loops" ] || kill $mc_loops
    swaymsg -q 'input type:keyboard repeat_rate 25' 2>/dev/null

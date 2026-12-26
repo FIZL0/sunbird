@@ -280,10 +280,17 @@ fn bring_back(tries: u8) {
 
 /// Moves the cursor or scrolls for `step`'s cursor move.
 pub fn go(step: Move) {
-   if !matches!(step, Move::Down | Move::Up) {
-      // It scrolls the row from where it was held.
-      HELD.set(None);
-      EDGE.set(None);
+   // A row held for k may be anywhere once another key moved or scrolled, and
+   // one held for j too.
+   for noted in [&HELD, &EDGE] {
+      let goes_on = noted.get().is_some_and(|(_, down, _)| match step {
+         Move::Down => down,
+         Move::Up => !down,
+         _ => false,
+      });
+      if !goes_on {
+         noted.set(None);
+      }
    }
    match step {
       Move::Down => {
@@ -811,8 +818,10 @@ fn land(drawn: &[u64], wait: Rows) {
             moved(down, drawn, id);
          }
          // Its row by the edge may be cut off: the list scrolls after it,
-         // unless a nudge for these rows is on its way (task B112).
+         // unless a nudge for these rows is on its way (task B112), or the
+         // wait gave up on a row it holds ([`hold_row`]).
          if wait.rows != 0
+            && !recent(HELD.get(), id, down)
             && scrolls_after(drawn, id, down, nudging())
             && NUDGED.get() != Some(view(drawn))
          {
