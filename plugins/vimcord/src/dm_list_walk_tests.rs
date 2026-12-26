@@ -24,9 +24,11 @@ use crate::{
       UP_TAIL_MS,
       UP_TAIL_STEPS,
       UP_WATCH,
+      UP_WHEEL_KEYS,
       Walk,
       WalkEnd,
       Watch,
+      by_wheel,
       refocus_rounds,
       take_ends,
    },
@@ -458,4 +460,35 @@ fn big_g_goes_on_past_batches_a_busy_discord_dropped() {
    let mut discord = Discord { row: 150, frame: 300, dropped: |batch| batch == 3 || batch == 4, batches: vec![], step: G_STEP };
    let (_, took, end, row) = walk_down(&mut discord);
    assert_eq!(row, 0, "{end:?} in {took} ms");
+}
+
+#[test]
+fn g_g_goes_by_the_wheel_and_g_by_downs() {
+   // g g's Ups made Discord panic once a batch ended with the ring above
+   // the view (B115); G's Downs never did.
+   assert!(by_wheel(Walk::Up));
+   assert!(!by_wheel(Walk::Down));
+}
+
+#[test]
+fn g_g_by_the_wheel_sends_home_at_once_then_after_slow_frames() {
+   // The first Home runs the wheel; a later one comes after a frame as slow
+   // as the 930 ms seen at load 37, and all within vimcord-check's 15 s wait
+   // for the walk's end.
+   assert_eq!(UP_WHEEL_KEYS[0], (0, "Home"));
+   assert!(UP_WHEEL_KEYS.windows(2).all(|pair| pair[0].0 < pair[1].0));
+   let last_home = UP_WHEEL_KEYS.iter().rev().find(|(_, key)| *key == "Home").map(|(at, _)| *at);
+   assert!(last_home >= Some(930), "{last_home:?}");
+   assert!(UP_WHEEL_KEYS[UP_WHEEL_KEYS.len() - 1].0 < UP_MAX_MS);
+}
+
+#[test]
+fn g_g_by_the_wheel_ends_with_a_down_then_an_up() {
+   // Home rang the button above the DM list's rows: a Down rings Friends,
+   // and an Up after it stays on the first row where Home rang it already.
+   // No Up comes before the Down, or a list whose Home rang its first row
+   // would have nothing above to ring but what Ups never reach.
+   let keys: Vec<&str> = UP_WHEEL_KEYS.iter().map(|(_, key)| *key).collect();
+   assert_eq!(keys[keys.len() - 2..], ["Down", "Up"]);
+   assert!(keys[..keys.len() - 2].iter().all(|key| *key == "Home"));
 }

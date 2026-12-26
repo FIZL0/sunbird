@@ -283,6 +283,9 @@ pub async fn walked(tag: u32, number: u64) {
       return;
    };
    let started = now();
+   if dm_list_walk::by_wheel(walk) && wheeled_to_top(walk, number, started).await {
+      return;
+   }
    let pace = walk.pace();
    // Every early stop logs why, so a walk that never logs its end can be
    // told from one Discord ran too slowly to end in time (task B93).
@@ -377,6 +380,76 @@ pub async fn walked(tag: u32, number: u64) {
          RING_PLACE.set(RingPlace::walked(walk));
       }
    }
+}
+
+/// Why a walk under way, number `number`, must stop now, if it must: a key,
+/// a newer walk, or the list no longer holding Discord's focus.
+fn walk_stops(number: u64) -> Option<&'static str> {
+   if WALKS.get() != number {
+      Some("a newer walk took its place")
+   } else if WALK.get().is_none() {
+      Some("a key was pressed")
+   } else if PANE.get() != Pane::Channels {
+      Some("the pane changed")
+   } else if MODE.get() != Mode::Normal {
+      Some("the mode changed")
+   } else if !LIST_FOCUSED.get() {
+      Some("the list lost Discord's focus")
+   } else {
+      None
+   }
+}
+
+/// `g` `g` by the wheel (task B115): asks `scroll-at` to wheel the channel
+/// list to its top, then sends [`dm_list_walk::UP_WHEEL_KEYS`], which ring
+/// the first row once Discord has drawn it. Batches of Ups made Discord
+/// panic when one ended with the ring above the view. False, having sent
+/// nothing, when `scroll-at` refuses: the walk of Ups goes as before.
+async fn wheeled_to_top(walk: Walk, number: u64, started: u64) -> bool {
+   if let Err(err) = scroll_at(LIST_X, LIST_Y, -dm_list_scroll::END_LINES) {
+      write(
+         Level::Info,
+         &format!("cannot wheel the channel list to its top ({}): walking {} instead", err.name(), walk.key()),
+      );
+      return false;
+   }
+   let since = || u32::try_from(now().saturating_sub(started)).unwrap_or(u32::MAX);
+   let keys = dm_list_walk::UP_WHEEL_KEYS;
+   for (sent, (at, key)) in keys.into_iter().enumerate() {
+      let wait = at.saturating_sub(since());
+      if wait > 0 {
+         sleep(wait).await;
+      }
+      let why = walk_stops(number).or_else(|| {
+         let shortcut = Shortcut {
+            key:   key.to_owned(),
+            ctrl:  false,
+            shift: false,
+            alt:   false,
+         };
+         let err = send_key(&shortcut).err()?;
+         write(Level::Warn, &format!("cannot send {key}: {}", err.name()));
+         Some("a key could not be sent")
+      });
+      if let Some(why) = why {
+         write(
+            Level::Info,
+            &format!("walk of {} by the wheel stopped after {sent} of {} keys in {} ms: {why}", walk.key(), keys.len(), since()),
+         );
+         if WALKS.get() == number {
+            WALK.set(None);
+         }
+         return true;
+      }
+   }
+   // vimcord-check waits for this line before it looks at the list (B83).
+   write(
+      Level::Info,
+      &format!("walked {} by the wheel: {} keys in {} ms", walk.key(), keys.len(), since()),
+   );
+   WALK.set(None);
+   RING_PLACE.set(RingPlace::walked(walk));
+   true
 }
 
 /// The keys [`CANCEL`] holds, each with and without Shift. NORMAL holds Tab
