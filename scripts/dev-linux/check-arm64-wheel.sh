@@ -304,6 +304,12 @@ look() {
    grim -o HEADLESS-1 "shots/$1.png"
 }
 
+# A checksum of the rows between Friends and the first DM, which only stand
+# there with the list at its top.
+list_head() {
+   grim -t ppm -g '90,155 270x130' - | cksum
+}
+
 # g g in the DM list, away from its top: sets MOVED and SAID, what vimcord
 # logged about its wheel scroll.
 gg() {
@@ -320,20 +326,23 @@ gg() {
 }
 
 wheel_steps() {
-   local top before before_said
+   local top before before_said tries=0
    check_keys -k 2
    sleep 4
    look top
-   top=$LIST
+   top=$(list_head)
    # j opens the next DM and Discord scrolls the list to it: away from the
-   # top with no wheel event yet.
-   for _ in {1..18}; do
+   # top with no wheel event yet. Keys can get lost on a slow guest, so it
+   # goes on until a group DM is open and the rows under Friends are gone. A
+   # moved selection alone does not count: it changes no such row by then.
+   until [[ $(check_title) == Group* && $(list_head) != "$top" ]]; do
+      ((++tries <= 60)) || die "60 j left the DM list at its top"
       check_keys -k j
-      sleep 1
+      sleep 2
    done
    look walked-down
-   [[ $LIST != "$top" ]] || die "18 j left the DM list at its top"
-   say "18 j: the list left its top, with no wheel event yet"
+   [[ $(list_head) != "$top" ]] || die "the DM list went back to its top"
+   say "$tries j: the list left its top, with no wheel event yet"
    gg before-wheel
    before=$MOVED before_said=$SAID
    # From the top again when g g worked, else from where j left it.

@@ -20,3 +20,13 @@ What Sunbird's scripts and tasks keep or change outside this checkout, and why.
 Nothing else outside the checkout is changed. The check runs in its own user, network,
 mount and process namespaces with a private /tmp, HOME and XDG folders, and its keyring
 step refuses to run anywhere else.
+
+## ~/.cache/sunbird/arm64-guest (check-arm64-wheel.sh)
+
+- `~/.cache/sunbird/arm64-guest` holds the Debian arm64 image, the pinned Discord package
+  and its unpacked copy, the prepared guest disk `guest.qcow2`, a throwaway ssh key for the
+  guest only, and one `run.*` folder per run with screenshots and logs. `ARM64_GUEST_DIR`
+  and `ARM64_CHECK_OUT` choose other folders.
+- About 8 GB. Delete it when done. The script makes it again, which takes about 15 minutes.
+- The script also needs `rustup target add aarch64-unknown-linux-gnu`, cargo-zigbuild, zig
+  and QEMU for aarch64. Without them the script stops and says what is missing.
