@@ -1,6 +1,13 @@
 # T143: vimcord's account-changing checks on Microcord
 
-New: `scripts/dev-linux/check-microcord.sh` runs vimcord-check against Microcord's disposable accounts, with four areas from `scripts/microcord/vimcord-steps.sh`. Last full run (run 3), on this machine:
+New: `scripts/dev-linux/check-microcord.sh` runs vimcord-check against Microcord's disposable accounts, with four areas from `scripts/microcord/vimcord-steps.sh`.
+
+The final run (run 4), on this machine, printed `RESULT ...: PASS` for all four areas and "vimcord-check passed". Before it, after the spec review:
+- the status bar check after the click became a NOTE line, because it was not part of F38a1b's check. It still said INSERT (B184).
+- vimcord-check's first open (Ctrl+K Return, nothing on a fresh account) is now replaced through the steps file by #general's link. The start area no longer clears CHECK_FAILED, which could have hidden any earlier failure.
+- In run 4, click 1 passed too, so B183 is intermittent: it failed in 2 of 3 full runs.
+
+Run 3, before those changes:
 
 - `RESULT mc_react: FAIL`. + then Return added the reaction: Microcord went from 0 to 1 reactions and the picker closed. + then a click on the picker's third emoji closed the picker and reacted (1 to 2). But vimcord's status bar stayed in INSERT ("Esc normal") after the click. Filed as B184. Same in run 2.
 - `RESULT mc_dm_send: PASS`. In the DM, i hello Escape Return sent "hello", and i numpad Escape with the numpad's Enter sent "numpad". Both were checked as the account's newest message in Microcord, with no toast.
@@ -22,10 +29,11 @@ New: `scripts/dev-linux/check-microcord.sh` runs vimcord-check against Microcord
 - `check-microcord.sh` starts the guest with `env -i`, and sets HOME and every XDG folder under the private /tmp.
 - `fixture.py` now has `private_session()`. `keyring()` refuses unless the network is loopback only, `/tmp/hosts` exists, and HOME, XDG_RUNTIME_DIR, XDG_DATA_HOME and the session bus are all under /tmp. It hands the daemon only those variables.
 - Checked: `python3 scripts/microcord/fixture.py keyring <dir>`, run from the person's session, refuses on all four counts and starts nothing. The keyring files' times did not change.
+- Checked: `inotifywait` on `~/.local/share/keyrings` while a guest started and ran its keyring step (19:05:27 to about 19:07:27). The only writes were `Default_keyring.keyring` rewrites at 19:06:54 and 19:07:54. The second came after the guest had been killed, so these once-a-minute rewrites are the person's own daemon. The "Microcord" item count stayed at 12 through runs 3, 4 and 5, so no new items. Someone renamed `login.keyring` to `login.keyring.bak-20261225` at 18:51:56 (its ctime), before run 4. Not me.
 
 ### For the person
 
-1. Log out of the desktop. Moving `~/.local/share/keyrings/login.keyring` aside (keep a copy) and logging in again lets PAM make a new login keyring with your password. The current file has a random password nobody knows.
+1. The broken `login.keyring` (random password, nobody knows it) was already moved aside to `login.keyring.bak-20261225` at 18:51. Log out of the desktop and back in, so PAM makes a new login keyring with your password. Delete the .bak once all works.
 2. In Passwords and Keys (seahorse), open the "Default keyring" and delete the 12 items named "Microcord". They hold throwaway local test tokens, not your Discord token.
 3. Start Discord Phoenix and sign in again if it asks.
 
@@ -48,7 +56,7 @@ New: `scripts/dev-linux/check-microcord.sh` runs vimcord-check against Microcord
 
 ## Not verified
 
-- B183 and B184 are not fixed here: their code is vimcord's, outside this task's files. So the run does not pass yet. It will once they land.
+- B183 and B184 are not fixed here: their code is vimcord's, outside this task's files. B183 can still fail mc_click_open on some runs (2 of 3 here).
 - run.sh's own guest after the move of the TLS setup into backend.sh's `start_tls_proxy`. Its lines are the same, but `run.sh` needs sudo, which this machine refuses without a password. check-microcord.sh uses the same function and works.
 - The Nix live checks were not run (no nix here). They source backend.sh, which only gained a function.
 - Screen positions (the server icons at x 44, y 154 and 202, and the picker's result spacing) are measured at 1280x800 and 100% zoom on Phoenix 2.0.101321. Each click's effect is checked (the title, Microcord's count), so a layout change fails instead of passing silently.

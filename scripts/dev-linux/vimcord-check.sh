@@ -549,6 +549,10 @@ EOF
    check_alive "start" || exit 1
    check_signed_in || exit 1
 
+   # VIMCORD_CHECK_STEPS names one more file of areas (check-microcord.sh's),
+   # which may also redefine the steps here, as the first channel's open.
+   # shellcheck disable=SC1090
+   [ -z "${VIMCORD_CHECK_STEPS:-}" ] || . "$VIMCORD_CHECK_STEPS"
    # Ctrl+K and Return are not vimcord's: they open the most recent channel
    # from the quick switcher, so J/K and j/k have a channel to act on.
    check_open_channel || exit 1
@@ -558,9 +562,6 @@ EOF
    # The areas' steps, in this order: each starts where the one before left
    # Discord. VIMCORD_CHECK_AREAS runs only the areas it names (e.g. look).
    # escape_ladder goes last: its final Escape is the ladder's last rung that is sent.
-   # VIMCORD_CHECK_STEPS names one more file of areas (check-microcord.sh's).
-   # shellcheck disable=SC1090
-   [ -z "${VIMCORD_CHECK_STEPS:-}" ] || . "$VIMCORD_CHECK_STEPS"
    for area in ${VIMCORD_CHECK_AREAS:-box insert_keys scroll cursor_walk cursor_keys places switcher panels keys_page message react open look list_hold double_click escape_ladder}; do
       "check_${area}_steps"
    done

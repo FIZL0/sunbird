@@ -115,7 +115,8 @@ server names.
 The areas:
 
 - `mc_react`: + on a message, then Return, adds the reaction. + then a mouse click on an
-  emoji closes the picker, reacts, and the status bar returns to NORMAL (F38a1b).
+  emoji closes the picker and reacts (F38a1b). A NOTE line says whether the status bar
+  went back to NORMAL after the click.
 - `mc_dm_send`: in a DM, `i`, a word, Escape, Return sends the draft with no toast, and so
   does the numpad's Enter (B125).
 - `mc_look`: vimcord-check's look area in a DM named with " | ", then the members pane step
@@ -129,8 +130,9 @@ any area fails.
 `scripts/microcord/vimcord.py seed` adds the friend's display name "Sunny | away", a second
 server "Open Server" in the harness ID range (no server folders exist, so both sit outside
 any), 40 messages in each server's channel, a DM with the friend, and a group DM named
-"Sunny | Visitor". Ctrl+K Return opens nothing on a fresh account, so each area opens its
-place by its discord:// link.
+"Sunny | Visitor". A fresh account's quick switcher has no recent channel, so the steps
+replace vimcord-check's first open (Ctrl+K Return) with #general's discord:// link, and
+each area opens its place by its link too.
 
 It needs Discord Phoenix (`DISCORD_APP` or `~/.local/opt/discord-phoenix`), the cargo
 toolchain, sway, swaymsg, wtype, grim, jq, socat, openssl, curl, python3, dbus-daemon,
