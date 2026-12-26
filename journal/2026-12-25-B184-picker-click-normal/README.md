@@ -27,8 +27,16 @@ Considered and not taken: the gateway's reaction events (they need the gateway g
 - `mc_react` prints "NOTE: the status bar is back as before + (NORMAL)" and `RESULT mc_react: PASS`.
 - New steps in `mc_react`, with a list holding the focus before `+`: a click on a category leaves INSERT, and a click outside the picker comes back to NORMAL. The step that only printed the NOTE now fails the area when vimcord stays in INSERT.
 
+- `mc_react` ran 4 times with the fix, all at a load of about 20 to 31: 3 PASS, 1 FAIL. The emoji click came back
+  to NORMAL in all 4. The FAIL was the click outside the picker: Discord hung for 1.3 s, the runtime's
+  1 s call to open the picker gave up, and vimcord went to NORMAL and said the picker did not open, but
+  it opened late. That is an older bug of the runtime's call, filed as B187. The step now tries `+`
+  again when it left vimcord in NORMAL; the 2 runs after that change passed without needing it, so the
+  retry itself was not seen working.
+
 ## Not verified
 
+- The new step's retry when the picker opens late (see After).
 - Shift+click on an emoji (whether this build keeps the picker open then).
 - A click that puts the focus on a key never noted (another list's row, the search box): vimcord stays in INSERT until Escape, as before.
 - A click within 100 ms of the picker opening.

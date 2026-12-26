@@ -211,12 +211,25 @@ mc_first_gg() {
 # comes back to NORMAL, also when a list had Discord's focus before +.
 mc_react_open_clicks() {
    check_step "2, Escape: a list keeps Discord's focus" -k 2 -s 500 -k Escape || exit 1
-   check_step "G then k: the cursor on that message" -M shift -k g -m shift -s 300 -k k || exit 1
-   bar=$(check_bar)
-   lines=$(check_react_lines)
-   check_step "+: the picker, for the clicks" -M shift -k equal -m shift || exit 1
-   check_react_opened "$lines" || check_fail "+ did not open the reaction picker for the clicks"
-   typing=$(check_bar)
+   # Under load Discord's main thread hangs past the runtime's 1 s wait for
+   # the picker: vimcord says it did not open and stays in NORMAL, and it
+   # opens late. Such a try is closed by a click outside, its toast waited
+   # out, and + pressed again.
+   for react_try in 1 2 3; do
+      check_step "G then k: the cursor on that message" -M shift -k g -m shift -s 300 -k k || exit 1
+      bar=$(check_bar)
+      check_step "+: the picker, for the clicks" -M shift -k equal -m shift || exit 1
+      typing=$(check_bar)
+      [ "$typing" = "$bar" ] || break
+      if [ "$react_try" -eq 3 ]; then
+         check_fail "+ left vimcord in NORMAL 3 times: the reaction picker did not open in time"
+         return
+      fi
+      echo "   + left vimcord in NORMAL: Discord opened the picker late or not at all; once more"
+      check_pointer move 585 171 wait 200 click wait 300 move 640 795 || true
+      sleep 8
+      check_step "2, Escape: a list keeps Discord's focus" -k 2 -s 500 -k Escape || exit 1
+   done
    mc_ppm "$SHOT_DIR/react-clicks.ppm"
    at=$(mc picker "$SHOT_DIR/react-clicks.ppm")
    if [ "$at" = none ]; then
