@@ -138,8 +138,9 @@ const BACK_TRIES: u8 = 3;
 const END_SETTLE_MS: u32 = 150;
 
 /// How long a wait gives a channel that just opened to draw its rows before
-/// it gives up (task B182).
-const FIRST_DRAW_MS: u32 = 1500;
+/// it gives up (task B182): one opened for the first time asks Discord's
+/// servers for its messages first (task B183).
+const FIRST_DRAW_MS: u32 = 5000;
 
 /// Where the cursor goes once the list has drawn after a scroll.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

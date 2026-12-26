@@ -135,11 +135,23 @@ fn a_threads_starter_message_is_not_another_channels() {
 }
 
 #[test]
+fn a_channel_left_and_opened_again_waits_anew() {
+   let mut seen = Seen::new();
+   seen.look(A, &[10, 11], 0, tens);
+   assert_eq!(seen.look(B, &[30, 31], 100, tens), Fresh::Stale);
+   // Left before it drew, with no look elsewhere, and opened again from a DM.
+   let later = 100 + 2 * FOREIGN_MS;
+   assert_eq!(seen.look(B, &[30, 31], later, tens), Fresh::Stale);
+   assert_eq!(seen.look(B, &[30, 31], later + STILL_MS, tens), Fresh::Stale);
+}
+
+#[test]
 fn another_channels_rows_count_in_the_end() {
    let mut seen = Seen::new();
    seen.look(A, &[10, 11], 0, tens);
-   assert_eq!(seen.look(A, &[30, 31], 100, tens), Fresh::Stale);
-   assert_eq!(seen.look(A, &[30, 31], 99 + FOREIGN_MS, tens), Fresh::Stale);
+   for at in (100..100 + FOREIGN_MS).step_by(100) {
+      assert_eq!(seen.look(A, &[30, 31], at, tens), Fresh::Stale);
+   }
    assert_eq!(seen.look(A, &[30, 31], 100 + FOREIGN_MS, tens), Fresh::Same);
    assert_eq!(seen.look(A, &[31, 32], 108 + FOREIGN_MS, tens), Fresh::Same);
    // Another channel starts over.

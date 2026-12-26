@@ -27,6 +27,11 @@ pub const OLD_MS: u64 = 1000;
 /// work where Discord shows another channel than the one it names open.
 pub const FOREIGN_MS: u64 = 10_000;
 
+/// A longer time than this between two such looks, in milliseconds, starts
+/// [`FOREIGN_MS`] over: the channel may have been left and opened again
+/// meanwhile. A waiting key looks every few milliseconds.
+const AWAY_MS: u64 = 1000;
+
 /// What the rows on screen are, after [`Seen::look`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Fresh {
@@ -53,11 +58,13 @@ pub struct Seen {
    /// The open channel for which another channel's messages count, after
    /// [`FOREIGN_MS`].
    foreign: Option<u64>,
+   /// When only another channel's messages were last found.
+   strange: u64,
 }
 
 impl Seen {
    pub const fn new() -> Self {
-      Self { channel: None, rows: Vec::new(), looked: false, first: None, opened: None, foreign: None }
+      Self { channel: None, rows: Vec::new(), looked: false, first: None, opened: None, foreign: None, strange: 0 }
    }
 
    /// The rows `drawn` at `now`, in milliseconds, with `channel` open, which
@@ -77,6 +84,10 @@ impl Seen {
          self.foreign = None;
       }
       if self.foreign.is_none() && elsewhere(channel, drawn, home) {
+         if now.saturating_sub(self.strange) > AWAY_MS {
+            self.opened = None;
+         }
+         self.strange = now;
          let since = self.opened_at(channel, now);
          if now.saturating_sub(since) < FOREIGN_MS {
             self.first = None;
