@@ -150,9 +150,10 @@ const BACK_MS: u32 = 120;
 /// back to it, or looks whether it is on screen. The row is within a nudge of
 /// the edge, which counting rows cannot rule out where their heights differ.
 /// One look was too few: on a busy machine the last nudges had not drawn yet,
-/// and took the row off screen after it (task B189a).
+/// and took the row off screen after it (task B189a). The first look only
+/// has every row drawn again ([`bring_back`]).
 const BACK_PAGES: f64 = 0.3;
-const BACK_TRIES: u8 = 3;
+const BACK_TRIES: u8 = 4;
 
 /// After gg and G: the list jumps to an end, and gg's end may load older
 /// messages.
@@ -283,7 +284,17 @@ fn look_back() {
 }
 
 /// Scrolls the list back to the cursor's row when it is off screen.
+///
+/// The last scroll of a held key can draw only the rows it brought in. The
+/// host then still tells of rows that left the screen, the cursor's among
+/// them, or the cursor's row is on screen without its bar. So the first look
+/// shows the cursor again, which draws every row (task B189a1).
 fn bring_back(tries: u8) {
+   if tries == BACK_TRIES
+      && let Some(at) = AT.get()
+   {
+      put(at);
+   }
    let Some(drawn) = rows() else {
       return;
    };
