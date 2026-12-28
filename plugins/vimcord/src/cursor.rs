@@ -44,10 +44,7 @@ use crate::{
       Seen,
    },
    held_clock::HeldClock,
-   hold_speed::{
-      Hold,
-      TOP_SPEED,
-   },
+   hold_speed::Hold,
    keymap::{
       JUMP_PAGES,
       Mode,
@@ -635,13 +632,7 @@ fn nudge_pages(down: bool, rows: usize) -> f64 {
    let pages = (pages * SPEED.get() as f64).min(MOST_NUDGE_PAGES.max(pages));
    // A held key goes on: a fifth of a page was less than one tall row, and
    // [`nudge_by`] keeps the cursor's row on screen (task B126b).
-   let pages = match SPEED.get() {
-      // Repeats come late, and draws too: each scroll goes as far as the
-      // cursor's row allows (task B189).
-      speed if speed > TOP_SPEED => pages.max(EDGE_REACH),
-      _ if HOLD.get().repeating() => pages.max(MOST_NUDGE_PAGES),
-      _ => pages,
-   };
+   let pages = if HOLD.get().repeating() { pages.max(MOST_NUDGE_PAGES) } else { pages };
    if down { pages } else { -pages }
 }
 
