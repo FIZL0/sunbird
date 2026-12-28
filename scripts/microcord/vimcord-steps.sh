@@ -47,27 +47,38 @@ mc_wait() {
    echo "$mc_got"
 }
 
-# Waits up to 10 s for the status bar to be $1 (a check_bar checksum) again
-# after a click closed the picker, and says how long that took. One run of
-# B187 found it INSERT 1 s after the click, and about 100 clicks at load 20 to
-# 28 did not show that again (task T151): so a bar that is only late passes
-# here. One still INSERT after 10 s is vimcord's watch of the picker
-# (picker_watch.rs) hanging, or a close it told that the bar does not show:
-# $2, how often its log said so before the click, tells which. Returns 1 then.
+# After a click outside the picker: waits up to 10 s for vimcord's log to say
+# once more than $2 times that the picker closed, then up to 2 s for the
+# status bar to be $1 (a check_bar checksum) again. A close told late passes
+# here, and one never told fails, saying whether the picker is still open. In
+# some starts vimcord cannot read Discord's focus, and is never told of the
+# close (B191, found by task T151): the log then says "ring row" misses. The log is waited
+# on with no screenshot: one makes sway repaint, which could wake a Discord
+# that hangs until then. Returns 1 when it fails.
 mc_bar_back() {
    mc_from=$(date +%s%N)
-   while [ "$(check_bar)" != "$1" ]; do
+   while [ "$(mc_picker_closes)" -le "$2" ]; do
       if [ $(($(date +%s%N) - mc_from)) -gt 10000000000 ]; then
-         if [ "$(mc_picker_closes)" -gt "$2" ]; then
-            echo "   10 s later vimcord's log says the picker closed, but the status bar does not"
+         mc_ppm "$SHOT_DIR/react-not-back.ppm"
+         if [ "$(mc picker "$SHOT_DIR/react-not-back.ppm")" = none ]; then
+            echo "   the picker closed, but vimcord did not tell in 10 s: its watch hangs (B191 if the log has 'heap scan (ManyPages)': $(check_log_count 'heap scan (ManyPages)') lines)"
          else
-            echo "   10 s later vimcord's log does not say the picker closed: its watch hangs"
+            echo "   the picker is still open 10 s after the click"
          fi
          return 1
       fi
       sleep 0.1
    done
-   echo "   the status bar is back as before + (NORMAL), $((($(date +%s%N) - mc_from) / 1000000)) ms into the wait"
+   echo "   vimcord told the close at most $((($(date +%s%N) - mc_from) / 1000000)) ms after the click's own 300 ms wait"
+   for _ in 1 2 3 4 5 6 7 8 9 10; do
+      if [ "$(check_bar)" = "$1" ]; then
+         echo "   the status bar is back as before + (NORMAL)"
+         return 0
+      fi
+      sleep 0.2
+   done
+   echo "   vimcord told the close, but the status bar does not show it"
+   return 1
 }
 
 # How often vimcord's log said that the picker closed without a key.
@@ -168,7 +179,6 @@ mc_react() {
       return
    fi
    echo "-- a click on the picker's third emoji, at $at"
-   closes=$(mc_picker_closes)
    # shellcheck disable=SC2086 # at is "x y" on purpose.
    check_pointer move $at wait 200 click wait 300 move 640 795 || check_fail "the virtual pointer could not click"
    sleep 1.5
@@ -187,7 +197,9 @@ mc_react() {
       check_fail "the click on an emoji added no reaction (Microcord: $now, $was before)"
    fi
    # Task B184: vimcord stayed in the picker's typing mode after the click.
-   if ! mc_bar_back "$bar" "$closes"; then
+   if [ "$(check_bar)" = "$bar" ]; then
+      echo "   NOTE: the status bar is back as before + (NORMAL)"
+   else
       check_fail "the status bar is not back as before + after the click: vimcord still in the picker's typing mode (B184)"
    fi
    mc_react_open_clicks
