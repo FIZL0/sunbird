@@ -1,7 +1,7 @@
 //! Whether the focus jump landed on the row left in the channel list (task
 //! B195). The keys are those read live in Microcord.
 
-use crate::left_row::LeftRow;
+use crate::left_row::LeftRows;
 
 const GENERAL: u64 = 0x31_0000_0001;
 const LAST_VOICE: u64 = 0x7b_0000_0001;
@@ -11,7 +11,7 @@ const FRIENDS: u64 = 0x26_0000_0001;
 
 #[test]
 fn the_row_g_left_is_known_when_the_jump_lands_on_it() {
-   let mut left = LeftRow::new();
+   let mut left = LeftRows::new();
    // 2 lands on the open channel; G is pressed there, Escape on the last row.
    assert!(!left.landed(Some(GENERAL), true));
    left.note(Some(GENERAL));
@@ -27,7 +27,7 @@ fn the_row_g_left_is_known_when_the_jump_lands_on_it() {
 
 #[test]
 fn the_dm_list_itself_is_no_row() {
-   let mut left = LeftRow::new();
+   let mut left = LeftRows::new();
    assert!(!left.landed(Some(DM_LIST), false));
    left.note(Some(FRIENDS));
    // The server's name lags behind a click on Home.
@@ -38,8 +38,33 @@ fn the_dm_list_itself_is_no_row() {
 }
 
 #[test]
+fn a_visit_to_the_dm_list_keeps_the_servers_row() {
+   let mut left = LeftRows::new();
+   left.landed(Some(GENERAL), true);
+   left.note(Some(LAST_VOICE));
+   assert!(!left.landed(Some(DM_LIST), false));
+   left.note(Some(FRIENDS));
+   assert!(left.landed(Some(LAST_VOICE), true));
+}
+
+#[test]
+fn rows_only_passed_are_not_kept_and_old_visits_go() {
+   let mut left = LeftRows::new();
+   left.landed(Some(GENERAL), true);
+   left.note(Some(FRIENDS));
+   left.note(Some(LAST_VOICE));
+   assert!(!left.landed(Some(FRIENDS), true));
+   assert!(left.landed(Some(LAST_VOICE), true));
+   for visit in 0..64 {
+      left.note(Some(0x100_0000_0001 + (visit << 32)));
+      left.landed(Some(GENERAL), true);
+   }
+   assert!(!left.landed(Some(LAST_VOICE), true));
+}
+
+#[test]
 fn where_the_focus_cannot_be_read_the_server_says_it() {
-   let mut left = LeftRow::new();
+   let mut left = LeftRows::new();
    left.note(None);
    assert!(left.landed(None, true));
    assert!(!left.landed(None, false));

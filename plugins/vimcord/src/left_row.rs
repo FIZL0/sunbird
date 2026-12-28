@@ -7,23 +7,32 @@
 //! do nothing.
 //!
 //! The row is known by its key, read before each key vimcord takes while the
-//! list has the focus. The open server's name does not tell the two lists
+//! list has the focus. Discord remembers a row for each server's list, so
+//! vimcord keeps the row of each visit to a list, not only the last. The open server's name does not tell the two lists
 //! apart in time: it still named the server 0.8 s after a click on Home, and
 //! `2` then rang nothing in the DM list.
 
-/// Where the focus was in the channel list, by its keys (`ringed-row`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct LeftRow {
-   /// The row vimcord's keys last left the ring on.
+/// How many visits' rows [`LeftRows`] keeps: more than the servers someone
+/// goes between.
+const KEPT: usize = 64;
+
+/// Where the ring was left in the channel lists, by the rows' keys
+/// (`ringed-row`). Discord never gives a key to something else later, so an
+/// old one does no harm.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LeftRows {
+   /// The row each earlier visit left the ring on, the oldest first.
+   rows:   Vec<u64>,
+   /// The row the ring was last seen on in this visit.
    row:    Option<u64>,
    /// Where the last jump landed: in the DM list no row.
    landed: Option<u64>,
 }
 
-impl LeftRow {
+impl LeftRows {
    /// No row left yet.
    pub const fn new() -> Self {
-      Self { row: None, landed: None }
+      Self { rows: Vec::new(), row: None, landed: None }
    }
 
    /// Notes that the focus is on `focus` while the list has it. Where the
@@ -35,10 +44,17 @@ impl LeftRow {
       }
    }
 
-   /// Takes a jump that landed on `focus`, and says whether that is the row
+   /// Takes a jump that landed on `focus`, and says whether that is a row
    /// left. Where the focus cannot be read (`None`), `in_server` says it.
    pub fn landed(&mut self, focus: Option<u64>, in_server: bool) -> bool {
+      if let Some(row) = self.row.take() {
+         self.rows.retain(|kept| *kept != row);
+         self.rows.push(row);
+         if self.rows.len() > KEPT {
+            self.rows.remove(0);
+         }
+      }
       self.landed = focus;
-      if focus.is_some() { focus == self.row } else { in_server }
+      focus.map_or(in_server, |focus| self.rows.contains(&focus))
    }
 }

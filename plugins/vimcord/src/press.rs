@@ -44,7 +44,7 @@ use crate::{
       Prefix,
       step_at,
    },
-   left_row::LeftRow,
+   left_row::LeftRows,
    message::Act,
    picker_watch::{
       self,
@@ -134,9 +134,9 @@ thread_local! {
    static LAST_PRESS: Cell<LastPress> = const { Cell::new(LastPress::new()) };
    /// Where vimcord's ring keys left the channels pane's ring (task B79).
    static RING_PLACE: Cell<RingPlace> = const { Cell::new(RingPlace::start()) };
-   /// The row the ring keys left in the channels pane, where the focus jump
+   /// The rows the ring keys left in the channels pane, where the focus jump
    /// may land again (task B195).
-   static LEFT_ROW: Cell<LeftRow> = const { Cell::new(LeftRow::new()) };
+   static LEFT_ROWS: RefCell<LeftRows> = const { RefCell::new(LeftRows::new()) };
    /// The key of each channel list's first row, for `g` `g` by the wheel
    /// (task B115).
    static FIRST_ROWS: RefCell<FirstRows> = RefCell::new(FirstRows::default());
@@ -194,7 +194,7 @@ fn refocus_list(pane: Pane) -> bool {
 /// channel list holds Discord's focus already (Escape leaves it there), the
 /// jump does nothing and the keys would take the focus off the ringed row.
 /// So the focus goes to the servers list first. The keys are left out when
-/// the jump landed on the row vimcord's keys left the ring on ([`LeftRow`]),
+/// the jump landed on a row vimcord's keys left the ring on ([`LeftRows`]),
 /// except `anew`, for a list wheeled away from that row. `list_held`:
 /// vimcord knows the list holds the focus already.
 fn focus_pane_list(pane: Pane, list: DiscordList, list_held: bool, anew: bool) -> Result<(), UiError> {
@@ -210,9 +210,8 @@ fn focus_pane_list(pane: Pane, list: DiscordList, list_held: bool, anew: bool) -
    scroll_to_ring();
    focus_servers_first();
    focus_list(list)?;
-   let mut left = LEFT_ROW.get();
-   let on_row = left.landed(ringed_row().ok(), current_place_names().guild.is_some());
-   LEFT_ROW.set(left);
+   let (focus, in_server) = (ringed_row().ok(), current_place_names().guild.is_some());
+   let on_row = LEFT_ROWS.with_borrow_mut(|left| left.landed(focus, in_server));
    if on_row && !anew {
       return Ok(());
    }
@@ -917,9 +916,8 @@ fn act(key: Key, repeat: bool) -> Option<Asked> {
    let mut ring_keys_go = !pane.is_list() || LIST_FOCUSED.get();
    let list_held = pane.is_list() && LIST_FOCUSED.get();
    if list_held && pane == Pane::Channels {
-      let mut left = LEFT_ROW.get();
-      left.note(ringed_row().ok());
-      LEFT_ROW.set(left);
+      let focus = ringed_row().ok();
+      LEFT_ROWS.with_borrow_mut(|left| left.note(focus));
    }
    let picker = PICKER.get();
    let finder = FINDER.get();
