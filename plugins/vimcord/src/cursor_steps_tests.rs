@@ -15,6 +15,7 @@ use crate::cursor_steps::{
    Along,
    AtEdge,
    Landing,
+   OnTheWay,
    Rows,
    RECHECKS,
    STALLS,
@@ -851,4 +852,31 @@ fn a_wait_at_the_edge_holds_the_row_once() {
       assert_eq!(at_edge_does(stalls, false, true), AtEdge::Rest);
       assert_eq!(at_edge_does(stalls, true, true), AtEdge::Rest);
    }
+}
+
+#[test]
+fn scrolls_not_drawn_yet_add_up() {
+   // From a trace of a held k on a busy machine: half a page and 0.3 more
+   // from row 39, then row 38 came in alone, and two more nudges followed.
+   let near = |a: f64, b: f64| (a - b).abs() < 1e-9;
+   let rows: Vec<u64> = (39..=48).collect();
+   let asked = OnTheWay::new().and(-0.5, &rows, 100, 150).and(-0.3, &rows, 127, 150);
+   assert!(near(asked.due(&rows, false, 140, 150), 0.8));
+   let one: Vec<u64> = (38..=47).collect();
+   assert!(near(asked.due(&one, false, 147, 150), 0.8));
+   // The other way nothing is due.
+   assert!(near(asked.due(&one, true, 147, 150), 0.0));
+}
+
+#[test]
+fn scrolls_that_drew_or_got_lost_are_due_no_more() {
+   let rows: Vec<u64> = (39..=48).collect();
+   let asked = OnTheWay::new().and(-0.5, &rows, 100, 150);
+   let drew: Vec<u64> = (37..=46).collect();
+   assert!(asked.due(&drew, false, 130, 150) < 1e-9);
+   assert!(asked.due(&rows, false, 249, 150) > 0.0);
+   assert!(asked.due(&rows, false, 250, 150) < 1e-9);
+   // The next counts from the rows on screen then.
+   let next = asked.and(-0.4, &drew, 130, 150);
+   assert!((next.due(&drew, false, 140, 150) - 0.4).abs() < 1e-9);
 }

@@ -202,6 +202,51 @@ pub fn reach(drawn: &[u64], at: Option<u64>, down: bool) -> f64 {
    share * 0.75
 }
 
+/// The scrolls of a held key that are on their way to the screen.
+///
+/// On a busy machine three or four nudges went out before a frame was drawn,
+/// each let through by the one row the first had brought in, and took the
+/// cursor's row off screen (task B189a).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct OnTheWay {
+   /// The pages not seen drawn yet, down when above zero.
+   pages: f64,
+   /// The edge row they went from.
+   edge:  u64,
+   /// When the last was asked.
+   at:    u64,
+}
+
+impl OnTheWay {
+   pub const fn new() -> Self {
+      Self { pages: 0.0, edge: 0, at: 0 }
+   }
+
+   /// The pages still due down, or up, at `now` with `drawn` on screen: what
+   /// was asked, until two rows or more came in since. One alone may be the
+   /// row at the edge, drawn before the scroll. None once the last was asked
+   /// `within` milliseconds ago or more.
+   pub fn due(self, drawn: &[u64], down: bool, now: u64, within: u64) -> f64 {
+      if (self.pages > 0.0) != down || now.saturating_sub(self.at) >= within {
+         return 0.0;
+      }
+      let came = drawn
+         .iter()
+         .filter(|&&row| if down { row > self.edge } else { row < self.edge })
+         .count();
+      if came >= 2 { 0.0 } else { self.pages.abs() }
+   }
+
+   /// The scrolls on their way once `pages` more are asked at `now`.
+   #[must_use]
+   pub fn and(self, pages: f64, drawn: &[u64], now: u64, within: u64) -> Self {
+      let down = pages > 0.0;
+      let edge = if down { drawn.last() } else { drawn.first() };
+      let due = self.due(drawn, down, now, within) + pages.abs();
+      Self { pages: due.copysign(pages), edge: edge.copied().unwrap_or(0), at: now }
+   }
+}
+
 /// Whether the list drew since `wait` began and still shows no row past the
 /// cursor, which is on the edge row: the nudge was too small for a tall row,
 /// and another is due (task B126b).

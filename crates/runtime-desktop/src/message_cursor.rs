@@ -39,6 +39,7 @@ use std::{
 };
 
 use crate::{
+   draw_clock,
    gpui::{
       self,
       RawAnyElement,
@@ -48,10 +49,11 @@ use crate::{
 
 /// Row renders closer together than this belong to one frame. A frame draws
 /// its rows within a millisecond or two, and frames come 16 ms apart at most
-/// 60 per second. Under load the drawing thread can stop for a few
-/// milliseconds partway through a frame: with 5 ms here its two halves were
-/// two frames, and half the rows were taken for the rows on screen (task
-/// B101).
+/// 60 per second. Under load the drawing thread can stop partway through a
+/// frame: with 5 ms here its two halves were two frames, and half the rows
+/// were taken for the rows on screen (task B101). Where the system counts
+/// how long the thread waited for a processor, that is left out
+/// ([`crate::draw_clock`], task B189a).
 const FRAME_GAP: Duration = Duration::from_millis(10);
 
 /// How long after a page scroll or a whole redraw the frames draw every row:
@@ -68,9 +70,9 @@ struct Frames {
    shown:      Vec<u64>,
    /// When the last row was drawn.
    at:         Option<Instant>,
-   /// From and until when each frame draws every row, after a page scroll or
-   /// a whole redraw.
-   whole:      Option<(Instant, Instant)>,
+   /// Until when each frame draws every row, after a page scroll or a whole
+   /// redraw.
+   whole:      Option<Instant>,
    /// The most rows a frame drew since [`Self::whole`] was set.
    whole_most: usize,
    /// How many rows were on screen when [`Self::whole`] was set: a frame in
@@ -142,7 +144,7 @@ impl Frames {
       self.settle(now);
       self.keep_pending();
       self.nudged = false;
-      self.whole = Some((now, now + WHOLE));
+      self.whole = Some(now + WHOLE);
       self.whole_most = 0;
       self.whole_before = self.shown.len();
       self.whole_pending = None;
@@ -151,9 +153,11 @@ impl Frames {
 
    /// Notes that the list scrolled less than a page at `now`.
    fn nudged(&mut self, now: Instant) {
-      let goes_on = self.nudged && self.whole.is_some_and(|(_, until)| now <= until);
+      let goes_on = self.nudged && self.whole.is_some_and(|until| now <= until);
       self.moved(now);
-      if !goes_on {
+      if goes_on {
+         self.rows.moved();
+      } else {
          self.rows.start(&self.shown, now);
       }
       self.nudged = true;
@@ -168,7 +172,7 @@ impl Frames {
    /// shown from another thread, and half a frame is not the rows on screen
    /// (task B126b).
    fn redrawn(&mut self, now: Instant) {
-      if self.whole.is_some_and(|(_, until)| now <= until) {
+      if self.whole.is_some_and(|until| now <= until) {
          return;
       }
       self.finish();
@@ -213,7 +217,7 @@ impl Frames {
    /// Takes the biggest frame of a window that ended at or before `now`
    /// without one big enough as the rows on screen: the list got shorter.
    fn settle(&mut self, now: Instant) {
-      if self.whole.is_some_and(|(_, until)| now > until)
+      if self.whole.is_some_and(|until| now > until)
          && let Some(rows) = self.whole_pending.take()
       {
          self.shown = rows;
@@ -228,9 +232,8 @@ impl Frames {
          return;
       };
       self.settle(at);
-      let whole = self
-         .whole
-         .is_some_and(|(from, until)| (from..=until).contains(&at));
+      // A move ends the frame before it, so what is drawn came after it.
+      let whole = self.whole.is_some_and(|until| at <= until);
       if whole && self.nudged {
          self.rows.take(&mut self.shown, &rows, at);
          return;
@@ -326,7 +329,7 @@ pub fn note(id: u64) {
    FRAMES
       .lock()
       .unwrap_or_else(PoisonError::into_inner)
-      .note(id, Instant::now());
+      .note(id, draw_clock::step());
 }
 
 /// Sets the function that renders the chat's own rows, for
@@ -344,7 +347,7 @@ pub fn note_from_render(id: u64) -> bool {
       && FRAMES
          .lock()
          .unwrap_or_else(PoisonError::into_inner)
-         .note_from(id, &crate::row_callers::callers(), Instant::now())
+         .note_from(id, &crate::row_callers::callers(), draw_clock::step())
 }
 
 /// Notes that the list scrolled, by less than a page for a `nudge`, so its
@@ -353,9 +356,9 @@ pub fn list_moved(nudge: bool) {
    if wanted() {
       let mut frames = FRAMES.lock().unwrap_or_else(PoisonError::into_inner);
       if nudge {
-         frames.nudged(Instant::now());
+         frames.nudged(draw_clock::step());
       } else {
-         frames.moved(Instant::now());
+         frames.moved(draw_clock::step());
       }
    }
 }
@@ -365,7 +368,7 @@ fn redraw() {
    FRAMES
       .lock()
       .unwrap_or_else(PoisonError::into_inner)
-      .moved(Instant::now());
+      .moved(draw_clock::look());
    crate::accessories::invalidate_discord_windows();
 }
 
@@ -379,7 +382,7 @@ pub fn drawn() -> Vec<u64> {
    FRAMES
       .lock()
       .unwrap_or_else(PoisonError::into_inner)
-      .drawn(Instant::now())
+      .drawn(draw_clock::look())
 }
 
 /// Shows the cursor on message `message` in `argb` as mount `mount`, in place
@@ -394,7 +397,7 @@ pub fn show(mount: u64, message: u64, argb: u32) {
    FRAMES
       .lock()
       .unwrap_or_else(PoisonError::into_inner)
-      .redrawn(Instant::now());
+      .redrawn(draw_clock::look());
    crate::accessories::invalidate_discord_windows();
 }
 

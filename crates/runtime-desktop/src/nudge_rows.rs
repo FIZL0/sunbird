@@ -18,6 +18,18 @@
 //! after one more frame without it, as a frame can stop halfway. Rows kept
 //! longer than that made vimcord take a screen of three tall rows for one of
 //! eleven and scroll its cursor off it.
+//!
+//! On a busy machine several nudges go by before a frame is drawn, and none of
+//! the rows on screen before is in it. Two such frames alike, one after the
+//! other, are the rows on screen (task B189a).
+//!
+//! The rows a nudge brings in are built from the edge outwards, so older ones
+//! newest first, while rows built far off come oldest first. Two or more in
+//! that order count at once: a frame later is 25 to 100 ms on a busy machine.
+//! Newer ones come oldest first either way, so those count only when built
+//! before the rows on screen of their own frame.
+//! And where the list did not move since a frame, a frame of some of its rows
+//! only draws those again (an animation), and the others stay on screen.
 
 use std::time::{
    Duration,
@@ -57,6 +69,8 @@ pub struct NudgeRows {
    linked: Option<Instant>,
    /// The frame that part belongs to.
    frame:  Vec<u64>,
+   /// The rows of the last frame since the list moved.
+   still:  Vec<u64>,
    /// The last part that held a row on screen and one not yet steady: taken
    /// when no other frame comes ([`Self::quiet`]).
    fresh:  Option<(Vec<u64>, Instant)>,
@@ -64,7 +78,7 @@ pub struct NudgeRows {
 
 impl NudgeRows {
    pub const fn new() -> Self {
-      Self { built: Vec::new(), apart: None, linked: None, frame: Vec::new(), fresh: None }
+      Self { built: Vec::new(), apart: None, linked: None, frame: Vec::new(), still: Vec::new(), fresh: None }
    }
 
    /// Starts over with the rows on screen, `shown`, at `now`.
@@ -76,7 +90,13 @@ impl NudgeRows {
       self.apart = None;
       self.linked = Some(now);
       self.frame = shown.to_vec();
+      self.still.clear();
       self.fresh = None;
+   }
+
+   /// Notes that the list moved: the next frame may lack rows of the last.
+   pub fn moved(&mut self) {
+      self.still.clear();
    }
 
    /// Notes the build of `rows` at `at`.
@@ -98,11 +118,43 @@ impl NudgeRows {
       self.built.iter().any(|row| row.id == id && row.steady)
    }
 
+   /// The rows of `rows`, in the order they were built, that go on from the
+   /// edge of the rows on screen, `shown`: two or more older ones, newest
+   /// first, or newer ones, oldest first and before a row on screen.
+   fn brought_in(shown: &[u64], rows: &[u64]) -> Vec<u64> {
+      let (Some(oldest), Some(newest)) = (shown.iter().min(), shown.iter().max()) else {
+         return Vec::new();
+      };
+      let older: Vec<u64> = rows.iter().copied().filter(|id| id < oldest).collect();
+      let newer: Vec<u64> = rows.iter().copied().filter(|id| id > newest).collect();
+      let mut brought = Vec::new();
+      if older.len() >= 2 && older.is_sorted_by(|a, b| a > b) {
+         brought.extend(older);
+      }
+      let first = rows.iter().position(|id| shown.contains(id));
+      let leads = first.is_some_and(|first| {
+         rows.iter().skip(first).all(|id| id <= newest)
+      });
+      if newer.len() >= 2 && newer.is_sorted() && leads {
+         brought.extend(newer);
+      }
+      brought
+   }
+
    /// Takes `rows`, built together at `at` after a nudge, into the rows on
    /// screen, `shown`.
    pub fn take(&mut self, shown: &mut Vec<u64>, rows: &[u64], at: Instant) {
       self.build(rows, at);
+      if rows.len() < self.still.len() && rows.iter().all(|id| self.still.contains(id)) {
+         return;
+      }
+      rows.clone_into(&mut self.still);
       let near = |then: Instant| at.saturating_duration_since(then) <= PART;
+      // Rows built far off screen are built once: the same frame twice in a
+      // row, with none of the rows on screen, is where the list is now.
+      let again = rows.len() >= 2
+         && self.apart.as_ref().is_some_and(|(apart, _)| apart == rows)
+         && rows.iter().all(|&id| self.steady(id));
       // Whether `rows` are the rest of the frame before, oldest first.
       let goes_on = self.linked.is_some_and(near)
          && rows.iter().min() > self.frame.iter().max();
@@ -110,7 +162,12 @@ impl NudgeRows {
       if goes_on {
          frame.extend(&self.frame);
       }
-      let mut joins: Vec<u64> = rows.iter().copied().filter(|&id| self.steady(id)).collect();
+      let brought = Self::brought_in(shown, rows);
+      let mut joins: Vec<u64> = rows
+         .iter()
+         .copied()
+         .filter(|&id| self.steady(id) || brought.contains(&id))
+         .collect();
       if rows.iter().any(|id| shown.contains(id)) {
          // The frame's first part, older rows: this part links them.
          if let Some((apart, then)) = self.apart.take()
@@ -125,13 +182,22 @@ impl NudgeRows {
             .iter()
             .any(|id| !shown.contains(id) && !joins.contains(id))
             .then(|| (rows.to_vec(), at));
-      } else if self.linked.is_some_and(near) {
+      } else if again {
+         *shown = rows.to_vec();
+         self.linked = Some(at);
+         self.frame = rows.to_vec();
+         self.apart = None;
+         self.fresh = None;
+         return;
+      } else if self.linked.is_some_and(near)
+         || brought.iter().any(|id| shown.iter().all(|on| id < on))
+      {
          // A frame builds its rows oldest first, so only newer rows come
          // after the part that reached the rows on screen. Older ones wait
          // for the rest of their own frame.
          self.apart = Some((rows.to_vec(), at));
          let newest = shown.iter().max().copied().unwrap_or(0);
-         joins.retain(|&id| id > newest);
+         joins.retain(|&id| id > newest || brought.contains(&id));
          // New rows alone say nothing of the older ones.
          frame.extend(&self.frame);
          if joins.is_empty() {
@@ -181,7 +247,10 @@ impl NudgeRows {
    }
 
    /// Takes the last frame whole when none came for [`GONE`] by `now`: after
-   /// a nudge with nothing else to redraw, its new rows are built only once.
+   /// a nudge with nothing else to redraw, its new rows are built only once,
+   /// and no other frame tells that the newer rows it lacks are gone. Those
+   /// stayed on screen for good, the cursor's among them (task B189a). A frame
+   /// of less than half the rows may be an animation.
    pub fn quiet(&mut self, shown: &mut Vec<u64>, now: Instant) {
       if self
          .built
@@ -190,7 +259,9 @@ impl NudgeRows {
       {
          return;
       }
-      if let Some((rows, _)) = self.fresh.take()
+      let last = self.still.clone();
+      let whole = last.len() * 2 > shown.len() && last.iter().any(|&id| self.steady(id));
+      if let Some(rows) = self.fresh.take().map(|(rows, _)| rows).or_else(|| whole.then_some(last))
          && let (Some(&oldest), Some(&newest)) = (rows.iter().min(), rows.iter().max())
       {
          self.span(shown, oldest, newest);
@@ -291,9 +362,10 @@ mod tests {
 
    #[test]
    fn new_rows_built_alone_leave_the_older_ones() {
-      // From a trace of a held j: row 43 was still on screen.
+      // From a trace of a held j: row 43 was still on screen, and 44 to 46
+      // came in below it.
       let seen = run(&[40, 41, 42, 43], &[(12, &[44, 45, 46, 43]), (25, &[44, 45, 46])]);
-      assert_eq!(seen[0], vec![43]);
+      assert_eq!(seen[0], vec![43, 44, 45, 46]);
       assert_eq!(seen[1], vec![43, 44, 45, 46]);
    }
 
@@ -310,6 +382,71 @@ mod tests {
    fn another_list_replaces_the_rows_once_the_old_are_gone() {
       let seen = run(&[10, 20, 30], &[(120, &[15, 25, 35]), (136, &[15, 25, 35])]);
       assert_eq!(seen[1], vec![15, 25, 35]);
+   }
+
+   #[test]
+   fn rows_brought_in_from_the_edge_count_at_once() {
+      // From a trace of a held k on a busy machine: 21 to 29 were built 90 ms
+      // after the nudge, and drawn again 38 ms later.
+      let seen = run(&[29, 30, 31, 32], &[
+         (12, &[28, 27, 26, 25]),
+         (40, &[24, 23, 22, 21, 25, 26, 27]),
+      ]);
+      assert_eq!(seen[0], vec![25, 26, 27, 28, 29, 30, 31, 32]);
+      assert!(seen[1].starts_with(&[21, 22, 23, 24, 25]), "{seen:?}");
+   }
+
+   #[test]
+   fn a_frame_of_some_rows_keeps_the_others_until_the_list_moves() {
+      // From a trace of a held j: 11 and 12 drew alone after the whole frame,
+      // and the cursor's row 8 was taken for one off screen.
+      let start = Instant::now();
+      let at = |ms| start + Duration::from_millis(ms);
+      let mut rows = NudgeRows::new();
+      let mut shown = vec![3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
+      rows.start(&shown, start);
+      let whole = shown.clone();
+      rows.take(&mut shown, &whole, at(12));
+      rows.take(&mut shown, &[11, 12], at(28));
+      assert_eq!(shown, whole);
+      // Nor after a look that found nothing drawing.
+      rows.quiet(&mut shown, at(80));
+      rows.take(&mut shown, &[11, 12], at(90));
+      assert_eq!(shown, whole);
+      rows.moved();
+      rows.take(&mut shown, &[11, 12], at(44));
+      assert_eq!(shown, vec![11, 12]);
+   }
+
+   #[test]
+   fn the_same_far_frame_twice_is_the_rows_on_screen() {
+      // From a trace of a held k on a busy machine: four nudges before the
+      // list drew. The rows on screen stayed 24 to 26 for 560 ms.
+      let far: &[u64] = &[13, 14, 15, 16, 17];
+      let seen = run(&[24, 25, 26], &[(12, far), (26, far)]);
+      assert_eq!(seen[0], vec![24, 25, 26]);
+      assert_eq!(seen[1], far);
+      // One row built twice is measured, not on screen.
+      let seen = run(&[24, 25, 26], &[(12, &[13]), (26, &[13])]);
+      assert_eq!(seen[1], vec![24, 25, 26]);
+   }
+
+   #[test]
+   fn rows_the_last_frame_lacks_are_gone_once_nothing_draws() {
+      // From a trace of a held k let go: the cursor was on 13, below the
+      // screen, and the host reported it on screen for good.
+      let start = Instant::now();
+      let at = |ms| start + Duration::from_millis(ms);
+      let mut rows = NudgeRows::new();
+      let mut shown: Vec<u64> = (6..=15).collect();
+      rows.start(&shown, start);
+      rows.take(&mut shown, &[5, 4, 3, 2, 1], at(12));
+      let last: Vec<u64> = (1..=11).collect();
+      rows.take(&mut shown, &last, at(28));
+      assert!(shown.contains(&13), "a frame can stop halfway");
+      rows.quiet(&mut shown, at(80));
+      shown.sort_unstable();
+      assert_eq!(shown, last);
    }
 
    #[test]

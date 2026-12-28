@@ -23,6 +23,7 @@ use crate::{
       AtEdge,
       EDGE_REACH,
       Landing,
+      OnTheWay,
       Rows,
       at_edge,
       at_edge_does,
@@ -130,6 +131,12 @@ const STILL_MS: u32 = 40;
 /// screen (task B126b).
 const NUDGE_MS: u64 = 40;
 
+/// How long after a nudge a held key's wait on the edge row leaves the list
+/// alone: on a busy machine a nudge takes 90 to 120 ms to draw. Holding the
+/// row before that ([`hold_row`]) counted from where it was before the nudge
+/// and scrolled the list back up to a page (task B189a).
+const DRAWS_MS: u64 = 150;
+
 /// How long after a held key's last press the cursor's row is looked for: the
 /// key was let go, and the last nudge drew. On a busy machine repeats of a key
 /// still down come up to 370 ms apart, and with 120 ms here the list scrolled
@@ -140,8 +147,10 @@ const LET_GO_MS: u32 = 400;
 const BACK_MS: u32 = 120;
 
 /// How far, in Page Down's steps, and how often at most the list scrolls
-/// back to it. The row is within a nudge of the edge, which counting rows
-/// cannot rule out where their heights differ.
+/// back to it, or looks whether it is on screen. The row is within a nudge of
+/// the edge, which counting rows cannot rule out where their heights differ.
+/// One look was too few: on a busy machine the last nudges had not drawn yet,
+/// and took the row off screen after it (task B189a).
 const BACK_PAGES: f64 = 0.3;
 const BACK_TRIES: u8 = 3;
 
@@ -192,6 +201,8 @@ thread_local! {
    static NUDGED_AT: Cell<u64> = const { Cell::new(0) };
    /// The pages the last nudge scrolled, down when above zero.
    static NUDGE: Cell<f64> = const { Cell::new(0.0) };
+   /// A held key's scrolls not seen drawn yet ([`nudge_by`]).
+   static ON_THE_WAY: Cell<OnTheWay> = const { Cell::new(OnTheWay::new()) };
    /// [`NUDGED`] when a nudge ahead of it was asked: one per nudge.
    static AHEAD: Cell<Option<u64>> = const { Cell::new(None) };
    /// The row [`hold_row`] last held, whether for a j, and when.
@@ -277,6 +288,9 @@ fn bring_back(tries: u8) {
       return;
    };
    let Some(down) = way_back(&drawn, AT.get()) else {
+      if tries > 0 {
+         settle(Then::Back { tries: tries - 1 }, BACK_MS);
+      }
       return;
    };
    if tries > 0
@@ -507,7 +521,7 @@ fn along(down: bool, repeat: bool) {
 /// another for [`EDGE_MS`]: where Discord still loads messages they added up, and took the
 /// cursor's row off screen (task B111).
 fn nudge_list(drawn: &[u64], down: bool) -> bool {
-   held_back(drawn, down) || nudge_by(drawn, nudge_pages(down, drawn.len()))
+   fills_the_reach(drawn, down) || held_back(drawn, down) || nudge_by(drawn, nudge_pages(down, drawn.len()))
 }
 
 /// Whether a held key's last nudge from the edge row of the rows `drawn` holds
@@ -554,13 +568,20 @@ fn nudging() -> bool {
 
 /// Scrolls the list `pages` as a nudge with `drawn` on screen
 /// ([`nudge_list`]), or less so that the cursor's row stays on it
-/// ([`reach`]), but a fifth of a page at least.
+/// ([`reach`]), but a fifth of a page at least. For a held key what is still
+/// on its way counts too, and where that leaves less than a fifth nothing
+/// scrolls: the list is about to.
 fn nudge_by(drawn: &[u64], pages: f64) -> bool {
-   let most = reach(drawn, AT.get(), pages > 0.0).max(NUDGE_PAGES);
+   let down = pages > 0.0;
+   if fills_the_reach(drawn, down) {
+      return true;
+   }
+   let most = reach(drawn, AT.get(), down).max(NUDGE_PAGES) - due(drawn, down);
    let pages = pages.clamp(-most, most);
    if !scroll(pages) {
       return false;
    }
+   on_the_way(drawn, pages);
    NUDGED.set(Some(view(drawn)));
    NUDGED_AT.set(ran());
    NUDGE.set(pages);
@@ -568,6 +589,32 @@ fn nudge_by(drawn: &[u64], pages: f64) -> bool {
       put(at);
    }
    true
+}
+
+/// Whether a held key's scrolls on their way leave less than a fifth of a
+/// page for the next.
+fn fills_the_reach(drawn: &[u64], down: bool) -> bool {
+   let due = due(drawn, down);
+   due > 0.0 && reach(drawn, AT.get(), down) - due < NUDGE_PAGES
+}
+
+/// The pages a held key's scrolls down, or up, have still to draw.
+fn due(drawn: &[u64], down: bool) -> f64 {
+   if HOLD.get().repeating() {
+      ON_THE_WAY.get().due(drawn, down, ran(), DRAWS_MS)
+   } else {
+      0.0
+   }
+}
+
+/// Notes a scroll of `pages` asked with `drawn` on screen, for [`due`].
+fn on_the_way(drawn: &[u64], pages: f64) {
+   ON_THE_WAY.set(ON_THE_WAY.get().and(pages, drawn, ran(), DRAWS_MS));
+}
+
+/// Whether a held key's last nudge may still be on its way to the screen.
+fn drawing() -> bool {
+   HOLD.get().repeating() && ran().saturating_sub(NUDGED_AT.get()) < DRAWS_MS
 }
 
 /// Holds the cursor's row on screen, half a page from the edge a j (`down`)
@@ -580,6 +627,9 @@ fn hold_row(drawn: &[u64], down: bool, stalls: u8) -> bool {
    let Some(at) = AT.get() else {
       return false;
    };
+   if drawing() {
+      return true;
+   }
    let held = recent(HELD.get(), at, down, HELD_MS);
    match at_edge_does(stalls, HOLD.get().repeating(), held) {
       AtEdge::Nudge => return false,
@@ -600,6 +650,9 @@ fn hold_row(drawn: &[u64], down: bool, stalls: u8) -> bool {
       return false;
    }
    HELD.set(Some((at, down, ran())));
+   // From where the row is now, whatever was on its way.
+   ON_THE_WAY.set(OnTheWay::new());
+   on_the_way(drawn, pages);
    NUDGED.set(Some(view(drawn)));
    NUDGED_AT.set(ran());
    // No nudge ahead of it ([`nudge_ahead`]): the row is as far as it goes.
@@ -624,8 +677,10 @@ fn nudge_ahead(drawn: &[u64], down: bool) {
       return;
    }
    let most = MOST_AHEAD_PAGES.min(reach(drawn, AT.get(), down));
-   let pages = (most - nudge.abs()).min(nudge.abs());
-   if pages > 0.0 && scroll(if down { pages } else { -pages }) {
+   let pages = (most - nudge.abs().max(due(drawn, down))).min(nudge.abs());
+   let pages = if down { pages } else { -pages };
+   if pages.abs() > 0.0 && (pages > 0.0) == down && scroll(pages) {
+      on_the_way(drawn, pages);
       AHEAD.set(nudged);
    }
 }
@@ -877,6 +932,8 @@ fn land(drawn: &[u64], wait: Rows) {
          if Some(id) != AT.get() {
             moved(down, drawn, id);
          }
+         // A look while the nudge still draws is none at the list's end.
+         let rest = if drawing() { Rows { stalls: wait.stalls, ..rest } } else { rest };
          // A nudge that brought no row past the cursor met messages not
          // loaded yet, or a tall row: there the next goes as far as one may
          // (task B126b).
@@ -885,7 +942,9 @@ fn land(drawn: &[u64], wait: Rows) {
          } else if rest.stalls > 0 {
             // A held key's add up while Discord draws nothing: two in 50 ms
             // took the row off screen (task B189).
-            held_back(drawn, down) || nudge_by(drawn, MOST_NUDGE_PAGES.copysign(f64::from(rest.rows)))
+            fills_the_reach(drawn, down)
+               || held_back(drawn, down)
+               || nudge_by(drawn, MOST_NUDGE_PAGES.copysign(f64::from(rest.rows)))
          } else {
             nudge_list(drawn, rest.rows > 0)
          };
@@ -897,6 +956,7 @@ fn land(drawn: &[u64], wait: Rows) {
       Some(Landing::Back { down, again }) => {
          // The nudge that took it off screen drew: the next is a new one.
          NUDGED.set(None);
+         ON_THE_WAY.set(OnTheWay::new());
          if crate::press::mode() != Mode::Insert {
             scroll(if down { BACK_PAGES } else { -BACK_PAGES });
          }
