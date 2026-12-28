@@ -418,8 +418,9 @@ Every other key reaches Discord as typed.
   (a Linux desktop Discord build without the command). There Discord's Up edits your last
   message, so if you have a newer message below the screen, Up edits that one instead, and if the
   box has text, Up only moves the caret.
-- `+` opens Phoenix's reaction picker only on Linux desktop (Discord Phoenix 2.0.100825, where
-  its calls were found). On another Discord build `+` offers only the 8 listed reactions. While the picker is open, vimcord reads Discord's keyboard focus every 100 ms, so a click on an emoji or outside the picker closes it and comes back to NORMAL (B184). vimcord notes the focus's key at each `+` and each list pane pick, and once the picker has taken the focus, a noted key again means it closed. A click that puts the focus on a key never noted (another list's row, say) is not seen: vimcord then stays in INSERT until Escape, as before. A click within 100 ms of the picker opening is not covered, and Shift+click on an emoji is not verified.
+- `+` opens Phoenix's reaction picker only on Linux desktop (checked on Discord Phoenix 2.0.100825
+  and 2.0.101652, where its calls were found). On a build where its calls are not found `+` offers
+  only the 8 listed reactions. While the picker is open, vimcord reads Discord's keyboard focus every 100 ms, so a click on an emoji or outside the picker closes it and comes back to NORMAL (B184). vimcord notes the focus's key at each `+` and each list pane pick, and once the picker has taken the focus, a noted key again means it closed. A click that puts the focus on a key never noted (another list's row, say) is not seen: vimcord then stays in INSERT until Escape, as before. A click within 100 ms of the picker opening is not covered, and Shift+click on an emoji is not verified.
 - `f` forwards only to DMs and group DMs, not to server channels, and only to your 8 latest.
 - `g` `d` looks only within 10 pages of loaded messages; past that it shows a toast.
 - Delete, pin, forward and mark unread have never been tried on a real message. React has opened

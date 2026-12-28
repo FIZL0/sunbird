@@ -93,8 +93,10 @@ const WAIT: Duration = Duration::from_millis(1000);
 const TAKEN_WAIT: Duration = Duration::from_secs(10);
 /// How long a call waits for the picker's `open` once `at_point` returned
 /// without it. Discord 2.0.101652 runs `open` later on the same thread, in an
-/// update of its own; 2.0.100825 runs it inside `at_point`.
-const OPEN_WAIT: Duration = Duration::from_secs(2);
+/// update of its own; 2.0.100825 runs it inside `at_point`. Well past the
+/// 1.3 s hang seen under load, and short of [`TAKEN_WAIT`], as a picker that
+/// never opens runs this out.
+const OPEN_WAIT: Duration = Duration::from_secs(5);
 
 /// Where the panic message of a failed update points, as Discord passes its
 /// own source location.
@@ -393,7 +395,7 @@ fn wait_for(call: u64, wait: Duration) -> Option<Outcome> {
          .wait_timeout_while(stage, OPEN_WAIT, |stage| settled(stage).is_none())
          .unwrap_or_else(PoisonError::into_inner)
          .0;
-      if settled(&stage).is_none() {
+      if opening(&stage) {
          log::info!("reaction picker: at_point ran, but the picker did not open on {message}");
          *stage = Some((call, Stage::Settled(Outcome::Failed)));
       }
