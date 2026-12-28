@@ -567,7 +567,7 @@ fn an_unknown_build_finds_no_page_even_where_one_looks_right() {
 #[cfg(target_os = "linux")]
 #[test]
 fn a_key_no_row_can_have_is_invalid() {
-   for key in [0, 3, 0x1_0000 | (0xa0 << 32), 3 | (0x10_0000 << 32), u64::MAX] {
+   for key in [0, 3, 2 | (0xa0 << 32), 0x1_0000 | (0xa0 << 32), 3 | (0x10_0000 << 32), u64::MAX] {
       assert!(matches!(ring_row(key), Err(UiRefusal::Invalid)), "{key:#x}");
    }
    // A row's key passes that check; this process is no Discord, so no slot.

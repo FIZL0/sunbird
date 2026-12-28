@@ -342,8 +342,9 @@ const fn is_main_page_header(header: u64, page_size: u64) -> bool {
 }
 
 /// Whether `key` can be a row key: a small odd kind and an id that names a
-/// row. Every kind read was odd (B191: 823 reads in 59 starts), and half a
-/// pointer, which looks like an id with kind 0, is not taken for a key.
+/// row. The key is GPUI's `FocusId`, a `slotmap` key whose kind is the slot's
+/// version, odd while the slot is in use; every kind read was (B191: 823 reads
+/// in 59 starts). Half a pointer looks like an id with kind 0.
 fn looks_like_key(key: u64) -> bool {
    let kind = u32::try_from(key & 0xffff_ffff).unwrap_or(u32::MAX);
    kind <= MAX_KIND && kind % 2 == 1 && (1..=MAX_ID).contains(&key_id(key))
