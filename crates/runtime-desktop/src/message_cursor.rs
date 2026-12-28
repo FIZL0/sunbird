@@ -254,10 +254,16 @@ impl Frames {
          // smaller ones a hover or an animation in it. A frame of only the
          // row a nudge scroll brought in can come before the whole list, so
          // a frame replaces the rows on screen only when it draws more than
-         // half as many; a smaller one waits for the window to end.
+         // half as many; a smaller one waits for the window to end, or for
+         // the same frame again where it shares no row with them: the list
+         // jumped to fewer, taller rows. Until the window ended, vimcord put
+         // its cursor on a row from before the jump (task B189a1).
          if rows.len() >= self.whole_most {
             self.whole_most = rows.len();
-            if rows.len() * 2 > self.whole_before {
+            let jumped = rows.len() >= 2
+               && self.whole_pending.as_ref() == Some(&rows)
+               && !rows.iter().any(|id| self.shown.contains(id));
+            if jumped || rows.len() * 2 > self.whole_before {
                self.whole_pending = None;
                self.shown = rows;
             } else {
@@ -797,5 +803,22 @@ mod tests {
    #[test]
    fn nothing_drawn_is_no_rows() {
       assert_eq!(Frames::new().drawn(Instant::now()), Vec::<u64>::new());
+   }
+
+   #[test]
+   fn a_jump_to_fewer_rows_is_the_rows_on_screen_once_drawn_twice() {
+      // From a trace of G in a channel opened where it was left: ten rows
+      // on screen, then five tall ones at its end, and the cursor went on
+      // one of the ten (task B189a1).
+      let start = Instant::now();
+      let mut frames = Frames::new();
+      let before: Vec<u64> = (33..=42).collect();
+      frame(&mut frames, start, 0, &before);
+      frames.moved(at(start, 20));
+      frame(&mut frames, start, 28, &[51, 50, 49, 48, 47]);
+      frame(&mut frames, start, 41, &[47, 48, 49, 50, 51]);
+      assert_eq!(frames.drawn(at(start, 52)), before, "rows built once may be measured only");
+      frame(&mut frames, start, 57, &[47, 48, 49, 50, 51]);
+      assert_eq!(frames.drawn(at(start, 68)), vec![47, 48, 49, 50, 51]);
    }
 }
