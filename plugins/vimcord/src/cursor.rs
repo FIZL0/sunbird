@@ -130,6 +130,12 @@ const STILL_MS: u32 = 40;
 /// screen (task B126b).
 const NUDGE_MS: u64 = 40;
 
+/// How long after a nudge a held key's wait on the edge row leaves the list
+/// alone: on a busy machine a nudge takes 90 to 120 ms to draw. Holding the
+/// row before that ([`hold_row`]) counted from where it was before the nudge
+/// and scrolled the list back up to a page (task B189a).
+const DRAWS_MS: u64 = 150;
+
 /// How long after a held key's last press the cursor's row is looked for: the
 /// key was let go, and the last nudge drew. On a busy machine repeats of a key
 /// still down come up to 370 ms apart, and with 120 ms here the list scrolled
@@ -140,8 +146,10 @@ const LET_GO_MS: u32 = 400;
 const BACK_MS: u32 = 120;
 
 /// How far, in Page Down's steps, and how often at most the list scrolls
-/// back to it. The row is within a nudge of the edge, which counting rows
-/// cannot rule out where their heights differ.
+/// back to it, or looks whether it is on screen. The row is within a nudge of
+/// the edge, which counting rows cannot rule out where their heights differ.
+/// One look was too few: on a busy machine the last nudges had not drawn yet,
+/// and took the row off screen after it (task B189a).
 const BACK_PAGES: f64 = 0.3;
 const BACK_TRIES: u8 = 3;
 
@@ -277,6 +285,9 @@ fn bring_back(tries: u8) {
       return;
    };
    let Some(down) = way_back(&drawn, AT.get()) else {
+      if tries > 0 {
+         settle(Then::Back { tries: tries - 1 }, BACK_MS);
+      }
       return;
    };
    if tries > 0
@@ -570,6 +581,11 @@ fn nudge_by(drawn: &[u64], pages: f64) -> bool {
    true
 }
 
+/// Whether a held key's last nudge may still be on its way to the screen.
+fn drawing() -> bool {
+   HOLD.get().repeating() && ran().saturating_sub(NUDGED_AT.get()) < DRAWS_MS
+}
+
 /// Holds the cursor's row on screen, half a page from the edge a j (`down`)
 /// or k goes to, where a wait there calls for it ([`at_edge_does`]). A row
 /// the cursor only just came to is not drawn with it yet, so the host cannot
@@ -580,6 +596,9 @@ fn hold_row(drawn: &[u64], down: bool, stalls: u8) -> bool {
    let Some(at) = AT.get() else {
       return false;
    };
+   if drawing() {
+      return true;
+   }
    let held = recent(HELD.get(), at, down, HELD_MS);
    match at_edge_does(stalls, HOLD.get().repeating(), held) {
       AtEdge::Nudge => return false,
@@ -877,6 +896,8 @@ fn land(drawn: &[u64], wait: Rows) {
          if Some(id) != AT.get() {
             moved(down, drawn, id);
          }
+         // A look while the nudge still draws is none at the list's end.
+         let rest = if drawing() { Rows { stalls: wait.stalls, ..rest } } else { rest };
          // A nudge that brought no row past the cursor met messages not
          // loaded yet, or a tall row: there the next goes as far as one may
          // (task B126b).

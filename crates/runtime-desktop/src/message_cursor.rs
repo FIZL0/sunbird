@@ -155,7 +155,9 @@ impl Frames {
    fn nudged(&mut self, now: Instant) {
       let goes_on = self.nudged && self.whole.is_some_and(|until| now <= until);
       self.moved(now);
-      if !goes_on {
+      if goes_on {
+         self.rows.moved();
+      } else {
          self.rows.start(&self.shown, now);
       }
       self.nudged = true;
