@@ -40,8 +40,8 @@ Where the host has systemd-resolved, run.sh hides its socket (`/run/systemd/reso
 the guest, because nsswitch's `resolve` module would otherwise answer discord.com's real
 address and Phoenix could not sign in to Microcord.
 Use only trusted local plugins. The guest still has the user's filesystem permissions.
-Voice, external services and native Windows or macOS behavior are outside this test.
-The suite has no voice; the `mc_voice` check below joins a voice channel on Microcord's own voice server.
+Voice, external services and native Windows or macOS behavior are outside this suite.
+vimcord's `mc_voice` check below does join a voice channel, on Microcord's own voice server.
 
 ## Interactive testing
 
@@ -162,8 +162,8 @@ each area opens its place by its link too.
 It needs Discord Phoenix (`DISCORD_APP` or `~/.local/opt/discord-phoenix`), the cargo
 toolchain, sway, swaymsg, wtype, grim, jq, socat, openssl, curl, python3, dbus-daemon,
 gnome-keyring-daemon, secret-tool, busctl, unshare and ip, plus PostgreSQL's `initdb` and
-`postgres` on PATH, in `SUNBIRD_PG_BIN`, or under `~/.cache/sunbird/postgresql/usr/bin`. `mc_voice` also needs pipewire, wireplumber,
-pipewire-pulse and pactl.
+`postgres` on PATH, in `SUNBIRD_PG_BIN`, or under `~/.cache/sunbird/postgresql/usr/bin`.
+`mc_voice` also needs pipewire, wireplumber, pipewire-pulse and pactl.
 On Arch-based systems without the postgresql package, download
 `postgresql-<version>-x86_64.pkg.tar.zst` and its `.sig`, check it with
 `pacman-key --verify <file>.sig`, then run `tar -C ~/.cache/sunbird/postgresql -xf <file> usr`.
