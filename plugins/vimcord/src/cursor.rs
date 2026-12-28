@@ -271,11 +271,6 @@ fn rows() -> Option<Vec<u64>> {
          if AT.get().is_some_and(|at| !drawn.contains(&at)) {
             AT.set(None);
             SHOWN.set(None);
-            // A scroll key's wait goes on here, with no cursor yet: it took the
-            // drop for another key's move, and put none (task B198).
-            if let Some((Then::Scrolled { view, .. }, ms)) = THEN.get() {
-               THEN.set(Some((Then::Scrolled { view, from: None, at: None }, ms)));
-            }
          }
          if let Some((Then::Along(wait), _)) = THEN.get()
             && wait.from.is_some_and(|from| !drawn.contains(&from))
@@ -373,9 +368,14 @@ pub fn go(step: Move, repeat: bool) {
          let pages = if down { amount.pages() } else { -amount.pages() };
          // Notes the newest and the oldest message before they scroll away
          // ([`NEWEST`], [`OLDEST`]).
-         let before = view(&rows().unwrap_or_default());
+         let drawn = rows();
+         // In a channel that has not drawn yet the cursor is still the last
+         // one's, and goes once it draws: the wait took that for another key's
+         // move, and put none (task B198).
+         let at = drawn.as_ref().and_then(|_| AT.get());
+         let before = view(&drawn.unwrap_or_default());
          if scroll(pages) {
-            settle(Then::Scrolled { view: before, from: AT.get(), at: AT.get() }, SCROLLED_MS);
+            settle(Then::Scrolled { view: before, from: at, at }, SCROLLED_MS);
          } else {
             page(down, 1);
          }

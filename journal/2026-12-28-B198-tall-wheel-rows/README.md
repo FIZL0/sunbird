@@ -32,7 +32,7 @@ The task's guess (stale rows) was right for (a) and (b). That L does not look ag
 
 The hook on the list's wheel handler (already there for wheel-line-height, on Linux x86-64) now tells message_cursor.rs of each wheel. 300 ms after the last wheel, and once more 300 ms later, every row is drawn again, and the biggest frame counts. The list's glide took 450 ms in the trace. A key's scroll ends this.
 
-For (c), the wait goes on in the new channel with no message cursor yet.
+For (c), a scroll key pressed before the new channel drew starts its wait with no message cursor, not with the one of the channel before.
 
 L and a scroll key no longer scroll a nudge when only one row is on screen: the row fills the screen.
 
@@ -40,9 +40,9 @@ Tests: three new in message_cursor.rs: `a_wheel_inside_a_tall_message_leaves_it_
 
 ## After
 
-- mc_wheel PASS on the final code, B197's fix included, at machine load about 40. In #tall, 0 of 4 looks found the message cursor on a hidden row: 599 px of the bar after Ctrl-y and after L with wheel up 5 (the tall message fills the screen), 48 px after wheel up 8 and 12.
+- mc_wheel PASS twice with B197's fix included: at machine load about 40, and on the final code, after the review fix, at load about 14. In #tall, 0 of 4 looks found the message cursor on a hidden row: 599 px of the bar after Ctrl-y and after L with wheel up 5 (the tall message fills the screen), 48 px after wheel up 8 and 12.
 - The older looks still pass: 0 of 22 after L, u and Ctrl-u, 0 of 11 after k.
-- mc_click_open (twice), mc_tall and mc_hold PASS on the same build. In the run before that one Discord crashed at the start of mc_click_open, 13 s after the last wheel, on machine load about 40, and so all three failed there. The core dump shows a key vimcord sent being handed to the keyboard (dispatch_sent in shortcuts.rs), code this branch does not change. That it has nothing to do with this fix is likely, not proved. Filed as B202.
+- mc_click_open (twice), mc_tall and mc_hold PASS on the build before the review fix, which changes only a scroll key pressed before a new channel drew. In the run before that one Discord crashed at the start of mc_click_open, 13 s after the last wheel, on machine load about 40, and so all three failed there. The core dump shows a key vimcord sent being handed to the keyboard (dispatch_sent in shortcuts.rs), code this branch does not change. That it has nothing to do with this fix is likely, not proved. Filed as B202.
 - phoenix-runtime-desktop's message_cursor tests: 37 pass. vimcord's host tests: 235 pass.
 
 ## Why B193's check missed it
@@ -52,6 +52,8 @@ The check for B193 read how many rows came back after wheels in #tall. It took "
 ## Tried and failed
 
 With (a) and (b) fixed and #tall opened before #long, L as the first key in #long did nothing. That is a different, older bug: H, M and L give up on the first look after a channel change. Filed as B199. The #tall looks now run after B196's.
+
+The first fix for (c) changed the wait when the new channel drew. The spec review saw that a scroll key pressed in the channel before, just ahead of the switch, would then put a message cursor in the new one. Now only a key pressed after the switch does.
 
 ## Trade-offs
 
