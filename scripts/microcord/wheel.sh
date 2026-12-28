@@ -46,6 +46,18 @@ mc_wheel_screen_keys() {
    mc_wheel_up 3
    check_step "L after wheel up 3, the first key in #long" -M shift -k l -m shift || exit 1
    mc_wheel_shows "L, the first key in #long, after wheel up 3"
+   # Nor any in #tall: a scroll key there puts a new cursor on a row that shows.
+   mc_open "$(mc_id server)" "$(mc_id tall_channel)" "#tall" || exit 1
+   mc_wheel_up 3
+   check_step "Ctrl-y after wheel up 3, the first key in #tall" -M ctrl -k y -m ctrl || exit 1
+   mc_wheel_shows "Ctrl-y, the first key in #tall, after wheel up 3"
+   for mc_notches in 5 8 12; do
+      check_step "G" -M shift -k g -m shift || exit 1
+      mc_wheel_up "$mc_notches"
+      check_step "L in #tall after wheel up $mc_notches" -M shift -k l -m shift || exit 1
+      mc_wheel_shows "L in #tall after wheel up $mc_notches"
+   done
+   mc_open "$(mc_id server)" "$(mc_id long_channel)" "#long" || exit 1
    for mc_notches in $MC_WHEEL_L_TRIES; do
       check_step "G k k" -M shift -k g -m shift -s 1200 -k k -s 400 -k k || exit 1
       mc_wheel_up "$mc_notches"

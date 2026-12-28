@@ -522,6 +522,8 @@ fn l_takes_the_last_row_only_at_the_newest_message() {
    // A message taller than the screen is the only row there is.
    assert_eq!(bottom_row(&[id(20)], Some(id(40))), Some(id(20)));
    assert_eq!(bottom_row(&[], Some(id(40))), None);
+   // One of two rows is tall, and the row above may be the one cut off.
+   assert_eq!(bottom_row(&[id(20), id(21)], Some(id(40))), Some(id(21)));
 }
 
 #[test]

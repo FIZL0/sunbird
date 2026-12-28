@@ -36,7 +36,7 @@ vimcord notes the newest message seen in the channel (NEWEST). It resets on a ch
 
 ## After
 
-- mc_wheel PASS twice on the final code, at machine load about 10, and with everything pinned to cores 0 and 1 at machine load about 17: 0 of 22 looks (6 presses each of u and Ctrl-u, and three times u u u, 30 ms apart) found the cursor on a hidden row. Each look had 37 to 48 px of the bar.
+- mc_wheel PASS twice on the final code, at machine load about 10, and with everything pinned to cores 0 and 1 at machine load about 17: 0 of 22 looks (26 after the review) (6 presses each of u and Ctrl-u, and three times u u u, 30 ms apart) found the cursor on a hidden row. Each look had 37 to 48 px of the bar.
 - The k part: 0 of 11 wheels left the cursor on a hidden row.
 - L at the channel's end took the newest message.
 - mc_hold, mc_tall and mc_click_open: PASS on the final code.
@@ -51,6 +51,15 @@ Waiting for the new rows but counting the second look from where the first had l
 ## Found beside it, not fixed here
 
 d (and by its code Ctrl-d) can put the message cursor on a first row that is cut off at the top of the list: 15 px of its bar showed after one of 2 presses. Before this task d left the message cursor off screen. Filed as B197.
+
+## Spec review
+
+Two edge cases it found from the code, both fixed:
+
+- With two rows drawn (a tall message) and newer ones below, L could take a row above that is cut off at the top. It now takes the last row and scrolls a nudge.
+- A scroll key with no message cursor yet, in a channel where vimcord saw no newer message, put it on the last row with no nudge. It now nudges as L does.
+
+mc_wheel gained looks for both in #tall (messages taller than the screen).
 
 ## Considered, not used
 
