@@ -17,9 +17,8 @@
 /// A held key's repeats come at least this often, in milliseconds: 25 a
 /// second, the slowest usual setting. On a busy machine half of them never
 /// come, so one that comes later also counts for those due before it, over the
-/// whole hold: repeats that came faster than this make up for a later gap.
-/// Counting each gap by itself took the cursor to the edge row at every one,
-/// to wait there (task B189).
+/// whole hold: repeats that came faster than this make up for a later gap
+/// (task B189).
 pub const REPEAT_MS: u64 = 40;
 
 /// The most repeats one that comes late counts for, itself included: after a
