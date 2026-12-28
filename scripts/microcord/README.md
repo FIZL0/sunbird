@@ -143,6 +143,9 @@ The areas:
   does not reach the oldest message, when the presses move less than 12 messages up, or when a
   message is skipped. It is not in the default run. Run it as
   `MICROCORD_LAG_MS=150 scripts/dev-linux/check-microcord.sh mc_tall`.
+- `mc_wheel` (scripts/microcord/wheel.sh): in #long, `G k k`, a mouse wheel up of 1, 3, 8, 2 and 5
+  notches (11 tries) with the pointer left in place, then `k`: at least 18 px of the message
+  cursor's bar must show above the message box each time (B194). It is not in the default run.
 - `mc_voice`: 2, then G or Ctrl-d, then Return joins a voice channel of Microcord's own voice
   server (T159), and the check tools see Discord record sound there, joined muted too. The guest's
   microphone and speakers are silent, so the person's are never used. It adds 12 voice channels
