@@ -64,6 +64,13 @@ pub mod picker_watch;
 #[path = "../../src/picker_watch_tests.rs"]
 mod picker_watch_tests;
 
+#[path = "../../src/held_clock.rs"]
+pub mod held_clock;
+
+#[cfg(test)]
+#[path = "../../src/held_clock_tests.rs"]
+mod held_clock_tests;
+
 #[path = "../../src/hold_speed.rs"]
 pub mod hold_speed;
 

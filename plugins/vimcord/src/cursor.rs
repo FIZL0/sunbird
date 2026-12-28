@@ -43,6 +43,7 @@ use crate::{
       Fresh,
       Seen,
    },
+   held_clock::HeldClock,
    hold_speed::Hold,
    keymap::{
       JUMP_PAGES,
@@ -130,7 +131,12 @@ const STILL_MS: u32 = 40;
 const NUDGE_MS: u64 = 40;
 
 /// How long after a held key's last press the cursor's row is looked for: the
-/// key was let go, and the last nudge drew.
+/// key was let go, and the last nudge drew. On a busy machine repeats of a key
+/// still down come up to 370 ms apart, and with 120 ms here the list scrolled
+/// back in the middle of a hold (task B189).
+const LET_GO_MS: u32 = 400;
+
+/// How long the list takes to draw after a scroll back, before the next look.
 const BACK_MS: u32 = 120;
 
 /// How far, in Page Down's steps, and how often at most the list scrolls
@@ -195,6 +201,8 @@ thread_local! {
    /// The edge row when a held key last scrolled a nudge, whether for a j,
    /// and when ([`nudge_list`]).
    static EDGE: Cell<Option<(u64, bool, u64)>> = const { Cell::new(None) };
+   /// The time those are told by ([`ran`]).
+   static CLOCK: Cell<HeldClock> = const { Cell::new(HeldClock::new()) };
    /// The presses of j and k so far, for a held key's speed (task B94).
    static HOLD: Cell<Hold> = const { Cell::new(Hold::new()) };
    /// The rows on screen when the cursor's row was last among them.
@@ -255,11 +263,11 @@ fn rows_for(down: bool) -> Option<Vec<u64>> {
    Some(BEFORE.with_borrow(|before| stitch(drawn, before, at, down)))
 }
 
-/// Looks for a held key's cursor once no press came for [`BACK_MS`], unless a
+/// Looks for a held key's cursor once no press came for [`LET_GO_MS`], unless a
 /// wait is on: the next press starts it again.
 fn look_back() {
    if HOLD.get().repeating() && !matches!(THEN.get(), Some((Then::Along(_), _))) {
-      settle(Then::Back { tries: BACK_TRIES }, BACK_MS);
+      settle(Then::Back { tries: BACK_TRIES }, LET_GO_MS);
    }
 }
 
@@ -279,8 +287,9 @@ fn bring_back(tries: u8) {
    }
 }
 
-/// Moves the cursor or scrolls for `step`'s cursor move.
-pub fn go(step: Move) {
+/// Moves the cursor or scrolls for `step`'s cursor move, asked by a press or
+/// a key `repeat`.
+pub fn go(step: Move, repeat: bool) {
    // A row held for k may be anywhere once another key moved or scrolled, and
    // one held for j too.
    for noted in [&HELD, &EDGE] {
@@ -295,11 +304,11 @@ pub fn go(step: Move) {
    }
    match step {
       Move::Down => {
-         along(true);
+         along(true, repeat);
          look_back();
       },
       Move::Up => {
-         along(false);
+         along(false, repeat);
          look_back();
       },
       Move::Newest => to_end(true),
@@ -395,9 +404,12 @@ pub fn show_for(mode: Mode) {
 /// One message down or up, as [`crate::cursor_steps::along`] says, or more
 /// once a held key sped up ([`crate::hold_speed`]): the move goes that many
 /// rows on, as far as the rows on screen reach, and a wait takes that many.
-fn along(down: bool) {
+fn along(down: bool, repeat: bool) {
    let mut hold = HOLD.get();
-   let speed = hold.press(now(), down);
+   // Before the press counts: the delay before the first repeat, and the time
+   // before a tap, are no stall.
+   tick(repeat && hold.repeating());
+   let speed = hold.press(now(), down, repeat);
    HOLD.set(hold);
    SPEED.set(speed);
    // Without a cursor drawn, j and k page as before.
@@ -423,7 +435,7 @@ fn along(down: bool) {
          settle(Then::Along(Rows::new(None, sign, &[])), SETTLE_MS);
          return;
       };
-      let age = now().saturating_sub(NUDGED_AT.get());
+      let age = ran().saturating_sub(NUDGED_AT.get());
       if NUDGED.get().is_some_and(|seen| seen != view(&drawn))
          || !still_due(NUDGE.get(), age, down)
       {
@@ -460,11 +472,13 @@ fn along(down: bool) {
             look_again(&drawn, scaled(rows));
          },
          // The settle under way takes the row too, when it wakes: at most
-         // the held key's speed either way, so nothing queues.
+         // the held key's speed either way, so nothing queues, or what a late
+         // repeat it began with counts for ([`crate::hold_speed`]).
          Along::Count(rows) => {
-            let rows = pending.map_or(rows, |wait| Rows {
-               rows: (wait.rows + sign * by).clamp(-by, by),
-               ..rows
+            let rows = pending.map_or(rows, |wait| {
+               // A key the other way takes back the whole late repeat.
+               let most = if wait.rows.signum() == sign { by.max(wait.rows.abs()) } else { by };
+               Rows { rows: (wait.rows + sign * by).clamp(-most, most), ..rows }
             });
             if let Some((_, ms)) = THEN.get() {
                THEN.set(Some((Then::Along(rows), ms)));
@@ -493,6 +507,12 @@ fn along(down: bool) {
 /// another for [`EDGE_MS`]: where Discord still loads messages they added up, and took the
 /// cursor's row off screen (task B111).
 fn nudge_list(drawn: &[u64], down: bool) -> bool {
+   held_back(drawn, down) || nudge_by(drawn, nudge_pages(down, drawn.len()))
+}
+
+/// Whether a held key's last nudge from the edge row of the rows `drawn` holds
+/// back the next ([`nudge_list`]); notes the next where it does not.
+fn held_back(drawn: &[u64], down: bool) -> bool {
    let edge = if down { drawn.last() } else { drawn.first() };
    if let Some(&edge) = edge
       && HOLD.get().repeating()
@@ -500,22 +520,36 @@ fn nudge_list(drawn: &[u64], down: bool) -> bool {
       if recent(EDGE.get(), edge, down, EDGE_MS) {
          return true;
       }
-      EDGE.set(Some((edge, down, now())));
+      EDGE.set(Some((edge, down, ran())));
    }
-   nudge_by(drawn, nudge_pages(down, drawn.len()))
+   false
 }
 
 /// Whether `noted` is row `row` for a j (`down`) or k, less than `within`
 /// milliseconds ago.
 fn recent(noted: Option<(u64, bool, u64)>, row: u64, down: bool, within: u64) -> bool {
    noted.is_some_and(|(noted, way, when)| {
-      noted == row && way == down && now().saturating_sub(when) < within
+      noted == row && way == down && ran().saturating_sub(when) < within
    })
+}
+
+/// The time by [`HeldClock`], which every press and look of a held key moves
+/// on, so one that comes after a long stall finds the last scroll still new.
+fn ran() -> u64 {
+   tick(HOLD.get().repeating())
+}
+
+/// Moves [`ran`]'s clock on, with a key `held` since its last step or not.
+fn tick(held: bool) -> u64 {
+   let mut clock = CLOCK.get();
+   let at = clock.step(now(), held);
+   CLOCK.set(clock);
+   at
 }
 
 /// Whether the last nudge is too recent for the rows on screen to show it.
 fn nudging() -> bool {
-   now().saturating_sub(NUDGED_AT.get()) < NUDGE_MS
+   ran().saturating_sub(NUDGED_AT.get()) < NUDGE_MS
 }
 
 /// Scrolls the list `pages` as a nudge with `drawn` on screen
@@ -528,7 +562,7 @@ fn nudge_by(drawn: &[u64], pages: f64) -> bool {
       return false;
    }
    NUDGED.set(Some(view(drawn)));
-   NUDGED_AT.set(now());
+   NUDGED_AT.set(ran());
    NUDGE.set(pages);
    if let Some(at) = AT.get() {
       put(at);
@@ -565,9 +599,9 @@ fn hold_row(drawn: &[u64], down: bool, stalls: u8) -> bool {
    if !scroll(pages) {
       return false;
    }
-   HELD.set(Some((at, down, now())));
+   HELD.set(Some((at, down, ran())));
    NUDGED.set(Some(view(drawn)));
-   NUDGED_AT.set(now());
+   NUDGED_AT.set(ran());
    // No nudge ahead of it ([`nudge_ahead`]): the row is as far as it goes.
    NUDGE.set(MOST_AHEAD_PAGES.copysign(pages));
    // Every row draws again, as after a nudge ([`nudge_list`]).
@@ -745,6 +779,7 @@ pub async fn settled(tag: u32, number: u64) {
       };
       sleep(nap).await;
       waited += nap;
+      ran();
       // A later key's settle came meanwhile and does the move instead.
       if SETTLES.get() != number {
          return;
@@ -848,7 +883,9 @@ fn land(drawn: &[u64], wait: Rows) {
          let scrolled = if hold_row(drawn, down, rest.stalls) {
             true
          } else if rest.stalls > 0 {
-            nudge_by(drawn, if rest.rows > 0 { MOST_NUDGE_PAGES } else { -MOST_NUDGE_PAGES })
+            // A held key's add up while Discord draws nothing: two in 50 ms
+            // took the row off screen (task B189).
+            held_back(drawn, down) || nudge_by(drawn, MOST_NUDGE_PAGES.copysign(f64::from(rest.rows)))
          } else {
             nudge_list(drawn, rest.rows > 0)
          };
@@ -857,6 +894,14 @@ fn land(drawn: &[u64], wait: Rows) {
          }
       },
       Some(Landing::Recheck(again)) => look_again(drawn, again),
+      Some(Landing::Back { down, again }) => {
+         // The nudge that took it off screen drew: the next is a new one.
+         NUDGED.set(None);
+         if crate::press::mode() != Mode::Insert {
+            scroll(if down { BACK_PAGES } else { -BACK_PAGES });
+         }
+         look_again(drawn, again);
+      },
    }
 }
 

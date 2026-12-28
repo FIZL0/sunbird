@@ -4,6 +4,7 @@ mod cursor_steps;
 mod dm_list_scroll;
 mod dm_list_walk;
 mod fresh_rows;
+mod held_clock;
 mod help;
 mod hold_speed;
 mod hints;
