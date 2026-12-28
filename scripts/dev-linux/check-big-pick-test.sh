@@ -71,12 +71,25 @@ test_is() {
 
 test_is "the biggest server's channel whose name is in no other" "$(check_big_pick)" "14 5 4 5 1 1 atrium plans Big"
 
-# PACTL is what the stand-in pactl prints; empty, it fails.
-pactl() { [ -n "$PACTL" ] && echo "$PACTL"; }
-RECORDS='[{"properties":{"application.process.binary":"discord-phoenix"}}]'
-OTHER='[{"properties":{"application.process.binary":"obs"}}]'
+# PACTL is the streams the stand-in pactl lists; empty, it fails. Discord
+# records through PipeWire itself, so only its client names the program (T153).
+CLIENTS='[{"index":290,"properties":{"application.process.binary":"discord-phoenix"}},{"index":300,"properties":{"application.process.binary":"obs"}}]'
+pactl() {
+   [ -n "$PACTL" ] || return 1
+   case "$*" in
+      *clients*) echo "$CLIENTS" ;;
+      *) echo "$PACTL" ;;
+   esac
+}
+RECORDS='[{"client":"290","properties":{"application.name":"Discord","node.name":"discord-capture"}}]'
+OTHER='[{"client":"300","properties":{"application.name":"OBS"}},{"client":null,"properties":{"application.process.binary":"obs"}}]'
+PULSE='[{"client":null,"properties":{"application.process.binary":"discord-phoenix"}}]'
 PACTL=$RECORDS
 test_is "Discord records sound: in a voice channel" "$(check_big_in_voice)" yes
+PACTL=$PULSE
+test_is "Discord records through PulseAudio: in a voice channel" "$(check_big_in_voice)" yes
+PACTL='[]'
+test_is "nothing records: in none" "$(check_big_in_voice)" no
 PACTL=$OTHER
 test_is "only another program records: in none" "$(check_big_in_voice)" no
 PACTL=""

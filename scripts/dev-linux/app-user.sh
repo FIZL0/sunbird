@@ -35,7 +35,8 @@ before they leave, so an error Discord shows after one is this script's doing.
 vimcord's own requests are not, so its keys for them (p x f + U, and Space r,
 Space v m, Space v d) are refused in NORMAL, and so is typing text there:
 press a key's prefix and the key in one call (key Space p). Joining voice or
-a call is only noticed after it happened, and closes Discord: do not.
+a call is only noticed after it happened, and closes Discord: do not. So
+does opening Discord's Voice & Video settings, which turns the microphone on.
 Discord's session bus lets only the keyring through, so its Open File dialog
 (Space a, Ctrl+Shift+U, the upload button), notifications and link opening
 do nothing: they would open on the person's own desktop.
@@ -82,11 +83,19 @@ app_user_guard_early() {
 
 # Whether a program named $1 records sound now, as Discord does in a voice
 # channel or a call: yes, no or unknown. Discord's API tells only bots whether
-# an account is in voice, and joining does not go through the guard.
+# an account is in voice, and joining does not go through the guard. Discord's
+# Voice & Video settings page records too, for its mic meter.
+# A program that records through PipeWire itself, as Discord does, is named
+# only by its client; one that uses PulseAudio's interface has no client
+# listed and its stream names it.
 app_user_records() {
    app_user_streams=$(pactl -f json list source-outputs 2>/dev/null) || { echo unknown; return 0; }
-   printf '%s' "$app_user_streams" | jq -r --arg name "$1" \
-      'if any(.[]; .properties["application.process.binary"] == $name) then "yes" else "no" end' \
+   # After the streams, so the client of each one is there.
+   app_user_clients=$(pactl -f json list clients 2>/dev/null) || { echo unknown; return 0; }
+   printf '%s\n' "$app_user_streams" "$app_user_clients" | jq -rs --arg name "$1" \
+      '(.[1] | map(select(.properties["application.process.binary"] == $name) | .index | tostring)) as $clients
+      | if any(.[0][]; .properties["application.process.binary"] == $name
+         or ((.client | tostring) as $client | any($clients[]; . == $client))) then "yes" else "no" end' \
       2>/dev/null || echo unknown
 }
 
@@ -161,7 +170,7 @@ app_user_serve() {
          case "$(app_user_records discord-phoenix)" in
             no) ;;
             yes)
-               app_user_say "Discord records sound: a voice channel or a call was joined, so it is closed"
+               app_user_say "Discord records sound: a voice channel or a call was joined, or its Voice & Video settings opened, so it is closed"
                break
                ;;
             *)
