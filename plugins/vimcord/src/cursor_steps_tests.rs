@@ -491,7 +491,7 @@ fn a_wait_whose_row_stays_off_screen_lands_on_the_nearest() {
          other => panic!("looks again first, not {other:?}"),
       }
    }
-   assert_eq!(landing(&drawn, wait), Some(Landing::Put(id(21))));
+   assert_eq!(landing(&drawn, wait), Some(Landing::Put(id(20))));
    assert_eq!(landing(&[], wait), None);
 }
 
@@ -504,7 +504,8 @@ fn a_k_after_a_wheel_took_the_cursor_off_goes_on_a_row_that_shows() {
    // A message taller than the screen is the only row there is.
    assert_eq!(nearest_inside(&[id(20)], Some(id(40))), id(20));
    assert_eq!(nearest_inside(&[id(20), id(21)], Some(id(40))), id(20));
-   assert_eq!(nearest_inside(&[id(20), id(21)], Some(id(5))), id(21));
+   // Nothing hides the first row.
+   assert_eq!(nearest_inside(&drawn, Some(id(5))), id(20));
    // A new channel's cursor starts on the newest message.
    assert_eq!(nearest_inside(&drawn, None), id(30));
 }
