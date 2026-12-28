@@ -184,7 +184,8 @@ enum Then {
    /// Stays, or comes to the nearest row that shows when scrolled off.
    Stay,
    /// As `Stay`, after a scroll key: it also leaves a last row that the
-   /// message box may hide ([`after_scroll`]). `view` is the rows on screen
+   /// message box may hide, and a first row that may be cut off
+   /// ([`after_scroll`]). `view` is the rows on screen
    /// ([`view`]) before they draw. `from` is the cursor's message before the
    /// scroll, which each look counts from, as the first may see only some of
    /// the new rows. `at` is where the last look left it: once another key
@@ -242,6 +243,9 @@ thread_local! {
    /// The newest message seen on screen in that channel: below an older last
    /// row the list goes on (task B196).
    static NEWEST: Cell<Option<u64>> = const { Cell::new(None) };
+   /// The oldest message seen there: above a newer first row the list goes on
+   /// (task B197).
+   static OLDEST: Cell<Option<u64>> = const { Cell::new(None) };
 }
 
 /// Asks for the rows on screen once, so the host notes them from now on and
@@ -263,6 +267,7 @@ fn rows() -> Option<Vec<u64>> {
       Fresh::Stale => return None,
       Fresh::New => {
          NEWEST.set(None);
+         OLDEST.set(None);
          if AT.get().is_some_and(|at| !drawn.contains(&at)) {
             AT.set(None);
             SHOWN.set(None);
@@ -280,6 +285,7 @@ fn rows() -> Option<Vec<u64>> {
       },
    }
    NEWEST.set(NEWEST.get().max(drawn.last().copied()));
+   OLDEST.set(OLDEST.get().into_iter().chain(drawn.first().copied()).min());
    Some(drawn)
 }
 
@@ -365,7 +371,8 @@ pub fn go(step: Move, repeat: bool) {
       Move::Oldest => to_end(false),
       Move::Scroll { amount, down } => {
          let pages = if down { amount.pages() } else { -amount.pages() };
-         // Notes the newest message before it scrolls away ([`NEWEST`]).
+         // Notes the newest and the oldest message before they scroll away
+         // ([`NEWEST`], [`OLDEST`]).
          let before = view(&rows().unwrap_or_default());
          if scroll(pages) {
             settle(Then::Scrolled { view: before, from: AT.get(), at: AT.get() }, SCROLLED_MS);
@@ -929,14 +936,18 @@ pub async fn settled(tag: u32, number: u64) {
    let here = AT.get().and_then(|id| drawn.iter().position(|&row| row == id));
    let last = drawn.len() - 1;
    let id = match (then, here) {
-      (Then::First, _) => drawn[0],
+      (Then::First, _) => {
+         // The channel's top, also where an older message was deleted.
+         OLDEST.set(Some(drawn[0]));
+         drawn[0]
+      },
       (Then::Last, _) => {
          // The channel's end, also where a newer message was deleted.
          NEWEST.set(Some(drawn[last]));
          drawn[last]
       },
       (Then::Scrolled { at, .. }, _) if at != AT.get() => return,
-      (Then::Scrolled { from, .. }, _) => after_scroll(&drawn, from, NEWEST.get()),
+      (Then::Scrolled { from, .. }, _) => after_scroll(&drawn, from, OLDEST.get(), NEWEST.get()),
       (Then::Along(_) | Then::Back { .. }, _) => return,
       (Then::Stay, Some(here)) => drawn[here],
       (Then::Stay, None) => nearest_inside(&drawn, AT.get()),

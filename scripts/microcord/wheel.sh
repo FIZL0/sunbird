@@ -2,7 +2,8 @@
 # mc_wheel, for vimcord-steps.sh: k (B194) and L (B196) after a mouse wheel
 # took the message cursor off screen, and u and Ctrl-u that page it off, put
 # it on a row that shows. L and Ctrl-y too among messages taller than the
-# screen (B198).
+# screen (B198). d, Ctrl-d and Ctrl-f keep it off a first row cut off at the
+# top (B197).
 
 # Notches of the wheel up, one try each.
 MC_WHEEL_TRIES="1 3 8 1 3 8 1 3 8 2 5"
@@ -20,6 +21,12 @@ MC_WHEEL_TALL_TRIES="5 8 12"
 
 # How many u or Ctrl-u presses in a row, each looked at.
 MC_WHEEL_PAGES=6
+
+# How many d, Ctrl-d or Ctrl-f presses in a row, each looked at.
+MC_WHEEL_DOWNS=3
+
+# How far up #tall's second oldest message is.
+MC_WHEEL_BELOW_TOP=28
 
 # Fails when less than MC_WHEEL_LEAST px of the cursor's bar show after $1.
 mc_wheel_shows() {
@@ -105,9 +112,47 @@ mc_wheel_tall_keys() {
    echo "   $mc_hidden of $mc_looks looks in #tall found the cursor on a hidden row"
 }
 
+# B197: d, Ctrl-d and Ctrl-f, which took the first row though only a sliver of
+# it showed at the top.
+mc_wheel_down_keys() {
+   mc_looks=0
+   mc_hidden=0
+   mc_open "$(mc_id server)" "$(mc_id long_channel)" "#long" || exit 1
+   for mc_key in d Ctrl-d Ctrl-f d Ctrl-d; do
+      check_step "G k k, then Ctrl-u 4 times" -M shift -k g -m shift -s 1200 -k k -s 400 -k k -s 800 \
+         -M ctrl -k u -s 700 -k u -s 700 -k u -s 700 -k u -m ctrl || exit 1
+      mc_press=0
+      while [ "$mc_press" -lt "$MC_WHEEL_DOWNS" ]; do
+         mc_press=$((mc_press + 1))
+         case "$mc_key" in
+            d) check_step "d, press $mc_press" -k d || exit 1 ;;
+            *) check_step "$mc_key, press $mc_press" -M ctrl -k "${mc_key#Ctrl-}" -m ctrl || exit 1 ;;
+         esac
+         mc_wheel_shows "$mc_key, press $mc_press after 4 Ctrl-u,"
+      done
+   done
+   # At the channel's top the oldest message keeps the cursor: a j from it is
+   # 1 down. #tall is short enough to load whole. A second gg, as the first can
+   # take a row the list still glides past.
+   mc_open "$(mc_id server)" "$(mc_id tall_channel)" "#tall" || exit 1
+   for mc_press in 1 2 3; do
+      mc_from=$(($(wc -l <"$LOG") + 1))
+      check_step "gg twice, Ctrl-u, Ctrl-e, then j, try $mc_press" -k g -s 100 -k g -s 1500 -k g -s 100 -k g -s 1500 \
+         -M ctrl -k u -s 800 -k e -m ctrl -s 800 -k j || exit 1
+      mc_up=$(mc above tall_channel "$(check_walk_at "$mc_from")")
+      if [ "$mc_up" = "$MC_WHEEL_BELOW_TOP" ]; then
+         echo "   at the channel's top the oldest message kept the cursor"
+      else
+         check_fail "gg, Ctrl-u, Ctrl-e, then j is ${mc_up:-nowhere} messages up, not $MC_WHEEL_BELOW_TOP"
+      fi
+   done
+   echo "   $mc_hidden of $mc_looks looks after d, Ctrl-d and Ctrl-f found the cursor on a hidden row"
+}
+
 mc_wheel() {
-   mc_wheel_tall_keys
    mc_wheel_screen_keys
+   mc_wheel_tall_keys
+   mc_wheel_down_keys
    mc_open "$(mc_id server)" "$(mc_id long_channel)" "#long" || exit 1
    mc_try=0
    mc_hidden=0
@@ -134,5 +179,5 @@ mc_wheel() {
 }
 
 check_mc_wheel_steps() {
-   mc_area mc_wheel mc_wheel "k, L, u and Ctrl-u keep the message cursor on a row that shows (B194, B196, B198)"
+   mc_area mc_wheel mc_wheel "k, L, u, d and the Ctrl scroll keys keep the message cursor on a row that shows (B194, B196, B197, B198)"
 }

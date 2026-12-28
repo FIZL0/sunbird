@@ -539,12 +539,25 @@ pub fn bottom_row(drawn: &[u64], newest: Option<u64>) -> Option<u64> {
    }
 }
 
+/// The first row drawn, or the one after it where the channel goes on above
+/// the screen, as the first can then be cut off to a sliver. With two rows
+/// drawn it is the first all the same, as for [`bottom_row`]. `oldest` is the
+/// oldest message seen in the channel (task B197).
+pub fn top_row(drawn: &[u64], oldest: Option<u64>) -> Option<u64> {
+   match drawn {
+      [first, inside, .., _] if oldest.is_some_and(|oldest| oldest < *first) => Some(*inside),
+      _ => drawn.first().copied(),
+   }
+}
+
 /// The row the cursor on message `at` takes once a scroll key's scroll drew:
 /// its own while that shows, else the nearest that does. The last row counts
-/// as hidden while the channel goes on below it ([`bottom_row`], task B196).
-pub fn after_scroll(drawn: &[u64], at: Option<u64>, newest: Option<u64>) -> u64 {
+/// as hidden while the channel goes on below it ([`bottom_row`], task B196),
+/// and the first while it goes on above ([`top_row`]).
+pub fn after_scroll(drawn: &[u64], at: Option<u64>, oldest: Option<u64>, newest: Option<u64>) -> u64 {
    match at {
       Some(id) if drawn.last() == Some(&id) => bottom_row(drawn, newest).unwrap_or(id),
+      Some(id) if drawn.first().is_some_and(|&first| id <= first) => top_row(drawn, oldest).unwrap_or(id),
       Some(id) if drawn.contains(&id) => id,
       Some(_) => nearest_inside(drawn, at),
       // No cursor yet: it starts at the bottom of the screen.

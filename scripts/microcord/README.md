@@ -147,7 +147,11 @@ The areas:
   notches (11 tries) with the pointer left in place, then `k`: at least 18 px of the message
   cursor's bar must show above the message box each time (B194). Before it, `mc_wheel_screen_keys`
   (B196): `L` as the first key in #long after a wheel up of 3; `L` after `G k k` and wheels up of
-  3, 5, 8, 3, 5 and 2; then 6 presses each of `u` and of `Ctrl-u` after `G k k`, and `u u u` at once, 3 times. Each look needs at
+  3, 5, 8, 3, 5 and 2; then 6 presses each of `u` and of `Ctrl-u` after `G k k`, and `u u u` at once,
+  3 times. Then (B198), in #tall: `Ctrl-y` as the first key after a wheel up of 3, and `L` after `G`
+  and wheels up of 5, 8 and 12. Then (B197), in #long after `G k k` and 4 `Ctrl-u`: 3 presses each
+  of `d`, `Ctrl-d`, `Ctrl-f`, `d` and `Ctrl-d`; then in #tall at the channel's top, `gg` twice,
+  `Ctrl-u`, `Ctrl-e`, and `j` must be on the second oldest message, 3 times. Each look needs at
   least 18 px of the cursor's bar to show. At the channel's end `L` still takes the newest message,
   and a `k` from there is 1 up. It is not in the default run.
 - `mc_voice`: 2, then G or Ctrl-d, then Return joins a voice channel of Microcord's own voice

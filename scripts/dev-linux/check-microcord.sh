@@ -35,10 +35,10 @@ prints each one's result and fails when one fails:
                   machine: MICROCORD_HOLD_LOOPS=6 taskset -c 0,1 $0 mc_hold
   mc_tall         a held k, and single ones, get past messages taller than
                   the screen (B111); not in the default run either
-  mc_wheel        after a mouse wheel, a k or L, and u or Ctrl-u after G k k,
-                  keeps the message cursor on a row that shows, not one
-                  behind the message box (B194, B196); not in the default
-                  run either
+  mc_wheel        k, L and Ctrl-y after a mouse wheel, and u, d and the Ctrl
+                  scroll keys, keep the message cursor on a row that shows,
+                  not one behind the message box or cut off at the top
+                  (B194, B196, B197, B198); not in the default run either
   mc_voice        2, G or Ctrl-d, Return joins a voice channel of Microcord's
                   own voice server, and the check tools see Discord record
                   sound there, muted too (T159). Discord gets a silent

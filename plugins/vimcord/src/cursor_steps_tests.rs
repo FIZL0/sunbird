@@ -529,19 +529,27 @@ fn l_takes_the_last_row_only_at_the_newest_message() {
 #[test]
 fn a_scroll_key_leaves_the_cursor_on_a_row_that_shows() {
    let drawn: Vec<u64> = (20..31).map(id).collect();
-   let newest = Some(id(40));
+   let (oldest, newest) = (Some(id(1)), Some(id(40)));
    // Paged off below, and still drawn as the last row (task B196).
-   assert_eq!(after_scroll(&drawn, Some(id(38)), newest), id(29));
-   assert_eq!(after_scroll(&drawn, Some(id(30)), newest), id(29));
-   assert_eq!(after_scroll(&drawn, Some(id(25)), newest), id(25));
+   assert_eq!(after_scroll(&drawn, Some(id(38)), oldest, newest), id(29));
+   assert_eq!(after_scroll(&drawn, Some(id(30)), oldest, newest), id(29));
+   assert_eq!(after_scroll(&drawn, Some(id(25)), oldest, newest), id(25));
    // No cursor yet.
-   assert_eq!(after_scroll(&drawn, None, newest), id(29));
-   // Paged off above: nothing hides the first row.
-   assert_eq!(after_scroll(&drawn, Some(id(5)), newest), id(20));
+   assert_eq!(after_scroll(&drawn, None, oldest, newest), id(29));
+   // Paged off above, and still drawn as the first row, which may be cut off
+   // (task B197).
+   assert_eq!(after_scroll(&drawn, Some(id(5)), oldest, newest), id(21));
+   assert_eq!(after_scroll(&drawn, Some(id(20)), oldest, newest), id(21));
    // At the channel's end the newest message shows whole.
-   assert_eq!(after_scroll(&drawn, Some(id(30)), Some(id(30))), id(30));
+   assert_eq!(after_scroll(&drawn, Some(id(30)), oldest, Some(id(30))), id(30));
+   // At its top the oldest message does.
+   assert_eq!(after_scroll(&drawn, Some(id(20)), Some(id(20)), newest), id(20));
+   // One of two rows is tall: the first keeps the cursor.
+   assert_eq!(after_scroll(&[id(20), id(21)], Some(id(5)), oldest, newest), id(20));
+   // A message taller than the screen is the only row there is.
+   assert_eq!(after_scroll(&[id(20)], Some(id(5)), oldest, newest), id(20));
    // A tall last message keeps the cursor: the row above may be cut off.
-   assert_eq!(after_scroll(&[id(20), id(21)], Some(id(21)), newest), id(21));
+   assert_eq!(after_scroll(&[id(20), id(21)], Some(id(21)), oldest, newest), id(21));
 }
 
 #[test]
