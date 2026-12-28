@@ -223,8 +223,9 @@ impl OnTheWay {
    }
 
    /// The pages still due down, or up, at `now` with `drawn` on screen: what
-   /// was asked, less the share of the rows on screen that came in since.
-   /// None once the last was asked `within` milliseconds ago or more.
+   /// was asked, until two rows or more came in since. One alone may be the
+   /// row at the edge, drawn before the scroll. None once the last was asked
+   /// `within` milliseconds ago or more.
    pub fn due(self, drawn: &[u64], down: bool, now: u64, within: u64) -> f64 {
       if (self.pages > 0.0) != down || now.saturating_sub(self.at) >= within {
          return 0.0;
@@ -233,9 +234,7 @@ impl OnTheWay {
          .iter()
          .filter(|&&row| if down { row > self.edge } else { row < self.edge })
          .count();
-      #[expect(clippy::cast_precision_loss, reason = "a few dozen rows")]
-      let share = came as f64 / drawn.len().max(1) as f64;
-      (self.pages.abs() - share).max(0.0)
+      if came >= 2 { 0.0 } else { self.pages.abs() }
    }
 
    /// The scrolls on their way once `pages` more are asked at `now`.

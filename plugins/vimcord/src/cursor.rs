@@ -521,7 +521,7 @@ fn along(down: bool, repeat: bool) {
 /// another for [`EDGE_MS`]: where Discord still loads messages they added up, and took the
 /// cursor's row off screen (task B111).
 fn nudge_list(drawn: &[u64], down: bool) -> bool {
-   held_back(drawn, down) || nudge_by(drawn, nudge_pages(down, drawn.len()))
+   fills_the_reach(drawn, down) || held_back(drawn, down) || nudge_by(drawn, nudge_pages(down, drawn.len()))
 }
 
 /// Whether a held key's last nudge from the edge row of the rows `drawn` holds
@@ -573,12 +573,10 @@ fn nudging() -> bool {
 /// scrolls: the list is about to.
 fn nudge_by(drawn: &[u64], pages: f64) -> bool {
    let down = pages > 0.0;
-   let most = reach(drawn, AT.get(), down).max(NUDGE_PAGES);
-   let due = due(drawn, down);
-   if due > 0.0 && most - due < NUDGE_PAGES {
+   if fills_the_reach(drawn, down) {
       return true;
    }
-   let most = most - due;
+   let most = reach(drawn, AT.get(), down).max(NUDGE_PAGES) - due(drawn, down);
    let pages = pages.clamp(-most, most);
    if !scroll(pages) {
       return false;
@@ -591,6 +589,13 @@ fn nudge_by(drawn: &[u64], pages: f64) -> bool {
       put(at);
    }
    true
+}
+
+/// Whether a held key's scrolls on their way leave less than a fifth of a
+/// page for the next.
+fn fills_the_reach(drawn: &[u64], down: bool) -> bool {
+   let due = due(drawn, down);
+   due > 0.0 && reach(drawn, AT.get(), down) - due < NUDGE_PAGES
 }
 
 /// The pages a held key's scrolls down, or up, have still to draw.
@@ -937,7 +942,9 @@ fn land(drawn: &[u64], wait: Rows) {
          } else if rest.stalls > 0 {
             // A held key's add up while Discord draws nothing: two in 50 ms
             // took the row off screen (task B189).
-            held_back(drawn, down) || nudge_by(drawn, MOST_NUDGE_PAGES.copysign(f64::from(rest.rows)))
+            fills_the_reach(drawn, down)
+               || held_back(drawn, down)
+               || nudge_by(drawn, MOST_NUDGE_PAGES.copysign(f64::from(rest.rows)))
          } else {
             nudge_list(drawn, rest.rows > 0)
          };

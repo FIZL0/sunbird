@@ -863,7 +863,7 @@ fn scrolls_not_drawn_yet_add_up() {
    let asked = OnTheWay::new().and(-0.5, &rows, 100, 150).and(-0.3, &rows, 127, 150);
    assert!(near(asked.due(&rows, false, 140, 150), 0.8));
    let one: Vec<u64> = (38..=47).collect();
-   assert!(near(asked.due(&one, false, 147, 150), 0.7));
+   assert!(near(asked.due(&one, false, 147, 150), 0.8));
    // The other way nothing is due.
    assert!(near(asked.due(&one, true, 147, 150), 0.0));
 }
@@ -872,7 +872,7 @@ fn scrolls_not_drawn_yet_add_up() {
 fn scrolls_that_drew_or_got_lost_are_due_no_more() {
    let rows: Vec<u64> = (39..=48).collect();
    let asked = OnTheWay::new().and(-0.5, &rows, 100, 150);
-   let drew: Vec<u64> = (34..=43).collect();
+   let drew: Vec<u64> = (37..=46).collect();
    assert!(asked.due(&drew, false, 130, 150) < 1e-9);
    assert!(asked.due(&rows, false, 249, 150) > 0.0);
    assert!(asked.due(&rows, false, 250, 150) < 1e-9);
