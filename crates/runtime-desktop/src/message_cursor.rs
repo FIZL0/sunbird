@@ -247,8 +247,8 @@ impl Frames {
          self.rows.take(&mut self.shown, &rows, at);
          return;
       }
-      self.rows.build(&rows, at);
       if whole {
+         self.rows.build(&rows, at);
          let gap = self.has_gap(&rows);
          for &id in &rows {
             if !self.whole_seen.contains(&id) {
@@ -287,6 +287,8 @@ impl Frames {
          self.rows.quiet(&mut self.shown, at);
          self.nudged = false;
       }
+      // Only now: `quiet` looks how long ago the last row was built.
+      self.rows.build(&rows, at);
       let new = rows.iter().any(|id| !self.shown.contains(id));
       let kept = rows.iter().any(|id| self.shown.contains(id));
       // One row that was not on screen beside one that was may be a hover on
@@ -802,6 +804,18 @@ mod tests {
       frame(&mut frames, start, 5000, &[100, 200, 300]);
       frame(&mut frames, start, 5016, &[100, 200, 300]);
       assert_eq!(frames.drawn(at(start, 6000)), vec![100, 200, 300]);
+   }
+
+   #[test]
+   fn a_nudges_last_frame_counts_when_the_next_row_draws_long_after() {
+      let start = Instant::now();
+      let mut frames = Frames::new();
+      frame(&mut frames, start, 0, &[10, 20, 30]);
+      frames.nudged(at(start, 400));
+      frame(&mut frames, start, 416, &[20, 30, 40]);
+      // Nobody asked before a hover drew row 30.
+      frame(&mut frames, start, 5000, &[30]);
+      assert_eq!(frames.drawn(at(start, 5020)), vec![20, 30, 40]);
    }
 
    #[test]

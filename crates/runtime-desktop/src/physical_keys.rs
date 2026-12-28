@@ -9,21 +9,23 @@
 //! registered and hands a match to a worker, which runs the handlers, so the
 //! window never waits for the plugin engine.
 
-use std::sync::{
-   Arc,
-   Mutex,
-   OnceLock,
-   PoisonError,
-   atomic::{
-      AtomicBool,
-      Ordering,
+use std::{
+   sync::{
+      Arc,
+      Mutex,
+      OnceLock,
+      PoisonError,
+      mpsc,
    },
-   mpsc,
+   time::Instant,
 };
 
 use phoenix_ui_desktop::Shortcut;
 
-use crate::key_order::Running;
+use crate::key_order::{
+   LIMIT,
+   Running,
+};
 
 /// The keys plugins registered, each with how many handlers hold it.
 pub static KEYS: Mutex<Vec<(Shortcut, usize)>> = Mutex::new(Vec::new());
@@ -34,33 +36,40 @@ struct Taken {
    shortcut: Shortcut,
    /// Whether it is a key repeat of a key still held, not a press.
    repeat:   bool,
-   running:  (Running, Option<Repeat>),
+   /// The repeat ends first: once nothing runs, the next may come.
+   running:  (Option<Repeat>, Running),
 }
 
-/// Whether a [`Repeat`] is under way.
-static REPEATING: AtomicBool = AtomicBool::new(false);
+/// When the [`Repeat`] under way started.
+static REPEATING: Mutex<Option<Instant>> = Mutex::new(None);
 
 /// A key repeat handed to the plugins, until dropped with its [`Running`].
 /// Only one is under way at a time: on a busy machine they came faster than
 /// the plugin got to run, up to six waited in line, and the ones still
-/// waiting ran after the key was let go (task B190).
-struct Repeat;
+/// waiting ran after the key was let go (task B190). One a plugin hangs on
+/// counts no longer than [`LIMIT`].
+struct Repeat(Instant);
 
 impl Repeat {
    /// None while the repeat before is still under way.
    fn start() -> Option<Self> {
-      // Not `then_some`: a guard built and dropped would end the other's.
-      if REPEATING.swap(true, Ordering::AcqRel) {
-         None
-      } else {
-         Some(Self)
+      let mut repeating = REPEATING.lock().unwrap_or_else(PoisonError::into_inner);
+      if repeating.is_some_and(|since| since.elapsed() < LIMIT) {
+         return None;
       }
+      let now = Instant::now();
+      *repeating = Some(now);
+      drop(repeating);
+      Some(Self(now))
    }
 }
 
 impl Drop for Repeat {
    fn drop(&mut self) {
-      REPEATING.store(false, Ordering::Release);
+      let mut repeating = REPEATING.lock().unwrap_or_else(PoisonError::into_inner);
+      if *repeating == Some(self.0) {
+         *repeating = None;
+      }
    }
 }
 
@@ -134,7 +143,7 @@ pub fn take(shortcut: Shortcut, repeat: bool) -> bool {
       .send(Taken {
          shortcut,
          repeat,
-         running: (Running::start(), under_way),
+         running: (under_way, Running::start()),
       })
       .is_ok()
 }
