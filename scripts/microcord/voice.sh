@@ -137,13 +137,15 @@ mc_voice() {
    mc_voice_py add || { check_fail "Microcord did not add the voice channels"; return; }
    sleep 2
    mc_voice_records no 1 || check_fail "before any join the look says '$mc_voice_heard'"
-   mc_voice_join Ctrl-d "in unmuted" "joined with Ctrl-d" -M ctrl -k d -m ctrl
+   # The channels are #general, #long, #tall, then voice 1 to 12: Ctrl-d goes
+   # 8 rows down from #general, G to the last row.
+   mc_voice_join Ctrl-d "in unmuted voice 6" "joined with Ctrl-d" -M ctrl -k d -m ctrl
    mc_voice_leave
-   mc_voice_join G "in unmuted" "joined with G" -M shift -k g -m shift
+   mc_voice_join G "in unmuted voice 12" "joined with G" -M shift -k g -m shift
    mc_voice_leave
    mc_open "$(mc_id server)" "$(mc_id channel)" "#general" || exit 1
    check_step "Escape, Space v m: Discord mutes the microphone" -k Escape -s 300 -k space -s 200 -k v -s 200 -k m || exit 1
-   mc_voice_join G "in muted" "joined muted" -M shift -k g -m shift
+   mc_voice_join G "in muted voice 12" "joined muted" -M shift -k g -m shift
    mc_voice_leave
 }
 

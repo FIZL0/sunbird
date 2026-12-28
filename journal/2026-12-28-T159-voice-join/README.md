@@ -1,8 +1,8 @@
 # T159: joining a voice channel on Microcord
 
-Result: passes. In a server with an empty voice channel, 2, then G or Ctrl-d, then Return joins it. The check tools see Discord record sound there: before the join they say no, at once after it yes, still yes 15 s later, and no again right after leaving. Joined muted (Space v m first) they say yes too, so T153's open question is answered: the tools do not miss a muted join. The ring keys alone (G, Ctrl-d) do not join; Return does.
+Result: yes, it joins, whenever 2 rings a channel. In a server with an empty voice channel, 2, then G or Ctrl-d, then Return joins the ringed one. But every second 2 after a G rings the pane divider instead, and then G, Ctrl-d and Return do nothing (bug B195, not tied to voice); the check presses 2 again there and says so. The check tools see Discord record sound there: before the join they say no, at once after it yes, still yes 15 s later, and no again right after leaving. Joined muted (Space v m first) they say yes too, so T153's open question is answered: the tools do not miss a muted join. The ring keys alone (G, Ctrl-d) do not join; Return does.
 
-This is Microcord's own voice server with a disposable account, not the person's account on Discord's real servers. Filed B195 for the bug that hid the first runs (2 rings the pane divider every second time). No code changed for the bug.
+This is Microcord's own voice server with a disposable account, not the person's account on Discord's real servers. No vimcord code was changed.
 
 ## How
 
@@ -32,4 +32,4 @@ This is Microcord's own voice server with a disposable account, not the person's
 - Windows and macOS. This detection is Linux's sound system.
 - That a control session is told "I am in voice" in words. The same function was called instead.
 - shellcheck: not installed. Only `sh -n` and `bash -n` were run.
-- No other machine was used. The MacBook Air is off limits to agents.
+- Other machines. The join was answered on this desktop, whose sound system the check tools look at. The Windows VM was reachable but not tried; the MacBook Air is off limits to agents; the NAS and the iOS simulator run no Discord Phoenix for desktop.

@@ -4,7 +4,7 @@ Runs inside check-microcord.sh's isolated guest only, and only talks to the
 local Microcord on loopback:
 
    add      adds VOICES voice channels to the first server, below its text channels
-   state    the account's voice state there: "none", or "in", then "deafened", "muted" or "unmuted"
+   state    the account's voice state there: "none", or "in", then "deafened", "muted" or "unmuted", then the channel's name
    leave    disconnects the account from voice
    ring PPM where Discord's focus ring is in a 1280x800 shot: "row" of the channel list, "divider" beside it, or "none"
 """
@@ -54,7 +54,8 @@ def main(cmd, *args):
         if not state or not state.get("channel_id"):
             print("none")
         else:
-            print("in", "deafened" if state["self_deaf"] else "muted" if state["self_mute"] else "unmuted")
+            channel = request("GET", f"/channels/{state['channel_id']}", me)["name"]
+            print("in", "deafened" if state["self_deaf"] else "muted" if state["self_mute"] else "unmuted", channel)
     elif cmd == "leave":
         request("PATCH", f"{guild}/members/{test['account']}", me, {"channel_id": None})
     else:
