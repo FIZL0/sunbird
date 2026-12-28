@@ -11,7 +11,7 @@ use crate::hold_speed::{
    TOP_SPEED,
 };
 use crate::cursor_steps::{
-   BACKS,
+   BACK_LOOKS,
    Along,
    AtEdge,
    Landing,
@@ -174,9 +174,9 @@ impl List {
             self.nudge(drawn, left.rows > 0);
          },
          Some(Landing::Recheck(again)) => self.pending = Some(again),
-         Some(Landing::Back(again)) => {
+         Some(Landing::Back { down, again }) => {
             self.pending = Some(again);
-            self.nudge(drawn, again.rows < 0);
+            self.nudge(drawn, down);
          },
       }
    }
@@ -793,19 +793,32 @@ fn a_list_that_scrolled_past_the_cursor_scrolls_back() {
       Some(Landing::Recheck(again)) => wait = again,
       other => panic!("one look may be at part of a frame, not {other:?}"),
    }
-   for _ in 0..BACKS {
-      match landing(&past, wait) {
-         Some(Landing::Back(again)) => wait = again,
-         other => panic!("scrolls back, not {other:?}"),
-      }
-      // Its row shows again: the next one, none skipped.
-      assert_eq!(landing(&[270, 280, 290, 300], wait), Some(Landing::Put(290)));
+   let Some(Landing::Back { down: true, again }) = landing(&past, wait) else {
+      panic!("scrolls back down");
+   };
+   // Its row shows again: the next one, none skipped.
+   assert_eq!(landing(&[270, 280, 290, 300], again), Some(Landing::Put(290)));
+   // The same rows: that scroll has not drawn, and another would add up.
+   assert!(matches!(landing(&past, again), Some(Landing::Recheck(_))));
+   // It drew, and the row is still further, or past the other side.
+   assert!(matches!(landing(&[260, 270, 280], again), Some(Landing::Back { down: true, .. })));
+   assert!(matches!(landing(&[310, 320], again), Some(Landing::Back { down: false, .. })));
+   // It never comes back (the message was deleted): it goes on in the end,
+   // after a scroll or two more in case one was lost.
+   let mut scrolls = 0;
+   wait = again;
+   for _ in 2..BACK_LOOKS {
+      wait = match landing(&past, wait) {
+         Some(Landing::Back { again, .. }) => {
+            scrolls += 1;
+            again
+         },
+         Some(Landing::Recheck(again)) => again,
+         other => panic!("waits, not {other:?}"),
+      };
    }
-   // It never comes back (the message was deleted): it goes on in the end.
+   assert_eq!(scrolls, 2);
    assert_eq!(landing(&past, wait), Some(Landing::Put(270)));
-   // A j the same, the other way.
-   let down = Rows { looks: 1, ..Rows::new(Some(300), 1, &[290, 300]) };
-   assert!(matches!(landing(&[330, 340], down), Some(Landing::Back(_))));
 }
 
 #[test]

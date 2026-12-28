@@ -43,6 +43,7 @@ use crate::{
       Fresh,
       Seen,
    },
+   held_clock::HeldClock,
    hold_speed::{
       Hold,
       TOP_SPEED,
@@ -203,6 +204,8 @@ thread_local! {
    /// The edge row when a held key last scrolled a nudge, whether for a j,
    /// and when ([`nudge_list`]).
    static EDGE: Cell<Option<(u64, bool, u64)>> = const { Cell::new(None) };
+   /// The time those are told by ([`ran`]).
+   static CLOCK: Cell<HeldClock> = const { Cell::new(HeldClock::new()) };
    /// The presses of j and k so far, for a held key's speed (task B94).
    static HOLD: Cell<Hold> = const { Cell::new(Hold::new()) };
    /// The rows on screen when the cursor's row was last among them.
@@ -432,7 +435,7 @@ fn along(down: bool, repeat: bool) {
          settle(Then::Along(Rows::new(None, sign, &[])), SETTLE_MS);
          return;
       };
-      let age = now().saturating_sub(NUDGED_AT.get());
+      let age = ran().saturating_sub(NUDGED_AT.get());
       if NUDGED.get().is_some_and(|seen| seen != view(&drawn))
          || !still_due(NUDGE.get(), age, down)
       {
@@ -516,7 +519,7 @@ fn held_back(drawn: &[u64], down: bool) -> bool {
       if recent(EDGE.get(), edge, down, EDGE_MS) {
          return true;
       }
-      EDGE.set(Some((edge, down, now())));
+      EDGE.set(Some((edge, down, ran())));
    }
    false
 }
@@ -525,13 +528,22 @@ fn held_back(drawn: &[u64], down: bool) -> bool {
 /// milliseconds ago.
 fn recent(noted: Option<(u64, bool, u64)>, row: u64, down: bool, within: u64) -> bool {
    noted.is_some_and(|(noted, way, when)| {
-      noted == row && way == down && now().saturating_sub(when) < within
+      noted == row && way == down && ran().saturating_sub(when) < within
    })
+}
+
+/// The time by [`HeldClock`], which every press and look of a held key moves
+/// on, so one that comes after a long stall finds the last scroll still new.
+fn ran() -> u64 {
+   let mut clock = CLOCK.get();
+   let at = clock.step(now(), HOLD.get().repeating());
+   CLOCK.set(clock);
+   at
 }
 
 /// Whether the last nudge is too recent for the rows on screen to show it.
 fn nudging() -> bool {
-   now().saturating_sub(NUDGED_AT.get()) < NUDGE_MS
+   ran().saturating_sub(NUDGED_AT.get()) < NUDGE_MS
 }
 
 /// Scrolls the list `pages` as a nudge with `drawn` on screen
@@ -544,7 +556,7 @@ fn nudge_by(drawn: &[u64], pages: f64) -> bool {
       return false;
    }
    NUDGED.set(Some(view(drawn)));
-   NUDGED_AT.set(now());
+   NUDGED_AT.set(ran());
    NUDGE.set(pages);
    if let Some(at) = AT.get() {
       put(at);
@@ -581,9 +593,9 @@ fn hold_row(drawn: &[u64], down: bool, stalls: u8) -> bool {
    if !scroll(pages) {
       return false;
    }
-   HELD.set(Some((at, down, now())));
+   HELD.set(Some((at, down, ran())));
    NUDGED.set(Some(view(drawn)));
-   NUDGED_AT.set(now());
+   NUDGED_AT.set(ran());
    // No nudge ahead of it ([`nudge_ahead`]): the row is as far as it goes.
    NUDGE.set(MOST_AHEAD_PAGES.copysign(pages));
    // Every row draws again, as after a nudge ([`nudge_list`]).
@@ -767,6 +779,7 @@ pub async fn settled(tag: u32, number: u64) {
       };
       sleep(nap).await;
       waited += nap;
+      ran();
       // A later key's settle came meanwhile and does the move instead.
       if SETTLES.get() != number {
          return;
@@ -881,12 +894,10 @@ fn land(drawn: &[u64], wait: Rows) {
          }
       },
       Some(Landing::Recheck(again)) => look_again(drawn, again),
-      Some(Landing::Back(again)) => {
+      Some(Landing::Back { down, again }) => {
          // The nudge that took it off screen drew: the next is a new one.
          NUDGED.set(None);
-         // Not found after one scroll back: it is further off.
-         let pages = if again.looks > 2 { MOST_NUDGE_PAGES } else { BACK_PAGES };
-         scroll(if down { -pages } else { pages });
+         scroll(if down { BACK_PAGES } else { -BACK_PAGES });
          look_again(drawn, again);
       },
    }

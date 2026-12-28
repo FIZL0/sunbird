@@ -48,13 +48,16 @@ pub struct Rows {
    /// Whether the row it counts from was on screen when the wait began:
    /// then a row past it the other way is never taken ([`nearest_toward`]).
    pub seen:   bool,
+   /// The rows on screen ([`view`]) when the list last scrolled back to the
+   /// row it counts from ([`Landing::Back`]).
+   pub back:   Option<u64>,
 }
 
 impl Rows {
    /// A new wait `rows` on from `from`, with `drawn` on screen.
    pub fn new(from: Option<u64>, rows: i32, drawn: &[u64]) -> Self {
       let seen = from.is_some_and(|id| drawn.contains(&id));
-      Self { from, rows, stalls: 0, looks: 0, view: view(drawn), seen }
+      Self { from, rows, stalls: 0, looks: 0, view: view(drawn), seen, back: None }
    }
 
    const fn looked(self, view: u64) -> Self {
@@ -112,10 +115,15 @@ pub const STALLS: u8 = 6;
 /// waits no longer than this.
 pub const RECHECKS: u8 = 3;
 
-/// How many looks more a wait takes for a row the list scrolled past, each
-/// after scrolling back to it. Taking the nearest row the way the key goes
-/// skipped the messages between, up to 6 on a busy machine (task B189).
-pub const BACKS: u8 = 4;
+/// How many looks a wait takes for a row the list scrolled past, scrolling
+/// back to it. Taking the nearest row the way the key goes skipped the
+/// messages between, up to 6 on a busy machine (task B189).
+pub const BACK_LOOKS: u8 = 12;
+
+/// After how many looks at the same rows the list scrolls back once more:
+/// that scroll was lost. One a look added up while Discord drew nothing, and
+/// took the list past the row the other way.
+const BACK_AGAIN: u8 = 5;
 
 /// How many rows from the list's edge the cursor's row may come before the
 /// list scrolls a nudge ahead of it (task B72), and at most a third of the
@@ -349,9 +357,9 @@ pub enum Landing {
    Further(u64, Rows),
    /// The row it counts from is not drawn: wait again without scrolling.
    Recheck(Rows),
-   /// The list scrolled on past the row it counts from: scroll back the other
-   /// way, then wait again.
-   Back(Rows),
+   /// The row it counts from is off screen: scroll to it, down or up, then
+   /// wait `again`.
+   Back { down: bool, again: Rows },
 }
 
 /// How a waiting move ends: `rows` on from the row it began on, as far as
@@ -359,16 +367,20 @@ pub enum Landing {
 /// after another nudge and wait, until [`STALLS`] waits in a row drew no row
 /// past it. When the row it counts from is not drawn it looks again, and
 /// after [`RECHECKS`] looks takes the row nearest to it; where the list
-/// scrolled past that row it scrolls back first, [`BACKS`] times at most.
+/// scrolled past that row it scrolls back first, for [`BACK_LOOKS`] looks.
 /// None with no rows on screen.
 pub fn landing(drawn: &[u64], wait: Rows) -> Option<Landing> {
    let last = drawn.len().checked_sub(1)?;
    let now = view(drawn);
    let Some(here) = wait.from.and_then(|id| drawn.iter().position(|&row| row == id)) else {
       // One look may be at a frame that drew only some rows.
-      let passed = wait.seen && way_back(drawn, wait.from) == Some(wait.rows < 0);
-      if passed && wait.looks > 0 && wait.looks < BACKS + 1 {
-         return Some(Landing::Back(wait.looked(now)));
+      if wait.seen
+         && (1..BACK_LOOKS).contains(&wait.looks)
+         && let Some(down) = way_back(drawn, wait.from)
+      {
+         let again = Rows { back: Some(now), ..wait.looked(now) };
+         let due = wait.back != Some(now) || wait.looks % BACK_AGAIN == 0;
+         return Some(if due { Landing::Back { down, again } } else { Landing::Recheck(again) });
       }
       if wait.from.is_some() && wait.looks + 1 < RECHECKS {
          return Some(Landing::Recheck(wait.looked(now)));
@@ -396,7 +408,7 @@ pub fn landing(drawn: &[u64], wait: Rows) -> Option<Landing> {
    if stalls >= STALLS {
       return Some(Landing::Put(id));
    }
-   Some(Landing::Further(id, Rows { from: Some(id), rows: left, stalls, looks: 0, view: now, seen: true }))
+   Some(Landing::Further(id, Rows { from: Some(id), rows: left, stalls, looks: 0, view: now, seen: true, back: None }))
 }
 
 /// What a wait on the edge row does to the list.
