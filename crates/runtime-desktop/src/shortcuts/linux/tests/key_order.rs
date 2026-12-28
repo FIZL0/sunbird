@@ -366,6 +366,37 @@ fn x11_keys_wait_too_and_focus_out_forgets_taken_keys() {
    assert!(!HELD.contains(ESCAPE));
 }
 
+/// A plugin that notes each press, then hangs until the test clears [`HANGS`].
+fn slow(shortcut: Shortcut, repeat: bool) {
+   GOT.lock().unwrap_or_else(PoisonError::into_inner).push(shortcut);
+   stuck(shortcut, repeat);
+}
+
+/// Task B190: on a busy machine a held key's repeats came faster than
+/// vimcord got to run, waited in line, and moved its cursor on after the key
+/// was let go.
+#[test]
+fn repeats_the_plugin_is_behind_on_do_not_run_after_the_release() {
+   let _hooks = hooks();
+   let _gpui = Loop::start();
+   HANGS.store(true, Ordering::Release);
+   let _plugin = Plugin::start(slow, &[plain(b'J')]);
+   REPEAT_RATE.store(100, Ordering::Relaxed);
+   REPEAT_DELAY.store(1, Ordering::Relaxed);
+   Loop::arrive(&[press(J)]);
+   let deadline = Instant::now() + Duration::from_secs(6);
+   // The press and five repeats, all fired while the plugin hangs on the press.
+   while FIRED.lock().unwrap_or_else(PoisonError::into_inner).len() < 6 && Instant::now() < deadline {
+      std::thread::sleep(Duration::from_millis(1));
+   }
+   Loop::arrive(&[lift(J)]);
+   REPEAT_RATE.store(25, Ordering::Relaxed);
+   REPEAT_DELAY.store(600, Ordering::Relaxed);
+   HANGS.store(false, Ordering::Release);
+   wait_for_plugins();
+   assert_eq!(got(), [plain(b'J'); 2], "the press and one repeat at most");
+}
+
 /// Each key [`marks`] got, and whether it was a repeat.
 static MARKED: Mutex<Vec<(Shortcut, bool)>> = Mutex::new(Vec::new());
 
@@ -393,6 +424,8 @@ fn a_held_keys_repeats_reach_the_plugin_marked() {
    REPEAT_DELAY.store(20, Ordering::Relaxed);
    Loop::arrive(&[press(P)]);
    gpui.run_until(|| marked().len() >= 3);
+   // One that comes while the one before still runs is dropped.
+   wait_for_plugins();
    // The compositor's own repeat (wl_keyboard 10, state 2).
    Loop::arrive(&[(3, [1, 20, P, 2, 0])]);
    Loop::arrive(&[lift(P)]);

@@ -14,6 +14,10 @@ use std::sync::{
    Mutex,
    OnceLock,
    PoisonError,
+   atomic::{
+      AtomicBool,
+      Ordering,
+   },
    mpsc,
 };
 
@@ -30,7 +34,34 @@ struct Taken {
    shortcut: Shortcut,
    /// Whether it is a key repeat of a key still held, not a press.
    repeat:   bool,
-   running:  Running,
+   running:  (Running, Option<Repeat>),
+}
+
+/// Whether a [`Repeat`] is under way.
+static REPEATING: AtomicBool = AtomicBool::new(false);
+
+/// A key repeat handed to the plugins, until dropped with its [`Running`].
+/// Only one is under way at a time: on a busy machine they came faster than
+/// the plugin got to run, up to six waited in line, and the ones still
+/// waiting ran after the key was let go (task B190).
+struct Repeat;
+
+impl Repeat {
+   /// None while the repeat before is still under way.
+   fn start() -> Option<Self> {
+      // Not `then_some`: a guard built and dropped would end the other's.
+      if REPEATING.swap(true, Ordering::AcqRel) {
+         None
+      } else {
+         Some(Self)
+      }
+   }
+}
+
+impl Drop for Repeat {
+   fn drop(&mut self) {
+      REPEATING.store(false, Ordering::Release);
+   }
 }
 
 /// The wasm plugins' shortcuts by their ids.
@@ -76,7 +107,8 @@ pub fn release(shortcut: Shortcut) {
 }
 
 /// On Discord's UI thread: whether a plugin holds `shortcut`, queueing its
-/// handlers when one does. `repeat` when it is a key repeat of a held key.
+/// handlers when one does. `repeat` when it is a key repeat of a held key: one
+/// that comes while the last is still under way is taken and dropped.
 pub fn take(shortcut: Shortcut, repeat: bool) -> bool {
    // The settings' shortcut recorder hears it from GPUI.
    if (shortcut.ctrl || shortcut.alt) && crate::shortcuts::recording() {
@@ -87,14 +119,24 @@ pub fn take(shortcut: Shortcut, repeat: bool) -> bool {
       .unwrap_or_else(PoisonError::into_inner)
       .iter()
       .any(|&(key, _)| key == shortcut);
-   held
-      && worker()
-         .send(Taken {
-            shortcut,
-            repeat,
-            running: Running::start(),
-         })
-         .is_ok()
+   if !held {
+      return false;
+   }
+   let under_way = if repeat {
+      let Some(repeat) = Repeat::start() else {
+         return true;
+      };
+      Some(repeat)
+   } else {
+      None
+   };
+   worker()
+      .send(Taken {
+         shortcut,
+         repeat,
+         running: (Running::start(), under_way),
+      })
+      .is_ok()
 }
 
 fn worker() -> &'static mpsc::Sender<Taken> {
