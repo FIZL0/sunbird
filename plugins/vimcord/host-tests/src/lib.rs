@@ -57,6 +57,13 @@ pub mod dm_list_scroll;
 #[path = "../../src/dm_list_scroll_tests.rs"]
 mod dm_list_scroll_tests;
 
+#[path = "../../src/left_row.rs"]
+pub mod left_row;
+
+#[cfg(test)]
+#[path = "../../src/left_row_tests.rs"]
+mod left_row_tests;
+
 #[path = "../../src/picker_watch.rs"]
 pub mod picker_watch;
 

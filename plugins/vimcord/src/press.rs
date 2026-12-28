@@ -44,6 +44,7 @@ use crate::{
       Prefix,
       step_at,
    },
+   left_row::LeftRow,
    message::Act,
    picker_watch::{
       self,
@@ -133,6 +134,9 @@ thread_local! {
    static LAST_PRESS: Cell<LastPress> = const { Cell::new(LastPress::new()) };
    /// Where vimcord's ring keys left the channels pane's ring (task B79).
    static RING_PLACE: Cell<RingPlace> = const { Cell::new(RingPlace::start()) };
+   /// The row the ring keys left in the channels pane, where the focus jump
+   /// may land again (task B195).
+   static LEFT_ROW: Cell<LeftRow> = const { Cell::new(LeftRow::new()) };
    /// The key of each channel list's first row, for `g` `g` by the wheel
    /// (task B115).
    static FIRST_ROWS: RefCell<FirstRows> = RefCell::new(FirstRows::default());
@@ -166,13 +170,13 @@ fn refocus_list(pane: Pane) -> bool {
    let Some(list) = discord_list(pane) else {
       return false;
    };
-   let mut focused = focus_pane_list(pane, list, false);
+   let mut focused = focus_pane_list(pane, list, false, false);
    // A second round that fails leaves the list as the first put it.
    for _ in 1..dm_list_walk::refocus_rounds(pane) {
       if focused.is_err() {
          break;
       }
-      if let Err(err) = focus_pane_list(pane, list, false) {
+      if let Err(err) = focus_pane_list(pane, list, false, false) {
          write(Level::Warn, &format!("cannot focus the {list:?} list a second time: {}", err.name()));
       }
    }
@@ -189,9 +193,11 @@ fn refocus_list(pane: Pane) -> bool {
 /// on the DM list itself only when it comes from another list: when the
 /// channel list holds Discord's focus already (Escape leaves it there), the
 /// jump does nothing and the keys would take the focus off the ringed row.
-/// So the focus goes to the servers list first. `list_held`: vimcord knows
-/// the list holds the focus already.
-fn focus_pane_list(pane: Pane, list: DiscordList, list_held: bool) -> Result<(), UiError> {
+/// So the focus goes to the servers list first. The keys are left out when
+/// the jump landed on the row vimcord's keys left the ring on ([`LeftRow`]),
+/// except `anew`, for a list wheeled away from that row. `list_held`:
+/// vimcord knows the list holds the focus already.
+fn focus_pane_list(pane: Pane, list: DiscordList, list_held: bool, anew: bool) -> Result<(), UiError> {
    let ring = keymap::ring_row_after_focus(pane, list_held);
    if ring.is_empty() {
       // The servers pane's own focus (1) stalls under load as the servers
@@ -204,6 +210,12 @@ fn focus_pane_list(pane: Pane, list: DiscordList, list_held: bool) -> Result<(),
    scroll_to_ring();
    focus_servers_first();
    focus_list(list)?;
+   let mut left = LEFT_ROW.get();
+   let on_row = left.landed(ringed_row().ok(), current_place_names().guild.is_some());
+   LEFT_ROW.set(left);
+   if on_row && !anew {
+      return Ok(());
+   }
    for press in ring {
       let shortcut = Shortcut {
          key:   press.key.to_owned(),
@@ -555,7 +567,7 @@ async fn enter_first(number: u64) -> Result<Option<u64>, &'static str> {
    if WALKS.get() != number || WALK.get().is_none() {
       return Err("a key was pressed");
    }
-   if let Err(err) = focus_pane_list(Pane::Channels, DiscordList::Channels, false) {
+   if let Err(err) = focus_pane_list(Pane::Channels, DiscordList::Channels, false, true) {
       write(Level::Warn, &format!("cannot focus the channel list at its top: {}", err.name()));
       return Err("the list could not be focused");
    }
@@ -904,6 +916,11 @@ fn act(key: Key, repeat: bool) -> Option<Asked> {
    // focus; elsewhere (the message box) they would edit or send.
    let mut ring_keys_go = !pane.is_list() || LIST_FOCUSED.get();
    let list_held = pane.is_list() && LIST_FOCUSED.get();
+   if list_held && pane == Pane::Channels {
+      let mut left = LEFT_ROW.get();
+      left.note(ringed_row().ok());
+      LEFT_ROW.set(left);
+   }
    let picker = PICKER.get();
    let finder = FINDER.get();
    let next = (mode == Mode::Insert && SEARCH.get())
@@ -952,7 +969,7 @@ fn act(key: Key, repeat: bool) -> Option<Asked> {
       && let Some(list) = discord_list(next.pane)
    {
       note_focus();
-      let focused = focus_pane_list(next.pane, list, list_held && next.pane == pane);
+      let focused = focus_pane_list(next.pane, list, list_held && next.pane == pane, false);
       if let Err(err) = &focused {
          write(Level::Warn, &format!("cannot focus the {list:?} list: {}", err.name()));
       }

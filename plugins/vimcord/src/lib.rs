@@ -10,6 +10,7 @@ mod hold_speed;
 mod hints;
 mod key_repeat;
 mod keymap;
+mod left_row;
 mod look;
 mod look_shown;
 mod message;

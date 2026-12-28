@@ -78,22 +78,18 @@ mc_voice_records() {
    done
 }
 
-# #general, then 2 with a row ringed. With the ring still on a row from an
-# earlier G, 2 rings the pane divider every second time (a bug of vimcord's
-# own, with no voice in it), where G, Ctrl-d and Return do nothing: then
-# Escape and 2 once more, as this area is about what they do on a row.
+# #general, then 2, which must ring a row, also when the ring was left on
+# another row by an earlier G or Ctrl-d: every second 2 rang the pane divider
+# then, where G, Ctrl-d and Return do nothing (task B195).
 mc_voice_pane() {
-   for mc_voice_try in 1 2 3; do
-      mc_open "$(mc_id server)" "$(mc_id channel)" "#general" || exit 1
-      check_bar_changes "2: the channels pane" -k 2 || exit 1
-      mc_ppm "$SHOT_DIR/voice-pane.ppm"
-      mc_voice_ring=$(mc_voice_py ring "$SHOT_DIR/voice-pane.ppm")
-      rm -f "$SHOT_DIR/voice-pane.ppm"
-      [ "$mc_voice_ring" = row ] && return 0
-      echo "   NOTE: 2 rang no row (ring: $mc_voice_ring), try $mc_voice_try"
-      check_step "Escape: out of the channels pane" -k Escape || exit 1
-   done
-   check_fail "2 rang no row of the channel list 3 times"
+   mc_open "$(mc_id server)" "$(mc_id channel)" "#general" || exit 1
+   check_bar_changes "2: the channels pane" -k 2 || exit 1
+   mc_ppm "$SHOT_DIR/voice-pane.ppm"
+   mc_voice_ring=$(mc_voice_py ring "$SHOT_DIR/voice-pane.ppm")
+   rm -f "$SHOT_DIR/voice-pane.ppm"
+   echo "   2 rang: $mc_voice_ring"
+   [ "$mc_voice_ring" = row ] && return 0
+   check_fail "2 rang no row of the channel list (ring: $mc_voice_ring)"
    exit 1
 }
 
