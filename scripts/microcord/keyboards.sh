@@ -12,6 +12,8 @@ MC_NEW_KEYBOARD_KEYS=${MC_NEW_KEYBOARD_KEYS:-1000}
 mc_new_keyboard() {
    mc_open @me "$(mc_id dm)" "the DM" || exit 1
    check_step "2: the DM list" -k 2 || exit 1
+   mc_made=$(check_log_count NoKeymap)
+   mc_sent=$(check_log_count 'channel open sent')
    mc_pointers=
    for _ in 1 2 3 4; do
       (
@@ -36,7 +38,12 @@ mc_new_keyboard() {
    kill $mc_pointers
    sleep 2
    check_alive "$mc_n keys among new keyboards" || exit 1
-   echo "   Discord took $mc_n keys while pointers and keyboards came and went"
+   # Discord logs NoKeymap for each new wl_keyboard, vimcord some of its keys.
+   mc_made=$(($(check_log_count NoKeymap) - mc_made))
+   mc_sent=$(($(check_log_count 'channel open sent') - mc_sent))
+   echo "   Discord took $mc_n keys and made $mc_made new keyboards; vimcord logged $mc_sent sent keys"
+   [ "$mc_made" -ge 100 ] || check_fail "only $mc_made new keyboards: the crash was not tried"
+   [ "$mc_sent" -ge 10 ] || check_fail "vimcord logged only $mc_sent sent keys: the crash was not tried"
 }
 
 check_mc_new_keyboard_steps() {

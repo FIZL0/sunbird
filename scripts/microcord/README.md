@@ -154,6 +154,11 @@ The areas:
   `Ctrl-u`, `Ctrl-e`, and `j` must be on the second oldest message, 3 times. Each look needs at
   least 18 px of the cursor's bar to show. At the channel's end `L` still takes the newest message,
   and a `k` from there is 1 up. It is not in the default run.
+- `mc_new_keyboard` (scripts/microcord/keyboards.sh, B202): 1000 presses of j and k in the DM list,
+  each from a keyboard of its own, while four virtual pointers come and go, so Discord keeps
+  replacing its wl_keyboard. It fails when Discord crashes. Not in the default run. Run it as
+  `GLIBC_TUNABLES=glibc.malloc.perturb=165 scripts/dev-linux/check-microcord.sh mc_new_keyboard`:
+  freed memory is then overwritten, so any use of it fails.
 - `mc_voice`: 2, then G or Ctrl-d, then Return joins a voice channel of Microcord's own voice
   server (T159), and the check tools see Discord record sound there, joined muted too. The guest's
   microphone and speakers are silent, so the person's are never used. It adds 12 voice channels

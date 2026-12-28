@@ -621,6 +621,11 @@ pub mod linux {
    /// keyboards or pointers change.
    static KEYBOARD_PROXY: AtomicPtr<c_void> = AtomicPtr::new(ptr::null_mut());
    static KEYBOARD_IMPL: AtomicPtr<c_void> = AtomicPtr::new(ptr::null_mut());
+   /// When GPUI last released its `wl_keyboard`.
+   static KEYBOARD_RELEASED: Mutex<Option<Instant>> = Mutex::new(None);
+   /// How long sent keys wait for the next `wl_keyboard`: longer than GPUI
+   /// was seen busy under load, and too short to surprise anyone later.
+   const KEYBOARD_GAP: Duration = Duration::from_secs(10);
    /// `wl_keyboard`'s `wl_message`s for `key` and `modifiers`, once seen.
    static KEY_MESSAGE: AtomicPtr<c_void> = AtomicPtr::new(ptr::null_mut());
    static MODIFIERS_MESSAGE: AtomicPtr<c_void> = AtomicPtr::new(ptr::null_mut());
@@ -1219,12 +1224,12 @@ pub mod linux {
    /// Forgets the `wl_keyboard` GPUI releases: its memory is freed here, and a
    /// key handed to it crashed Discord (task B202).
    unsafe extern "C" fn proxy_destroy_detour(proxy: *mut c_void) {
-      let _ = KEYBOARD_PROXY.compare_exchange(
-         proxy,
-         ptr::null_mut(),
-         Ordering::AcqRel,
-         Ordering::Relaxed,
-      );
+      if KEYBOARD_PROXY
+         .compare_exchange(proxy, ptr::null_mut(), Ordering::AcqRel, Ordering::Relaxed)
+         .is_ok()
+      {
+         *KEYBOARD_RELEASED.lock().unwrap_or_else(PoisonError::into_inner) = Some(Instant::now());
+      }
       // SAFETY: sunhook filled the slot with the original before hooking.
       let original = unsafe {
          std::mem::transmute::<*mut c_void, ProxyDestroy>(PROXY_DESTROY.load(Ordering::Acquire))
@@ -1677,6 +1682,15 @@ pub mod linux {
 
       let first = KEYBOARD_PROXY.swap(proxy, Ordering::AcqRel).is_null();
       KEYBOARD_IMPL.store(implementation.cast_mut(), Ordering::Release);
+      if first
+         && KEYBOARD_RELEASED
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
+            .is_some_and(|released| released.elapsed() > KEYBOARD_GAP)
+      {
+         WAYLAND_SENT.lock().unwrap_or_else(PoisonError::into_inner).clear();
+      }
       let queue = DISPATCHING.get();
       if queue != 0 {
          KEYBOARD_QUEUE.store(queue, Ordering::Release);
@@ -2310,6 +2324,8 @@ pub mod linux {
             word.store(0, Ordering::Relaxed);
          }
          KEYBOARD_QUEUE.store(0, Ordering::Release);
+         *KEYBOARD_RELEASED.lock().unwrap_or_else(PoisonError::into_inner) = None;
+         GPUI_KEYBOARD.store(addr(&PROXY_OBJ), Ordering::Release);
          HELD.clear();
          *X11_TEMPLATE.lock().unwrap_or_else(PoisonError::into_inner) = None;
          DISPATCHED.lock().unwrap_or_else(PoisonError::into_inner).clear();
@@ -2573,6 +2589,8 @@ pub mod linux {
       static CONNECTION_OBJ: u8 = 0;
       static DISPLAY_OBJ: u8 = 0;
       static PROXY_OBJ: u8 = 0;
+      /// The `wl_keyboard` GPUI holds, the one alive.
+      static GPUI_KEYBOARD: AtomicPtr<c_void> = AtomicPtr::new(ptr::null_mut());
       static IMPL_OBJ: u8 = 0;
       /// wayland-backend's event queue, which GPUI's `wl_keyboard` is on,
       /// and the one Mesa's Vulkan WSI dispatches by itself.
@@ -2629,7 +2647,7 @@ pub mod linux {
             unsafe {
                keyboard_detour(
                   addr(&IMPL_OBJ).cast_const(),
-                  addr(&PROXY_OBJ),
+                  GPUI_KEYBOARD.load(Ordering::Acquire),
                   opcode,
                   message as *const c_void,
                   args.as_ptr(),
@@ -2641,7 +2659,7 @@ pub mod linux {
 
       unsafe extern "C" fn fake_keyboard(
          _implementation: *const c_void,
-         _proxy: *mut c_void,
+         proxy: *mut c_void,
          opcode: u32,
          message: *const c_void,
          args: *const u64,
@@ -2649,6 +2667,7 @@ pub mod linux {
          if !IN_SCOPE.with(std::cell::Cell::get) {
             OUT_OF_SCOPE.fetch_add(1, Ordering::Relaxed);
          }
+         assert_eq!(proxy, GPUI_KEYBOARD.load(Ordering::Acquire), "a released wl_keyboard");
          let words = match opcode {
             3 => 4,
             4 => 5,
