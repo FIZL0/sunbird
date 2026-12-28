@@ -1,7 +1,8 @@
 # shellcheck shell=sh
 # mc_wheel, for vimcord-steps.sh: k (B194) and L (B196) after a mouse wheel
 # took the message cursor off screen, and u and Ctrl-u that page it off, put
-# it on a row that shows.
+# it on a row that shows. L and Ctrl-y too among messages taller than the
+# screen (B198).
 
 # Notches of the wheel up, one try each.
 MC_WHEEL_TRIES="1 3 8 1 3 8 1 3 8 2 5"
@@ -13,6 +14,9 @@ MC_WHEEL_LEAST=18
 
 # Notches of the wheel up before an L, one try each.
 MC_WHEEL_L_TRIES="3 5 8 3 5 2"
+
+# Notches of the wheel up before an L in #tall, one try each.
+MC_WHEEL_TALL_TRIES="5 8 12"
 
 # How many u or Ctrl-u presses in a row, each looked at.
 MC_WHEEL_PAGES=6
@@ -83,7 +87,26 @@ mc_wheel_screen_keys() {
    echo "   $mc_hidden of $mc_looks looks after L, u and Ctrl-u found the cursor on a hidden row"
 }
 
+# B198: in #tall, where a wheel can leave one tall message, or a tall one and
+# two short ones, on screen: L, and Ctrl-y as the first key there.
+mc_wheel_tall_keys() {
+   mc_looks=0
+   mc_hidden=0
+   mc_open "$(mc_id server)" "$(mc_id tall_channel)" "#tall" || exit 1
+   mc_wheel_up 3
+   check_step "Ctrl-y after wheel up 3, the first key in #tall" -M ctrl -k y -m ctrl || exit 1
+   mc_wheel_shows "Ctrl-y, the first key in #tall, after wheel up 3"
+   for mc_notches in $MC_WHEEL_TALL_TRIES; do
+      check_step "G in #tall" -M shift -k g -m shift || exit 1
+      mc_wheel_up "$mc_notches"
+      check_step "L in #tall after wheel up $mc_notches" -M shift -k l -m shift || exit 1
+      mc_wheel_shows "L in #tall after wheel up $mc_notches"
+   done
+   echo "   $mc_hidden of $mc_looks looks in #tall found the cursor on a hidden row"
+}
+
 mc_wheel() {
+   mc_wheel_tall_keys
    mc_wheel_screen_keys
    mc_open "$(mc_id server)" "$(mc_id long_channel)" "#long" || exit 1
    mc_try=0
@@ -111,5 +134,5 @@ mc_wheel() {
 }
 
 check_mc_wheel_steps() {
-   mc_area mc_wheel mc_wheel "k, L, u and Ctrl-u keep the message cursor on a row that shows (B194, B196)"
+   mc_area mc_wheel mc_wheel "k, L, u and Ctrl-u keep the message cursor on a row that shows (B194, B196, B198)"
 }

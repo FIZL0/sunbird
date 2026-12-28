@@ -9,7 +9,8 @@
 //! scale the list's other lines (not whole notches) from its fixed `step` to
 //! the line height too. Only the UI thread runs the handlers, so it alone
 //! writes the constant, and puts 53/3 back on the first event after the last
-//! hold goes.
+//! hold goes. The list's detour also tells [`crate::message_cursor`] of each
+//! wheel, held or not.
 
 use std::sync::{
    Mutex,
@@ -177,6 +178,7 @@ extern "C" fn list_detour(
 ) {
    // The jump is written just before `HOOKED` is set, all before Discord runs.
    let hooked = HOOKED.wait();
+   crate::message_cursor::wheeled();
    let height = per_line(hooked, window);
    if let (Some(height), Some(step)) = (height, hooked.found.step)
       && !event.is_null()

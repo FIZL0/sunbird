@@ -389,8 +389,9 @@ fn to_screen_row(spot: Spot) {
    let Some(id) = bottom_row(&drawn, NEWEST.get()) else {
       return;
    };
-   // Also where two rows are drawn and more lie below ([`bottom_row`]).
-   if put(id) && drawn.last() == Some(&id) {
+   // Also where two rows are drawn and more lie below ([`bottom_row`]), but not
+   // where one is: it fills the screen, and shows (task B198).
+   if put(id) && drawn.len() > 1 && drawn.last() == Some(&id) {
       nudge_list(&drawn, true);
    }
 }
@@ -949,7 +950,7 @@ pub async fn settled(tag: u32, number: u64) {
       let now = view(&drawn);
       if now != before {
          settle(Then::Scrolled { view: now, from, at: Some(id) }, SCROLLED_MS);
-      } else if from.is_none() && drawn.last() == Some(&id) {
+      } else if from.is_none() && drawn.len() > 1 && drawn.last() == Some(&id) {
          // A new cursor on the last row: as for `L` ([`to_screen_row`]).
          nudge_list(&drawn, true);
       }

@@ -22,7 +22,11 @@
 //! A mouse wheel draws only the rows it brings in, mostly one a frame, and
 //! nothing tells of it beforehand. So a row that was not on screen has every
 //! row drawn again, and a frame of few rows waits for that one: taken at once,
-//! it left one row on screen after every wheel (task B193).
+//! it left one row on screen after every wheel (task B193). A wheel that only
+//! takes rows off brings none in: inside a message taller than the screen it
+//! draws that one row, as a hover does. So where the list's wheel handler is
+//! hooked ([`crate::wheel`]) every row is drawn again after a wheel too (task
+//! B198).
 //!
 //! Search results, pins and the inbox draw their messages with the same
 //! render, beside the chat. Only a render called from the chat's own row
@@ -32,11 +36,13 @@ use std::{
    ops::Range,
    sync::{
       Mutex,
+      OnceLock,
       PoisonError,
       atomic::{
          AtomicBool,
          Ordering,
       },
+      mpsc,
    },
    time::{
       Duration,
@@ -74,6 +80,14 @@ const ASKS: usize = 3;
 /// How long such a redraw counts among [`ASKS`].
 const ASKED: Duration = Duration::from_secs(5);
 
+/// How long after a wheel, and after the first redraw for it, every row is
+/// drawn again: longer than [`WHOLE`], so a frame of few rows counts before the
+/// next, and the last comes after the list's glide, which took 450 ms.
+const WHEEL_LOOK: Duration = Duration::from_millis(300);
+
+/// How many such redraws follow a wheel.
+const WHEEL_LOOKS: u8 = 2;
+
 /// The share of the cursor's color in the wash behind its row.
 const WASH: f32 = 0.14;
 
@@ -108,6 +122,9 @@ struct Frames {
    fewer: Vec<u64>,
    /// When a frame outside a window last brought rows in.
    brought: Option<Instant>,
+   /// When the last wheel over the list, or the last redraw for it, was, and
+   /// how many redraws are to come.
+   wheel: Option<(Instant, u8)>,
    /// The rows every row was drawn again for since the rows on screen changed,
    /// and when.
    asked: Vec<(u64, Instant)>,
@@ -135,6 +152,7 @@ impl Frames {
          part: None,
          fewer: Vec::new(),
          brought: None,
+         wheel: None,
          asked: Vec::new(),
          asking: false,
          ask: false,
@@ -232,6 +250,28 @@ impl Frames {
       self.whole_seen.clear();
       self.part = None;
       self.asked.clear();
+   }
+
+   /// Notes a wheel over the list at `now`. Whether redraws for one before it
+   /// were still to come.
+   const fn wheeled(&mut self, now: Instant) -> bool {
+      self.wheel.replace((now, WHEEL_LOOKS)).is_some()
+   }
+
+   /// Whether every row is to draw again at `now` for a wheel before it, which
+   /// waits for a whole frame like a scroll. Not while such a wait is on.
+   fn wheel_due(&mut self, now: Instant) -> bool {
+      let Some((since, looks)) = self.wheel else {
+         return false;
+      };
+      if now.saturating_duration_since(since) < WHEEL_LOOK
+         || self.whole.is_some_and(|until| now <= until)
+      {
+         return false;
+      }
+      self.moved(now);
+      self.wheel = (looks > 1).then_some((now, looks - 1));
+      true
    }
 
    /// Notes that the list scrolled less than a page at `now`.
@@ -502,11 +542,53 @@ pub fn note_from_render(id: u64) -> bool {
 pub fn list_moved(nudge: bool) {
    if wanted() {
       let mut frames = FRAMES.lock().unwrap_or_else(PoisonError::into_inner);
+      // The key's scroll has every row drawn itself.
+      frames.wheel = None;
       if nudge {
          frames.nudged(draw_clock::step());
       } else {
          frames.moved(draw_clock::step());
       }
+   }
+}
+
+/// Notes a wheel over a message list, from its handler's detour, and has every
+/// row drawn again once the list moved ([`Frames::wheel_due`]).
+pub fn wheeled() {
+   const STEP: Duration = Duration::from_millis(50);
+   static WORKER: OnceLock<mpsc::Sender<()>> = OnceLock::new();
+   if !wanted() {
+      return;
+   }
+   let worker = WORKER.get_or_init(|| {
+      let (tx, rx) = mpsc::channel::<()>();
+      let _ = std::thread::Builder::new()
+         .name("sunbird-wheel".to_owned())
+         .spawn(move || {
+            while rx.recv().is_ok() {
+               loop {
+                  std::thread::sleep(STEP);
+                  let mut frames = FRAMES.lock().unwrap_or_else(PoisonError::into_inner);
+                  let due = frames.wheel_due(draw_clock::look());
+                  let over = frames.wheel.is_none();
+                  drop(frames);
+                  if due {
+                     crate::accessories::invalidate_discord_windows();
+                  }
+                  if over {
+                     break;
+                  }
+               }
+            }
+         });
+      tx
+   });
+   let on = FRAMES
+      .lock()
+      .unwrap_or_else(PoisonError::into_inner)
+      .wheeled(draw_clock::look());
+   if !on {
+      let _ = worker.send(());
    }
 }
 
@@ -795,6 +877,52 @@ mod tests {
       frames.take_ask();
       frame(&mut frames, start, 9000, &[19]);
       assert!(frames.take_ask());
+   }
+
+   #[test]
+   fn a_wheel_inside_a_tall_message_leaves_it_alone_on_screen() {
+      // From a trace of a wheel up in a message taller than the screen: only
+      // that row drew, and the four below stayed on screen (task B198).
+      let start = Instant::now();
+      let mut frames = Frames::new();
+      frame(&mut frames, start, 0, &[14, 15, 16, 17, 18]);
+      frames.wheeled(at(start, 400));
+      frame(&mut frames, start, 420, &[14]);
+      frame(&mut frames, start, 600, &[14]);
+      assert!(!frames.wheel_due(at(start, 650)), "the list still glides");
+      assert!(frames.wheel_due(at(start, 700)));
+      frame(&mut frames, start, 720, &[14]);
+      assert_eq!(frames.drawn(at(start, 960)), vec![14]);
+   }
+
+   #[test]
+   fn a_wheels_last_frame_drawn_once_is_the_rows_on_screen() {
+      // From the same trace: the glide's end took row 13 off, in one frame.
+      let start = Instant::now();
+      let mut frames = Frames::new();
+      frame(&mut frames, start, 0, &[9, 10, 11, 12, 13]);
+      frames.wheeled(at(start, 400));
+      assert!(frames.wheel_due(at(start, 700)));
+      frame(&mut frames, start, 720, &[9, 10, 11, 12, 13]);
+      frame(&mut frames, start, 890, &[9, 10, 11, 12]);
+      assert_eq!(frames.drawn(at(start, 910)), vec![9, 10, 11, 12, 13]);
+      assert!(frames.wheel_due(at(start, 1000)));
+      frame(&mut frames, start, 1020, &[9, 10, 11, 12]);
+      assert_eq!(frames.drawn(at(start, 1040)), vec![9, 10, 11, 12]);
+      assert!(!frames.wheel_due(at(start, 9000)), "two redraws a wheel");
+   }
+
+   #[test]
+   fn a_wheel_that_moves_nothing_leaves_the_rows_on_screen() {
+      let start = Instant::now();
+      let mut frames = Frames::new();
+      frame(&mut frames, start, 0, &[10, 20, 30]);
+      frames.wheeled(at(start, 400));
+      assert!(frames.wheel_due(at(start, 700)));
+      // An animated row before the whole frame.
+      frame(&mut frames, start, 710, &[20]);
+      frame(&mut frames, start, 730, &[10, 20, 30]);
+      assert_eq!(frames.drawn(at(start, 990)), vec![10, 20, 30]);
    }
 
    #[test]
