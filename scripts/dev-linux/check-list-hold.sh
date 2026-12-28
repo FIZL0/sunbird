@@ -215,6 +215,10 @@ check_hold_key() {
    # end in every hold of task T22 (330 to 660 ms), as the server list has
    # about 12 rows.
    still=$((released - ${prev:-$start}))
+   # For check_hold_at_end: whether the ring had come to rest at release. It
+   # was still on its way when it stood no longer than between two moves.
+   CHECK_HOLD_RESTED=1
+   [ "$still" -gt "$longest" ] || CHECK_HOLD_RESTED=0
    # The polls while the ring moved, from the one that saw the first change
    # to the one that saw the last before release: each could see it move, as
    # it moves on every key repeat (40 a second, faster than a poll). Not the
@@ -340,7 +344,11 @@ check_strip_bands() {
 # at the ring, not at a checksum of the list: a mention count, a voice icon
 # or a NEW mark can come at any time, once, and check_strip_learn cannot know
 # it before (task T150). The two pictures are kept to look at on a failure,
-# and when something else changed, to see what.
+# and when something else changed, to see what. A ring still on its way
+# when the key was let go did not stop short: under load 2 s did not take a
+# held k to the top (task T150, load 27 to 31, still 88 to 146 ms before
+# release after pauses of 282 to 377 ms). That is said and does not fail, as
+# check_hold_key judges how fast the ring went.
 # Usage: check_hold_at_end <what> <wtype arguments>
 check_hold_at_end() {
    end_what="$1"
@@ -358,6 +366,8 @@ check_hold_at_end() {
       check_fail "could not take or compare the server list's pictures for '$end_what' (grim, magick)"
    elif [ -z "$end_before" ] || [ -z "$end_after" ]; then
       check_fail "'$end_what': no ring in the server list (before: ${end_before:-none}, after: ${end_after:-none})"
+   elif [ "${CHECK_HOLD_RESTED:-1}" -eq 0 ] && { [ "$end_before" != "$end_after" ] || [ "$end_bands" -ge 7 ]; }; then
+      echo "   the ring was still on its way when the held key was let go: the hold did not get to the end, and did not stop short of it"
    elif [ "$end_before" != "$end_after" ]; then
       check_fail "'$end_what' moved the ring (from y $end_before to $end_after), so the hold left it short of the list's end"
    elif [ "$end_bands" -ge 7 ]; then

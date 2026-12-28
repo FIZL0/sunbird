@@ -85,6 +85,12 @@ expect "a badge comes on the ringed row" "589 0 -" "589 0 ringbadge" changed
 expect "the ring moves a row" "589 0 -" "637 0 -" "moved the ring"
 expect "the ring moves and a badge comes" "589 0 -" "637 0 badge" "moved the ring"
 expect "the list scrolls under the ring" "685 0 -" "685 96 -" "scrolled the server list"
+# The key was let go while the ring still moved: not a hold that stopped.
+CHECK_HOLD_RESTED=0
+expect "the ring was on its way" "589 0 -" "637 0 -" changed
+expect "the list was on its way" "685 0 -" "685 96 -" changed
+expect "no ring after a ring on its way" "685 0 -" "- 0 -" "no ring"
+CHECK_HOLD_RESTED=1
 expect "no ring" "- 0 -" "- 0 -" "no ring"
 expect "the ring goes" "685 0 -" "- 0 -" "no ring"
 expect "no capture" "no capture" "no capture" "could not take"
