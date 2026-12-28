@@ -367,11 +367,13 @@ check_hold_at_end() {
       if [ "$end_bands" -eq 0 ]; then
          end_keep=0
       else
-         echo "   something else changed in $end_bands of the server list's 14 bands (a badge or an icon): see strip-end-before.png and strip-end-after.png in $SHOT_DIR"
+         echo "   something else changed in $end_bands of the server list's 14 bands (a badge or an icon): see $SHOT_N-strip-end-before.png and -after.png in $SHOT_DIR"
       fi
    fi
    if [ "$end_keep" -eq 1 ]; then
-      cp -f "$end_shots-before.png" "$end_shots-after.png" "$SHOT_DIR/" 2>/dev/null || true
+      # Numbered as the step's own screenshot.
+      cp -f "$end_shots-before.png" "$SHOT_DIR/$SHOT_N-strip-end-before.png" 2>/dev/null || true
+      cp -f "$end_shots-after.png" "$SHOT_DIR/$SHOT_N-strip-end-after.png" 2>/dev/null || true
    fi
    rm -f "$end_shots-before.png" "$end_shots-after.png"
 }

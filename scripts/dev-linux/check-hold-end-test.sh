@@ -17,6 +17,7 @@ CHECK_DIR="$WORK/check"
 SHOT_DIR="$WORK/shots"
 mkdir "$CHECK_DIR" "$SHOT_DIR"
 TEST_FAILED=0
+SHOT_N=1
 
 # Draws the list as LOOK says: "<ring's top y> <list's scroll> <badge|ringbadge|icon|->".
 # A blue icon stands at the third row: it must not be taken for the ring.
