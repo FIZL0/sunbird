@@ -9,15 +9,15 @@
 //! place, so a hover or an animated emoji draws its one row alone. All rows
 //! draw again when the list moves (a scroll, a new message, another channel)
 //! or the whole window is redrawn. So a run that only repeats rows on screen
-//! changes nothing, unless it is most of them and comes twice in a row, and a
-//! run with a row that was not on screen replaces them when it is big enough,
-//! as does the biggest run just after a page scroll or a whole redraw, once it
-//! holds more than half as many rows as were on screen (or the window ends)
-//! and misses no row of the list timed between its own: just after a scroll
-//! GPUI can draw only the rows the scroll brought in and the cursor's. After
-//! a scroll of less than a page [`crate::nudge_rows`] decides instead. A
-//! Discord id grows with time, so sorting the rows by id puts them top to
-//! bottom.
+//! changes nothing, unless a wheel just moved the list and most of them come
+//! twice in a row, and a run with a row that was not on screen replaces them
+//! when it is big enough, as does the biggest run just after a page scroll or
+//! a whole redraw, once it holds more than half as many rows as were on screen
+//! (or the window ends) and misses no row of the list timed between its own:
+//! just after a scroll GPUI can draw only the rows the scroll brought in and
+//! the cursor's. After a scroll of less than a page [`crate::nudge_rows`]
+//! decides instead. A Discord id grows with time, so sorting the rows by id
+//! puts them top to bottom.
 //!
 //! A mouse wheel draws only the rows it brings in, mostly one a frame, and
 //! nothing tells of it beforehand. So a row that was not on screen has every
@@ -71,6 +71,9 @@ const WHOLE: Duration = Duration::from_millis(250);
 /// thread stops partway, and a row of another list never joins them.
 const ASKS: usize = 3;
 
+/// How long such a redraw counts among [`ASKS`].
+const ASKED: Duration = Duration::from_secs(5);
+
 /// The share of the cursor's color in the wash behind its row.
 const WASH: f32 = 0.14;
 
@@ -103,8 +106,13 @@ struct Frames {
    part: Option<(Vec<u64>, Instant)>,
    /// The last frame that drew only rows on screen, though not all of them.
    fewer: Vec<u64>,
-   /// The rows every row was drawn again for since the rows on screen changed.
-   asked: Vec<u64>,
+   /// When a frame outside a window last brought rows in.
+   brought: Option<Instant>,
+   /// The rows every row was drawn again for since the rows on screen changed,
+   /// and when.
+   asked: Vec<(u64, Instant)>,
+   /// Whether the frame being drawn had every row drawn again.
+   asking: bool,
    /// Whether every row is to draw again ([`Self::take_ask`]).
    ask: bool,
    /// The function that renders the chat's own rows, where it was found.
@@ -126,7 +134,9 @@ impl Frames {
          rows: NudgeRows::new(),
          part: None,
          fewer: Vec::new(),
+         brought: None,
          asked: Vec::new(),
+         asking: false,
          ask: false,
          chat: None,
       }
@@ -158,12 +168,15 @@ impl Frames {
       self.at = Some(now);
       // After a nudge the next frames draw every row anyway.
       let nudging = self.nudged && self.whole.is_some_and(|until| now <= until);
-      if !nudging
-         && !self.shown.is_empty()
-         && !self.shown.contains(&id)
-         && self.asked.iter().filter(|&&asked| asked == id).count() < ASKS
-      {
-         self.asked.push(id);
+      if nudging || self.shown.is_empty() || self.shown.contains(&id) {
+         return;
+      }
+      self
+         .asked
+         .retain(|(_, then)| now.saturating_duration_since(*then) <= ASKED);
+      if self.asked.iter().filter(|(asked, _)| *asked == id).count() < ASKS {
+         self.asked.push((id, now));
+         self.asking = true;
          self.ask = true;
       }
    }
@@ -306,6 +319,7 @@ impl Frames {
    /// when they are all of them.
    fn finish(&mut self) {
       let rows = std::mem::take(&mut self.drawing);
+      let asked = std::mem::take(&mut self.asking);
       let (Some(at), false) = (self.at, rows.is_empty()) else {
          return;
       };
@@ -367,9 +381,17 @@ impl Frames {
          // A row on screen drew, so the list is still the one there: what
          // drew before was a row brought in and gone, or one measured.
          self.part = None;
-         // Most of the rows, twice in a row: the end of a wheel took the
-         // others off screen and brought in none.
-         if rows.len() < self.shown.len() && !self.is_part(&rows) && self.fewer == rows {
+         // Most of the rows, twice in a row just after some came in: the end
+         // of a wheel took the others off screen and brought in none. At any
+         // other time they are animations.
+         let wheel = self
+            .brought
+            .is_some_and(|then| at.saturating_duration_since(then) <= WHOLE);
+         if wheel
+            && rows.len() < self.shown.len()
+            && !self.is_part(&rows)
+            && self.fewer == rows
+         {
             self.show(rows);
          } else {
             self.fewer = rows;
@@ -381,6 +403,11 @@ impl Frames {
          let before = self.part.take().filter(|(part, _)| {
             part.len() == rows.len() && part.iter().all(|id| rows.contains(id))
          });
+         // With no redraw to come, nothing would tell a row a wheel brought
+         // in from another list.
+         if before.is_none() && !asked {
+            return;
+         }
          // The same rows twice are all there are: a few tall ones. A lone
          // row may be drawn again by a hover or an animation in it.
          if before.is_none() || rows.len() < 2 {
@@ -390,6 +417,7 @@ impl Frames {
          }
       }
       self.show(rows);
+      self.brought = Some(at);
    }
 
    /// The rows on screen at `now`, oldest first.
@@ -748,6 +776,36 @@ mod tests {
       assert_eq!(frames.drawn(at(start, 520)), before);
       frame(&mut frames, start, 530, &[20, 19, 18]);
       assert_eq!(frames.drawn(at(start, 550)), vec![18, 19, 20]);
+   }
+
+   #[test]
+   fn a_wheel_to_and_fro_never_leaves_one_row() {
+      let start = Instant::now();
+      let mut frames = Frames::new();
+      let screen: Vec<u64> = (20..=29).collect();
+      frame(&mut frames, start, 0, &screen);
+      // Row 19 comes in and is gone again before every row draws.
+      for ms in (400..2400).step_by(400) {
+         frame(&mut frames, start, ms, &[19]);
+         frame(&mut frames, start, ms + 100, &screen);
+      }
+      frame(&mut frames, start, 2400, &[19]);
+      assert_eq!(frames.drawn(at(start, 2900)), screen);
+      // Some time later it has every row drawn again as before.
+      frames.take_ask();
+      frame(&mut frames, start, 9000, &[19]);
+      assert!(frames.take_ask());
+   }
+
+   #[test]
+   fn animated_rows_drawn_twice_leave_the_others_on_screen() {
+      let start = Instant::now();
+      let mut frames = Frames::new();
+      frame(&mut frames, start, 0, &[10, 20, 30]);
+      for ms in [400, 440, 480] {
+         frame(&mut frames, start, ms, &[20, 30]);
+      }
+      assert_eq!(frames.drawn(at(start, 600)), vec![10, 20, 30]);
    }
 
    #[test]
