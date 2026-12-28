@@ -41,6 +41,7 @@ the guest, because nsswitch's `resolve` module would otherwise answer discord.co
 address and Phoenix could not sign in to Microcord.
 Use only trusted local plugins. The guest still has the user's filesystem permissions.
 Voice, external services and native Windows or macOS behavior are outside this test.
+The suite has no voice; the `mc_voice` check below joins a voice channel on Microcord's own voice server.
 
 ## Interactive testing
 
@@ -142,6 +143,11 @@ The areas:
   does not reach the oldest message, when the presses move less than 12 messages up, or when a
   message is skipped. It is not in the default run. Run it as
   `MICROCORD_LAG_MS=150 scripts/dev-linux/check-microcord.sh mc_tall`.
+- `mc_voice`: 2, then G or Ctrl-d, then Return joins a voice channel of Microcord's own voice
+  server (T159), and the check tools see Discord record sound there, joined muted too. The guest's
+  microphone and speakers are silent, so the person's are never used. It adds 12 voice channels
+  below the text channels. It is not in the default run. Run it as
+  `scripts/dev-linux/check-microcord.sh mc_voice`.
 
 Each area prints `RESULT <area>: PASS|FAIL (...)`, repeated at the end. The run fails when
 any area fails.
@@ -156,7 +162,8 @@ each area opens its place by its link too.
 It needs Discord Phoenix (`DISCORD_APP` or `~/.local/opt/discord-phoenix`), the cargo
 toolchain, sway, swaymsg, wtype, grim, jq, socat, openssl, curl, python3, dbus-daemon,
 gnome-keyring-daemon, secret-tool, busctl, unshare and ip, plus PostgreSQL's `initdb` and
-`postgres` on PATH, in `SUNBIRD_PG_BIN`, or under `~/.cache/sunbird/postgresql/usr/bin`.
+`postgres` on PATH, in `SUNBIRD_PG_BIN`, or under `~/.cache/sunbird/postgresql/usr/bin`. `mc_voice` also needs pipewire, wireplumber,
+pipewire-pulse and pactl.
 On Arch-based systems without the postgresql package, download
 `postgresql-<version>-x86_64.pkg.tar.zst` and its `.sig`, check it with
 `pacman-key --verify <file>.sig`, then run `tar -C ~/.cache/sunbird/postgresql -xf <file> usr`.
