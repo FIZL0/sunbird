@@ -10,6 +10,7 @@ Builds the loader (default profile: dev-fast) and plugins/vimcord, copies
 vimcord.wasm into
   $DATA/plugins
 relaunches Discord Phoenix, and turns vimcord on through the debug shell.
+It waits up to VIMCORD_SHELL_WAIT seconds (default 300) for that shell.
 Then try the keys with plugins/vimcord/FEEL.md.
 
 Needs Discord Phoenix on PATH as discord-phoenix, in ~/.local/opt/discord-phoenix
@@ -20,12 +21,33 @@ HELP
 
 # Turns a plugin on once the debug shell answers. The choice is saved, so
 # later launches keep it on.
+#
+# The shell starts only after the loader has read Discord's code, before
+# Discord's own main: about 10 s of a first start on an idle machine, but 53
+# to 106 s on two busy cores, where a fixed 60 s gave up on a Discord that was
+# still starting (task B204). So it waits up to VIMCORD_SHELL_WAIT seconds
+# (default 300), and gives up early once Discord has come up and gone.
 enable_plugin() {
    name="$1"
-   deadline=$(($(date +%s) + 60))
+   shell_s=${VIMCORD_SHELL_WAIT:-300}
+   deadline=$(($(date +%s) + shell_s))
+   shell_seen=0
+   shell_gone=0
    while ! api /health >/dev/null 2>&1; do
+      if pgrep -u "$(id -u)" -x discord-phoenix >/dev/null 2>&1; then
+         shell_seen=1
+         shell_gone=0
+      elif [ "$shell_seen" = 1 ]; then
+         # Three looks in a row: a Discord that relaunches itself is away
+         # for a moment.
+         shell_gone=$((shell_gone + 1))
+         if [ "$shell_gone" -ge 3 ]; then
+            echo "Discord exited before its debug shell answered, so $name is not turned on (log: $LOG)" >&2
+            return 1
+         fi
+      fi
       if [ "$(date +%s)" -ge "$deadline" ]; then
-         echo "The debug shell did not answer in 60 s; turn $name on in Settings -> Sunbird (log: $LOG)" >&2
+         echo "The debug shell did not answer in $shell_s s; turn $name on in Settings -> Sunbird (log: $LOG)" >&2
          return 1
       fi
       sleep 1
