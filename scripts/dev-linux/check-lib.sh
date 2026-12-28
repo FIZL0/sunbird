@@ -5,8 +5,12 @@
 
 # JavaScript for the debug shell: storeGuilds() resolves to the servers in
 # Discord's cache, each { id, name, channels }, the channels the account can
-# see (channel_access' last field) as { id, type, name, topic, listed } in
-# the order the channel list shows them. listed is false for a channel the
+# see as { id, type, name, topic, listed } in the order the channel list
+# shows them. It sees those with the View Channel bit (1 << 10) in
+# channel_access' second field, the account's permissions there, and a
+# category above one of them. The last field is not that: it says whether the
+# channel has permission overwrites of its own, so reading it left out every
+# channel without any (task T148). listed is false for a channel the
 # list leaves out, in a server where the account picks its channels.
 # Upstream 0.8.6 took out the call to Discord's named commands, which
 # listed them before.
@@ -21,9 +25,10 @@ globalThis.storeGuilds = async () => {
          "json_extract(CAST(c.v AS TEXT), '$.name') AS name, " +
          "json_extract(CAST(c.v AS TEXT), '$.position') AS position, " +
          "json_extract(CAST(c.v AS TEXT), '$.parent_id') AS parent, " +
-         "json_extract(CAST(t.v AS TEXT), '$') AS topic " +
+         "json_extract(CAST(t.v AS TEXT), '$') AS topic, " +
+         "(json_extract(CAST(a.v AS TEXT), '$[1]') >> 10) & 1 AS seen " +
          "FROM channels c JOIN channel_access a ON a.k = c.k " +
-         "AND json_extract(CAST(a.v AS TEXT), '$[4]') = 1 " +
+         "AND (seen = 1 OR type = 4) " +
          "LEFT JOIN channel_topics t ON t.k = c.k"
    );
    const settings = await sql("SELECT CAST(v AS TEXT) AS v FROM user_guild_settings");
@@ -48,6 +53,7 @@ globalThis.storeGuilds = async () => {
          position: row.position || 0,
          parent: row.parent ? String(row.parent) : "",
          topic: typeof row.topic === "string" ? row.topic : null,
+         seen: row.seen !== 0,
          listed: !picked || picked.has(id(channel)) || picked.has(String(row.parent)),
       });
    }
@@ -57,7 +63,7 @@ globalThis.storeGuilds = async () => {
    return guilds.map(guild => {
       const all = byGuild[guild.k] || [];
       const inside = parent => all.filter(c => c.type !== 4 && c.parent === parent).sort(order);
-      const heads = all.filter(c => c.type === 4).sort(order);
+      const heads = all.filter(c => c.type === 4 && (c.seen || inside(c.id).length)).sort(order);
       const seen = new Set(heads.map(c => c.id));
       const loose = all.filter(c => c.type !== 4 && !seen.has(c.parent)).sort(order);
       return {

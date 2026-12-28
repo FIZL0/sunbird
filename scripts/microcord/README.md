@@ -108,9 +108,7 @@ into the person's own keyrings (T143).
 
 The guest runs `scripts/dev-linux.sh vimcord-check` with its own headless sway and wtype,
 using the areas in `scripts/microcord/vimcord-steps.sh` (passed as `VIMCORD_CHECK_STEPS`).
-Its honeypot guard answers "could not be read" for the fixture's channels, though
-phoenix.discord reads answer there, so those steps answer it from the fixture's two
-server names.
+The honeypot guard runs there as it does elsewhere, and the start area (mc_start) fails if it cannot read the fixture's #general.
 
 The areas:
 

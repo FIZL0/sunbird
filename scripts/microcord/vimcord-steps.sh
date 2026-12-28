@@ -102,23 +102,6 @@ mc_area() {
 "
 }
 
-# vimcord-check's guard against a server's honeypot channel (check-honeypot.sh)
-# answers "could not be read" for the fixture's channels, though
-# phoenix.discord.get of one answers 200 here (the start area prints it; why
-# was not looked into), and takes them for honeypots then. In the guest every
-# server is one the fixture made, with no honeypot: those are safe, anything
-# else is still left as a honeypot would be.
-check_honeypot_open() {
-   case "$(check_title)" in
-      "#"*" | Sunbird Test - Discord"|"#"*" | Open Server - Discord") return 1 ;;
-      "#"*" | "*" - Discord")
-         echo "not a server Microcord's fixture made"
-         return 0
-         ;;
-   esac
-   return 1
-}
-
 # vimcord-check's first open is Ctrl+K Return, the quick switcher's most
 # recent channel, which a fresh account has none of: open the fixture's
 # #general by its link instead, and fail as that one would when the title
@@ -135,11 +118,16 @@ check_open_channel() {
 
 check_mc_start_steps() {
    MC_RESULTS=""
-   # Why the honeypot guard reads nothing here, said once for the record.
-   mc_said=$(check_big_await 'phoenix.discord.get("/channels/'"$(mc_id channel)"'").then(
-      r => { globalThis.__vimcordBig = "ok " + r.ok + ", status " + r.status; },
-      e => { globalThis.__vimcordBig = "error " + e; }); 1' 15)
-   echo "   phoenix.discord.get of a fixture channel: ${mc_said:-no answer}"
+   # The honeypot guard (check-honeypot.sh) must read the fixture's channels:
+   # one it cannot read it takes for a honeypot, and presses no keys there.
+   # It also says "no honeypot" where the title names no server channel.
+   if [ "$(check_title)" != "#general | Sunbird Test - Discord" ]; then
+      check_fail "the fixture's #general is not open: the honeypot guard was not tried"
+   elif mc_why=$(check_honeypot_open); then
+      check_fail "the honeypot guard takes the fixture's #general for one: $mc_why"
+   else
+      echo "   the honeypot guard read #general: no honeypot"
+   fi
 }
 
 # F38a1b: + on a message, then Return, adds the reaction; + then a click on
