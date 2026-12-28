@@ -47,6 +47,34 @@ mc_wait() {
    echo "$mc_got"
 }
 
+# Waits up to 10 s for the status bar to be $1 (a check_bar checksum) again
+# after a click closed the picker, and says how long that took. One run of
+# B187 found it INSERT 1 s after the click, and about 100 clicks at load 20 to
+# 28 did not show that again (task T151): so a bar that is only late passes
+# here. One still INSERT after 10 s is vimcord's watch of the picker
+# (picker_watch.rs) hanging, or a close it told that the bar does not show:
+# $2, how often its log said so before the click, tells which. Returns 1 then.
+mc_bar_back() {
+   mc_from=$(date +%s%N)
+   while [ "$(check_bar)" != "$1" ]; do
+      if [ $(($(date +%s%N) - mc_from)) -gt 10000000000 ]; then
+         if [ "$(mc_picker_closes)" -gt "$2" ]; then
+            echo "   10 s later vimcord's log says the picker closed, but the status bar does not"
+         else
+            echo "   10 s later vimcord's log does not say the picker closed: its watch hangs"
+         fi
+         return 1
+      fi
+      sleep 0.1
+   done
+   echo "   the status bar is back as before + (NORMAL), $((($(date +%s%N) - mc_from) / 1000000)) ms into the wait"
+}
+
+# How often vimcord's log said that the picker closed without a key.
+mc_picker_closes() {
+   check_log_count 'the reaction picker closed without a key'
+}
+
 # Runs area body $2 in a subshell, named $1, and records its result.
 mc_area() {
    mc_name=$1
@@ -140,6 +168,7 @@ mc_react() {
       return
    fi
    echo "-- a click on the picker's third emoji, at $at"
+   closes=$(mc_picker_closes)
    # shellcheck disable=SC2086 # at is "x y" on purpose.
    check_pointer move $at wait 200 click wait 300 move 640 795 || check_fail "the virtual pointer could not click"
    sleep 1.5
@@ -158,9 +187,7 @@ mc_react() {
       check_fail "the click on an emoji added no reaction (Microcord: $now, $was before)"
    fi
    # Task B184: vimcord stayed in the picker's typing mode after the click.
-   if [ "$(check_bar)" = "$bar" ]; then
-      echo "   NOTE: the status bar is back as before + (NORMAL)"
-   else
+   if ! mc_bar_back "$bar" "$closes"; then
       check_fail "the status bar is not back as before + after the click: vimcord still in the picker's typing mode (B184)"
    fi
    mc_react_open_clicks
@@ -248,12 +275,12 @@ mc_react_open_clicks() {
       check_fail "a click on a category in the picker changed the status bar"
    fi
    echo "-- a click outside the picker"
+   closes=$(mc_picker_closes)
    check_pointer move 585 171 wait 200 click wait 300 move 640 795 || check_fail "the virtual pointer could not click"
-   sleep 1
+   mc_back=0
+   mc_bar_back "$bar" "$closes" || mc_back=1
    check_snap "click outside the picker"
-   if [ "$(check_bar)" = "$bar" ]; then
-      echo "   the status bar is back as before + (NORMAL)"
-   else
+   if [ "$mc_back" -ne 0 ]; then
       check_fail "the status bar is not back as before + after a click outside the picker"
    fi
 }
