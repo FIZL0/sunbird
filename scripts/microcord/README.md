@@ -36,6 +36,9 @@ canary, game-activity-toggle, clear-urls, block-keywords and no-blocked-messages
 The runner starts a private network with only loopback, a temporary hosts file,
 a local TLS certificate, a private session bus, a fresh keyring and a fresh client
 profile. These disappear when the command exits. No system trust changes are needed.
+Where the host has systemd-resolved, run.sh hides its socket (`/run/systemd/resolve`) inside
+the guest, because nsswitch's `resolve` module would otherwise answer discord.com's real
+address and Phoenix could not sign in to Microcord.
 Use only trusted local plugins. The guest still has the user's filesystem permissions.
 Voice, external services and native Windows or macOS behavior are outside this test.
 
