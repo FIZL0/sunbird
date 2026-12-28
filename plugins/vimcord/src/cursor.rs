@@ -266,6 +266,11 @@ fn rows() -> Option<Vec<u64>> {
          if AT.get().is_some_and(|at| !drawn.contains(&at)) {
             AT.set(None);
             SHOWN.set(None);
+            // A scroll key's wait goes on here, with no cursor yet: it took the
+            // drop for another key's move, and put none (task B198).
+            if let Some((Then::Scrolled { view, .. }, ms)) = THEN.get() {
+               THEN.set(Some((Then::Scrolled { view, from: None, at: None }, ms)));
+            }
          }
          if let Some((Then::Along(wait), _)) = THEN.get()
             && wait.from.is_some_and(|from| !drawn.contains(&from))
