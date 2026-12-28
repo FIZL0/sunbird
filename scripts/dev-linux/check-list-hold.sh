@@ -689,23 +689,39 @@ check_dm_list_changed() {
 # a row is gone, 3 s at most: at a load of 85 to 95 Discord had not drawn
 # the row without it 300 ms after the pointer left, and the check counted
 # that row (1244 pixels) as the list scrolling, with the ring on the last
-# DM and the list at its end (task B116). Done once two pictures 0.5 s apart
-# differ by no more than what changes by itself ($1-self.png).
+# DM and the list at its end (task B116). Gone means that the list looks as
+# in $1-b.png, before the wheel, but for what changes by itself
+# ($1-self.png): two pictures alike could both show the hover, and an
+# animated nameplate on the hovered row made none alike (task T149). Moves
+# the pointer again each time, in case Discord missed that it left.
 check_dm_list_hover_gone() {
    tries=0
    while [ "$tries" -lt 6 ]; do
-      sleep 0.5
-      grim -g "$CHECK_DM_LIST" "$1-c2.png" 2>/dev/null || break
-      check_list_diff "$1-c.png" "$1-c2.png" "$1-c-moved.png" || break
+      check_list_diff "$1-b.png" "$1-c.png" "$1-c-moved.png" || break
       still=$(check_dm_list_changed "$1-self.png" "$1-c-moved.png")
-      mv -f "$1-c2.png" "$1-c.png"
       case "$still" in
          '' | *[!0-9]*) break ;;
       esac
       [ "$still" -lt 100 ] && break
+      check_pointer move $((CHECK_W - 2 - tries % 2)) 2 >/dev/null 2>&1
+      sleep 0.5
+      grim -g "$CHECK_DM_LIST" "$1-c2.png" 2>/dev/null || break
+      mv -f "$1-c2.png" "$1-c.png"
       tries=$((tries + 1))
    done
    rm -f "$1-c2.png" "$1-c-moved.png"
+}
+
+# Adds to $1, a picture of what changes by itself in the DM list, the row
+# under the wheel's pointer: 44 pixels either way hold it wherever the
+# pointer is on it, and $CHECK_DM_END_SLACK more where the list moved by its
+# padding. The rows above and below stay to show a list that scrolled.
+check_dm_list_leave_row() {
+   list_at=${CHECK_DM_LIST%% *}
+   row_y=$((CHECK_DM_LIST_Y - ${list_at#*,}))
+   row_half=$((44 + CHECK_DM_END_SLACK))
+   magick "$1" -alpha off -fill white \
+      -draw "rectangle 0,$((row_y - row_half)) 9999,$((row_y + row_half))" "$1" 2>/dev/null
 }
 
 # Fails unless the DM list is at its end: three notches of the wheel ($1:
@@ -715,7 +731,8 @@ check_dm_list_hover_gone() {
 # rows no more than its padding ($CHECK_DM_END_SLACK pixels), which leaves
 # the end row in full view. A scroll moves every row. The pointer rests in
 # the window's top right corner for the pictures, so no row shows its hover
-# look, and goes over the list only for the wheel.
+# look, and goes over the list only for the wheel. When a hover look stays on
+# the row the wheel's pointer was on, that row is left out.
 check_dm_list_at_end() {
    way="$1"
    what="$2"
@@ -739,6 +756,17 @@ check_dm_list_at_end() {
       check_dm_list_hover_gone "$shots"
       if check_list_diff "$shots-b.png" "$shots-c.png" "$shots-moved.png"; then
          pixels=$(check_dm_list_changed "$shots-self.png" "$shots-moved.png")
+         case "$pixels" in
+            '' | *[!0-9]*) ;;
+            *)
+               # A hover that stayed (task T149): count the other rows.
+               if [ "$pixels" -ge "$CHECK_RING_PIXELS" ] && check_dm_list_leave_row "$shots-self.png"; then
+                  all_pixels=$pixels
+                  pixels=$(check_dm_list_changed "$shots-self.png" "$shots-moved.png")
+                  echo "   $all_pixels pixels changed, ${pixels:-?} of them outside the row under the wheel's pointer (its hover look can stay)"
+               fi
+               ;;
+         esac
       fi
    fi
    shift_px=""
