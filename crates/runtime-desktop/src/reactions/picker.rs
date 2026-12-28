@@ -91,6 +91,10 @@ const WAIT: Duration = Duration::from_millis(1000);
 /// under load, so only a Discord that is stuck runs this out: the call then
 /// fails, though the act may still end.
 const TAKEN_WAIT: Duration = Duration::from_secs(10);
+/// How long a call waits for the picker's `open` once `at_point` returned
+/// without it. Discord 2.0.101652 runs `open` later on the same thread, in an
+/// update of its own; 2.0.100825 runs it inside `at_point`.
+const OPEN_WAIT: Duration = Duration::from_secs(2);
 
 /// Where the panic message of a failed update points, as Discord passes its
 /// own source location.
@@ -192,6 +196,8 @@ static CALLS: AtomicU64 = AtomicU64::new(0);
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Stage {
    Taken,
+   /// `at_point` ran for this message, and the picker's `open` is yet to.
+   Opening(u64),
    Settled(Outcome),
 }
 
@@ -210,7 +216,8 @@ static OPEN: OnceLock<OpenFn> = OnceLock::new();
 /// call: what tells a call the picker opened.
 static OPENED_ON: AtomicU64 = AtomicU64::new(0);
 
-/// Notes the message the picker opens on, for [`act_now`] to confirm.
+/// Notes the message the picker opens on, for [`act_now`] to confirm, and
+/// settles a call that waits for it.
 unsafe extern "C" fn open_detour(
    chat: usize,
    message: u64,
@@ -222,7 +229,25 @@ unsafe extern "C" fn open_detour(
    OPENED_ON.store(message, Ordering::Relaxed);
    let open = OPEN.get().expect("the detour only runs once OPEN is set");
    // SAFETY: the open's own arguments, forwarded as they came.
-   unsafe { open(chat, message, a2, a3, a4, a5) }
+   let answer = unsafe { open(chat, message, a2, a3, a4, a5) };
+   opened_late(message);
+   answer
+}
+
+/// Settles the call whose `at_point` returned before the picker opened on
+/// `message`, if one waits for it.
+fn opened_late(message: u64) {
+   let mut stage = STAGE.lock().unwrap_or_else(PoisonError::into_inner);
+   let Some((call, Stage::Opening(of))) = *stage else {
+      return;
+   };
+   if of != message {
+      return;
+   }
+   *stage = Some((call, Stage::Settled(Outcome::Done)));
+   drop(stage);
+   SETTLED.notify_all();
+   log::info!("reaction picker: opened on message {message}, after at_point returned");
 }
 
 /// Finds the picker and the pane's update and hooks the picker's `open`,
@@ -346,15 +371,32 @@ fn wait_for(call: u64, wait: Duration) -> Option<Outcome> {
       Some((of, Stage::Settled(outcome))) if of == call => Some(outcome),
       _ => None,
    };
+   let opening = |stage: &Option<(u64, Stage)>| {
+      matches!(*stage, Some((of, Stage::Opening(_))) if of == call)
+   };
+   // Each wait ends when the call settles or `at_point` returned with the
+   // picker still to open, which has a wait of its own.
    let wait_on = |stage, wait| {
       SETTLED
-         .wait_timeout_while(stage, wait, |stage| settled(stage).is_none())
+         .wait_timeout_while(stage, wait, |stage| settled(stage).is_none() && !opening(stage))
          .unwrap_or_else(PoisonError::into_inner)
          .0
    };
    let mut stage = wait_on(STAGE.lock().unwrap_or_else(PoisonError::into_inner), wait);
    if *stage == Some((call, Stage::Taken)) {
       stage = wait_on(stage, TAKEN_WAIT);
+   }
+   if let Some((of, Stage::Opening(message))) = *stage
+      && of == call
+   {
+      stage = SETTLED
+         .wait_timeout_while(stage, OPEN_WAIT, |stage| settled(stage).is_none())
+         .unwrap_or_else(PoisonError::into_inner)
+         .0;
+      if settled(&stage).is_none() {
+         log::info!("reaction picker: at_point ran, but the picker did not open on {message}");
+         *stage = Some((call, Stage::Settled(Outcome::Failed)));
+      }
    }
    let outcome = settled(&stage);
    if outcome.is_none() {
@@ -377,8 +419,8 @@ fn take(call: u64) -> bool {
    wanted
 }
 
-fn settle(call: u64, outcome: Outcome) {
-   *STAGE.lock().unwrap_or_else(PoisonError::into_inner) = Some((call, Stage::Settled(outcome)));
+fn reach(call: u64, stage: Stage) {
+   *STAGE.lock().unwrap_or_else(PoisonError::into_inner) = Some((call, stage));
    SETTLED.notify_all();
 }
 
@@ -414,26 +456,27 @@ pub fn on_jump(window: usize, app: usize) -> bool {
    true
 }
 
-/// Runs `act` for `call` and settles it, unless the call gave up.
-fn run(call: u64, act: impl FnOnce() -> Outcome + UnwindSafe) {
+/// Runs `act` for `call` and notes the stage it reached, unless the call gave
+/// up.
+fn run(call: u64, act: impl FnOnce() -> Stage + UnwindSafe) {
    if !take(call) {
       log::info!("reaction picker: an F6 came after its call gave up, swallowed");
       return;
    }
-   settle(call, std::panic::catch_unwind(act).unwrap_or(Outcome::Failed));
+   reach(call, std::panic::catch_unwind(act).unwrap_or(Stage::Settled(Outcome::Failed)));
 }
 
-fn act_now(found: &Found, queued: Queued, window: usize, app: usize) -> Outcome {
+fn act_now(found: &Found, queued: Queued, window: usize, app: usize) -> Stage {
    let Queued { message, act, .. } = queued;
    let Some(weak) = pane::handle(message) else {
       log::info!("reaction picker: no chat pane drew message {message}'s row");
-      return Outcome::Failed;
+      return Stage::Settled(Outcome::Failed);
    };
    let work = match act.command() {
       None => {
          let Some(row) = crate::row_place::bounds(message) else {
             log::info!("reaction picker: message {message}'s row has no place on screen");
-            return Outcome::Failed;
+            return Stage::Settled(Outcome::Failed);
          };
          Work::Pick {
             anchor: anchor(row),
@@ -441,7 +484,7 @@ fn act_now(found: &Found, queued: Queued, window: usize, app: usize) -> Outcome 
       },
       Some((command, shift)) => {
          let Some(run) = crate::delete_confirm::runner() else {
-            return Outcome::Failed;
+            return Stage::Settled(Outcome::Failed);
          };
          Work::Command { run, command, shift }
       },
@@ -454,7 +497,7 @@ fn act_now(found: &Found, queued: Queued, window: usize, app: usize) -> Outcome 
    // `None` is a zero entity id, as the Edit handler tests it.
    if entity[..4] == [0; 4] {
       log::info!("reaction picker: message {message}'s chat pane is gone");
-      return Outcome::Failed;
+      return Stage::Settled(Outcome::Failed);
    }
    let mut env = Env {
       message,
@@ -488,25 +531,22 @@ fn act_now(found: &Found, queued: Queued, window: usize, app: usize) -> Outcome 
       },
       Act::Edit => {
          log::info!("edit: message {message}, ran {}, opened {}", env.ran, env.editing);
-         return if env.editing { Outcome::Done } else { Outcome::Failed };
+         return Stage::Settled(if env.editing { Outcome::Done } else { Outcome::Failed });
       },
    }
    if act != Act::Pick {
-      return if env.ran { Outcome::Done } else { Outcome::Failed };
+      return Stage::Settled(if env.ran { Outcome::Done } else { Outcome::Failed });
    }
-   // `at_point` reaches `open` on the same thread before it returns, as the
-   // hover bar's button does: only a picker `open` ran on counts.
+   // Only a picker `open` ran on counts. It ran inside `at_point`, or runs
+   // later on this thread, where [`open_detour`] settles the call.
    let opened = OPENED_ON.load(Ordering::Relaxed) == message;
    match (env.ran, opened) {
       (_, true) => {
          log::info!("reaction picker: opened on message {message}");
-         Outcome::Done
+         Stage::Settled(Outcome::Done)
       },
-      (true, false) => {
-         log::info!("reaction picker: at_point ran, but the picker did not open on {message}");
-         Outcome::Failed
-      },
-      (false, false) => Outcome::Failed,
+      (true, false) => Stage::Opening(message),
+      (false, false) => Stage::Settled(Outcome::Failed),
    }
 }
 
@@ -645,9 +685,11 @@ mod tests {
       Outcome,
       Queued,
       STALE,
+      Stage,
       anchor,
       answer,
       edit_opened,
+      opened_late,
       places_of,
       run,
       take_queued,
@@ -726,7 +768,7 @@ mod tests {
       assert_eq!(take_queued(&mut queued, at), None);
    }
 
-   /// One test, as both halves use the one `CALLS`.
+   /// One test, as all its parts use the one `CALLS` and `STAGE`.
    #[test]
    fn a_call_fails_only_when_its_act_never_runs() {
       let wait = Duration::from_millis(20);
@@ -737,7 +779,7 @@ mod tests {
          run(slow, move || {
             taken.send(()).expect("the test waits for this");
             thread::sleep(wait * 10);
-            Outcome::Done
+            Stage::Settled(Outcome::Done)
          });
       });
       was_taken.recv().expect("the act runs");
@@ -749,8 +791,24 @@ mod tests {
       let (acted, acts) = mpsc::channel();
       run(untaken, move || {
          acted.send(()).expect("the test holds the other end");
-         Outcome::Done
+         Stage::Settled(Outcome::Done)
       });
       assert!(acts.try_recv().is_err(), "an act ran for a call that gave up");
+
+      // B192: Discord 2.0.101652 opens the picker after `at_point` returned.
+      let late = CALLS.fetch_add(1, Ordering::Relaxed) + 1;
+      run(late, || Stage::Opening(7));
+      let discord = thread::spawn(move || {
+         thread::sleep(wait * 10);
+         opened_late(7);
+      });
+      assert!(answer(late, wait).is_ok(), "the picker opened after at_point returned");
+      discord.join().expect("the picker opens");
+
+      // It never opens on the call's message, only on another.
+      let never = CALLS.fetch_add(1, Ordering::Relaxed) + 1;
+      run(never, || Stage::Opening(7));
+      opened_late(8);
+      assert!(answer(never, wait).is_err());
    }
 }
