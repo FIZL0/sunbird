@@ -500,6 +500,10 @@ check_mc_tall_steps() {
    mc_area mc_tall mc_tall "a held k, and single ones, get past messages taller than the screen (B111)"
 }
 
+# mc_voice, in a file of its own.
+# shellcheck source=voice.sh
+. "$REPO/scripts/microcord/voice.sh"
+
 check_mc_end_steps() {
    echo "== Microcord results"
    printf '%s' "$MC_RESULTS"

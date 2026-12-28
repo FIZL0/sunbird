@@ -35,6 +35,11 @@ prints each one's result and fails when one fails:
                   machine: MICROCORD_HOLD_LOOPS=6 taskset -c 0,1 $0 mc_hold
   mc_tall         a held k, and single ones, get past messages taller than
                   the screen (B111); not in the default run either
+  mc_voice        2, G or Ctrl-d, Return joins a voice channel of Microcord's
+                  own voice server, and the check tools see Discord record
+                  sound there, muted too (T159). Discord gets a silent
+                  microphone, never the person's; not in the default run.
+                  Needs pipewire, wireplumber, pipewire-pulse and pactl too
 
 Needs: Discord Phoenix (as for '$0 vimcord'), the cargo toolchain, sway,
 swaymsg, wtype, grim, jq, socat, openssl, curl, python3, dbus-daemon,
@@ -107,6 +112,14 @@ outside() {
          return 1
       fi
    done
+   if [[ " $* " == *" mc_voice "* ]]; then
+      for tool in pipewire wireplumber pipewire-pulse pactl; do
+         if ! command -v "$tool" >/dev/null 2>&1; then
+            echo "check-microcord's mc_voice needs $tool" >&2
+            return 1
+         fi
+      done
+   fi
    local dcb pg out
    dcb=$(microcord_dcb)
    pg=$(pg_bin)
@@ -154,13 +167,17 @@ as_root() {
       done
    fi
    sysctl -qw net.ipv4.ip_unprivileged_port_start=0
-   echo "127.0.0.1 localhost discord.com gateway.discord.gg remote-auth-gateway.discord.gg cdn.discordapp.com media.discordapp.net" >/tmp/hosts
+   echo "127.0.0.1 localhost discord.com gateway.discord.gg remote-auth-gateway.discord.gg cdn.discordapp.com media.discordapp.net voice.discord.gg" >/tmp/hosts
    mount --bind /tmp/hosts /etc/hosts
    # nsswitch's resolve module asks the host's systemd-resolved, which reads
    # the host's hosts file and answers discord.com's real address: with its
    # socket gone, names fall through to the files module and the file above.
    if [[ -d /run/systemd/resolve ]]; then
       mount -t tmpfs -o mode=755 tmpfs /run/systemd/resolve
+   fi
+   # mc_voice records: never from the person's microphone.
+   if [[ " $* " == *" mc_voice "* ]]; then
+      mount -t tmpfs -o mode=755 tmpfs /dev/snd
    fi
    # PostgreSQL refuses to run as root. env -i: nothing of the person's
    # session reaches the guest. An inherited XDG_DATA_HOME once pointed the
@@ -195,12 +212,17 @@ guest() {
    export PATH="$pg:$CARGO_HOME/bin:$PATH" PYTHONPATH=$FILES PYTHONDONTWRITEBYTECODE=1
    # shellcheck source=../microcord/backend.sh
    source "$FILES/backend.sh"
+   export DBUS_SESSION_BUS_ADDRESS=unix:path=$XDG_RUNTIME_DIR/bus
+   dbus-daemon --session --fork --address="$DBUS_SESSION_BUS_ADDRESS" 2>/dev/null
+   if [[ " $* " == *" mc_voice "* ]]; then
+      # shellcheck source=../microcord/voice.sh
+      source "$FILES/voice.sh"
+      voice_backend
+   fi
    start_microcord "$dcb" /tmp/mc/data "$FILES" 18080
    export MICROCORD_DATA=/tmp/mc/data
    python3 "$FILES/vimcord.py" seed /tmp/mc/data
    start_tls_proxy 18080
-   export DBUS_SESSION_BUS_ADDRESS=unix:path=$XDG_RUNTIME_DIR/bus
-   dbus-daemon --session --fork --address="$DBUS_SESSION_BUS_ADDRESS" 2>/dev/null
    python3 "$FILES/fixture.py" keyring /tmp/mc/data
    echo onboarded=true >/tmp/mc/data/sunbird/launcher.conf
    local areas="$*"
