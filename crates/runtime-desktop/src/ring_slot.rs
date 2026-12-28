@@ -14,9 +14,9 @@
 //! that page (chain A in `journal/2026-12-10-R28-ring-slot-survives-restart`).
 //! Chain A reads fixed offsets inside buffers whose contents change per start,
 //! so it misses in some starts (B108: 5 of 5 in T79). On a miss the page is
-//! found by a scan of the heap for the one chunk of its size whose slot holds
-//! a row key, and the page found is kept for the next calls while it still
-//! checks out.
+//! found by a scan of the heap for the one chunk of its size, in use, whose
+//! slot holds a row key, and the page found is kept for the next calls while it
+//! still checks out.
 //! The offsets differ per Discord build, so each build R28, B124, T69 and
 //! R81 measured has a [`Layout`], picked by the binary's GNU build ID. On a build with
 //! none the call is refused without a look at the heap, so the caller falls
@@ -129,7 +129,18 @@ const MAX_ARRAY: usize = 0x1000;
 /// `IS_MMAPPED` (2) or `NON_MAIN_ARENA` (4) bit set, so only `PREV_INUSE` may
 /// be: B108 saw a 0x4075 there that was data inside another chunk.
 const MAIN_ARENA_FLAGS: u64 = 1;
-/// The most a row key's kind word holds: kinds seen were 1 to 0x25.
+/// The header bit that says the chunk before is in use. The chunk after the
+/// ring page has it for as long as the page is not freed.
+const PREV_INUSE: u64 = 1;
+/// A main arena header's bits below the size: malloc's 3 flags, and one that
+/// is never set as sizes are multiples of 16.
+const BELOW_SIZE: u64 = 15;
+/// The smallest chunk malloc hands out.
+const MIN_CHUNK: u64 = 0x20;
+/// The largest chunk taken to follow the page: 1 GB, far over any `[heap]`
+/// seen (53 MB), all of which could be one free chunk.
+const MAX_NEXT_CHUNK: u64 = 1 << 30;
+/// The most a row key's kind word holds: kinds seen were odd, 1 to 0x71.
 const MAX_KIND: u32 = 0xffff;
 /// The most a row id holds: ids are per-start counters, seen up to 0x162.
 const MAX_ID: u32 = 0xf_ffff;
@@ -330,19 +341,33 @@ const fn is_main_page_header(header: u64, page_size: u64) -> bool {
    header & !MAIN_ARENA_FLAGS == page_size
 }
 
-/// Whether `key` can be a row key: a small kind and an id that names a row.
+/// Whether `key` can be a row key: a small odd kind and an id that names a
+/// row. Every kind read was odd (B191: 823 reads in 59 starts), and half a
+/// pointer, which looks like an id with kind 0, is not taken for a key.
 fn looks_like_key(key: u64) -> bool {
    let kind = u32::try_from(key & 0xffff_ffff).unwrap_or(u32::MAX);
-   kind <= MAX_KIND && (1..=MAX_ID).contains(&key_id(key))
+   kind <= MAX_KIND && kind % 2 == 1 && (1..=MAX_ID).contains(&key_id(key))
+}
+
+/// Whether `header` can be that of the main arena chunk right after one in
+/// use.
+fn is_header_after_used(header: u64) -> bool {
+   header & BELOW_SIZE == PREV_INUSE && (MIN_CHUNK..=MAX_NEXT_CHUNK).contains(&(header & !BELOW_SIZE))
 }
 
 /// Whether `page` can be the ring page under `layout`: a main arena chunk of
-/// its page size whose slot holds a row key.
+/// its page size, in use, whose slot holds a row key. The next chunk's header
+/// tells it from a word inside another chunk's data that reads like the
+/// page's header, with one like a key where the slot would be (B191).
 fn is_ring_page(memory: &impl Memory, layout: &Layout, page: usize) -> bool {
    page
       .checked_sub(8)
       .and_then(|at| memory.read_u64(at))
       .is_some_and(|header| is_main_page_header(header, layout.page_size))
+      && usize::try_from(layout.page_size)
+         .ok()
+         .and_then(|size| memory.read_u64(page.checked_add(size)?.checked_sub(8)?))
+         .is_some_and(is_header_after_used)
       && page.checked_add(layout.slot).and_then(|slot| key_at(memory, slot)).is_some_and(looks_like_key)
 }
 

@@ -183,8 +183,16 @@ const HEAP_LEN: usize = 0x2_0000;
 /// The key B108's held start read on its page: kind 3, id 0xa0.
 const KEY: u64 = 3 | (0xa0 << 32);
 
+/// The header of the chunk after a page in use, as read live (B191).
+const NEXT: u64 = 0x181;
+
+/// Puts `next` as the header of the chunk after the page of `layout` at `page`.
+fn put_next(fake: &mut Fake, layout: &Layout, page: usize, next: u64) {
+   fake.put(page + usize::try_from(layout.page_size).unwrap() - 8, next);
+}
+
 /// A zeroed heap holding, at each of `pages` (offset from `HEAP`, header,
-/// the key at the slot, whether it holds the signature), a chunk.
+/// the key at the slot, whether it holds the signature), a chunk in use.
 fn heap(fake: &mut Fake, pages: &[(usize, u64, u64, bool)]) {
    for at in (HEAP..HEAP + HEAP_LEN).step_by(8) {
       fake.put(at, 0);
@@ -193,6 +201,7 @@ fn heap(fake: &mut Fake, pages: &[(usize, u64, u64, bool)]) {
       let page = HEAP + offset;
       fake.put(page - 8, header);
       fake.put(page + SLOT - KIND_BEFORE_ID, key);
+      put_next(fake, &L, page, NEXT);
       if signed {
          fake.put(page + SIGNATURE_AT, SIGNATURE);
       }
@@ -214,7 +223,7 @@ fn the_heap_scan_finds_the_one_page_with_a_key_in_its_slot() {
 
 #[test]
 fn a_chunk_of_the_size_with_no_key_is_not_the_page() {
-   for key in [0, 3, 0x10_0000_0000_0003, 0x1_0000 | (0xa0 << 32), u64::MAX] {
+   for key in [0, 3, 2 | (0xa0 << 32), 0xa0 << 32, 0x10_0000_0000_0003, 0x1_0000 | (0xa0 << 32), u64::MAX] {
       let mut fake = Fake::default();
       heap(&mut fake, &[(0x4090, 0x4071, key, true)]);
       assert_eq!(scan_heap(&fake, &L, HEAP..HEAP + HEAP_LEN), Err(Miss::NoPage), "{key:#x}");
@@ -247,6 +256,42 @@ fn two_pages_signed_alike_are_refused() {
       let mut fake = Fake::default();
       heap(&mut fake, &[(0x10, 0x4071, KEY, signed), (0x8110, 0x4071, KEY, signed)]);
       assert_eq!(scan_heap(&fake, &L, HEAP..HEAP + HEAP_LEN), Err(Miss::ManyPages), "{signed}");
+   }
+}
+
+/// B191: words another chunk's data held where the page's header and slot
+/// would be, beside the page itself, none of them signed. Each pair is a key
+/// and the word where the next chunk's header would be; those not with `KEY`
+/// were read live.
+#[test]
+fn a_look_alike_inside_another_chunk_is_not_the_page() {
+   for (key, next) in [
+      (0x55dd_0000_0010, 0x48a2_b649_0000_0010),
+      (0x140_0000_000d, 0x2cd_0000_0003),
+      (0x103_0000_0000, 4),
+      // Half a pointer, and a word that can be a header.
+      (0x55a1_0000_0000, 0x21),
+      (KEY, 0),
+      (KEY, 1),
+      (KEY, 0x11),
+      (KEY, 0xff42_89c1_ff42_89c1),
+   ] {
+      let mut fake = Fake::default();
+      heap(&mut fake, &[(0x10, 0x4071, 0x16 << 32 | 0x19, false), (0x8110, 0x4071, key, false)]);
+      put_next(&mut fake, &L, HEAP + 0x8110, next);
+      assert_eq!(scan_heap(&fake, &L, HEAP..HEAP + HEAP_LEN), Ok(HEAP + 0x10), "{key:#x} {next:#x}");
+   }
+}
+
+/// The next chunk's headers read live after the page (B191), and the rest of
+/// the heap as one free chunk.
+#[test]
+fn the_page_is_found_whatever_chunk_is_after_it() {
+   for next in [0x61, 0x91, 0xf1, 0x181, 0x2e1, 0x441, 0x210_0001] {
+      let mut fake = Fake::default();
+      heap(&mut fake, &[(0x10, 0x4071, KEY, false)]);
+      put_next(&mut fake, &L, HEAP + 0x10, next);
+      assert_eq!(scan_heap(&fake, &L, HEAP..HEAP + HEAP_LEN), Ok(HEAP + 0x10), "{next:#x}");
    }
 }
 
@@ -295,6 +340,11 @@ fn a_kept_page_is_used_only_while_it_checks_out() {
    fake.put(HEAP + 0x4090 + SLOT - KIND_BEFORE_ID, KEY);
    fake.put(HEAP + 0x4090 - 8, 0x5071);
    assert!(!is_ring_page(&fake, &L, HEAP + 0x4090));
+   // Freed, its words still there: the next chunk says so.
+   fake.put(HEAP + 0x4090 - 8, 0x4071);
+   assert!(is_ring_page(&fake, &L, HEAP + 0x4090));
+   put_next(&mut fake, &L, HEAP + 0x4090, NEXT & !1);
+   assert!(!is_ring_page(&fake, &L, HEAP + 0x4090));
    assert!(!is_ring_page(&Fake::default(), &L, HEAP + 0x4090));
 }
 
@@ -336,6 +386,7 @@ fn the_heap_scan_finds_the_page_in_53_mb_of_live_memory() {
    };
    set(&mut words, page - 8, 0x4071);
    set(&mut words, page + SLOT - KIND_BEFORE_ID, KEY);
+   set(&mut words, page + 0x4070 - 8, NEXT);
    let heap = start..start + LEN;
    let started = std::time::Instant::now();
    let found = scan_heap(&Live, &L, heap);
@@ -373,6 +424,7 @@ fn heap_2_0_1(fake: &mut Fake) -> usize {
    let page = HEAP + 0x4090;
    fake.put(page - 8, 0x3e71);
    fake.put(page + 0x3de4 - KIND_BEFORE_ID, 1 | (0xca << 32));
+   put_next(fake, &GD033504, page, NEXT);
    page
 }
 
@@ -424,6 +476,7 @@ fn the_heap_scan_finds_a_2_0_101321_page() {
    for at in [page, other] {
       fake.put(at - 8, 0x4181);
       fake.put(at + 0x40d4 - KIND_BEFORE_ID, 1 | (0x71 << 32));
+      put_next(&mut fake, &V2_0_101321, at, NEXT);
    }
    let range = HEAP..HEAP + HEAP_LEN;
    let find = |fake: &Fake| {
@@ -466,6 +519,7 @@ fn the_heap_scan_finds_a_2_0_101652_page() {
    let put_page = |fake: &mut Fake, at: usize| {
       fake.put(at - 8, 0x4181);
       fake.put(at + 0x40d4 - KIND_BEFORE_ID, 1 | (0x73 << 32));
+      put_next(fake, &V2_0_101652, at, NEXT);
    };
    put_page(&mut fake, page);
    assert_eq!(find(&fake), Ok(Found::Scan { chain: Miss::NoChain, page }));
@@ -488,6 +542,7 @@ fn an_unknown_build_finds_no_page_even_where_one_looks_right() {
    heap(&mut newest, &[]);
    newest.put(HEAP + 0x4090 - 8, V2_0_101321.page_size | 1);
    newest.put(HEAP + 0x4090 + V2_0_101321.slot - KIND_BEFORE_ID, KEY);
+   put_next(&mut newest, &V2_0_101321, HEAP + 0x4090, NEXT);
    // 2.0.101652 and 2.0.101321 share a page size and slot, so one heap is both's.
    for (fake, known) in [
       (&newest, V2_0_101652),
@@ -534,6 +589,8 @@ fn only_a_row_key_on_a_known_build_is_written() {
    words[(0x1000 - 8) / 16] = u128::from(GD033504.page_size | 1) << 64;
    assert_eq!(key_offset % 16, 0);
    words[key_offset / 16] = u128::from(KEY);
+   let next_offset = 0x1000 + usize::try_from(GD033504.page_size).unwrap() - 8;
+   words[next_offset / 16] |= u128::from(NEXT) << 64;
    let put = |build: Option<&str>, key: u64| {
       put_key(key, || {
          find_page_in(&Live, &layouts_for(build), 0, Some(&(start..start + 0x8000)))
