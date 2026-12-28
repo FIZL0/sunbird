@@ -35,7 +35,7 @@ Run 1 also failed once at `2: the channels pane (the DM list), for a held j` wit
 
 ## Live control
 
-The step passes on the last row. It fails with `moved the ring` from a row short, from the first row, and for `g g` from the middle: 4 of 4 as meant. That control ran with the first version, which read both sides of the ring. It was not repeated on the final version.
+The step passes on the last row. It fails with `moved the ring` from a row short, from the first row, and for `g g` from the middle: 4 of 4 as meant. The same on the first version, which read both sides of the ring, and again on the final one.
 
 ## After
 
@@ -48,5 +48,4 @@ The screenshots were deleted; none are committed.
 - What changed in B185's run.
 - `something else changed` and the `still on its way` message never came up live on the final script; only the host test covered them.
 - A new icon appearing in the server list during the step would shift the rows, and could still read as a scroll.
-- The live control was not repeated on the final version.
 - Colors other than system24, which the check pins.
