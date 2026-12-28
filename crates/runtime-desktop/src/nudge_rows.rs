@@ -26,6 +26,8 @@
 //! The rows a nudge brings in are built from the edge outwards, so older ones
 //! newest first, while rows built far off come oldest first. Two or more in
 //! that order count at once: a frame later is 25 to 100 ms on a busy machine.
+//! Newer ones come oldest first either way, so those count only when built
+//! before the rows on screen of their own frame.
 //! And where the list did not move since a frame, a frame of some of its rows
 //! only draws those again (an animation), and the others stay on screen.
 
@@ -118,7 +120,7 @@ impl NudgeRows {
 
    /// The rows of `rows`, in the order they were built, that go on from the
    /// edge of the rows on screen, `shown`: two or more older ones, newest
-   /// first, or newer ones, oldest first.
+   /// first, or newer ones, oldest first and before a row on screen.
    fn brought_in(shown: &[u64], rows: &[u64]) -> Vec<u64> {
       let (Some(oldest), Some(newest)) = (shown.iter().min(), shown.iter().max()) else {
          return Vec::new();
@@ -129,7 +131,11 @@ impl NudgeRows {
       if older.len() >= 2 && older.is_sorted_by(|a, b| a > b) {
          brought.extend(older);
       }
-      if newer.len() >= 2 && newer.is_sorted() {
+      let first = rows.iter().position(|id| shown.contains(id));
+      let leads = first.is_some_and(|first| {
+         rows.iter().skip(first).all(|id| id <= newest)
+      });
+      if newer.len() >= 2 && newer.is_sorted() && leads {
          brought.extend(newer);
       }
       brought
@@ -253,7 +259,7 @@ impl NudgeRows {
       {
          return;
       }
-      let last = std::mem::take(&mut self.still);
+      let last = self.still.clone();
       let whole = last.len() * 2 > shown.len() && last.iter().any(|&id| self.steady(id));
       if let Some(rows) = self.fresh.take().map(|(rows, _)| rows).or_else(|| whole.then_some(last))
          && let (Some(&oldest), Some(&newest)) = (rows.iter().min(), rows.iter().max())
@@ -402,6 +408,10 @@ mod tests {
       let whole = shown.clone();
       rows.take(&mut shown, &whole, at(12));
       rows.take(&mut shown, &[11, 12], at(28));
+      assert_eq!(shown, whole);
+      // Nor after a look that found nothing drawing.
+      rows.quiet(&mut shown, at(80));
+      rows.take(&mut shown, &[11, 12], at(90));
       assert_eq!(shown, whole);
       rows.moved();
       rows.take(&mut shown, &[11, 12], at(44));

@@ -956,6 +956,7 @@ fn land(drawn: &[u64], wait: Rows) {
       Some(Landing::Back { down, again }) => {
          // The nudge that took it off screen drew: the next is a new one.
          NUDGED.set(None);
+         ON_THE_WAY.set(OnTheWay::new());
          if crate::press::mode() != Mode::Insert {
             scroll(if down { BACK_PAGES } else { -BACK_PAGES });
          }
