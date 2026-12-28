@@ -301,23 +301,74 @@ check_poll_before() {
       END { print (best > floor ? best : floor) }' "$1"
 }
 
+# Prints the first and the last y of the ring in $1, a picture of the server
+# list ($CHECK_STRIP), or nothing when it shows none. The ring is a blue
+# frame round a row, at x 20 to 23 and 64 to 67, darker inside: a blue icon
+# or folder is as blue at x 26. At least 20 rows of it in one run, as the
+# list's edge cuts the last row's ring short; the blue line under the list
+# is 1 high.
+check_strip_ring() {
+   magick "$1" -alpha off -depth 8 rgb:- 2>/dev/null | od -An -v -tu1 -w216 | awk '
+      function blue(x,   i) {
+         i = 3 * x
+         return $(i + 3) >= 215 && $(i + 3) - $(i + 1) >= 130 && $(i + 2) - $(i + 1) >= 50
+      }
+      blue(22) && blue(65) && !blue(26) { if (!run) from = NR - 1; run++; if (run > best) { best = run; top = from; end = NR - 1 }; next }
+      { run = 0 }
+      END { if (best >= 20) print top, end }'
+}
+
+# In how many of the server list's 14 bands, a row (48 px) high each from y
+# 60 to 732, pictures $1 and $2 differ on 20 pixels or more. A list that
+# scrolled differs in most of them; a badge, a voice icon or an animated
+# server icon in the one or two it is in. Prints nothing when magick fails.
+check_strip_bands() {
+   check_list_diff "$1" "$2" "$CHECK_DIR/strip-end-diff.png" || return 0
+   magick "$CHECK_DIR/strip-end-diff.png" -alpha off -crop 72x672+0+60 +repage \
+      -depth 8 gray:- 2>/dev/null | od -An -v -tu1 -w72 | awk '
+      { for (x = 1; x <= NF; x++) if ($x > 127) n[int((NR - 1) / 48)]++ }
+      END { if (NR != 672) exit; for (band in n) if (n[band] >= 20) bands++; print bands + 0 }'
+   rm -f "$CHECK_DIR/strip-end-diff.png"
+}
+
 # After a hold that should have taken the ring to an end of the server
 # list: sends the jump to that end (wtype's arguments after $1), and fails
-# when the server list changes, so the hold stopped short of the end. The
-# 3-in-4 bound counts only the polls while the ring moved, so a ring that
-# stopped mid-list is this step's to catch (task T22).
+# when the ring moves or the list scrolls under it, so the hold stopped short
+# of the end. The 3-in-4 bound counts only the polls while the ring moved, so
+# a ring that stopped mid-list is this step's to catch (task T22). It looks
+# at the ring, not at a checksum of the list: a mention count, a voice icon
+# or a NEW mark can come at any time, once, and check_strip_learn cannot know
+# it before (task T150). On a failure the two pictures are kept to look at.
 # Usage: check_hold_at_end <what> <wtype arguments>
 check_hold_at_end() {
    end_what="$1"
    shift
-   end_before=$(check_servers_strip)
+   end_shots="$CHECK_DIR/strip-end"
+   rm -f "$end_shots-before.png" "$end_shots-after.png"
+   grim -g "$CHECK_STRIP" "$end_shots-before.png" 2>/dev/null
    check_step "$end_what" "$@" || return 1
-   end_after=$(check_servers_strip)
-   if [ "$end_before" != "$end_after" ]; then
-      check_fail "'$end_what' moved the ring, so the hold left it short of the list's end"
+   grim -g "$CHECK_STRIP" "$end_shots-after.png" 2>/dev/null
+   end_before=$(check_strip_ring "$end_shots-before.png")
+   end_after=$(check_strip_ring "$end_shots-after.png")
+   end_bands=$(check_strip_bands "$end_shots-before.png" "$end_shots-after.png")
+   end_failed=1
+   if [ -z "$end_bands" ]; then
+      check_fail "could not take or compare the server list's pictures for '$end_what' (grim, magick)"
+   elif [ -z "$end_before" ] || [ -z "$end_after" ]; then
+      check_fail "'$end_what': no ring in the server list (before: ${end_before:-none}, after: ${end_after:-none})"
+   elif [ "$end_before" != "$end_after" ]; then
+      check_fail "'$end_what' moved the ring (from y $end_before to $end_after), so the hold left it short of the list's end"
+   elif [ "$end_bands" -ge 7 ]; then
+      check_fail "'$end_what' scrolled the server list under the ring ($end_bands of 14 bands changed), so the hold left it short of the list's end"
    else
-      echo "   the server list stayed as it was: the hold reached the end"
+      end_failed=0
+      echo "   the ring stayed at y $end_before: the hold reached the end"
+      [ "$end_bands" -eq 0 ] || echo "   something else changed in $end_bands of the server list's 14 bands (a badge or an icon)"
    fi
+   if [ "$end_failed" -eq 1 ]; then
+      cp -f "$end_shots-before.png" "$end_shots-after.png" "$SHOT_DIR/" 2>/dev/null || true
+   fi
+   rm -f "$end_shots-before.png" "$end_shots-after.png"
 }
 
 # Pictures of the window left of the member list ($CHECK_MAIN): $1-a.png,
