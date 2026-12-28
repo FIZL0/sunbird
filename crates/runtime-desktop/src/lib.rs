@@ -40,6 +40,7 @@ mod distro;
 mod edge_scroll;
 mod elements;
 mod double_click;
+mod draw_clock;
 mod edits;
 mod emoji;
 #[cfg(x86_desktop)]

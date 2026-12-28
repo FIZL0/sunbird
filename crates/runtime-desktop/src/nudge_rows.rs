@@ -18,6 +18,10 @@
 //! after one more frame without it, as a frame can stop halfway. Rows kept
 //! longer than that made vimcord take a screen of three tall rows for one of
 //! eleven and scroll its cursor off it.
+//!
+//! On a busy machine several nudges go by before a frame is drawn, and none of
+//! the rows on screen before is in it. Two such frames alike, one after the
+//! other, are the rows on screen (task B189a).
 
 use std::time::{
    Duration,
@@ -103,6 +107,11 @@ impl NudgeRows {
    pub fn take(&mut self, shown: &mut Vec<u64>, rows: &[u64], at: Instant) {
       self.build(rows, at);
       let near = |then: Instant| at.saturating_duration_since(then) <= PART;
+      // Rows built far off screen are built once: the same frame twice in a
+      // row, with none of the rows on screen, is where the list is now.
+      let again = rows.len() >= 2
+         && self.apart.as_ref().is_some_and(|(apart, _)| apart == rows)
+         && rows.iter().all(|&id| self.steady(id));
       // Whether `rows` are the rest of the frame before, oldest first.
       let goes_on = self.linked.is_some_and(near)
          && rows.iter().min() > self.frame.iter().max();
@@ -125,6 +134,13 @@ impl NudgeRows {
             .iter()
             .any(|id| !shown.contains(id) && !joins.contains(id))
             .then(|| (rows.to_vec(), at));
+      } else if again {
+         *shown = rows.to_vec();
+         self.linked = Some(at);
+         self.frame = rows.to_vec();
+         self.apart = None;
+         self.fresh = None;
+         return;
       } else if self.linked.is_some_and(near) {
          // A frame builds its rows oldest first, so only newer rows come
          // after the part that reached the rows on screen. Older ones wait
@@ -310,6 +326,19 @@ mod tests {
    fn another_list_replaces_the_rows_once_the_old_are_gone() {
       let seen = run(&[10, 20, 30], &[(120, &[15, 25, 35]), (136, &[15, 25, 35])]);
       assert_eq!(seen[1], vec![15, 25, 35]);
+   }
+
+   #[test]
+   fn the_same_far_frame_twice_is_the_rows_on_screen() {
+      // From a trace of a held k on a busy machine: four nudges before the
+      // list drew. The rows on screen stayed 24 to 26 for 560 ms.
+      let far: &[u64] = &[13, 14, 15, 16, 17];
+      let seen = run(&[24, 25, 26], &[(12, far), (26, far)]);
+      assert_eq!(seen[0], vec![24, 25, 26]);
+      assert_eq!(seen[1], far);
+      // One row built twice is measured, not on screen.
+      let seen = run(&[24, 25, 26], &[(12, &[13]), (26, &[13])]);
+      assert_eq!(seen[1], vec![24, 25, 26]);
    }
 
    #[test]
