@@ -197,7 +197,8 @@ With VIMCORD_CHECK_KEYBOARD=kernel the keys come from a kernel keyboard
 keyboard's do. The check's sway holds it grabbed, so no key reaches your
 desktop, and opens no other input device; it prints what sway opened, and
 ends when that is anything else. Each key is down 70 ms, as by a finger, so
-bursts are slower than wtype's. Needs python3, a C compiler (cc), and leave to
+bursts are slower than wtype's, and cursor_walk's fast ones do not try
+presses 40 ms apart. Needs python3, a C compiler (cc), and leave to
 use /dev/uinput and to read /dev/input (often the input group).
 
 Needs sway, swaymsg, wtype, grim and jq, and Discord Phoenix logged in (it

@@ -152,6 +152,14 @@ The areas:
 Each area prints `RESULT <area>: PASS|FAIL (...)`, repeated at the end. The run fails when
 any area fails.
 
+`VIMCORD_CHECK_KEYBOARD=kernel scripts/dev-linux/check-microcord.sh mc_first_gg` types with a
+kernel keyboard (uinput) instead of wtype, for checks that ask for a physical keyboard. The
+check's sway grabs it, so no key reaches the desktop, and refuses every other input device.
+The keyboard types only while grabbed. The run prints what sway opened and stops if it is
+anything else. Keys are down 70 ms, so bursts are slower than wtype's. It needs cc, write
+access to `/dev/uinput` and read access to `/dev/input` (often the input group).
+`scripts/dev-linux/kernel-keyboard-test.py` tests the keyboard without sway or Discord.
+
 `scripts/microcord/vimcord.py seed` adds the friend's display name "Sunny | away", a second
 server "Open Server" in the harness ID range (no server folders exist, so both sit outside
 any), 40 messages in each server's channel, a DM with the friend, and a group DM named

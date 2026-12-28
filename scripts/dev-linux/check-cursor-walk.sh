@@ -129,6 +129,8 @@ check_cursor_walk_bursts() {
    # the next row is dropped, not queued (task B72), so the burst up and the
    # burst down may move a different number of messages: each must go one
    # message at a time, and j back over the messages k visited (task B72a).
+   [ "${VIMCORD_CHECK_KEYBOARD:-wtype}" != kernel ] \
+      || echo "   NOTE: the kernel keyboard's keys come about 110 ms apart, past the 60 ms wait: presses inside it are not tried (wtype tries them)"
    before=$(check_walk_at 1)
    from=$(($(wc -l <"$LOG") + 1))
    # shellcheck disable=SC2046 # one -k k per press on purpose.
