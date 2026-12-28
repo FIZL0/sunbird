@@ -1,6 +1,7 @@
 # shellcheck shell=sh
-# mc_wheel, for vimcord-steps.sh: k after a mouse wheel took the message
-# cursor off screen puts it on a row that shows (B194).
+# mc_wheel, for vimcord-steps.sh: k (B194) and L (B196) after a mouse wheel
+# took the message cursor off screen, and u and Ctrl-u that page it off, put
+# it on a row that shows.
 
 # Notches of the wheel up, one try each.
 MC_WHEEL_TRIES="1 3 8 1 3 8 1 3 8 2 5"
@@ -10,7 +11,75 @@ MC_WHEEL_TRIES="1 3 8 1 3 8 1 3 8 2 5"
 # box.
 MC_WHEEL_LEAST=18
 
+# Notches of the wheel up before an L, one try each.
+MC_WHEEL_L_TRIES="3 5 8 3 5 2"
+
+# How many u or Ctrl-u presses in a row, each looked at.
+MC_WHEEL_PAGES=4
+
+# Fails when less than MC_WHEEL_LEAST px of the cursor's bar show after $1.
+mc_wheel_shows() {
+   mc_bar=$(check_cursor_bar)
+   mc_tall=0
+   [ -z "$mc_bar" ] || mc_tall=$((${mc_bar#* } - ${mc_bar% *} + 1))
+   echo "   its bar: ${mc_bar:-none} ($mc_tall px)"
+   mc_looks=$((mc_looks + 1))
+   if [ "$mc_tall" -lt "$MC_WHEEL_LEAST" ]; then
+      mc_hidden=$((mc_hidden + 1))
+      check_fail "$1 put the cursor where $mc_tall px of its bar show"
+   fi
+}
+
+# Wheels up $1 notches over the messages.
+mc_wheel_up() {
+   echo "-- wheel up $1, the pointer left in place"
+   check_pointer move 700 400 wait 200 wheelup "$1" wait 200 || check_fail "the virtual pointer could not wheel"
+   sleep 3
+}
+
+# B196: L, u and Ctrl-u, which took the last row though it was hidden.
+mc_wheel_screen_keys() {
+   mc_looks=0
+   mc_hidden=0
+   # No key was pressed in #long yet, so vimcord never saw its newest message.
+   mc_open "$(mc_id server)" "$(mc_id long_channel)" "#long" || exit 1
+   mc_wheel_up 3
+   check_step "L after wheel up 3, the first key in #long" -M shift -k l -m shift || exit 1
+   mc_wheel_shows "L, the first key in #long, after wheel up 3"
+   for mc_notches in $MC_WHEEL_L_TRIES; do
+      check_step "G k k" -M shift -k g -m shift -s 1200 -k k -s 400 -k k || exit 1
+      mc_wheel_up "$mc_notches"
+      check_step "L after wheel up $mc_notches" -M shift -k l -m shift || exit 1
+      mc_wheel_shows "L after wheel up $mc_notches"
+   done
+   for mc_key in u Ctrl-u; do
+      check_step "G k k" -M shift -k g -m shift -s 1200 -k k -s 400 -k k || exit 1
+      mc_press=0
+      while [ "$mc_press" -lt "$MC_WHEEL_PAGES" ]; do
+         mc_press=$((mc_press + 1))
+         if [ "$mc_key" = u ]; then
+            check_step "u, press $mc_press" -k u || exit 1
+         else
+            check_step "Ctrl-u, press $mc_press" -M ctrl -k u -m ctrl || exit 1
+         fi
+         mc_wheel_shows "$mc_key, press $mc_press after G k k,"
+      done
+   done
+   # At the channel's end L still takes the newest message: a k from it is 1 up.
+   check_step "G k k" -M shift -k g -m shift -s 1200 -k k -s 400 -k k || exit 1
+   mc_from=$(($(wc -l <"$LOG") + 1))
+   check_step "L k at the newest messages" -M shift -k l -m shift -s 800 -k k || exit 1
+   mc_up=$(mc above long_channel "$(check_walk_at "$mc_from")")
+   if [ "$mc_up" = 1 ]; then
+      echo "   L at the channel's end took the newest message"
+   else
+      check_fail "L then k at the channel's end is ${mc_up:-nowhere} messages up, not 1"
+   fi
+   echo "   $mc_hidden of $mc_looks looks after L, u and Ctrl-u found the cursor on a hidden row"
+}
+
 mc_wheel() {
+   mc_wheel_screen_keys
    mc_open "$(mc_id server)" "$(mc_id long_channel)" "#long" || exit 1
    mc_try=0
    mc_hidden=0
@@ -37,5 +106,5 @@ mc_wheel() {
 }
 
 check_mc_wheel_steps() {
-   mc_area mc_wheel mc_wheel "k after a mouse wheel puts the message cursor on a row that shows (B194)"
+   mc_area mc_wheel mc_wheel "k, L, u and Ctrl-u keep the message cursor on a row that shows (B194, B196)"
 }

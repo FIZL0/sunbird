@@ -551,7 +551,7 @@ pub enum Amount {
    Line,
    /// Ctrl-d and Ctrl-u: half the list's height.
    Half,
-   /// Ctrl-f and Ctrl-b: as far as Page Down.
+   /// `d` and `u`, Ctrl-f and Ctrl-b: as far as Page Down.
    Page,
 }
 
@@ -1131,8 +1131,8 @@ fn step_keys(mode: Mode, pending: Option<Prefix>, opened: bool, finder: bool, ke
       },
       (None, Key::J) => Step::moving(Move::Down),
       (None, Key::K) => Step::moving(Move::Up),
-      (None, Key::U) => Step::normal(vec![plain("PageUp")]),
-      (None, Key::D) => Step::normal(vec![plain("PageDown")]),
+      (None, Key::U) => Step::scroll(Amount::Page, false),
+      (None, Key::D) => Step::scroll(Amount::Page, true),
       (None, Key::CtrlE) => Step::scroll(Amount::Line, true),
       (None, Key::CtrlY) => Step::scroll(Amount::Line, false),
       (None, Key::CtrlD) => Step::scroll(Amount::Half, true),
@@ -1673,8 +1673,10 @@ mod tests {
 
    #[test]
    fn u_and_d_page_the_messages() {
-      assert_eq!(run(&[Key::U]), Step::normal(vec![plain("PageUp")]));
-      assert_eq!(run(&[Key::D]), Step::normal(vec![plain("PageDown")]));
+      // A scroll, not a Page Up sent on: so the message cursor stays on
+      // screen (task B196).
+      assert_eq!(run(&[Key::U]), Step::scroll(Amount::Page, false));
+      assert_eq!(run(&[Key::D]), Step::scroll(Amount::Page, true));
       assert_eq!(Key::U.shortcut(), ("U", false));
       assert_eq!(Key::D.shortcut(), ("D", false));
       assert!(Key::held(Mode::Normal).contains(&Key::U));
@@ -1895,9 +1897,9 @@ mod tests {
    #[test]
    fn message_keys_leave_u_d_and_the_space_keys_as_they_were() {
       // u and d still page (task F11), so delete is x and mark unread U.
-      assert_eq!(run(&[Key::U]), Step::normal(vec![plain("PageUp")]));
-      assert_eq!(run(&[Key::D]), Step::normal(vec![plain("PageDown")]));
-      assert_eq!(run(&[Key::D, Key::D]), Step::normal(vec![plain("PageDown")]));
+      assert_eq!(run(&[Key::U]), Step::scroll(Amount::Page, false));
+      assert_eq!(run(&[Key::D]), Step::scroll(Amount::Page, true));
+      assert_eq!(run(&[Key::D, Key::D]), Step::scroll(Amount::Page, true));
       assert_eq!(run(&[Key::Space, Key::P]), Step::normal(vec![ctrl("P")]));
       assert_eq!(run(&[Key::Space, Key::V, Key::X]), Step::normal(Vec::new()));
       assert_eq!(run(&[Key::Space, Key::R]).act, None);

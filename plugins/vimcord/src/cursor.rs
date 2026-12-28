@@ -3,8 +3,9 @@
 //! the message list drew last (`drawn-messages`), oldest first. When it
 //! reaches the top or bottom row, which may be cut off, the list scrolls a
 //! nudge so the row shows whole. gg and G scroll to an end and take the first
-//! or last row, and the scroll keys keep it on a row on screen. H, M and L
-//! put it on the top, middle or bottom row; zt, zz and zb scroll its row to
+//! or last row, and the scroll keys keep it on a row that shows. H, M and L
+//! put it on the top, middle or bottom row, L on the one before a last row
+//! that the message box may hide; zt, zz and zb scroll its row to
 //! the top, middle or bottom, by an estimate where Phoenix cannot tell
 //! where the row is drawn. Where the
 //! host draws no cursor or cannot scroll by a share of a page, the keys page
@@ -25,12 +26,14 @@ use crate::{
       Landing,
       OnTheWay,
       Rows,
+      after_scroll,
       at_edge,
       at_edge_does,
+      bottom_row,
       ends_at_oldest,
       landing,
       margin,
-      nearest,
+      nearest_inside,
       needs_more,
       pace,
       reach,
@@ -173,8 +176,11 @@ enum Then {
    First,
    /// The newest row on screen.
    Last,
-   /// Stays, or comes to the nearest row on screen when scrolled off.
+   /// Stays, or comes to the nearest row that shows when scrolled off.
    Stay,
+   /// As `Stay`, after a scroll key: it also leaves a last row that the
+   /// message box may hide ([`after_scroll`]).
+   Scrolled,
    /// Message `id`, once on screen; else up another page, `tries` more
    /// times (`gd`).
    Find { id: u64, tries: u8 },
@@ -224,6 +230,9 @@ thread_local! {
    static SPEED: Cell<usize> = const { Cell::new(1) };
    /// The channel the rows on screen were last seen in ([`rows`]).
    static SEEN: RefCell<Seen> = const { RefCell::new(Seen::new()) };
+   /// The newest message seen on screen in that channel: below an older last
+   /// row the list goes on (task B196).
+   static NEWEST: Cell<Option<u64>> = const { Cell::new(None) };
 }
 
 /// Asks for the rows on screen once, so the host notes them from now on and
@@ -244,6 +253,7 @@ fn rows() -> Option<Vec<u64>> {
       Fresh::Same => {},
       Fresh::Stale => return None,
       Fresh::New => {
+         NEWEST.set(None);
          if AT.get().is_some_and(|at| !drawn.contains(&at)) {
             AT.set(None);
             SHOWN.set(None);
@@ -255,6 +265,7 @@ fn rows() -> Option<Vec<u64>> {
          }
       },
    }
+   NEWEST.set(NEWEST.get().max(drawn.last().copied()));
    Some(drawn)
 }
 
@@ -340,8 +351,10 @@ pub fn go(step: Move, repeat: bool) {
       Move::Oldest => to_end(false),
       Move::Scroll { amount, down } => {
          let pages = if down { amount.pages() } else { -amount.pages() };
+         // Notes the newest message before it scrolls away ([`NEWEST`]).
+         rows();
          if scroll(pages) {
-            settle(Then::Stay, SETTLE_MS);
+            settle(Then::Scrolled, SETTLE_MS);
          } else {
             page(down, 1);
          }
@@ -352,13 +365,24 @@ pub fn go(step: Move, repeat: bool) {
 }
 
 /// `H`, `M`, `L`: the cursor to the top, middle or bottom row on screen,
-/// without scrolling.
+/// without scrolling. Only an `L` on the newest message seen so far scrolls a
+/// nudge down, as j does there: more may lie below it, with its row behind the
+/// message box, and at the channel's end the nudge moves nothing (task B196).
 fn to_screen_row(spot: Spot) {
    let drawn = rows().unwrap_or_default();
    if drawn.is_empty() || REFUSED.get() {
       return;
    }
-   put(drawn[screen_row(drawn.len(), spot)]);
+   if spot != Spot::Bottom {
+      put(drawn[screen_row(drawn.len(), spot)]);
+      return;
+   }
+   let Some(id) = bottom_row(&drawn, NEWEST.get()) else {
+      return;
+   };
+   if put(id) && drawn.last() == Some(&id) {
+      nudge_list(&drawn, true);
+   }
 }
 
 /// `zt`, `zz`, `zb`: scrolls the cursor's message to the top, middle or
@@ -888,10 +912,15 @@ pub async fn settled(tag: u32, number: u64) {
    let last = drawn.len() - 1;
    let id = match (then, here) {
       (Then::First, _) => drawn[0],
-      (Then::Last, _) => drawn[last],
+      (Then::Last, _) => {
+         // The channel's end, also where a newer message was deleted.
+         NEWEST.set(Some(drawn[last]));
+         drawn[last]
+      },
+      (Then::Scrolled, _) => after_scroll(&drawn, AT.get(), NEWEST.get()),
       (Then::Along(_) | Then::Back { .. }, _) => return,
       (Then::Stay, Some(here)) => drawn[here],
-      (Then::Stay, None) => nearest(&drawn, AT.get()),
+      (Then::Stay, None) => nearest_inside(&drawn, AT.get()),
       (Then::Find { id, .. }, _) if drawn.contains(&id) => id,
       (Then::Find { id, tries }, _) => {
          find_further(id, tries);

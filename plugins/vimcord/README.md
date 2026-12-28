@@ -230,15 +230,15 @@ Phoenix's own Tab navigation works only in INSERT.
 | `O` (Shift+o) | Home, Shift+Enter, then Up | opens a new line above the caret's line and enters INSERT there |
 | `j` | nothing | moves the message cursor one message down (newer) |
 | `k` | nothing | moves the message cursor one message up (older) |
-| `u` | Page Up | scrolls the messages up a page |
-| `d` | Page Down | scrolls the messages down a page |
+| `u` | nothing | scrolls the messages up a page, as `Ctrl+b` |
+| `d` | nothing | scrolls the messages down a page, as `Ctrl+f` |
 | `J` (Shift+j) | Alt+Down | next channel |
 | `K` (Shift+k) | Alt+Up | previous channel |
 | `g` `g` | nothing | scrolls to the top of the loaded messages, cursor on the oldest on screen |
 | `G` (Shift+g) | nothing | scrolls to the bottom, cursor on the newest message |
 | `H` (Shift+h) | nothing | message cursor to the top message on screen |
 | `M` (Shift+m) | nothing | message cursor to the middle message on screen (the upper of the two middle ones) |
-| `L` (Shift+l) | nothing | message cursor to the bottom message on screen |
+| `L` (Shift+l) | nothing | message cursor to the bottom message on screen, or the one above it where the message box may hide the last |
 | `z` `z` | nothing | scrolls the cursor's message to the middle of the screen; the cursor stays on it |
 | `z` `t` | nothing | scrolls the cursor's message to the top |
 | `z` `b` | nothing | scrolls the cursor's message to the bottom |
@@ -278,7 +278,7 @@ Phoenix's own Tab navigation works only in INSERT.
 
 After `A`, `I`, `o` and `O`, as after `i`, Escape only comes back to NORMAL. In a list pane (servers, channels, members), which holds Discord's keyboard focus, `A`, `I`, `o` and `O` send nothing and enter INSERT as `i` does.
 
-`z` waits for its next key like `g`: the status bar shows it, and the which-key box, titled `z +align`, lists `z`, `t` and `b`. `zt`, `zz` and `zb` scroll the cursor's message exactly to the top, middle or bottom of the list, measured from where Discord drew its row (Phoenix's `align-message` call). On Discord Linux 2.0.100825, which draws chat rows without the message row render, so the cursor's row is not wrapped and Phoenix cannot measure it, vimcord falls back to an estimate: it takes the message's place among the rows on screen, with all rows taken to be one height, so with a tall row on screen (a picture, a long message) the message lands near the spot, not on it. `H` and `L` take the first and last row on screen, which may be partly cut off at the list's edge.
+`z` waits for its next key like `g`: the status bar shows it, and the which-key box, titled `z +align`, lists `z`, `t` and `b`. `zt`, `zz` and `zb` scroll the cursor's message exactly to the top, middle or bottom of the list, measured from where Discord drew its row (Phoenix's `align-message` call). On Discord Linux 2.0.100825, which draws chat rows without the message row render, so the cursor's row is not wrapped and Phoenix cannot measure it, vimcord falls back to an estimate: it takes the message's place among the rows on screen, with all rows taken to be one height, so with a tall row on screen (a picture, a long message) the message lands near the spot, not on it. `H` takes the first row on screen, which may be partly cut off at the list's edge. `L` takes the last at the newest message, and the row above it where newer messages lie below. When vimcord has seen no newer message, `L` takes the last row and scrolls down a little so it shows.
 
 `Space` `s` `g` sends Ctrl+Shift+F, the second default key of Phoenix's FOCUS_SEARCH in its keyboard shortcuts list, as the original vimcord sends it for "search everywhere". Whether Phoenix's search then covers every server rather than this channel was not checked.
 
@@ -383,7 +383,8 @@ newest message.
 `Ctrl+e` and `Ctrl+y` scroll the list a line down and up, a twentieth of a Page Down step.
 `Ctrl+d` and `Ctrl+u` scroll half the list's height, and `Ctrl+f` and `Ctrl+b` a page, as far as
 Page Down and Page Up. The cursor stays on its message while that message is on screen; otherwise
-it comes to the nearest row on screen. The cursor shows in NORMAL only: INSERT hides it, and
+it comes to the nearest row that shows: the last row may be behind the message box, so where newer
+messages lie below it the cursor takes the row above. The cursor shows in NORMAL only: INSERT hides it, and
 Escape brings it back.
 
 Where the host cannot draw the cursor, `j` and `k` fall back to Page Down and Page Up. Where it
@@ -392,7 +393,8 @@ still moves over the rows on screen, `j` or `k` on the edge row pages
 instead of nudging, and `gg` and `G` page 10 times toward the oldest or newest messages; press
 again to go further.
 
-`u` and `d` are unchanged: Page Up and Page Down, a page each. Pages jump: vimcord holds Sunbird's
+`u` and `d` scroll a page each, as far as Page Up and Page Down, and the cursor comes along as with
+`Ctrl+b` and `Ctrl+f`. Pages jump: vimcord holds Sunbird's
 `no-page-glide` tweak, so `u`, `d`, `gg` and `G`, and the nudges of `j` and `k`, move the messages
 at once, as with Discord's Reduced Motion, without turning that account setting on. The tweak is
 Linux only; where the host refuses it, vimcord logs "pages glide on this build" and pages glide

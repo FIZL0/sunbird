@@ -527,6 +527,32 @@ pub fn nearest_inside(drawn: &[u64], id: Option<u64>) -> u64 {
    }
 }
 
+/// The row `L` takes: the last one drawn, or the one before it where the
+/// channel goes on below the screen, as the last can then be hidden behind the
+/// message box ([`nearest_inside`]). `newest` is the newest message seen in
+/// the channel (task B196).
+pub fn bottom_row(drawn: &[u64], newest: Option<u64>) -> Option<u64> {
+   match drawn {
+      [.., inside, last] if newest.is_some_and(|newest| newest > *last) => Some(*inside),
+      _ => drawn.last().copied(),
+   }
+}
+
+/// The row the cursor on message `at` takes once a scroll key's scroll drew:
+/// its own while that shows, else the nearest that does. The last row counts
+/// as hidden while the channel goes on below it ([`bottom_row`]), but not with
+/// two rows drawn: it is a tall message then, and the row above may be the one
+/// cut off (task B196).
+pub fn after_scroll(drawn: &[u64], at: Option<u64>, newest: Option<u64>) -> u64 {
+   match at {
+      Some(id) if drawn.len() > 2 && drawn.last() == Some(&id) => bottom_row(drawn, newest).unwrap_or(id),
+      Some(id) if drawn.contains(&id) => id,
+      Some(_) => nearest_inside(drawn, at),
+      // No cursor yet: it starts at the bottom of the screen.
+      None => bottom_row(drawn, newest).unwrap_or_default(),
+   }
+}
+
 /// For a wait whose row `id` was on screen when it began and is not drawn
 /// now: the row nearest to it the way the key goes, newer for a j (`down`)
 /// and older for a k; `id` itself, where the cursor stays, when no row is
