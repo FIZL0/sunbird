@@ -30,7 +30,14 @@ Trade-off: when the last row did show in full, k goes one row further up than be
 
 A wider run with a temporary trace (not in the branch) of 20 wheels up of 1 to 20 notches: 0 of 20 hidden, 38 to 48 px of the bar each time.
 
-Final run on the committed code: FINAL RUN: TODO
+Final code, the same check as before the fix: mc_wheel PASS, 0 of 11 wheels left the cursor on a hidden row; 37 to 48 px of the bar show each time.
+
+mc_wheel, mc_tall, mc_click_open and mc_hold also PASS on the version before the spec review, which differed only for a cursor above the screen.
+
+## Spec review
+
+- That version also passed over the first row for a cursor above the screen. Nothing seen called for it, so it was taken out.
+- A comment said the chosen row surely shows; it now gives the 15 px.
 
 ## Cause (b), not seen on Linux
 
