@@ -241,7 +241,10 @@ impl NudgeRows {
    }
 
    /// Takes the last frame whole when none came for [`GONE`] by `now`: after
-   /// a nudge with nothing else to redraw, its new rows are built only once.
+   /// a nudge with nothing else to redraw, its new rows are built only once,
+   /// and no other frame tells that the newer rows it lacks are gone. Those
+   /// stayed on screen for good, the cursor's among them (task B189a). A frame
+   /// of less than half the rows may be an animation.
    pub fn quiet(&mut self, shown: &mut Vec<u64>, now: Instant) {
       if self
          .built
@@ -250,7 +253,9 @@ impl NudgeRows {
       {
          return;
       }
-      if let Some((rows, _)) = self.fresh.take()
+      let last = std::mem::take(&mut self.still);
+      let whole = last.len() * 2 > shown.len() && last.iter().any(|&id| self.steady(id));
+      if let Some(rows) = self.fresh.take().map(|(rows, _)| rows).or_else(|| whole.then_some(last))
          && let (Some(&oldest), Some(&newest)) = (rows.iter().min(), rows.iter().max())
       {
          self.span(shown, oldest, newest);
@@ -414,6 +419,24 @@ mod tests {
       // One row built twice is measured, not on screen.
       let seen = run(&[24, 25, 26], &[(12, &[13]), (26, &[13])]);
       assert_eq!(seen[1], vec![24, 25, 26]);
+   }
+
+   #[test]
+   fn rows_the_last_frame_lacks_are_gone_once_nothing_draws() {
+      // From a trace of a held k let go: the cursor was on 13, below the
+      // screen, and the host reported it on screen for good.
+      let start = Instant::now();
+      let at = |ms| start + Duration::from_millis(ms);
+      let mut rows = NudgeRows::new();
+      let mut shown: Vec<u64> = (6..=15).collect();
+      rows.start(&shown, start);
+      rows.take(&mut shown, &[5, 4, 3, 2, 1], at(12));
+      let last: Vec<u64> = (1..=11).collect();
+      rows.take(&mut shown, &last, at(28));
+      assert!(shown.contains(&13), "a frame can stop halfway");
+      rows.quiet(&mut shown, at(80));
+      shown.sort_unstable();
+      assert_eq!(shown, last);
    }
 
    #[test]

@@ -23,6 +23,7 @@ use crate::{
       AtEdge,
       EDGE_REACH,
       Landing,
+      OnTheWay,
       Rows,
       at_edge,
       at_edge_does,
@@ -200,6 +201,8 @@ thread_local! {
    static NUDGED_AT: Cell<u64> = const { Cell::new(0) };
    /// The pages the last nudge scrolled, down when above zero.
    static NUDGE: Cell<f64> = const { Cell::new(0.0) };
+   /// A held key's scrolls not seen drawn yet ([`nudge_by`]).
+   static ON_THE_WAY: Cell<OnTheWay> = const { Cell::new(OnTheWay::new()) };
    /// [`NUDGED`] when a nudge ahead of it was asked: one per nudge.
    static AHEAD: Cell<Option<u64>> = const { Cell::new(None) };
    /// The row [`hold_row`] last held, whether for a j, and when.
@@ -565,13 +568,22 @@ fn nudging() -> bool {
 
 /// Scrolls the list `pages` as a nudge with `drawn` on screen
 /// ([`nudge_list`]), or less so that the cursor's row stays on it
-/// ([`reach`]), but a fifth of a page at least.
+/// ([`reach`]), but a fifth of a page at least. For a held key what is still
+/// on its way counts too, and where that leaves less than a fifth nothing
+/// scrolls: the list is about to.
 fn nudge_by(drawn: &[u64], pages: f64) -> bool {
-   let most = reach(drawn, AT.get(), pages > 0.0).max(NUDGE_PAGES);
+   let down = pages > 0.0;
+   let most = reach(drawn, AT.get(), down).max(NUDGE_PAGES);
+   let due = due(drawn, down);
+   if due > 0.0 && most - due < NUDGE_PAGES {
+      return true;
+   }
+   let most = most - due;
    let pages = pages.clamp(-most, most);
    if !scroll(pages) {
       return false;
    }
+   on_the_way(drawn, pages);
    NUDGED.set(Some(view(drawn)));
    NUDGED_AT.set(ran());
    NUDGE.set(pages);
@@ -579,6 +591,20 @@ fn nudge_by(drawn: &[u64], pages: f64) -> bool {
       put(at);
    }
    true
+}
+
+/// The pages a held key's scrolls down, or up, have still to draw.
+fn due(drawn: &[u64], down: bool) -> f64 {
+   if HOLD.get().repeating() {
+      ON_THE_WAY.get().due(drawn, down, ran(), DRAWS_MS)
+   } else {
+      0.0
+   }
+}
+
+/// Notes a scroll of `pages` asked with `drawn` on screen, for [`due`].
+fn on_the_way(drawn: &[u64], pages: f64) {
+   ON_THE_WAY.set(ON_THE_WAY.get().and(pages, drawn, ran(), DRAWS_MS));
 }
 
 /// Whether a held key's last nudge may still be on its way to the screen.
@@ -619,6 +645,9 @@ fn hold_row(drawn: &[u64], down: bool, stalls: u8) -> bool {
       return false;
    }
    HELD.set(Some((at, down, ran())));
+   // From where the row is now, whatever was on its way.
+   ON_THE_WAY.set(OnTheWay::new());
+   on_the_way(drawn, pages);
    NUDGED.set(Some(view(drawn)));
    NUDGED_AT.set(ran());
    // No nudge ahead of it ([`nudge_ahead`]): the row is as far as it goes.
@@ -643,8 +672,10 @@ fn nudge_ahead(drawn: &[u64], down: bool) {
       return;
    }
    let most = MOST_AHEAD_PAGES.min(reach(drawn, AT.get(), down));
-   let pages = (most - nudge.abs()).min(nudge.abs());
-   if pages > 0.0 && scroll(if down { pages } else { -pages }) {
+   let pages = (most - nudge.abs().max(due(drawn, down))).min(nudge.abs());
+   let pages = if down { pages } else { -pages };
+   if pages.abs() > 0.0 && (pages > 0.0) == down && scroll(pages) {
+      on_the_way(drawn, pages);
       AHEAD.set(nudged);
    }
 }
