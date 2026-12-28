@@ -35,9 +35,9 @@ check_open_side() {
 # Whether the pictures $1 and $2 of the channel list differ: prints yes when
 # more than 1 in 20 of their pixels do, past a small fuzz, no when not, and
 # error when a picture is missing or cannot be compared. An animated avatar
-# or status dot changes a few hundred pixels, the viewer's dimming over 1 in
-# 7 (a checksum failed on those animations). Without ImageMagick, any change
-# counts.
+# or status dot changes a few hundred pixels (a checksum failed on those
+# animations). The media viewer's dimming can stay under it on a dark theme:
+# that is check_open_covered's to tell. Without ImageMagick, any change counts.
 check_open_differs() {
    if [ ! -s "$1" ] || [ ! -s "$2" ]; then
       echo error
@@ -57,12 +57,48 @@ check_open_differs() {
    fi
 }
 
-# Presses Escape on the media viewer and fails when the channel list does
-# not look as it did before Return. $1 names the step.
+# How bright the picture $1 is on the whole, 0 to 100000, or nothing when it
+# cannot be read.
+check_open_brightness() {
+   magick "$1" -colorspace Gray -format '%[fx:round(mean*100000)]' info: 2>/dev/null
+}
+
+# Whether the media viewer covers the channel list in picture $2, against
+# picture $1 without it: prints yes when $2 is less than half as bright, no
+# when not, and error when a picture is missing or cannot be read. The viewer
+# dims the list to about a tenth (29.5 to 2.7 of 255 on system24); an animated
+# avatar or a status dot hardly moves the whole picture's brightness. check_open_differs missed
+# the viewer on a dark theme, almost black before it too (task T152). Only for
+# what dims: settings are as bright as the channel list. Without ImageMagick,
+# any change counts.
+check_open_covered() {
+   if [ ! -s "$1" ] || [ ! -s "$2" ]; then
+      echo error
+   elif ! command -v magick >/dev/null 2>&1; then
+      if [ "$(cksum <"$1" | cut -d ' ' -f 1)" != "$(cksum <"$2" | cut -d ' ' -f 1)" ]; then
+         echo yes
+      else
+         echo no
+      fi
+   else
+      bright_before=$(check_open_brightness "$1") || bright_before=""
+      bright_now=$(check_open_brightness "$2") || bright_now=""
+      case "$bright_before:$bright_now" in
+         : | *: | :* | 0:* | *[!0-9:]*) echo error ;;
+         *) if [ $((bright_now * 2)) -lt "$bright_before" ]; then echo yes; else echo no; fi ;;
+      esac
+   fi
+}
+
+# Presses Escape on the media viewer and fails when the channel list is
+# still dimmed or does not look as it did before Return. $1 names the step.
 check_open_close() {
    check_step "$1" -k Escape || exit 1
    check_open_side "$CHECK_DIR/open-after.png"
-   case "$(check_open_differs "$CHECK_DIR/open-before.png" "$CHECK_DIR/open-after.png")" in
+   open_left=$(check_open_covered "$CHECK_DIR/open-before.png" "$CHECK_DIR/open-after.png")
+   [ "$open_left" != no ] \
+      || open_left=$(check_open_differs "$CHECK_DIR/open-before.png" "$CHECK_DIR/open-after.png")
+   case "$open_left" in
       no) echo "   the channel list shows again" ;;
       yes)
          check_fail "Escape left the channel list covered: the media viewer did not close"
@@ -121,9 +157,9 @@ check_open_steps() {
          else
             viewer=opened
             check_open_side "$CHECK_DIR/open-viewer.png"
-            case "$(check_open_differs "$CHECK_DIR/open-before.png" "$CHECK_DIR/open-viewer.png")" in
+            case "$(check_open_covered "$CHECK_DIR/open-before.png" "$CHECK_DIR/open-viewer.png")" in
                yes) echo "   the media viewer covers the window" ;;
-               no) check_fail "Return left the channel list as it was: no media viewer over the window" ;;
+               no) check_fail "Return left the channel list as bright as it was: no media viewer over the window" ;;
                *) check_fail "could not take or compare the pictures of the channel list (grim, magick)" ;;
             esac
             check_open_close "Escape: the media viewer closed" || break
