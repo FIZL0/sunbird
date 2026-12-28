@@ -67,10 +67,10 @@ check_open_brightness() {
 # picture $1 without it: prints yes when $2 is less than half as bright, no
 # when not, and error when a picture is missing or cannot be read. The viewer
 # dims the list to about a tenth (29.5 to 2.7 of 255 on system24); an animated
-# avatar or a status dot hardly moves the whole picture's brightness. check_open_differs missed
-# the viewer on a dark theme, almost black before it too (task T152). Only for
-# what dims: settings are as bright as the channel list. Without ImageMagick,
-# any change counts.
+# avatar or a status dot hardly moves the whole picture's brightness.
+# check_open_differs missed the viewer on a dark theme, almost black before it
+# too (task T152). Only for what dims: settings are as bright as the channel
+# list. Without ImageMagick, any change counts.
 check_open_covered() {
    if [ ! -s "$1" ] || [ ! -s "$2" ]; then
       echo error
