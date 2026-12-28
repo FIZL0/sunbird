@@ -411,7 +411,8 @@ pub enum Landing {
 /// the rows on screen reach. Rows past the first or last row drawn go on
 /// after another nudge and wait, until [`STALLS`] waits in a row drew no row
 /// past it. When the row it counts from is not drawn it looks again, and
-/// after [`RECHECKS`] looks takes the row nearest to it; where the list
+/// after [`RECHECKS`] looks takes the row nearest to it that shows
+/// ([`nearest_inside`]); where the list
 /// scrolled past that row it scrolls back first, for [`BACK_LOOKS`] looks.
 /// None with no rows on screen.
 pub fn landing(drawn: &[u64], wait: Rows) -> Option<Landing> {
@@ -431,7 +432,7 @@ pub fn landing(drawn: &[u64], wait: Rows) -> Option<Landing> {
          return Some(Landing::Recheck(wait.looked(now)));
       }
       if !wait.seen {
-         return Some(Landing::Put(nearest(drawn, wait.from)));
+         return Some(Landing::Put(nearest_inside(drawn, wait.from)));
       }
       return Some(Landing::Put(nearest_toward(drawn, wait.from, wait.rows >= 0)));
    };
@@ -512,6 +513,18 @@ pub fn nearest(drawn: &[u64], id: Option<u64>) -> u64 {
    let newest = drawn.last().copied().unwrap_or_default();
    id.and_then(|id| drawn.iter().copied().min_by_key(|row| row.abs_diff(id)))
       .unwrap_or(newest)
+}
+
+/// The row nearest to message `id`, which scrolled off screen, that shows:
+/// for one below the screen the row before the last, where there are two. The
+/// list goes on 15 px behind the message box, so its last row can have nothing
+/// but its top edge in the list, and a k after a mouse wheel put the cursor
+/// there with no bar on screen (task B194).
+pub fn nearest_inside(drawn: &[u64], id: Option<u64>) -> u64 {
+   match (id, drawn) {
+      (Some(id), [.., inside, newest]) if id > *newest => *inside,
+      _ => nearest(drawn, id),
+   }
 }
 
 /// For a wait whose row `id` was on screen when it began and is not drawn

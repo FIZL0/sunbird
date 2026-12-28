@@ -1,0 +1,41 @@
+# shellcheck shell=sh
+# mc_wheel, for vimcord-steps.sh: k after a mouse wheel took the message
+# cursor off screen puts it on a row that shows (B194).
+
+# Notches of the wheel up, one try each.
+MC_WHEEL_TRIES="1 3 8 1 3 8 1 3 8 2 5"
+
+# The least of the cursor's bar that counts as seen, in px: a last row that
+# only its top edge is in the list shows none, or a sliver, above the message
+# box.
+MC_WHEEL_LEAST=18
+
+mc_wheel() {
+   mc_open "$(mc_id server)" "$(mc_id long_channel)" "#long" || exit 1
+   mc_try=0
+   mc_hidden=0
+   for mc_notches in $MC_WHEEL_TRIES; do
+      mc_try=$((mc_try + 1))
+      check_step "try $mc_try: G k k" -M shift -k g -m shift -s 1200 -k k -s 400 -k k || exit 1
+      echo "-- wheel up $mc_notches, the pointer left in place"
+      check_pointer move 700 400 wait 200 wheelup "$mc_notches" wait 200 || check_fail "the virtual pointer could not wheel"
+      sleep 3
+      check_snap "try $mc_try wheel up $mc_notches"
+      mc_from=$(($(wc -l <"$LOG") + 1))
+      check_step "try $mc_try: k after wheel up $mc_notches" -k k || exit 1
+      mc_on=$(check_walk_at "$mc_from")
+      mc_bar=$(check_cursor_bar)
+      mc_tall=0
+      [ -z "$mc_bar" ] || mc_tall=$((${mc_bar#* } - ${mc_bar% *} + 1))
+      echo "   k went on the message $(mc above long_channel "${mc_on:-0}") up; its bar: ${mc_bar:-none} ($mc_tall px)"
+      if [ -z "$mc_on" ] || [ "$mc_tall" -lt "$MC_WHEEL_LEAST" ]; then
+         mc_hidden=$((mc_hidden + 1))
+         check_fail "try $mc_try: after wheel up $mc_notches, k put the cursor where $mc_tall px of its bar show"
+      fi
+   done
+   echo "   $mc_hidden of $mc_try wheels left the cursor on a hidden row after k"
+}
+
+check_mc_wheel_steps() {
+   mc_area mc_wheel mc_wheel "k after a mouse wheel puts the message cursor on a row that shows (B194)"
+}

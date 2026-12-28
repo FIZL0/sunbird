@@ -504,6 +504,10 @@ check_mc_tall_steps() {
 # shellcheck source=voice.sh
 . "$REPO/scripts/microcord/voice.sh"
 
+# mc_wheel too.
+# shellcheck source=wheel.sh
+. "$REPO/scripts/microcord/wheel.sh"
+
 check_mc_end_steps() {
    echo "== Microcord results"
    printf '%s' "$MC_RESULTS"
