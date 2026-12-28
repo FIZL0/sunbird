@@ -62,7 +62,7 @@ The first fix for (c) changed the wait when the new channel drew. The spec revie
 
 ## Not verified
 
-- Windows and macOS. The wheel handler is not hooked there, so (a) and (b) likely remain.
+- Windows and macOS. The wheel handler is not hooked there, so (a) and (b) likely remain. Filed as B203, with the check in the Windows VM. Correction: B198 was ticked with a by-hand check for this whose reason, no Windows client on this machine, is wrong. T158 used the Windows VM; it was not run here, and no person needs to try it.
 - A real mouse or touchpad. Only the virtual pointer was used.
 - How the redraws feel on a slow machine.
 - A key pressed sooner than 3 s after the wheel.

@@ -48,7 +48,7 @@ j after a wheel down lands on a first row cut off at the top: 13 px after wheel 
 
 ## Not verified
 
-- Windows and macOS.
+- Windows and macOS: the same plugin code, not run in the Windows VM.
 - A real mouse.
 - Two tall rows on screen after d (host test only).
 - The oldest message deleted while the list is elsewhere. Until gg, the second row is taken at the top.
