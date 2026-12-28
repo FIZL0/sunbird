@@ -367,6 +367,84 @@ mc_click_open() {
    done
 }
 
+# Checks that the cursor is as many messages up in channel $1 as its moves
+# from log line $2 on went, from the newest message: none was skipped.
+mc_none_skipped() {
+   went=$(check_walk_messages "$2")
+   up=$(mc above "$1" "$(check_walk_at "$2")")
+   if [ "$up" = "$went" ]; then
+      echo "   Microcord: the cursor is $up messages up, as many as it moved"
+   else
+      check_fail "the cursor moved $went messages but is $up up: it skipped some"
+   fi
+}
+
+# B111: a held k gets past messages taller than the screen, 4 and 9 above
+# the newest of 30, to the oldest, and then single presses of k do: neither
+# stands still in one. Its speed is not judged.
+mc_tall() {
+   mc_open "$(mc_id server)" "$(mc_id tall_channel)" "#tall" || exit 1
+   check_step "G: to #tall's newest message" -M shift -k g -m shift || exit 1
+   mc_from=$(($(wc -l <"$LOG") + 1))
+   check_step "hold k for 4 s" -P k -s 4000 -p k || exit 1
+   check_walk_quiet "the held k"
+   mc_none_skipped tall_channel "$mc_from"
+   [ "$up" -ge 29 ] || check_fail "the held k went only $up of 29 messages up"
+   check_step "G: to the newest message again" -M shift -k g -m shift || exit 1
+   mc_from=$(($(wc -l <"$LOG") + 1))
+   check_walk_slow k "" 14 >/dev/null || exit 1
+   mc_none_skipped tall_channel "$mc_from"
+   [ "$up" -ge 12 ] || check_fail "14 presses of k went only $up messages up"
+}
+
+# B111: a held k in a channel of 150 messages keeps up with the key repeats
+# until it reaches the oldest message Discord has loaded, or to the end of
+# the hold, and skips none. MICROCORD_HOLD_LOOPS busy loops run beside it, on the cores
+# check-microcord.sh was started on (taskset).
+mc_hold() {
+   mc_open "$(mc_id server)" "$(mc_id long_channel)" "#long" || exit 1
+   check_step "G: to #long's newest message" -M shift -k g -m shift || exit 1
+   swaymsg -q 'input type:keyboard repeat_rate 40' 2>/dev/null
+   swaymsg -q 'input type:keyboard repeat_delay 250' 2>/dev/null
+   mc_loops=""
+   mc_n=0
+   while [ "$mc_n" -lt "${MICROCORD_HOLD_LOOPS:-0}" ]; do
+      sh -c 'while :; do :; done' 9>&- &
+      mc_loops="$mc_loops $!"
+      mc_n=$((mc_n + 1))
+   done
+   echo "   $mc_n busy loops beside the hold"
+   [ "$mc_n" -eq 0 ] || sleep 2
+   mc_from=$(($(wc -l <"$LOG") + 1))
+   check_cursor_hold_key k 40 250 "$CHECK_HOLD_LEAST" repeats
+   mc_none_skipped long_channel "$mc_from"
+   # Discord opens a channel with 10 messages and loads 20 more at a time.
+   if [ -n "$CHECK_HOLD_TOP" ] && [ $(((CHECK_HOLD_TOP + 1) % 20)) -ne 10 ]; then
+      check_fail "k held: it stopped $CHECK_HOLD_TOP messages up, where Discord had more loaded"
+   fi
+   # Back down with j, with room so that it does not reach the newest (the
+   # walk's own way), unless the k had to wait for older messages.
+   if [ -z "$CHECK_HOLD_TOP" ] && [ "$CHECK_HOLD_MOVED" -ge "$CHECK_HOLD_LEAST" ]; then
+      check_step "hold k for 1 s more: room for the held j" -P k -s 1000 -p k || exit 1
+      check_walk_quiet "the held k"
+      mc_was=$(mc above long_channel "$(check_walk_at "$mc_from")")
+      mc_from=$(($(wc -l <"$LOG") + 1))
+      check_cursor_hold_key j 40 250 "$CHECK_HOLD_LEAST" repeats
+      went=$(check_walk_messages "$mc_from")
+      up=$(mc above long_channel "$(check_walk_at "$mc_from")")
+      if [ $((mc_was - up)) = "$went" ]; then
+         echo "   Microcord: the j went $went messages down, as many as it moved"
+      else
+         check_fail "j held: the cursor moved $went messages but went $((mc_was - up)) down: it skipped some"
+      fi
+   fi
+   # shellcheck disable=SC2086 # mc_loops is a list of pids on purpose.
+   [ -z "$mc_loops" ] || kill $mc_loops
+   swaymsg -q 'input type:keyboard repeat_rate 25' 2>/dev/null
+   swaymsg -q 'input type:keyboard repeat_delay 600' 2>/dev/null
+   check_alive "held k" || exit 1
+}
+
 check_mc_react_steps() {
    mc_area mc_react mc_react "+ then Return reacts; + then a click on an emoji closes the picker (F38a1b), and vimcord is in NORMAL (B184)"
 }
@@ -385,6 +463,14 @@ check_mc_look_steps() {
 
 check_mc_click_open_steps() {
    mc_area mc_click_open mc_click_open "a click on a server icon outside a folder, then G k k k, keeps the cursor bar on screen (B182)"
+}
+
+check_mc_hold_steps() {
+   mc_area mc_hold mc_hold "a held k keeps up with the key repeats to the oldest message loaded (B111)"
+}
+
+check_mc_tall_steps() {
+   mc_area mc_tall mc_tall "a held k, and single ones, get past messages taller than the screen (B111)"
 }
 
 check_mc_end_steps() {

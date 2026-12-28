@@ -17,11 +17,16 @@ use std::cell::{
 
 use crate::{
    cursor_steps::{
+      EDGE_MS,
+      HELD_MS,
       Along,
+      AtEdge,
       EDGE_REACH,
       Landing,
       Rows,
       at_edge,
+      at_edge_does,
+      ends_at_oldest,
       landing,
       margin,
       nearest,
@@ -61,8 +66,10 @@ use crate::{
          ListSpot,
          Mounted,
          Shortcut,
+         UiError,
          align_message,
          current_place,
+         drawn_message,
          drawn_messages,
          scroll_list,
          send_key,
@@ -137,8 +144,9 @@ const BACK_TRIES: u8 = 3;
 const END_SETTLE_MS: u32 = 150;
 
 /// How long a wait gives a channel that just opened to draw its rows before
-/// it gives up (task B182).
-const FIRST_DRAW_MS: u32 = 1500;
+/// it gives up (task B182): one opened for the first time asks Discord's
+/// servers for its messages first (task B183).
+const FIRST_DRAW_MS: u32 = 5000;
 
 /// Where the cursor goes once the list has drawn after a scroll.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -180,6 +188,13 @@ thread_local! {
    static NUDGE: Cell<f64> = const { Cell::new(0.0) };
    /// [`NUDGED`] when a nudge ahead of it was asked: one per nudge.
    static AHEAD: Cell<Option<u64>> = const { Cell::new(None) };
+   /// The row [`hold_row`] last held, whether for a j, and when.
+   static HELD: Cell<Option<(u64, bool, u64)>> = const { Cell::new(None) };
+   /// Whether the host ever told where a row is ([`hold_row`]).
+   static PLACED: Cell<bool> = const { Cell::new(false) };
+   /// The edge row when a held key last scrolled a nudge, whether for a j,
+   /// and when ([`nudge_list`]).
+   static EDGE: Cell<Option<(u64, bool, u64)>> = const { Cell::new(None) };
    /// The presses of j and k so far, for a held key's speed (task B94).
    static HOLD: Cell<Hold> = const { Cell::new(Hold::new()) };
    /// The rows on screen when the cursor's row was last among them.
@@ -203,7 +218,8 @@ pub fn start() {
 /// j or k starts on the newest row.
 fn rows() -> Option<Vec<u64>> {
    let drawn = drawn_messages();
-   let fresh = SEEN.with_borrow_mut(|seen| seen.look(current_place().channel, &drawn, now()));
+   let home = |id| drawn_message(id)?.channel();
+   let fresh = SEEN.with_borrow_mut(|seen| seen.look(current_place().channel, &drawn, now(), home));
    match fresh {
       Fresh::Same => {},
       Fresh::Stale => return None,
@@ -265,6 +281,18 @@ fn bring_back(tries: u8) {
 
 /// Moves the cursor or scrolls for `step`'s cursor move.
 pub fn go(step: Move) {
+   // A row held for k may be anywhere once another key moved or scrolled, and
+   // one held for j too.
+   for noted in [&HELD, &EDGE] {
+      let goes_on = noted.get().is_some_and(|(_, down, _)| match step {
+         Move::Down => down,
+         Move::Up => !down,
+         _ => false,
+      });
+      if !goes_on {
+         noted.set(None);
+      }
+   }
    match step {
       Move::Down => {
          along(true);
@@ -414,7 +442,7 @@ fn along(down: bool) {
          },
          // Where the list cannot scroll by a share of a page, it pages.
          Along::Wait(rows) => {
-            if nudge_list(&drawn, down) {
+            if hold_row(&drawn, down, 0) || nudge_list(&drawn, down) {
                settle(Then::Along(scaled(rows)), SETTLE_MS);
             } else {
                page(down, 1);
@@ -460,8 +488,29 @@ fn along(down: bool) {
 /// the host can take those few for the rows on screen for a while (task
 /// B69). Showing the cursor again redraws every row, so the next frame
 /// holds them all.
+///
+/// A held key's nudge that brought no new edge row yet is not followed by
+/// another for [`EDGE_MS`]: where Discord still loads messages they added up, and took the
+/// cursor's row off screen (task B111).
 fn nudge_list(drawn: &[u64], down: bool) -> bool {
+   let edge = if down { drawn.last() } else { drawn.first() };
+   if let Some(&edge) = edge
+      && HOLD.get().repeating()
+   {
+      if recent(EDGE.get(), edge, down, EDGE_MS) {
+         return true;
+      }
+      EDGE.set(Some((edge, down, now())));
+   }
    nudge_by(drawn, nudge_pages(down, drawn.len()))
+}
+
+/// Whether `noted` is row `row` for a j (`down`) or k, less than `within`
+/// milliseconds ago.
+fn recent(noted: Option<(u64, bool, u64)>, row: u64, down: bool, within: u64) -> bool {
+   noted.is_some_and(|(noted, way, when)| {
+      noted == row && way == down && now().saturating_sub(when) < within
+   })
 }
 
 /// Whether the last nudge is too recent for the rows on screen to show it.
@@ -484,6 +533,45 @@ fn nudge_by(drawn: &[u64], pages: f64) -> bool {
    if let Some(at) = AT.get() {
       put(at);
    }
+   true
+}
+
+/// Holds the cursor's row on screen, half a page from the edge a j (`down`)
+/// or k goes to, where a wait there calls for it ([`at_edge_does`]). A row
+/// the cursor only just came to is not drawn with it yet, so the host cannot
+/// tell where it is: the wait goes on, with no scroll, for two looks, or as
+/// long as it takes where the host has told before. False when a nudge is
+/// due instead.
+fn hold_row(drawn: &[u64], down: bool, stalls: u8) -> bool {
+   let Some(at) = AT.get() else {
+      return false;
+   };
+   let held = recent(HELD.get(), at, down, HELD_MS);
+   match at_edge_does(stalls, HOLD.get().repeating(), held) {
+      AtEdge::Nudge => return false,
+      AtEdge::Rest => return true,
+      AtEdge::Hold => {},
+   }
+   let (edge, pages) = if down {
+      (ListSpot::Bottom, MOST_NUDGE_PAGES)
+   } else {
+      (ListSpot::Top, -MOST_NUDGE_PAGES)
+   };
+   match align_message(at, edge) {
+      Ok(()) => PLACED.set(true),
+      Err(UiError::Failed) if stalls <= 1 || PLACED.get() => return true,
+      Err(_) => return false,
+   }
+   if !scroll(pages) {
+      return false;
+   }
+   HELD.set(Some((at, down, now())));
+   NUDGED.set(Some(view(drawn)));
+   NUDGED_AT.set(now());
+   // No nudge ahead of it ([`nudge_ahead`]): the row is as far as it goes.
+   NUDGE.set(MOST_AHEAD_PAGES.copysign(pages));
+   // Every row draws again, as after a nudge ([`nudge_list`]).
+   put(at);
    true
 }
 
@@ -719,15 +807,23 @@ pub async fn settled(tag: u32, number: u64) {
 /// ([`crate::cursor_steps::landing`]).
 fn land(drawn: &[u64], wait: Rows) {
    let down = wait.rows >= 0;
-   match landing(drawn, wait) {
+   let landing = landing(drawn, wait);
+   // For vimcord-check's held k: no more of its repeats can move the cursor
+   // until Discord loads older messages (task B111).
+   if landing.is_some_and(|landing| ends_at_oldest(drawn, wait, landing)) {
+      write(Level::Info, "message cursor: k waits at the oldest loaded message");
+   }
+   match landing {
       None => {},
       Some(Landing::Put(id)) => {
          if Some(id) != AT.get() || SHOWN.with_borrow(Option::is_none) {
             moved(down, drawn, id);
          }
          // Its row by the edge may be cut off: the list scrolls after it,
-         // unless a nudge for these rows is on its way (task B112).
+         // unless a nudge for these rows is on its way (task B112), or the
+         // wait gave up on a row it holds ([`hold_row`]).
          if wait.rows != 0
+            && !recent(HELD.get(), id, down, HELD_MS)
             && scrolls_after(drawn, id, down, nudging())
             && NUDGED.get() != Some(view(drawn))
          {
@@ -746,9 +842,12 @@ fn land(drawn: &[u64], wait: Rows) {
          if Some(id) != AT.get() {
             moved(down, drawn, id);
          }
-         // A nudge that brought no row past the cursor met a tall one: the
-         // next goes as far as one may (task B126b).
-         let scrolled = if rest.stalls > 0 {
+         // A nudge that brought no row past the cursor met messages not
+         // loaded yet, or a tall row: there the next goes as far as one may
+         // (task B126b).
+         let scrolled = if hold_row(drawn, down, rest.stalls) {
+            true
+         } else if rest.stalls > 0 {
             nudge_by(drawn, if rest.rows > 0 { MOST_NUDGE_PAGES } else { -MOST_NUDGE_PAGES })
          } else {
             nudge_list(drawn, rest.rows > 0)
