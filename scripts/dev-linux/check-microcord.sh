@@ -39,6 +39,11 @@ prints each one's result and fails when one fails:
                   scroll keys, keep the message cursor on a row that shows,
                   not one behind the message box or cut off at the top
                   (B194, B196, B197, B198); not in the default run either
+  mc_new_keyboard keys vimcord sends while virtual pointers and keyboards come
+                  and go, so that Discord keeps replacing its wl_keyboard, do
+                  not crash it (B202); not in the default run. Run it with
+                  GLIBC_TUNABLES=glibc.malloc.perturb=165, which makes any use
+                  of freed memory fail
   mc_voice        2, G or Ctrl-d, Return joins a voice channel of Microcord's
                   own voice server, and the check tools see Discord record
                   sound there, muted too (T159). Discord gets a silent
@@ -195,6 +200,7 @@ as_root() {
       env -i PATH="$PATH" LANG=C.UTF-8 DISCORD_APP="$DISCORD_APP" \
       ${MICROCORD_HOLD_LOOPS:+MICROCORD_HOLD_LOOPS="$MICROCORD_HOLD_LOOPS"} \
       ${VIMCORD_CHECK_KEYBOARD:+VIMCORD_CHECK_KEYBOARD="$VIMCORD_CHECK_KEYBOARD"} \
+      ${GLIBC_TUNABLES:+GLIBC_TUNABLES="$GLIBC_TUNABLES"} \
       ${VIMCORD_CHECK_W:+VIMCORD_CHECK_W="$VIMCORD_CHECK_W"} \
       ${VIMCORD_CHECK_H:+VIMCORD_CHECK_H="$VIMCORD_CHECK_H"} \
       bash "$0" --guest "$@"

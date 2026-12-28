@@ -508,6 +508,10 @@ check_mc_tall_steps() {
 # shellcheck source=wheel.sh
 . "$REPO/scripts/microcord/wheel.sh"
 
+# mc_new_keyboard too.
+# shellcheck source=keyboards.sh
+. "$REPO/scripts/microcord/keyboards.sh"
+
 check_mc_end_steps() {
    echo "== Microcord results"
    printf '%s' "$MC_RESULTS"

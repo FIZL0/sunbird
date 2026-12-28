@@ -605,6 +605,7 @@ pub mod linux {
 
    static DISPATCH_QUEUE: AtomicPtr<c_void> = AtomicPtr::new(ptr::null_mut());
    static DISPATCH_PENDING: AtomicPtr<c_void> = AtomicPtr::new(ptr::null_mut());
+   static PROXY_DESTROY: AtomicPtr<c_void> = AtomicPtr::new(ptr::null_mut());
    static WAYLAND_WAKE: OnceLock<WaylandWake> = OnceLock::new();
    static WAYLAND_READ: OnceLock<WaylandRead> = OnceLock::new();
    static X11_WAKE: OnceLock<X11Wake> = OnceLock::new();
@@ -615,6 +616,9 @@ pub mod linux {
    /// wl_displays", task B85).
    static DISPLAY: AtomicPtr<c_void> = AtomicPtr::new(ptr::null_mut());
    /// The `wl_keyboard` and its implementation, as [`KEYBOARD`] last got them.
+   /// The keyboard is null from its release ([`proxy_destroy_detour`]) to the
+   /// first event of the next one: GPUI makes a new one each time the seat's
+   /// keyboards or pointers change.
    static KEYBOARD_PROXY: AtomicPtr<c_void> = AtomicPtr::new(ptr::null_mut());
    static KEYBOARD_IMPL: AtomicPtr<c_void> = AtomicPtr::new(ptr::null_mut());
    /// `wl_keyboard`'s `wl_message`s for `key` and `modifiers`, once seen.
@@ -742,6 +746,12 @@ pub mod linux {
          dispatch_pending_detour as *const (),
          &DISPATCH_PENDING,
       );
+      attach(
+         wayland,
+         c"wl_proxy_destroy",
+         proxy_destroy_detour as *const (),
+         &PROXY_DESTROY,
+      );
       if let (Some(prepare_queue), Some(prepare), Some(cancel), Some(fd)) = (
          sym(wayland, c"wl_display_prepare_read_queue"),
          sym(wayland, c"wl_display_prepare_read"),
@@ -851,7 +861,8 @@ pub mod linux {
    /// presses itself that plugins cannot send, like F6 (64).
    pub fn send_code(code: u32, mods: u32) -> Result<(), UiRefusal> {
       let display = DISPLAY.load(Ordering::Acquire);
-      if !display.is_null() && !KEYBOARD_PROXY.load(Ordering::Acquire).is_null() {
+      // Between two `wl_keyboard`s too: the key waits for the next one.
+      if !display.is_null() {
          let wake = WAYLAND_WAKE.get().ok_or(UiRefusal::Failed)?;
          // The dispatcher gets each event's `wl_message`, known once a real
          // key and modifiers event came through, and only in a dispatch of
@@ -1087,20 +1098,22 @@ pub mod linux {
       if queue == 0 || queue != KEYBOARD_QUEUE.load(Ordering::Acquire) {
          return 0;
       }
+      let proxy = KEYBOARD_PROXY.load(Ordering::Acquire);
+      if proxy.is_null() {
+         // Released: the keys wait for the next one, whose first event wakes
+         // GPUI again.
+         return 0;
+      }
       // Before the keys are taken: a key sent after keeps its wake.
       drop_wakes();
       if !WAYLAND_PENDING.swap(false, Ordering::AcqRel) {
          return 0;
       }
       let keys = std::mem::take(&mut *WAYLAND_SENT.lock().unwrap_or_else(PoisonError::into_inner));
-      let proxy = KEYBOARD_PROXY.load(Ordering::Acquire);
       let implementation = KEYBOARD_IMPL.load(Ordering::Acquire);
       let Some(&dispatcher) = KEYBOARD.get() else {
          return 0;
       };
-      if proxy.is_null() {
-         return 0;
-      }
       let serial = SERIAL.load(Ordering::Relaxed);
       let time = TIME.load(Ordering::Relaxed);
       let [depressed, latched, locked, group] =
@@ -1140,10 +1153,14 @@ pub mod linux {
    }
 
    /// Inside a dispatch of the `wl_keyboard`'s own queue: hands on the real
-   /// events whose turn came. Returns how many.
+   /// events whose turn came. Returns how many. Like the sent keys, they wait
+   /// while GPUI has no `wl_keyboard`.
    fn dispatch_waiting() -> c_int {
       let queue = DISPATCHING.get();
-      if queue == 0 || queue != KEYBOARD_QUEUE.load(Ordering::Acquire) {
+      if queue == 0
+         || queue != KEYBOARD_QUEUE.load(Ordering::Acquire)
+         || KEYBOARD_PROXY.load(Ordering::Acquire).is_null()
+      {
          return 0;
       }
       let mut count = 0;
@@ -1197,6 +1214,23 @@ pub mod linux {
          let dispatched = unsafe { original(display) };
          if dispatched < 0 { dispatched } else { dispatched + sent }
       })
+   }
+
+   /// Forgets the `wl_keyboard` GPUI releases: its memory is freed here, and a
+   /// key handed to it crashed Discord (task B202).
+   unsafe extern "C" fn proxy_destroy_detour(proxy: *mut c_void) {
+      let _ = KEYBOARD_PROXY.compare_exchange(
+         proxy,
+         ptr::null_mut(),
+         Ordering::AcqRel,
+         Ordering::Relaxed,
+      );
+      // SAFETY: sunhook filled the slot with the original before hooking.
+      let original = unsafe {
+         std::mem::transmute::<*mut c_void, ProxyDestroy>(PROXY_DESTROY.load(Ordering::Acquire))
+      };
+      // SAFETY: forwards the caller's argument.
+      unsafe { original(proxy) };
    }
 
    fn open(name: &CStr) -> Option<*mut c_void> {
@@ -1641,12 +1675,19 @@ pub mod linux {
       const KEY: u32 = 3;
       const MODIFIERS_EVENT: u32 = 4;
 
-      KEYBOARD_PROXY.store(proxy, Ordering::Release);
+      let first = KEYBOARD_PROXY.swap(proxy, Ordering::AcqRel).is_null();
       KEYBOARD_IMPL.store(implementation.cast_mut(), Ordering::Release);
       let queue = DISPATCHING.get();
       if queue != 0 {
          KEYBOARD_QUEUE.store(queue, Ordering::Release);
          DISPLAY.store(DISPATCH_DISPLAY.get() as *mut c_void, Ordering::Release);
+         // Keys that waited for this `wl_keyboard` go in the next dispatch.
+         if first
+            && (WAYLAND_PENDING.load(Ordering::Acquire)
+               || !WAYLAND_WAITING.lock().unwrap_or_else(PoisonError::into_inner).is_empty())
+         {
+            wake_gpui();
+         }
       }
       // An event that waits comes back in a later dispatch of this queue,
       // so only one that came in a hooked dispatch may.
@@ -2297,6 +2338,7 @@ pub mod linux {
          let _ = KEYBOARD.set(fake_keyboard);
          DISPATCH_PENDING.store(fake_pending as *mut c_void, Ordering::Release);
          DISPATCH_QUEUE.store(fake_queue as *mut c_void, Ordering::Release);
+         PROXY_DESTROY.store(fake_proxy_destroy as *mut c_void, Ordering::Release);
          let _ = WAYLAND_WAKE.set(WaylandWake {
             // SAFETY: on x86-64 and aarch64 Linux a variadic call passes
             // these arguments as a fixed one does; the fake reads no more.
@@ -2323,6 +2365,8 @@ pub mod linux {
 
       #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
       mod key_order;
+      #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+      mod released_keyboard;
 
       const K: u32 = 37;
       const PLAIN_K: Shortcut = Shortcut {
@@ -2675,6 +2719,9 @@ pub mod linux {
          assert_eq!(proxy, addr(&CALLBACK));
          WAKES_DESTROYED.fetch_add(1, Ordering::Relaxed);
       }
+
+      /// The real `wl_proxy_destroy`, behind the hook.
+      unsafe extern "C" fn fake_proxy_destroy(_proxy: *mut c_void) {}
 
       unsafe extern "C" fn fake_display_flush(display: *mut c_void) -> c_int {
          assert_eq!(display, addr(&DISPLAY_OBJ), "the keyboard's display, not Mesa's");
