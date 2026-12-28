@@ -863,13 +863,19 @@ fn forget_opened() {
 /// Takes one key repeat of a key still down: [`press`] again for a motion,
 /// nothing for any other key.
 pub fn repeat(key: Key) -> Option<Asked> {
-   if LAST_PRESS.get().repeats(key) { press(key) } else { None }
+   if LAST_PRESS.get().repeats(key) { act(key, true) } else { None }
 }
 
 /// Takes one press of a held key: changes mode, redraws and sends Discord's
 /// keys. What it asks to do to the message under the cursor comes back, for
 /// the caller to run.
 pub fn press(key: Key) -> Option<Asked> {
+   act(key, false)
+}
+
+/// [`press`], or a key `repeat` of a key still down, which only a held j or
+/// k tells apart ([`crate::hold_speed`]).
+fn act(key: Key, repeat: bool) -> Option<Asked> {
    // Any key stops a walk of the channel list's ring: Return then opens the row
    // it is on.
    WALK.set(None);
@@ -953,7 +959,7 @@ pub fn press(key: Key) -> Option<Asked> {
       LIST_FOCUSED.set(focused.is_ok());
    }
    if let Some(step) = next.cursor {
-      crate::cursor::go(step);
+      crate::cursor::go(step, repeat);
    }
    // A held j or k in the channels pane opens a channel on a key repeat once
    // the last open changed the channel: nothing waits, so nothing opens after

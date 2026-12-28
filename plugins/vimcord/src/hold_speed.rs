@@ -5,100 +5,82 @@
 //! One message per repeat felt slow: at the edge of the screen a repeat that
 //! comes before the list has drawn the next rows is dropped, not queued
 //! (task B72), so a held k moved 49 to 62 messages for about 71 repeats in
-//! 2 s. Now presses that come close together, the same way, are a held key:
-//! the first [`SLOW_PRESSES`] still move one message each, so a tap, and a
-//! quick burst of taps, still move exactly one message per press; then two
-//! per press, and [`TOP_SPEED`] after [`FAST_PRESSES`]. The list scrolls a
-//! bigger nudge to match ([`crate::cursor`]).
+//! 2 s. Now the first [`SLOW_PRESSES`] of a held key still move one message
+//! each; then two per repeat, and [`TOP_SPEED`] after [`FAST_PRESSES`]. The
+//! list scrolls a bigger nudge to match ([`crate::cursor`]).
+//!
+//! The host says which presses are key repeats. Telling them by the time
+//! between them took a held key for one let go on a busy machine, where
+//! repeats come 100 to 400 ms apart, and it started over at one message a
+//! press (task B189). Taps, however quick, move one message each.
 
-/// Presses at most this many milliseconds apart, the same way, are one held
-/// key: key repeats come 20 to 50 ms apart (40 a second is 25 ms), and taps
-/// by hand come 100 ms or more apart.
-pub const REPEAT_GAP_MS: u64 = 80;
+/// A held key's repeats come at least this often, in milliseconds: 25 a
+/// second, the slowest usual setting. On a busy machine half of them never
+/// come, so one that comes later also counts for those due before it (task
+/// B189).
+pub const REPEAT_MS: u64 = 40;
 
-/// A press at most this many milliseconds after a held key's last repeat,
-/// the same way, is a repeat that came late: under load Discord handles
-/// repeats late and in bunches, 100 to 130 ms apart, and starting the held
-/// key over at one message a press then lost it the speed it had (task
-/// B101). It keeps the presses counted so far without adding to them, so
-/// taps by hand, which never start a held key, never speed up. A press
-/// later than this after letting go starts over. With Discord on two busy
-/// cores a repeat came 206 ms late, and the held k went back to one message
-/// a press for its next ten (task B101a).
-pub const LATE_REPEAT_MS: u64 = 250;
+/// The most repeats one that comes late counts for, itself included: after a
+/// long stall the cursor goes on from where it was, not a page away.
+pub const MOST_CAUGHT_UP: u32 = 4;
 
 /// Presses of a held key that move one message each, the first press
-/// included: vimcord-check's quick bursts of 10 taps stay one message per
-/// press. At 40 repeats a second after 250 ms, the 10th comes about 0.5 s
+/// included. At 40 repeats a second after 250 ms, the 10th comes about 0.5 s
 /// into the hold.
 pub const SLOW_PRESSES: u32 = 10;
 
-/// Presses of a held key that move at most two messages each; the ones after
+/// Presses of a held key that move two messages each at most; the ones after
 /// move [`TOP_SPEED`].
 pub const FAST_PRESSES: u32 = 20;
 
-/// Milliseconds into a held key, from the first press of its run, after
-/// which a press past [`SLOW_PRESSES`] moves [`TOP_SPEED`] even before
-/// [`FAST_PRESSES`]: at 40 repeats a second the one after them comes 500 ms
-/// after the first repeat (the run starts there, after the repeat delay),
-/// so there nothing changes. Under load Discord handles only about 20
-/// repeats a second, and counting presses alone took a held k 1.3 s to
-/// reach its top speed (task B101a).
-pub const FAST_MS: u64 = 500;
-
-/// Messages each press moves once a held key is up to speed: more rows
+/// Messages each repeat moves once a held key is up to speed: more rows
 /// than that per repeat would outrun a list of a few tall rows.
 pub const TOP_SPEED: usize = 3;
 
-/// The presses of j or k so far: when the last came, which way, and how
-/// many came in a row as one held key.
+/// The j or k that is held, or was tapped last.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Hold {
-   /// When the last press came, in milliseconds, and whether it went down.
-   last:    Option<(u64, bool)>,
-   /// Presses in a row of the held key, the first included.
+   /// Whether it goes down; None before any press.
+   down:    Option<bool>,
+   /// When its first repeat came, in milliseconds.
+   since:   Option<u64>,
+   /// Presses so far, the first and those a late one counted for included.
    presses: u32,
-   /// Milliseconds from the held key's first press to its last.
-   held:    u64,
 }
 
 impl Hold {
    /// No presses yet.
    pub const fn new() -> Self {
-      Self { last: None, presses: 0, held: 0 }
+      Self { down: None, since: None, presses: 0 }
    }
 
-   /// Takes a press at `at` milliseconds, down (`j`) or up (`k`): how many
-   /// messages it moves the cursor.
-   pub fn press(&mut self, at: u64, down: bool) -> usize {
-      let gap = match self.last {
-         Some((last, was_down)) if was_down == down => Some(at.saturating_sub(last)),
-         _ => None,
-      };
-      (self.presses, self.held) = match gap {
-         Some(gap) if gap <= REPEAT_GAP_MS => {
-            (self.presses.saturating_add(1), self.held.saturating_add(gap))
-         },
-         Some(gap) if gap <= LATE_REPEAT_MS && self.presses > 1 => {
-            (self.presses, self.held.saturating_add(gap))
-         },
-         _ => (1, 0),
-      };
-      self.last = Some((at, down));
-      self.speed()
+   /// Takes a press at `at` milliseconds, down (`j`) or up (`k`), a key
+   /// repeat or not: how many messages it moves the cursor.
+   pub fn press(&mut self, at: u64, down: bool, repeat: bool) -> usize {
+      if !repeat || self.down != Some(down) {
+         *self = Self { down: Some(down), since: None, presses: 1 };
+         return 1;
+      }
+      let since = *self.since.get_or_insert(at);
+      // The first press, the first repeat, and one every REPEAT_MS since.
+      let due = u32::try_from(at.saturating_sub(since) / REPEAT_MS).unwrap_or(u32::MAX).saturating_add(2);
+      let before = self.presses;
+      self.presses = before.saturating_add(1).max(due);
+      let counts = (self.presses - before).min(MOST_CAUGHT_UP);
+      (0..counts).map(|back| Self::speed_at(self.presses - back)).sum()
    }
 
-   /// Whether the last press repeats the one before: a held key, which no
-   /// `u` or `d` can come between (task B105).
+   /// Whether the last press was a repeat: a held key, which no `u` or `d`
+   /// can come between (task B105).
    pub const fn repeating(self) -> bool {
-      self.presses > 1
+      self.since.is_some()
    }
 
-   /// How many messages the last press moves.
-   pub const fn speed(self) -> usize {
-      if self.presses <= SLOW_PRESSES {
+   /// How many messages press number `press` of a held key moves.
+   const fn speed_at(press: u32) -> usize {
+      if press <= SLOW_PRESSES {
          1
-      } else if self.presses <= FAST_PRESSES && self.held < FAST_MS {
+      } else if press <= FAST_PRESSES {
          2
       } else {
          TOP_SPEED

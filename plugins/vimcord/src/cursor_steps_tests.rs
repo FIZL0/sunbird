@@ -6,8 +6,12 @@
 //! A key held at 40 repeats a second moves one message per repeat and stops
 //! when it is let go.
 
-use crate::hold_speed::Hold;
+use crate::hold_speed::{
+   Hold,
+   TOP_SPEED,
+};
 use crate::cursor_steps::{
+   BACKS,
    Along,
    AtEdge,
    Landing,
@@ -170,6 +174,10 @@ impl List {
             self.nudge(drawn, left.rows > 0);
          },
          Some(Landing::Recheck(again)) => self.pending = Some(again),
+         Some(Landing::Back(again)) => {
+            self.pending = Some(again);
+            self.nudge(drawn, again.rows < 0);
+         },
       }
    }
 
@@ -612,12 +620,14 @@ fn a_wait_whose_row_is_gone_never_goes_the_wrong_way() {
    // marks its wait seen): only the first press of a hold, or a tap, does
    // not.
    let mut hold = Hold::new();
-   hold.press(1_000, false);
+   hold.press(1_000, false, false);
    assert!(!hold.repeating(), "the first press");
-   hold.press(1_025, false);
+   hold.press(1_250, false, true);
    assert!(hold.repeating(), "a key repeat");
-   hold.press(2_000, false);
-   assert!(!hold.repeating(), "a tap a second later");
+   hold.press(1_700, false, true);
+   assert!(hold.repeating(), "one that comes 450 ms late (task B189)");
+   hold.press(1_725, false, false);
+   assert!(!hold.repeating(), "a tap");
    let held = Rows { seen: true, ..paged };
    assert_eq!(landing(&drawn, held), Some(Landing::Put(290)));
 }
@@ -682,6 +692,13 @@ fn a_sped_up_key_slows_down_by_the_edge_so_every_repeat_moves() {
    // The nudge comes earlier for a faster key, never past a third of the
    // rows, so the cursor's row stays on screen.
    assert_eq!((margin(12, 1), margin(12, 3), margin(30, 3), margin(4, 3)), (2, 4, 6, 1));
+}
+
+#[test]
+fn a_late_repeat_may_go_to_the_edge_row() {
+   assert_eq!(pace(8, TOP_SPEED * 4), 8);
+   assert_eq!(pace(20, TOP_SPEED * 4), 12);
+   assert_eq!(pace(5, TOP_SPEED), 2, "one in time keeps rows for the next");
 }
 
 #[test]
@@ -764,6 +781,31 @@ fn the_list_scrolls_back_to_a_cursor_off_screen() {
    assert_eq!(way_back(&drawn, Some(110)), None);
    assert_eq!(way_back(&drawn, None), None);
    assert_eq!(way_back(&[], Some(90)), None);
+}
+
+#[test]
+fn a_list_that_scrolled_past_the_cursor_scrolls_back() {
+   // A k on 300 whose nudges took the list on to older messages: 290 and 280
+   // may lie between, so taking 270 would skip them (task B189).
+   let past = [250, 260, 270];
+   let mut wait = Rows::new(Some(300), -1, &[300, 310]);
+   match landing(&past, wait) {
+      Some(Landing::Recheck(again)) => wait = again,
+      other => panic!("one look may be at part of a frame, not {other:?}"),
+   }
+   for _ in 0..BACKS {
+      match landing(&past, wait) {
+         Some(Landing::Back(again)) => wait = again,
+         other => panic!("scrolls back, not {other:?}"),
+      }
+      // Its row shows again: the next one, none skipped.
+      assert_eq!(landing(&[270, 280, 290, 300], wait), Some(Landing::Put(290)));
+   }
+   // It never comes back (the message was deleted): it goes on in the end.
+   assert_eq!(landing(&past, wait), Some(Landing::Put(270)));
+   // A j the same, the other way.
+   let down = Rows { looks: 1, ..Rows::new(Some(300), 1, &[290, 300]) };
+   assert!(matches!(landing(&[330, 340], down), Some(Landing::Back(_))));
 }
 
 #[test]

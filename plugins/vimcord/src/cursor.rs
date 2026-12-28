@@ -43,7 +43,10 @@ use crate::{
       Fresh,
       Seen,
    },
-   hold_speed::Hold,
+   hold_speed::{
+      Hold,
+      TOP_SPEED,
+   },
    keymap::{
       JUMP_PAGES,
       Mode,
@@ -130,7 +133,12 @@ const STILL_MS: u32 = 40;
 const NUDGE_MS: u64 = 40;
 
 /// How long after a held key's last press the cursor's row is looked for: the
-/// key was let go, and the last nudge drew.
+/// key was let go, and the last nudge drew. On a busy machine repeats of a key
+/// still down come up to 370 ms apart, and with 120 ms here the list scrolled
+/// back in the middle of a hold (task B189).
+const LET_GO_MS: u32 = 400;
+
+/// How long the list takes to draw after a scroll back, before the next look.
 const BACK_MS: u32 = 120;
 
 /// How far, in Page Down's steps, and how often at most the list scrolls
@@ -255,11 +263,11 @@ fn rows_for(down: bool) -> Option<Vec<u64>> {
    Some(BEFORE.with_borrow(|before| stitch(drawn, before, at, down)))
 }
 
-/// Looks for a held key's cursor once no press came for [`BACK_MS`], unless a
+/// Looks for a held key's cursor once no press came for [`LET_GO_MS`], unless a
 /// wait is on: the next press starts it again.
 fn look_back() {
    if HOLD.get().repeating() && !matches!(THEN.get(), Some((Then::Along(_), _))) {
-      settle(Then::Back { tries: BACK_TRIES }, BACK_MS);
+      settle(Then::Back { tries: BACK_TRIES }, LET_GO_MS);
    }
 }
 
@@ -279,8 +287,9 @@ fn bring_back(tries: u8) {
    }
 }
 
-/// Moves the cursor or scrolls for `step`'s cursor move.
-pub fn go(step: Move) {
+/// Moves the cursor or scrolls for `step`'s cursor move, asked by a press or
+/// a key `repeat`.
+pub fn go(step: Move, repeat: bool) {
    // A row held for k may be anywhere once another key moved or scrolled, and
    // one held for j too.
    for noted in [&HELD, &EDGE] {
@@ -295,11 +304,11 @@ pub fn go(step: Move) {
    }
    match step {
       Move::Down => {
-         along(true);
+         along(true, repeat);
          look_back();
       },
       Move::Up => {
-         along(false);
+         along(false, repeat);
          look_back();
       },
       Move::Newest => to_end(true),
@@ -395,9 +404,9 @@ pub fn show_for(mode: Mode) {
 /// One message down or up, as [`crate::cursor_steps::along`] says, or more
 /// once a held key sped up ([`crate::hold_speed`]): the move goes that many
 /// rows on, as far as the rows on screen reach, and a wait takes that many.
-fn along(down: bool) {
+fn along(down: bool, repeat: bool) {
    let mut hold = HOLD.get();
-   let speed = hold.press(now(), down);
+   let speed = hold.press(now(), down, repeat);
    HOLD.set(hold);
    SPEED.set(speed);
    // Without a cursor drawn, j and k page as before.
@@ -460,11 +469,12 @@ fn along(down: bool) {
             look_again(&drawn, scaled(rows));
          },
          // The settle under way takes the row too, when it wakes: at most
-         // the held key's speed either way, so nothing queues.
+         // the held key's speed either way, so nothing queues, or what a late
+         // repeat it began with counts for ([`crate::hold_speed`]).
          Along::Count(rows) => {
-            let rows = pending.map_or(rows, |wait| Rows {
-               rows: (wait.rows + sign * by).clamp(-by, by),
-               ..rows
+            let rows = pending.map_or(rows, |wait| {
+               let most = by.max(wait.rows.abs());
+               Rows { rows: (wait.rows + sign * by).clamp(-most, most), ..rows }
             });
             if let Some((_, ms)) = THEN.get() {
                THEN.set(Some((Then::Along(rows), ms)));
@@ -493,6 +503,12 @@ fn along(down: bool) {
 /// another for [`EDGE_MS`]: where Discord still loads messages they added up, and took the
 /// cursor's row off screen (task B111).
 fn nudge_list(drawn: &[u64], down: bool) -> bool {
+   held_back(drawn, down) || nudge_by(drawn, nudge_pages(down, drawn.len()))
+}
+
+/// Whether a held key's last nudge from the edge row of the rows `drawn` holds
+/// back the next ([`nudge_list`]); notes the next where it does not.
+fn held_back(drawn: &[u64], down: bool) -> bool {
    let edge = if down { drawn.last() } else { drawn.first() };
    if let Some(&edge) = edge
       && HOLD.get().repeating()
@@ -502,7 +518,7 @@ fn nudge_list(drawn: &[u64], down: bool) -> bool {
       }
       EDGE.set(Some((edge, down, now())));
    }
-   nudge_by(drawn, nudge_pages(down, drawn.len()))
+   false
 }
 
 /// Whether `noted` is row `row` for a j (`down`) or k, less than `within`
@@ -607,7 +623,13 @@ fn nudge_pages(down: bool, rows: usize) -> f64 {
    let pages = (pages * SPEED.get() as f64).min(MOST_NUDGE_PAGES.max(pages));
    // A held key goes on: a fifth of a page was less than one tall row, and
    // [`nudge_by`] keeps the cursor's row on screen (task B126b).
-   let pages = if HOLD.get().repeating() { pages.max(MOST_NUDGE_PAGES) } else { pages };
+   let pages = match SPEED.get() {
+      // Repeats come late, and draws too: each scroll goes as far as the
+      // cursor's row allows (task B189).
+      speed if speed > TOP_SPEED => pages.max(EDGE_REACH),
+      _ if HOLD.get().repeating() => pages.max(MOST_NUDGE_PAGES),
+      _ => pages,
+   };
    if down { pages } else { -pages }
 }
 
@@ -848,7 +870,9 @@ fn land(drawn: &[u64], wait: Rows) {
          let scrolled = if hold_row(drawn, down, rest.stalls) {
             true
          } else if rest.stalls > 0 {
-            nudge_by(drawn, if rest.rows > 0 { MOST_NUDGE_PAGES } else { -MOST_NUDGE_PAGES })
+            // A held key's add up while Discord draws nothing: two in 50 ms
+            // took the row off screen (task B189).
+            held_back(drawn, down) || nudge_by(drawn, MOST_NUDGE_PAGES.copysign(f64::from(rest.rows)))
          } else {
             nudge_list(drawn, rest.rows > 0)
          };
@@ -857,6 +881,14 @@ fn land(drawn: &[u64], wait: Rows) {
          }
       },
       Some(Landing::Recheck(again)) => look_again(drawn, again),
+      Some(Landing::Back(again)) => {
+         // The nudge that took it off screen drew: the next is a new one.
+         NUDGED.set(None);
+         // Not found after one scroll back: it is further off.
+         let pages = if again.looks > 2 { MOST_NUDGE_PAGES } else { BACK_PAGES };
+         scroll(if down { -pages } else { pages });
+         look_again(drawn, again);
+      },
    }
 }
 

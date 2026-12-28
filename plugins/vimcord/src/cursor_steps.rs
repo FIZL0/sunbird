@@ -25,6 +25,8 @@
 //! row nearest to the cursor then skipped messages, so a cursor whose row is
 //! missing waits and looks again first.
 
+use crate::hold_speed::TOP_SPEED;
+
 /// A move waiting for the list to draw: `rows` on from the row the cursor
 /// was on when it began, down when above zero, up when below.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -110,6 +112,11 @@ pub const STALLS: u8 = 6;
 /// waits no longer than this.
 pub const RECHECKS: u8 = 3;
 
+/// How many looks more a wait takes for a row the list scrolled past, each
+/// after scrolling back to it. Taking the nearest row the way the key goes
+/// skipped the messages between, up to 6 on a busy machine (task B189).
+pub const BACKS: u8 = 4;
+
 /// How many rows from the list's edge the cursor's row may come before the
 /// list scrolls a nudge ahead of it (task B72), and at most a third of the
 /// rows on screen. The edge row itself may be cut off; the rows inside it
@@ -122,9 +129,12 @@ const KEPT: usize = 3;
 /// How many rows a press that moves `speed` goes with `past` rows on screen
 /// past the cursor: as it nears the edge it goes slower, one row a repeat at
 /// the last, so the repeats until the next nudge draws still move it. Going
-/// straight to the edge left those repeats nothing to move (task B126b).
+/// straight to the edge left those repeats nothing to move (task B126b). A
+/// repeat that came late counts for more than [`TOP_SPEED`] and may go to the
+/// edge row: the ones after it are late too (task B189).
 pub fn pace(past: usize, speed: usize) -> usize {
-   speed.min(past.saturating_sub(KEPT)).max(1)
+   let kept = if speed > TOP_SPEED { 0 } else { KEPT };
+   speed.min(past.saturating_sub(kept)).max(1)
 }
 
 /// How near the edge, in rows, a press that moves `speed` has the list
@@ -339,18 +349,27 @@ pub enum Landing {
    Further(u64, Rows),
    /// The row it counts from is not drawn: wait again without scrolling.
    Recheck(Rows),
+   /// The list scrolled on past the row it counts from: scroll back the other
+   /// way, then wait again.
+   Back(Rows),
 }
 
 /// How a waiting move ends: `rows` on from the row it began on, as far as
 /// the rows on screen reach. Rows past the first or last row drawn go on
 /// after another nudge and wait, until [`STALLS`] waits in a row drew no row
 /// past it. When the row it counts from is not drawn it looks again, and
-/// after [`RECHECKS`] looks takes the row nearest to it. None with no rows on
-/// screen.
+/// after [`RECHECKS`] looks takes the row nearest to it; where the list
+/// scrolled past that row it scrolls back first, [`BACKS`] times at most.
+/// None with no rows on screen.
 pub fn landing(drawn: &[u64], wait: Rows) -> Option<Landing> {
    let last = drawn.len().checked_sub(1)?;
    let now = view(drawn);
    let Some(here) = wait.from.and_then(|id| drawn.iter().position(|&row| row == id)) else {
+      // One look may be at a frame that drew only some rows.
+      let passed = wait.seen && way_back(drawn, wait.from) == Some(wait.rows < 0);
+      if passed && wait.looks > 0 && wait.looks < BACKS + 1 {
+         return Some(Landing::Back(wait.looked(now)));
+      }
       if wait.from.is_some() && wait.looks + 1 < RECHECKS {
          return Some(Landing::Recheck(wait.looked(now)));
       }
