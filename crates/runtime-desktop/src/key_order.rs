@@ -27,7 +27,7 @@ use std::{
 /// but a plugin that hangs, or tries several times, must not keep the
 /// keyboard. Keys past it go by the shortcuts held then.
 #[cfg(target_os = "linux")]
-const LIMIT: Duration = Duration::from_secs(2);
+pub const LIMIT: Duration = Duration::from_secs(2);
 
 struct State {
    /// Taken presses no plugin is done with yet.

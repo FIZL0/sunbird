@@ -555,6 +555,7 @@ interface ui {
    /// `Backspace`, `Space`, `Enter` (or `Return`), `Tab`, `Up`, `Down`, `Left` or `Right`, with or
    /// without a modifier. While the key is held, each repeat sends `press` to `repeats` instead of
    /// `tag`, or goes nowhere with `none`, so holding a key too long does not run its act again.
+   /// A repeat that comes before `on-event` returned from the last one is dropped.
    /// Discord sees neither. The keys pressed after it wait until `on-event` returns, two seconds at
    /// most, and go by the shortcuts held then, after any key sent meanwhile: so change shortcuts
    /// before it returns, and `defer` what waits on a dialog or a request. On macOS and Windows it

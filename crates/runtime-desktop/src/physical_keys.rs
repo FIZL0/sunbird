@@ -9,17 +9,23 @@
 //! registered and hands a match to a worker, which runs the handlers, so the
 //! window never waits for the plugin engine.
 
-use std::sync::{
-   Arc,
-   Mutex,
-   OnceLock,
-   PoisonError,
-   mpsc,
+use std::{
+   sync::{
+      Arc,
+      Mutex,
+      OnceLock,
+      PoisonError,
+      mpsc,
+   },
+   time::Instant,
 };
 
 use phoenix_ui_desktop::Shortcut;
 
-use crate::key_order::Running;
+use crate::key_order::{
+   LIMIT,
+   Running,
+};
 
 /// The keys plugins registered, each with how many handlers hold it.
 pub static KEYS: Mutex<Vec<(Shortcut, usize)>> = Mutex::new(Vec::new());
@@ -30,7 +36,41 @@ struct Taken {
    shortcut: Shortcut,
    /// Whether it is a key repeat of a key still held, not a press.
    repeat:   bool,
-   running:  Running,
+   /// The repeat ends first: once nothing runs, the next may come.
+   running:  (Option<Repeat>, Running),
+}
+
+/// When the [`Repeat`] under way started.
+static REPEATING: Mutex<Option<Instant>> = Mutex::new(None);
+
+/// A key repeat handed to the plugins, until dropped with its [`Running`].
+/// Only one is under way at a time: on a busy machine they came faster than
+/// the plugin got to run, up to six waited in line, and the ones still
+/// waiting ran after the key was let go (task B190). One a plugin hangs on
+/// counts no longer than [`LIMIT`].
+struct Repeat(Instant);
+
+impl Repeat {
+   /// None while the repeat before is still under way.
+   fn start() -> Option<Self> {
+      let mut repeating = REPEATING.lock().unwrap_or_else(PoisonError::into_inner);
+      if repeating.is_some_and(|since| since.elapsed() < LIMIT) {
+         return None;
+      }
+      let now = Instant::now();
+      *repeating = Some(now);
+      drop(repeating);
+      Some(Self(now))
+   }
+}
+
+impl Drop for Repeat {
+   fn drop(&mut self) {
+      let mut repeating = REPEATING.lock().unwrap_or_else(PoisonError::into_inner);
+      if *repeating == Some(self.0) {
+         *repeating = None;
+      }
+   }
 }
 
 /// The wasm plugins' shortcuts by their ids.
@@ -76,7 +116,8 @@ pub fn release(shortcut: Shortcut) {
 }
 
 /// On Discord's UI thread: whether a plugin holds `shortcut`, queueing its
-/// handlers when one does. `repeat` when it is a key repeat of a held key.
+/// handlers when one does. `repeat` when it is a key repeat of a held key: one
+/// that comes while the last is still under way is taken and dropped.
 pub fn take(shortcut: Shortcut, repeat: bool) -> bool {
    // The settings' shortcut recorder hears it from GPUI.
    if (shortcut.ctrl || shortcut.alt) && crate::shortcuts::recording() {
@@ -87,14 +128,24 @@ pub fn take(shortcut: Shortcut, repeat: bool) -> bool {
       .unwrap_or_else(PoisonError::into_inner)
       .iter()
       .any(|&(key, _)| key == shortcut);
-   held
-      && worker()
-         .send(Taken {
-            shortcut,
-            repeat,
-            running: Running::start(),
-         })
-         .is_ok()
+   if !held {
+      return false;
+   }
+   let under_way = if repeat {
+      let Some(repeat) = Repeat::start() else {
+         return true;
+      };
+      Some(repeat)
+   } else {
+      None
+   };
+   worker()
+      .send(Taken {
+         shortcut,
+         repeat,
+         running: (under_way, Running::start()),
+      })
+      .is_ok()
 }
 
 fn worker() -> &'static mpsc::Sender<Taken> {
