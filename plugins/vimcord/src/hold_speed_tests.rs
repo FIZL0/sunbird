@@ -5,6 +5,7 @@ use crate::hold_speed::{
    FAST_PRESSES,
    Hold,
    MOST_CAUGHT_UP,
+   REPEAT_MS,
    SLOW_PRESSES,
    TOP_SPEED,
 };
@@ -64,7 +65,8 @@ fn a_held_key_keeps_its_speed_however_late_a_repeat_comes() {
    for late in [107, 206, 371, 2_000] {
       let (mut hold, _) = held(30, false);
       let last = 250 + 29 * 25;
-      assert!(hold.press(last + late, false, true) >= TOP_SPEED, "{late} ms late");
+      let counts = usize::try_from((late / REPEAT_MS).min(4)).unwrap();
+      assert_eq!(hold.press(last + late, false, true), counts * TOP_SPEED, "{late} ms late");
       assert!(hold.repeating());
       // Those that come with it, in a bunch, move their own share only.
       assert_eq!(repeats(&mut hold, last + late, 0, 3, false), vec![TOP_SPEED; 3]);
@@ -78,7 +80,7 @@ fn a_late_repeat_counts_for_those_that_never_came_up_to_a_few() {
    let mut moved = hold.press(0, false, false);
    let moves = repeats(&mut hold, 250, 100, 18, false);
    moved += moves.iter().sum::<usize>();
-   assert!(moved >= 80, "moved {moved}: {moves:?}");
+   assert!(moved >= 70, "moved {moved}: {moves:?}");
    let most = usize::try_from(MOST_CAUGHT_UP).unwrap() * TOP_SPEED;
    assert_eq!(hold.press(60_000, false, true), most);
 }

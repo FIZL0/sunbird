@@ -406,6 +406,9 @@ pub fn show_for(mode: Mode) {
 /// rows on, as far as the rows on screen reach, and a wait takes that many.
 fn along(down: bool, repeat: bool) {
    let mut hold = HOLD.get();
+   // Before the press counts: the delay before the first repeat, and the time
+   // before a tap, are no stall.
+   tick(repeat && hold.repeating());
    let speed = hold.press(now(), down, repeat);
    HOLD.set(hold);
    SPEED.set(speed);
@@ -473,7 +476,8 @@ fn along(down: bool, repeat: bool) {
          // repeat it began with counts for ([`crate::hold_speed`]).
          Along::Count(rows) => {
             let rows = pending.map_or(rows, |wait| {
-               let most = by.max(wait.rows.abs());
+               // A key the other way takes back the whole late repeat.
+               let most = if wait.rows.signum() == sign { by.max(wait.rows.abs()) } else { by };
                Rows { rows: (wait.rows + sign * by).clamp(-most, most), ..rows }
             });
             if let Some((_, ms)) = THEN.get() {
@@ -532,8 +536,13 @@ fn recent(noted: Option<(u64, bool, u64)>, row: u64, down: bool, within: u64) ->
 /// The time by [`HeldClock`], which every press and look of a held key moves
 /// on, so one that comes after a long stall finds the last scroll still new.
 fn ran() -> u64 {
+   tick(HOLD.get().repeating())
+}
+
+/// Moves [`ran`]'s clock on, with a key `held` since its last step or not.
+fn tick(held: bool) -> u64 {
    let mut clock = CLOCK.get();
-   let at = clock.step(now(), HOLD.get().repeating());
+   let at = clock.step(now(), held);
    CLOCK.set(clock);
    at
 }
@@ -888,7 +897,9 @@ fn land(drawn: &[u64], wait: Rows) {
       Some(Landing::Back { down, again }) => {
          // The nudge that took it off screen drew: the next is a new one.
          NUDGED.set(None);
-         scroll(if down { BACK_PAGES } else { -BACK_PAGES });
+         if crate::press::mode() != Mode::Insert {
+            scroll(if down { BACK_PAGES } else { -BACK_PAGES });
+         }
          look_again(drawn, again);
       },
    }
