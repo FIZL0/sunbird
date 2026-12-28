@@ -146,8 +146,7 @@ The areas:
 - `mc_wheel` (scripts/microcord/wheel.sh): in #long, `G k k`, a mouse wheel up of 1, 3, 8, 2 and 5
   notches (11 tries) with the pointer left in place, then `k`: at least 18 px of the message
   cursor's bar must show above the message box each time (B194). Before it, `mc_wheel_screen_keys`
-  (B196): `L` as the first key in #long after a wheel up of 3; `Ctrl-y` as the first key in #tall after one,
-  and `L` there after `G` and wheels up of 5, 8 and 12; `L` after `G k k` and wheels up of
+  (B196): `L` as the first key in #long after a wheel up of 3; `L` after `G k k` and wheels up of
   3, 5, 8, 3, 5 and 2; then 6 presses each of `u` and of `Ctrl-u` after `G k k`, and `u u u` at once, 3 times. Each look needs at
   least 18 px of the cursor's bar to show. At the channel's end `L` still takes the newest message,
   and a `k` from there is 1 up. It is not in the default run.

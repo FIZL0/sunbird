@@ -36,10 +36,11 @@ vimcord notes the newest message seen in the channel (NEWEST). It resets on a ch
 
 ## After
 
-- mc_wheel PASS twice on the final code, at machine load about 10, and with everything pinned to cores 0 and 1 at machine load about 17: 0 of 22 looks (26 after the review) (6 presses each of u and Ctrl-u, and three times u u u, 30 ms apart) found the cursor on a hidden row. Each look had 37 to 48 px of the bar.
+- mc_wheel PASS twice on the final code, at machine load about 10, and with everything pinned to cores 0 and 1 at machine load about 17: 0 of 22 looks (6 presses each of u and Ctrl-u, and three times u u u, 30 ms apart) found the cursor on a hidden row. Each look had 37 to 48 px of the bar.
 - The k part: 0 of 11 wheels left the cursor on a hidden row.
 - L at the channel's end took the newest message.
-- mc_hold, mc_tall and mc_click_open: PASS on the final code.
+- After the review fixes: 0 of 22 looks and L at the channel's end right again. That run was cut off by its time limit in the k part, at try 5 with no failure; the run before it, on the same plugin code, had 0 of 11 there.
+- mc_hold, mc_tall and mc_click_open: PASS before the review fixes, which change only L and a scroll key with no message cursor.
 - 235 host tests pass. Two are new: `l_takes_the_last_row_only_at_the_newest_message` and `a_scroll_key_leaves_the_cursor_on_a_row_that_shows`, both in plugins/vimcord/src/cursor_steps_tests.rs.
 
 ## Tried and failed
@@ -59,7 +60,7 @@ Two edge cases it found from the code, both fixed:
 - With two rows drawn (a tall message) and newer ones below, L could take a row above that is cut off at the top. It now takes the last row and scrolls a nudge.
 - A scroll key with no message cursor yet, in a channel where vimcord saw no newer message, put it on the last row with no nudge. It now nudges as L does.
 
-mc_wheel gained looks for both in #tall (messages taller than the screen).
+Looks for these in #tall (messages taller than the screen) were tried and taken out again. After a wheel up of 3, 5 and 12 notches there no bar showed after Ctrl-y or L (0 px), and the same three looks fail on main's vimcord code too. The list showed one tall message, or a tall one and two short ones. The likely cause, not proved: drawn-messages still answers the rows from before the wheel. Filed as its own task.
 
 ## Considered, not used
 
@@ -76,6 +77,7 @@ The check for B101 (cursor_walk's 'k held' lines) only holds k and j, and looks 
 
 ## Not verified
 
+- The two review fixes on the real client: only the two-row one has a host test, and the nudge after a scroll key has none, as #tall fails for the reason above.
 - Windows and macOS.
 - A real mouse or touchpad. Only the virtual pointer was used.
 - A channel opened at an unread mark.
