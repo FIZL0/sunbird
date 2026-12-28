@@ -5,6 +5,7 @@ use crate::left_row::LeftRows;
 
 const GENERAL: u64 = 0x31_0000_0001;
 const LAST_VOICE: u64 = 0x7b_0000_0001;
+const MESSAGE_BOX: u64 = 0x01_0000_0001;
 const DM_LIST: u64 = 0xaf_0000_0003;
 const DM_LIST_LATER: u64 = 0xb6_0000_0021;
 const FRIENDS: u64 = 0x26_0000_0001;
@@ -45,6 +46,20 @@ fn a_visit_to_the_dm_list_keeps_the_servers_row() {
    assert!(!left.landed(Some(DM_LIST), false));
    left.note(Some(FRIENDS));
    assert!(left.landed(Some(LAST_VOICE), true));
+}
+
+#[test]
+fn a_ring_still_moving_at_escape_is_read_again_before_the_jump() {
+   let mut left = LeftRows::new();
+   left.landed(Some(GENERAL), true);
+   // Ctrl-d, then Escape before Discord took its Downs.
+   left.note(Some(GENERAL));
+   left.leaving(Some(LAST_VOICE));
+   assert!(left.landed(Some(LAST_VOICE), true));
+   // With the focus in the message box, the row noted before is kept.
+   left.note(Some(FRIENDS));
+   left.leaving(Some(MESSAGE_BOX));
+   assert!(left.landed(Some(FRIENDS), false));
 }
 
 #[test]

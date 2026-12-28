@@ -208,6 +208,8 @@ fn focus_pane_list(pane: Pane, list: DiscordList, list_held: bool, anew: bool) -
       return focus_list(list);
    }
    scroll_to_ring();
+   let focus = ringed_row().ok();
+   LEFT_ROWS.with_borrow_mut(|left| left.leaving(focus));
    focus_servers_first();
    focus_list(list)?;
    let (focus, in_server) = (ringed_row().ok(), current_place_names().guild.is_some());

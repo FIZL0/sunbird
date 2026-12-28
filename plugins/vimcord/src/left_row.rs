@@ -44,9 +44,25 @@ impl LeftRows {
       }
    }
 
+   /// Notes that the focus is on `focus` just before a jump. Escape leaves
+   /// it in the list, where the ring may have gone on since the key was read:
+   /// Discord takes Ctrl-d's Downs after vimcord sent them. Elsewhere it is no
+   /// place a jump lands on, so the row noted before is kept beside it.
+   pub fn leaving(&mut self, focus: Option<u64>) {
+      self.keep();
+      self.note(focus);
+   }
+
    /// Takes a jump that landed on `focus`, and says whether that is a row
    /// left. Where the focus cannot be read (`None`), `in_server` says it.
    pub fn landed(&mut self, focus: Option<u64>, in_server: bool) -> bool {
+      self.keep();
+      self.landed = focus;
+      focus.map_or(in_server, |focus| self.rows.contains(&focus))
+   }
+
+   /// Puts the row of this visit among those of the earlier ones.
+   fn keep(&mut self) {
       if let Some(row) = self.row.take() {
          self.rows.retain(|kept| *kept != row);
          self.rows.push(row);
@@ -54,7 +70,5 @@ impl LeftRows {
             self.rows.remove(0);
          }
       }
-      self.landed = focus;
-      focus.map_or(in_server, |focus| self.rows.contains(&focus))
    }
 }
