@@ -203,8 +203,10 @@ in the members list. In the channels list, picking the pane from another pane (o
 the focus back after `j`) also sends Shift+Tab then Tab, after first moving the focus to the servers
 list and back. In the DM list Discord's focus otherwise lands on the list itself, not on a row, so
 no ring shows; Shift+Tab then Tab rings the row Discord rang last there (Friends the first time). In
-a server's channel list they ring the row the focus went to (a Tab alone moved the ring onto that
-row's invite button). The jump to the servers list is needed because Escape leaves Discord's focus
+a server's channel list the focus lands on a row itself, and the two keys come back to the open
+channel's row (a Tab alone moved the ring onto that row's invite button). They are left out when the
+focus lands on a row the ring was left on, as from there they went on to the pane divider. So 2 rings
+the row you left. The jump to the servers list is needed because Escape leaves Discord's focus
 in the list, where a second jump does nothing. Picking the channels pane while already in it sends
 nothing more; picking the servers or members pane while already in it does the same again. The focus call is Linux desktop only. Down, Up and Enter are sent
 only if the focus call succeeded when the pane was picked. Where it fails (the list is not on
