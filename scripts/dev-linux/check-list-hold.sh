@@ -303,17 +303,18 @@ check_poll_before() {
 
 # Prints the first and the last y of the ring in $1, a picture of the server
 # list ($CHECK_STRIP), or nothing when it shows none. The ring is a blue
-# frame round a row, at x 20 to 23 and 64 to 67, darker inside: a blue icon
-# or folder is as blue at x 26. At least 20 rows of it in one run, as the
-# list's edge cuts the last row's ring short; the blue line under the list
-# is 1 high.
+# frame round a row, read at its left side, x 20 to 23, darker inside: a
+# blue folder is as blue at x 26, an icon starts at 24. Not its right side,
+# which a badge on the row covers. At least 20 rows of it in one run, as
+# the list's edge cuts the last row's ring short; the blue line under the
+# list is 1 high.
 check_strip_ring() {
    magick "$1" -alpha off -depth 8 rgb:- 2>/dev/null | od -An -v -tu1 -w216 | awk '
       function blue(x,   i) {
          i = 3 * x
          return $(i + 3) >= 215 && $(i + 3) - $(i + 1) >= 130 && $(i + 2) - $(i + 1) >= 50
       }
-      blue(22) && blue(65) && !blue(26) { if (!run) from = NR - 1; run++; if (run > best) { best = run; top = from; end = NR - 1 }; next }
+      blue(21) && blue(22) && !blue(26) { if (!run) from = NR - 1; run++; if (run > best) { best = run; top = from; end = NR - 1 }; next }
       { run = 0 }
       END { if (best >= 20) print top, end }'
 }
@@ -338,7 +339,8 @@ check_strip_bands() {
 # a ring that stopped mid-list is this step's to catch (task T22). It looks
 # at the ring, not at a checksum of the list: a mention count, a voice icon
 # or a NEW mark can come at any time, once, and check_strip_learn cannot know
-# it before (task T150). On a failure the two pictures are kept to look at.
+# it before (task T150). The two pictures are kept to look at on a failure,
+# and when something else changed, to see what.
 # Usage: check_hold_at_end <what> <wtype arguments>
 check_hold_at_end() {
    end_what="$1"
@@ -351,7 +353,7 @@ check_hold_at_end() {
    end_before=$(check_strip_ring "$end_shots-before.png")
    end_after=$(check_strip_ring "$end_shots-after.png")
    end_bands=$(check_strip_bands "$end_shots-before.png" "$end_shots-after.png")
-   end_failed=1
+   end_keep=1
    if [ -z "$end_bands" ]; then
       check_fail "could not take or compare the server list's pictures for '$end_what' (grim, magick)"
    elif [ -z "$end_before" ] || [ -z "$end_after" ]; then
@@ -361,11 +363,14 @@ check_hold_at_end() {
    elif [ "$end_bands" -ge 7 ]; then
       check_fail "'$end_what' scrolled the server list under the ring ($end_bands of 14 bands changed), so the hold left it short of the list's end"
    else
-      end_failed=0
       echo "   the ring stayed at y $end_before: the hold reached the end"
-      [ "$end_bands" -eq 0 ] || echo "   something else changed in $end_bands of the server list's 14 bands (a badge or an icon)"
+      if [ "$end_bands" -eq 0 ]; then
+         end_keep=0
+      else
+         echo "   something else changed in $end_bands of the server list's 14 bands (a badge or an icon): see strip-end-before.png and strip-end-after.png in $SHOT_DIR"
+      fi
    fi
-   if [ "$end_failed" -eq 1 ]; then
+   if [ "$end_keep" -eq 1 ]; then
       cp -f "$end_shots-before.png" "$end_shots-after.png" "$SHOT_DIR/" 2>/dev/null || true
    fi
    rm -f "$end_shots-before.png" "$end_shots-after.png"
