@@ -192,8 +192,17 @@ impl Frames {
          && rows.len() >= 2
          && rows.iter().any(|id| self.shown.contains(id))
       {
-         self.shown = rows;
+         self.show(rows);
       }
+   }
+
+   /// Takes `rows` as the rows on screen.
+   fn show(&mut self, rows: Vec<u64>) {
+      if !rows.iter().any(|id| self.shown.contains(id)) {
+         // Maybe another channel, whose rows are no part of this list.
+         self.rows.forget_others(&rows);
+      }
+      self.shown = rows;
    }
 
    /// Whether frame `rows`, drawn just after a scroll or a whole redraw,
@@ -220,7 +229,7 @@ impl Frames {
       if self.whole.is_some_and(|until| now > until)
          && let Some(rows) = self.whole_pending.take()
       {
-         self.shown = rows;
+         self.show(rows);
       }
    }
 
@@ -238,6 +247,7 @@ impl Frames {
          self.rows.take(&mut self.shown, &rows, at);
          return;
       }
+      self.rows.build(&rows, at);
       if whole {
          let gap = self.has_gap(&rows);
          for &id in &rows {
@@ -265,7 +275,7 @@ impl Frames {
                && !rows.iter().any(|id| self.shown.contains(id));
             if jumped || rows.len() * 2 > self.whole_before {
                self.whole_pending = None;
-               self.shown = rows;
+               self.show(rows);
             } else {
                self.whole_pending = Some(rows);
             }
@@ -283,7 +293,7 @@ impl Frames {
       // a row the list drew whole before; two or more come from the list
       // moving.
       if new && (!kept || rows.len() >= 2) {
-         self.shown = rows;
+         self.show(rows);
       }
    }
 
@@ -792,6 +802,55 @@ mod tests {
       frame(&mut frames, start, 5000, &[100, 200, 300]);
       frame(&mut frames, start, 5016, &[100, 200, 300]);
       assert_eq!(frames.drawn(at(start, 6000)), vec![100, 200, 300]);
+   }
+
+   #[test]
+   fn rows_drawn_before_a_held_row_are_not_left_out() {
+      // From a trace of a held k with 16 busy loops: 31 to 35 and 29, 30 drew
+      // before the scroll that holds the cursor's row, and 25 to 28 after the
+      // nudge behind it. The rows between were forgotten, and the cursor went
+      // from 36 to 28 (task B190).
+      let start = Instant::now();
+      let mut frames = Frames::new();
+      let before: Vec<u64> = (36..=45).collect();
+      frame(&mut frames, start, 0, &before);
+      frames.nudged(at(start, 400));
+      frame(&mut frames, start, 401, &[31, 32, 33, 34, 35]);
+      frames.nudged(at(start, 404));
+      frame(&mut frames, start, 405, &[29, 30]);
+      frames.moved(at(start, 406));
+      frames.nudged(at(start, 407));
+      frame(&mut frames, start, 408, &[28, 27, 26, 25]);
+      assert_eq!(frames.drawn(at(start, 423)), (25..=45).collect::<Vec<_>>());
+   }
+
+   #[test]
+   fn rows_of_a_frame_a_scroll_cut_are_not_left_out() {
+      // From another such trace: the scroll came after 14 to 16 of a frame of
+      // nine drew, and 17 to 22 alone were the rows on screen.
+      let start = Instant::now();
+      let mut frames = Frames::new();
+      let before: Vec<u64> = (14..=22).collect();
+      frame(&mut frames, start, 0, &before);
+      frame(&mut frames, start, 400, &[14, 15, 16]);
+      frames.moved(at(start, 442));
+      frame(&mut frames, start, 443, &[17, 18, 19, 20, 21, 22]);
+      frames.nudged(at(start, 446));
+      frame(&mut frames, start, 447, &[13]);
+      frame(&mut frames, start, 449, &[13, 12, 11, 10, 9]);
+      assert_eq!(frames.drawn(at(start, 600)), (9..=22).collect::<Vec<_>>());
+   }
+
+   #[test]
+   fn rows_of_the_channel_before_do_not_join_after_a_nudge() {
+      let start = Instant::now();
+      let mut frames = Frames::new();
+      frame(&mut frames, start, 0, &[105, 205, 305, 405]);
+      frame(&mut frames, start, 400, &[300, 400, 500, 600]);
+      frames.nudged(at(start, 600));
+      frame(&mut frames, start, 610, &[200, 100]);
+      frame(&mut frames, start, 626, &[100, 200, 300, 400, 500, 600]);
+      assert_eq!(frames.drawn(at(start, 640)), vec![100, 200, 300, 400, 500, 600]);
    }
 
    #[test]

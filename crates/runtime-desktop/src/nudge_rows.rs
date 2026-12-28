@@ -81,12 +81,22 @@ impl NudgeRows {
       Self { built: Vec::new(), apart: None, linked: None, frame: Vec::new(), still: Vec::new(), fresh: None }
    }
 
-   /// Starts over with the rows on screen, `shown`, at `now`.
+   /// Starts over with the rows on screen, `shown`, at `now`. The other rows
+   /// built lately stay known ([`Self::span`]): under load some of those next
+   /// to the ones on screen were built before a scroll that held the cursor's
+   /// row, or before one that cut their frame. Forgotten, they were left out
+   /// between the rows on screen and the ones the nudge brought in, and a held
+   /// k went past them (task B190).
    pub fn start(&mut self, shown: &[u64], now: Instant) {
-      self.built = shown
-         .iter()
-         .map(|&id| Built { id, last: now, steady: true })
-         .collect();
+      self.built.retain(|row| {
+         now.saturating_duration_since(row.last) <= REMEMBERED && !shown.contains(&row.id)
+      });
+      for row in &mut self.built {
+         row.steady = false;
+      }
+      self
+         .built
+         .extend(shown.iter().map(|&id| Built { id, last: now, steady: true }));
       self.apart = None;
       self.linked = Some(now);
       self.frame = shown.to_vec();
@@ -99,8 +109,13 @@ impl NudgeRows {
       self.still.clear();
    }
 
+   /// Forgets every row but `rows`: the list may be another one.
+   pub fn forget_others(&mut self, rows: &[u64]) {
+      self.built.retain(|row| rows.contains(&row.id));
+   }
+
    /// Notes the build of `rows` at `at`.
-   fn build(&mut self, rows: &[u64], at: Instant) {
+   pub fn build(&mut self, rows: &[u64], at: Instant) {
       self
          .built
          .retain(|row| at.saturating_duration_since(row.last) <= REMEMBERED);
@@ -184,6 +199,7 @@ impl NudgeRows {
             .then(|| (rows.to_vec(), at));
       } else if again {
          *shown = rows.to_vec();
+         self.forget_others(rows);
          self.linked = Some(at);
          self.frame = rows.to_vec();
          self.apart = None;
@@ -210,6 +226,7 @@ impl NudgeRows {
       {
          // None of the rows on screen is drawn any more: another list.
          *shown = rows.to_vec();
+         self.forget_others(rows);
          self.linked = Some(at);
          self.frame = rows.to_vec();
          return;
