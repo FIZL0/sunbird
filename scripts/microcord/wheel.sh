@@ -15,7 +15,7 @@ MC_WHEEL_LEAST=18
 MC_WHEEL_L_TRIES="3 5 8 3 5 2"
 
 # How many u or Ctrl-u presses in a row, each looked at.
-MC_WHEEL_PAGES=4
+MC_WHEEL_PAGES=6
 
 # Fails when less than MC_WHEEL_LEAST px of the cursor's bar show after $1.
 mc_wheel_shows() {
@@ -64,6 +64,11 @@ mc_wheel_screen_keys() {
          fi
          mc_wheel_shows "$mc_key, press $mc_press after G k k,"
       done
+   done
+   # Presses faster than Discord draws: the cursor comes along with the last.
+   for mc_press in 1 2 3; do
+      check_step "G k k, then u u u at once" -M shift -k g -m shift -s 1200 -k k -s 400 -k k -s 400 -k u -s 30 -k u -s 30 -k u || exit 1
+      mc_wheel_shows "u u u at once, try $mc_press,"
    done
    # At the channel's end L still takes the newest message: a k from it is 1 up.
    check_step "G k k" -M shift -k g -m shift -s 1200 -k k -s 400 -k k || exit 1

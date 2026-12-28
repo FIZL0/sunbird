@@ -162,6 +162,11 @@ const BACK_TRIES: u8 = 4;
 /// messages.
 const END_SETTLE_MS: u32 = 150;
 
+/// How long the wait after a scroll key gives the list to draw other rows,
+/// from the last ones it drew. A fixed [`SETTLE_MS`] ended before a slow draw,
+/// and the list then left the cursor behind (task B196).
+const SCROLLED_MS: u32 = 400;
+
 /// How long a wait gives a channel that just opened to draw its rows before
 /// it gives up (task B182): one opened for the first time asks Discord's
 /// servers for its messages first (task B183).
@@ -179,8 +184,12 @@ enum Then {
    /// Stays, or comes to the nearest row that shows when scrolled off.
    Stay,
    /// As `Stay`, after a scroll key: it also leaves a last row that the
-   /// message box may hide ([`after_scroll`]).
-   Scrolled,
+   /// message box may hide ([`after_scroll`]). `view` is the rows on screen
+   /// ([`view`]) before they draw. `from` is the cursor's message before the
+   /// scroll, which each look counts from, as the first may see only some of
+   /// the new rows. `at` is where the last look left it: once another key
+   /// moved it, this wait leaves it alone.
+   Scrolled { view: u64, from: Option<u64>, at: Option<u64> },
    /// Message `id`, once on screen; else up another page, `tries` more
    /// times (`gd`).
    Find { id: u64, tries: u8 },
@@ -352,9 +361,9 @@ pub fn go(step: Move, repeat: bool) {
       Move::Scroll { amount, down } => {
          let pages = if down { amount.pages() } else { -amount.pages() };
          // Notes the newest message before it scrolls away ([`NEWEST`]).
-         rows();
+         let before = view(&rows().unwrap_or_default());
          if scroll(pages) {
-            settle(Then::Scrolled, SETTLE_MS);
+            settle(Then::Scrolled { view: before, from: AT.get(), at: AT.get() }, SCROLLED_MS);
          } else {
             page(down, 1);
          }
@@ -853,12 +862,13 @@ pub async fn settled(tag: u32, number: u64) {
    let Some((_, ms)) = THEN.get() else {
       return;
    };
-   // A j or k's wait ends as soon as the list draws, the rest after `ms`;
+   // A j or k's wait, and a scroll key's, ends as soon as the list draws, the
+   // rest after `ms`;
    // either waits on, up to [`FIRST_DRAW_MS`], for a channel that just
    // opened to draw (task B182).
    let mut waited = 0;
    loop {
-      let polls = matches!(THEN.get(), Some((Then::Along(_), _)));
+      let polls = matches!(THEN.get(), Some((Then::Along(_) | Then::Scrolled { .. }, _)));
       let left = ms.saturating_sub(waited);
       let nap = if left == 0 {
          POLL_MS
@@ -880,6 +890,7 @@ pub async fn settled(tag: u32, number: u64) {
                || (waited >= MORE_MS && needs_more(&drawn, wait))
                || (waited >= STILL_MS && at_edge(&drawn, wait))
          }),
+         Some((Then::Scrolled { view: before, .. }, _)) => rows().map(|drawn| view(&drawn) != before),
          _ => rows().map(|_| false),
       };
       match drew {
@@ -917,7 +928,8 @@ pub async fn settled(tag: u32, number: u64) {
          NEWEST.set(Some(drawn[last]));
          drawn[last]
       },
-      (Then::Scrolled, _) => after_scroll(&drawn, AT.get(), NEWEST.get()),
+      (Then::Scrolled { at, .. }, _) if at != AT.get() => return,
+      (Then::Scrolled { from, .. }, _) => after_scroll(&drawn, from, NEWEST.get()),
       (Then::Along(_) | Then::Back { .. }, _) => return,
       (Then::Stay, Some(here)) => drawn[here],
       (Then::Stay, None) => nearest_inside(&drawn, AT.get()),
@@ -929,6 +941,14 @@ pub async fn settled(tag: u32, number: u64) {
    };
    if Some(id) != AT.get() || SHOWN.with_borrow(Option::is_none) {
       put(id);
+   }
+   // Those rows may be an earlier press's, or some of a frame's: it looks on
+   // until none come.
+   if let Then::Scrolled { view: before, from, .. } = then {
+      let now = view(&drawn);
+      if now != before {
+         settle(Then::Scrolled { view: now, from, at: Some(id) }, SCROLLED_MS);
+      }
    }
 }
 
