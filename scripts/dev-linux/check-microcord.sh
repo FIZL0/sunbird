@@ -54,6 +54,10 @@ Microcord take that long, as over a real network: a channel opened for the
 first time then draws late (mc_click_open, B183), and a held k waits longer
 for older messages (mc_hold, B111).
 
+VIMCORD_CHECK_KEYBOARD=kernel sends the keys from a kernel keyboard in place
+of wtype ('scripts/dev-linux.sh vimcord-check --help' says how and what it
+needs), for a check that asks for a physical keyboard.
+
 Screenshots and the logs go to MICROCORD_CHECK_OUT (default: a new
 ~/.cache/sunbird/microcord-check.* folder). They show only the disposable
 accounts.
@@ -186,6 +190,7 @@ as_root() {
    exec unshare --user --map-user="$uid" --map-group="$gid" \
       env -i PATH="$PATH" LANG=C.UTF-8 DISCORD_APP="$DISCORD_APP" \
       ${MICROCORD_HOLD_LOOPS:+MICROCORD_HOLD_LOOPS="$MICROCORD_HOLD_LOOPS"} \
+      ${VIMCORD_CHECK_KEYBOARD:+VIMCORD_CHECK_KEYBOARD="$VIMCORD_CHECK_KEYBOARD"} \
       ${VIMCORD_CHECK_W:+VIMCORD_CHECK_W="$VIMCORD_CHECK_W"} \
       ${VIMCORD_CHECK_H:+VIMCORD_CHECK_H="$VIMCORD_CHECK_H"} \
       bash "$0" --guest "$@"

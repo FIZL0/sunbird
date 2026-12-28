@@ -117,6 +117,7 @@
 !scripts/dev-linux/
 !scripts/dev-linux/*.sh
 !scripts/dev-linux/*.py
+!scripts/dev-linux/*.c
 !scripts/mobile-colors.json
 !scripts/microcord/
 !scripts/microcord/*.sh

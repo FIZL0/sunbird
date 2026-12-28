@@ -102,6 +102,57 @@ check_keys() {
    timeout 10 wtype $WTYPE_US -d 40 "$@"
 }
 
+# With VIMCORD_CHECK_KEYBOARD=kernel the keys come from a keyboard of the
+# kernel's (uinput, kernel-keyboard.py) instead of wtype's virtual one, and
+# reach Discord through sway's libinput as a physical keyboard's do. Every
+# program that reads keyboards sees that one, the desktop too, so the check's
+# sway holds it grabbed and opens no other device (kernel-keyboard-seat.c),
+# and the keyboard types only while it is grabbed.
+#
+# Makes it all in CHECK_DIR/keyboard, before sway starts: the keyboard, the
+# preload, a copy of sway, as LD_PRELOAD is ignored for one with a file
+# capability (cap_sys_nice), and a stand-in 'wtype', first on PATH, that asks
+# the keyboard. Sets HOLD_PID, KEYBOARD_NODE and KEYBOARD_PHYS. Returns 1,
+# saying why, when one of them cannot be had.
+check_keyboard_start() {
+   keyboard_dir="$CHECK_DIR/keyboard"
+   mkdir -p "$keyboard_dir"
+   cc -shared -fPIC -O1 -Wall -o "$keyboard_dir/seat.so" \
+      "$REPO/scripts/dev-linux/kernel-keyboard-seat.c" -ldl || return 1
+   cp "$(command -v sway)" "$keyboard_dir/sway" || return 1
+   cat >"$keyboard_dir/wtype" <<EOF
+#!/bin/sh
+exec python3 "$REPO/scripts/dev-linux/kernel-keyboard.py" type "$keyboard_dir/sock" "\$@"
+EOF
+   chmod +x "$keyboard_dir/wtype"
+   timeout 3600 python3 "$REPO/scripts/dev-linux/kernel-keyboard.py" serve \
+      "$keyboard_dir/sock" "$keyboard_dir/ready" 9>&- &
+   HOLD_PID=$!
+   keyboard_end=$(($(date +%s) + 20))
+   while [ ! -s "$keyboard_dir/ready" ]; do
+      if ! kill -0 "$HOLD_PID" 2>/dev/null || [ "$(date +%s)" -ge "$keyboard_end" ]; then
+         echo "The kernel keyboard did not start" >&2
+         return 1
+      fi
+      sleep 0.1
+   done
+   read -r KEYBOARD_NODE KEYBOARD_PHYS <"$keyboard_dir/ready"
+   PATH="$keyboard_dir:$PATH"
+   export PATH
+}
+
+# Says what the check's sway opened, from its log, and returns 1 unless that
+# is the kernel keyboard and nothing else.
+check_keyboard_opened() {
+   grep '^kernel-keyboard-seat: ' "$CHECK_DIR/sway.log" | grep -v ': refused ' || true
+   echo "kernel-keyboard-seat: refused $(grep -c '^kernel-keyboard-seat: refused ' "$CHECK_DIR/sway.log") other devices"
+   keyboard_opened=$(sed -n 's/^kernel-keyboard-seat: opened and grabbed //p' "$CHECK_DIR/sway.log")
+   keyboard_inputs=$(swaymsg -t get_inputs 2>/dev/null | jq -r '.[] | "\(.type) \(.name)"')
+   echo "sway's input devices: ${keyboard_inputs:-none}"
+   [ "$keyboard_opened" = "$KEYBOARD_NODE" ] \
+      && [ "$keyboard_inputs" = "keyboard vimcord-check kernel keyboard" ]
+}
+
 # The focused window's title in the headless sway.
 check_title() {
    swaymsg -t get_tree 2>/dev/null \

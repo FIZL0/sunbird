@@ -192,6 +192,14 @@ as vimcord's Colors setting before it starts Discord, and puts yours back once
 its Discord has exited, also after a failure. After a check that was killed
 hard, the next one puts yours back.
 
+With VIMCORD_CHECK_KEYBOARD=kernel the keys come from a kernel keyboard
+(uinput) in place of wtype's virtual one, and go the way a physical
+keyboard's do. The check's sway holds it grabbed, so no key reaches your
+desktop, and opens no other input device; it prints what sway opened, and
+ends when that is anything else. Each key is down 70 ms, as by a finger, so
+bursts are slower than wtype's. Needs python3, a C compiler (cc), and leave to
+use /dev/uinput and to read /dev/input (often the input group).
+
 Needs sway, swaymsg, wtype, grim and jq, and Discord Phoenix logged in (it
 fails at once on Discord's login screen, naming an OS keychain that did not
 answer). Discord gets LIBDISCORD_DATA_DIR, by default the folder your own
@@ -256,7 +264,10 @@ vimcord_check_drop_dir() {
    check_look_omarchy_home_cleanup
    find "$CHECK_DIR" -maxdepth 1 -type f ! -name plugins.json -delete
    rm -f "$CHECK_DIR/bin/xdg-open" "$CHECK_DIR/collapse/"*.wasm
-   rmdir "$CHECK_DIR/bin" "$CHECK_DIR/collapse" 2>/dev/null
+   for keyboard_file in seat.so sway wtype sock ready; do
+      rm -f "$CHECK_DIR/keyboard/$keyboard_file"
+   done
+   rmdir "$CHECK_DIR/bin" "$CHECK_DIR/collapse" "$CHECK_DIR/keyboard" 2>/dev/null
    rmdir "$CHECK_DIR" 2>/dev/null \
       || echo "The check's own folder $CHECK_DIR is not empty; look at what is left and delete it by hand"
 }
@@ -462,6 +473,21 @@ vimcord_check() {
          exit 1
       fi
    done
+   case "${VIMCORD_CHECK_KEYBOARD:=wtype}" in
+      wtype) ;;
+      kernel)
+         for tool in python3 cc; do
+            if ! command -v "$tool" >/dev/null 2>&1; then
+               echo "vimcord-check needs $tool for VIMCORD_CHECK_KEYBOARD=kernel" >&2
+               exit 1
+            fi
+         done
+         ;;
+      *)
+         echo "VIMCORD_CHECK_KEYBOARD is wtype or kernel, not '$VIMCORD_CHECK_KEYBOARD'" >&2
+         exit 1
+         ;;
+   esac
    vimcord_check_lock || exit 1
    vimcord_check_await_previous
    if vimcord_check_discord_up; then
@@ -496,9 +522,25 @@ vimcord_check() {
 output HEADLESS-1 resolution ${CHECK_W}x${CHECK_H}
 exec sh -c 'printf "%s %s\\n" "\$WAYLAND_DISPLAY" "\$SWAYSOCK" >"$CHECK_DIR/env.part" && mv "$CHECK_DIR/env.part" "$CHECK_DIR/env"'
 EOF
-   # Headless and with no input devices: nothing here reaches the desktop.
-   env -u WAYLAND_DISPLAY -u DISPLAY -u SWAYSOCK WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 \
-      sway -c "$CHECK_DIR/config" >"$CHECK_DIR/sway.log" 2>&1 9>&- &
+   if [ "$VIMCORD_CHECK_KEYBOARD" = kernel ]; then
+      if ! check_keyboard_start; then
+         echo "FAIL: no kernel keyboard (VIMCORD_CHECK_KEYBOARD=kernel)" >&2
+         exit 1
+      fi
+      # LIBSEAT_BACKEND=none is no backend: only the preload names a real one.
+      # Without the XKB_DEFAULT_* the keyboard has the US layout.
+      env -u WAYLAND_DISPLAY -u DISPLAY -u SWAYSOCK -u WLR_LIBINPUT_NO_DEVICES \
+         -u XKB_DEFAULT_RULES -u XKB_DEFAULT_MODEL -u XKB_DEFAULT_LAYOUT \
+         -u XKB_DEFAULT_VARIANT -u XKB_DEFAULT_OPTIONS \
+         WLR_BACKENDS=headless,libinput LIBSEAT_BACKEND=none \
+         KERNEL_KEYBOARD_NODE="$KEYBOARD_NODE" KERNEL_KEYBOARD_PHYS="$KEYBOARD_PHYS" \
+         LD_PRELOAD="$CHECK_DIR/keyboard/seat.so" \
+         "$CHECK_DIR/keyboard/sway" -c "$CHECK_DIR/config" >"$CHECK_DIR/sway.log" 2>&1 9>&- &
+   else
+      # Headless and with no input devices: nothing here reaches the desktop.
+      env -u WAYLAND_DISPLAY -u DISPLAY -u SWAYSOCK WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 \
+         sway -c "$CHECK_DIR/config" >"$CHECK_DIR/sway.log" 2>&1 9>&- &
+   fi
    SWAY_PID=$!
    deadline=$(($(date +%s) + 20))
    while [ ! -s "$CHECK_DIR/env" ]; do
@@ -512,11 +554,18 @@ EOF
    read -r WAYLAND_DISPLAY SWAYSOCK <"$CHECK_DIR/env"
    export WAYLAND_DISPLAY SWAYSOCK
    echo "Headless sway on $WAYLAND_DISPLAY"
-   # A virtual keyboard held for the whole check, so the seat keeps one and
-   # Discord's wl_keyboard lives between the wtype runs.
-   # shellcheck disable=SC2086 # WTYPE_US is a word list on purpose.
-   timeout 3600 wtype $WTYPE_US -s 3600000 9>&- &
-   HOLD_PID=$!
+   if [ "$VIMCORD_CHECK_KEYBOARD" = kernel ]; then
+      if ! check_keyboard_opened; then
+         echo "FAIL: the check's sway did not open the kernel keyboard and only that" >&2
+         exit 1
+      fi
+   else
+      # A virtual keyboard held for the whole check, so the seat keeps one and
+      # Discord's wl_keyboard lives between the wtype runs.
+      # shellcheck disable=SC2086 # WTYPE_US is a word list on purpose.
+      timeout 3600 wtype $WTYPE_US -s 3600000 9>&- &
+      HOLD_PID=$!
+   fi
 
    # Return on a message with only a link opens it with xdg-open: this one
    # only counts the call, so no browser opens and no link is kept.
