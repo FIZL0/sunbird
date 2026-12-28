@@ -16,8 +16,10 @@
 
 /// A held key's repeats come at least this often, in milliseconds: 25 a
 /// second, the slowest usual setting. On a busy machine half of them never
-/// come, so one that comes later also counts for those due before it (task
-/// B189).
+/// come, so one that comes later also counts for those due before it, over the
+/// whole hold: repeats that came faster than this make up for a later gap.
+/// Counting each gap by itself took the cursor to the edge row at every one,
+/// to wait there (task B189).
 pub const REPEAT_MS: u64 = 40;
 
 /// The most repeats one that comes late counts for, itself included: after a
@@ -42,8 +44,8 @@ pub const TOP_SPEED: usize = 3;
 pub struct Hold {
    /// Whether it goes down; None before any press.
    down:    Option<bool>,
-   /// When its last repeat came, in milliseconds.
-   last:    Option<u64>,
+   /// When its first repeat came, in milliseconds.
+   since:   Option<u64>,
    /// Presses so far, the first and those a late one counted for included.
    presses: u32,
 }
@@ -51,28 +53,29 @@ pub struct Hold {
 impl Hold {
    /// No presses yet.
    pub const fn new() -> Self {
-      Self { down: None, last: None, presses: 0 }
+      Self { down: None, since: None, presses: 0 }
    }
 
    /// Takes a press at `at` milliseconds, down (`j`) or up (`k`), a key
    /// repeat or not: how many messages it moves the cursor.
    pub fn press(&mut self, at: u64, down: bool, repeat: bool) -> usize {
       if !repeat || self.down != Some(down) {
-         *self = Self { down: Some(down), last: None, presses: 1 };
+         *self = Self { down: Some(down), since: None, presses: 1 };
          return 1;
       }
-      // The first repeat comes after the system's delay: it is not late.
-      let gap = self.last.map_or(0, |last| at.saturating_sub(last));
-      let counts = u32::try_from(gap / REPEAT_MS).unwrap_or(u32::MAX).clamp(1, MOST_CAUGHT_UP);
-      self.last = Some(at);
-      self.presses = self.presses.saturating_add(counts);
+      let since = *self.since.get_or_insert(at);
+      // The first press, the first repeat, and one every REPEAT_MS since.
+      let due = u32::try_from(at.saturating_sub(since) / REPEAT_MS).unwrap_or(u32::MAX).saturating_add(2);
+      let before = self.presses;
+      self.presses = before.saturating_add(1).max(due);
+      let counts = (self.presses - before).min(MOST_CAUGHT_UP);
       (0..counts).map(|back| Self::speed_at(self.presses - back)).sum()
    }
 
    /// Whether the last press was a repeat: a held key, which no `u` or `d`
    /// can come between (task B105).
    pub const fn repeating(self) -> bool {
-      self.last.is_some()
+      self.since.is_some()
    }
 
    /// How many messages press number `press` of a held key moves.

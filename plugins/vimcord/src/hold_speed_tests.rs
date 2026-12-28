@@ -65,7 +65,9 @@ fn a_held_key_keeps_its_speed_however_late_a_repeat_comes() {
    for late in [107, 206, 371, 2_000] {
       let (mut hold, _) = held(30, false);
       let last = 250 + 29 * 25;
-      let counts = usize::try_from((late / REPEAT_MS).min(4)).unwrap();
+      // The 31 presses so far, 25 ms apart, are ahead of one every 40 ms.
+      let due = (29 * 25 + late) / REPEAT_MS + 2;
+      let counts = usize::try_from(due.saturating_sub(31).clamp(1, 4)).unwrap();
       assert_eq!(hold.press(last + late, false, true), counts * TOP_SPEED, "{late} ms late");
       assert!(hold.repeating());
       // Those that come with it, in a bunch, move their own share only.
