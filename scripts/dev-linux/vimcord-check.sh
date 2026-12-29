@@ -213,6 +213,8 @@ VIMCORD_CHECK_WAIT seconds (default 1800; 0 refuses at once), then for the
 first one's Discord to exit, up to VIMCORD_CHECK_PREV_WAIT seconds (default
 60). A check keeps its lock until its own Discord has exited, up to
 VIMCORD_CHECK_QUIT_WAIT seconds (default 30; then it kills it hard).
+Discord's debug shell gets VIMCORD_SHELL_WAIT seconds (default 300) to answer:
+a first start on a busy machine takes over a minute.
 Log: SUNBIRD_LOG (default: /tmp/sunbird-vimcord-check.log). Discord runs with
 RUST_BACKTRACE=full (every frame with its address); on a panic the log and
 Discord's module bases (the lines of /proc/<pid>/maps for discord-phoenix,
