@@ -70,6 +70,7 @@
 !docs/research/
 !docs/research/*.md
 !docs/element-rules.md
+!docs/reference.md
 
 !wit/
 !wit/*.wit

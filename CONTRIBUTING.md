@@ -1,6 +1,6 @@
 # Contributing
 
-Read [AGENTS.md](AGENTS.md) before changing code. It maps the crates, the build and debug loops, and the signing, privacy and style rules. For bug reports and questions, see [Help and contributing](README.md#help-and-contributing) in the README.
+Read [AGENTS.md](AGENTS.md) before changing code. It has the rules, signing, privacy and style included. The map of the crates and the build and debug loops is in [docs/reference.md](docs/reference.md). For bug reports and questions, see [Help and contributing](README.md#help-and-contributing) in the README.
 
 ## Where changes land
 

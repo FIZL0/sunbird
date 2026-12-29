@@ -12,6 +12,9 @@ notes = ".runner"            # the runner's own files here: git-ignore it
 approve = false
 ci_watch = ["check.yml", "discord.yml"] # both run on a schedule; "auto" reads push runs only
 
+[plan]
+lookup = ["docs/reference.md"] # what AGENTS.md leaves out, one `## section` each
+
 # agent-runner's app user: an agent that uses vimcord in live Discord Phoenix as a person would and files
 # what it finds. The commands are scripts/dev-linux/app-user.sh's (`scripts/dev-linux.sh app-user help`):
 # vimcord-check's headless sway and its lock, so one runs at a time beside the checks. It is the person's
