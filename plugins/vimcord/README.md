@@ -236,7 +236,7 @@ Phoenix's own Tab navigation works only in INSERT.
 | `K` (Shift+k) | Alt+Up | previous channel |
 | `g` `g` | nothing | scrolls to the top of the loaded messages, cursor on the oldest on screen |
 | `G` (Shift+g) | nothing | scrolls to the bottom, cursor on the newest message |
-| `H` (Shift+h) | nothing | message cursor to the top message on screen |
+| `H` (Shift+h) | nothing | message cursor to the top message on screen, or the one below it where the first may be cut off |
 | `M` (Shift+m) | nothing | message cursor to the middle message on screen (the upper of the two middle ones) |
 | `L` (Shift+l) | nothing | message cursor to the bottom message on screen, or the one above it where the message box may hide the last |
 | `z` `z` | nothing | scrolls the cursor's message to the middle of the screen; the cursor stays on it |
@@ -278,7 +278,7 @@ Phoenix's own Tab navigation works only in INSERT.
 
 After `A`, `I`, `o` and `O`, as after `i`, Escape only comes back to NORMAL. In a list pane (servers, channels, members), which holds Discord's keyboard focus, `A`, `I`, `o` and `O` send nothing and enter INSERT as `i` does.
 
-`z` waits for its next key like `g`: the status bar shows it, and the which-key box, titled `z +align`, lists `z`, `t` and `b`. `zt`, `zz` and `zb` scroll the cursor's message exactly to the top, middle or bottom of the list, measured from where Discord drew its row (Phoenix's `align-message` call). On Discord Linux 2.0.100825, which draws chat rows without the message row render, so the cursor's row is not wrapped and Phoenix cannot measure it, vimcord falls back to an estimate: it takes the message's place among the rows on screen, with all rows taken to be one height, so with a tall row on screen (a picture, a long message) the message lands near the spot, not on it. `H` takes the first row on screen, which may be partly cut off at the list's edge. `L` takes the last at the newest message, and the row above it where newer messages lie below. When vimcord has seen no newer message, `L` takes the last row and scrolls down a little so it shows.
+`z` waits for its next key like `g`: the status bar shows it, and the which-key box, titled `z +align`, lists `z`, `t` and `b`. `zt`, `zz` and `zb` scroll the cursor's message exactly to the top, middle or bottom of the list, measured from where Discord drew its row (Phoenix's `align-message` call). On Discord Linux 2.0.100825, which draws chat rows without the message row render, so the cursor's row is not wrapped and Phoenix cannot measure it, vimcord falls back to an estimate: it takes the message's place among the rows on screen, with all rows taken to be one height, so with a tall row on screen (a picture, a long message) the message lands near the spot, not on it. `H` takes the first row on screen at the oldest message, and the row below it where older messages lie above, as the first may be cut off. When vimcord has seen no older message, `H` takes the first row and scrolls up a little so it shows. `L` takes the last at the newest message, and the row above it where newer messages lie below. When vimcord has seen no newer message, `L` takes the last row and scrolls down a little so it shows.
 
 `Space` `s` `g` sends Ctrl+Shift+F, the second default key of Phoenix's FOCUS_SEARCH in its keyboard shortcuts list, as the original vimcord sends it for "search everywhere". Whether Phoenix's search then covers every server rather than this channel was not checked.
 

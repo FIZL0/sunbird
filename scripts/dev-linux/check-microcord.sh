@@ -38,7 +38,8 @@ prints each one's result and fails when one fails:
   mc_wheel        k, L and Ctrl-y after a mouse wheel, and u, d and the Ctrl
                   scroll keys, keep the message cursor on a row that shows,
                   not one behind the message box or cut off at the top
-                  (B194, B196, B197, B198); not in the default run either
+                  (B194, B196, B197, B198), and H, M and L do so as the first
+                  key in a channel (B199); not in the default run either
   mc_new_keyboard keys vimcord sends while virtual pointers and keyboards come
                   and go, so that Discord keeps replacing its wl_keyboard, do
                   not crash it (B202); not in the default run. Run it with

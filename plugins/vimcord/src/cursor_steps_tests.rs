@@ -37,6 +37,7 @@ use crate::cursor_steps::{
    scrolls_after,
    still_due,
    stitch,
+   top_row,
    view,
    way_back,
    waits_on_edge,
@@ -524,6 +525,15 @@ fn l_takes_the_last_row_only_at_the_newest_message() {
    assert_eq!(bottom_row(&[], Some(id(40))), None);
    // One of two rows is tall, and the row above may be the one cut off.
    assert_eq!(bottom_row(&[id(20), id(21)], Some(id(40))), Some(id(21)));
+}
+
+#[test]
+fn h_takes_the_first_row_only_at_the_oldest_message() {
+   let drawn: Vec<u64> = (20..31).map(id).collect();
+   // More messages above: the first row may be cut off (task B199).
+   assert_eq!(top_row(&drawn, Some(id(1))), Some(id(21)));
+   assert_eq!(top_row(&drawn, Some(id(20))), Some(id(20)));
+   assert_eq!(top_row(&[id(20)], Some(id(1))), Some(id(20)));
 }
 
 #[test]

@@ -40,6 +40,7 @@ use crate::{
       scrolls_after,
       still_due,
       stitch,
+      top_row,
       view,
       way_back,
    },
@@ -191,6 +192,9 @@ enum Then {
    /// the new rows. `at` is where the last look left it: once another key
    /// moved it, this wait leaves it alone.
    Scrolled { view: u64, from: Option<u64>, at: Option<u64> },
+   /// The row `H`, `M` or `L` takes, pressed before `channel`, which just
+   /// opened, drew its rows ([`to_screen_row`]).
+   Screen { spot: Spot, channel: Option<u64> },
    /// Message `id`, once on screen; else up another page, `tries` more
    /// times (`gd`).
    Find { id: u64, tries: u8 },
@@ -341,6 +345,10 @@ fn bring_back(tries: u8) {
 /// Moves the cursor or scrolls for `step`'s cursor move, asked by a press or
 /// a key `repeat`.
 pub fn go(step: Move, repeat: bool) {
+   // This key counts, not an `H`, `M` or `L` still waiting for rows.
+   if matches!(THEN.get(), Some((Then::Screen { .. }, _))) {
+      cancel_settle();
+   }
    // A row held for k may be anywhere once another key moved or scrolled, and
    // one held for j too.
    for noted in [&HELD, &EDGE] {
@@ -389,22 +397,28 @@ pub fn go(step: Move, repeat: bool) {
 /// without scrolling. Only an `L` on the newest message seen so far scrolls a
 /// nudge down, as j does there: more may lie below it, with its row behind the
 /// message box, and at the channel's end the nudge moves nothing (task B196).
+/// An `H` on the oldest one seen scrolls up likewise, as its row may be cut off.
+/// In a channel that just opened it waits for the rows, as j does (task B199).
 fn to_screen_row(spot: Spot) {
-   let drawn = rows().unwrap_or_default();
+   let Some(drawn) = rows() else {
+      settle(Then::Screen { spot, channel: current_place().channel }, 0);
+      return;
+   };
    if drawn.is_empty() || REFUSED.get() {
       return;
    }
-   if spot != Spot::Bottom {
-      put(drawn[screen_row(drawn.len(), spot)]);
-      return;
-   }
-   let Some(id) = bottom_row(&drawn, NEWEST.get()) else {
+   let (id, edge) = match spot {
+      Spot::Top => (top_row(&drawn, OLDEST.get()), drawn.first()),
+      Spot::Middle => (Some(drawn[screen_row(drawn.len(), spot)]), None),
+      Spot::Bottom => (bottom_row(&drawn, NEWEST.get()), drawn.last()),
+   };
+   let Some(id) = id else {
       return;
    };
-   // Also where two rows are drawn and more lie below ([`bottom_row`]), but not
-   // where one is: it fills the screen, and shows (task B198).
-   if put(id) && drawn.len() > 1 && drawn.last() == Some(&id) {
-      nudge_list(&drawn, true);
+   // Also where two rows are drawn and more lie past them ([`bottom_row`]), but
+   // not where one is: it fills the screen, and shows (task B198).
+   if put(id) && drawn.len() > 1 && edge == Some(&id) {
+      nudge_list(&drawn, spot == Spot::Bottom);
    }
 }
 
@@ -930,6 +944,13 @@ pub async fn settled(tag: u32, number: u64) {
       bring_back(tries);
       return;
    }
+   if let Then::Screen { spot, channel } = then {
+      // Not in a channel opened after the press, nor once typing began.
+      if channel == current_place().channel && crate::press::mode() != Mode::Insert {
+         to_screen_row(spot);
+      }
+      return;
+   }
    let Some(drawn) = rows().filter(|drawn| !drawn.is_empty()) else {
       return;
    };
@@ -948,7 +969,7 @@ pub async fn settled(tag: u32, number: u64) {
       },
       (Then::Scrolled { at, .. }, _) if at != AT.get() => return,
       (Then::Scrolled { from, .. }, _) => after_scroll(&drawn, from, OLDEST.get(), NEWEST.get()),
-      (Then::Along(_) | Then::Back { .. }, _) => return,
+      (Then::Along(_) | Then::Back { .. } | Then::Screen { .. }, _) => return,
       (Then::Stay, Some(here)) => drawn[here],
       (Then::Stay, None) => nearest_inside(&drawn, AT.get()),
       (Then::Find { id, .. }, _) if drawn.contains(&id) => id,

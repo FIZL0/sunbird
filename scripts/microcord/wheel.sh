@@ -3,7 +3,8 @@
 # took the message cursor off screen, and u and Ctrl-u that page it off, put
 # it on a row that shows. L and Ctrl-y too among messages taller than the
 # screen (B198). d, Ctrl-d and Ctrl-f keep it off a first row cut off at the
-# top (B197).
+# top (B197). L, H and M work as the first key in a channel opened after
+# keys in another (B199).
 
 # Notches of the wheel up, one try each.
 MC_WHEEL_TRIES="1 3 8 1 3 8 1 3 8 2 5"
@@ -18,6 +19,9 @@ MC_WHEEL_L_TRIES="3 5 8 3 5 2"
 
 # Notches of the wheel up before an L in #tall, one try each.
 MC_WHEEL_TALL_TRIES="5 8 12"
+
+# The keys pressed first in #long after keys in #tall, one try each.
+MC_WHEEL_FIRST_KEYS="L H M L H M"
 
 # How many u or Ctrl-u presses in a row, each looked at.
 MC_WHEEL_PAGES=6
@@ -112,6 +116,35 @@ mc_wheel_tall_keys() {
    echo "   $mc_hidden of $mc_looks looks in #tall found the cursor on a hidden row"
 }
 
+# Opens #$1 and waits up to 60 s more for its title: on a starved machine
+# Discord took a link that late, and the keys went to the channel before.
+mc_wheel_open() {
+   mc_open "$(mc_id server)" "$(mc_id "$1_channel")" "#$1" || exit 1
+   for _ in $(seq 60); do
+      case "$(check_title)" in "#$1 "*) return ;; esac
+      sleep 1
+   done
+   check_fail "#$1 did not open"
+   exit 1
+}
+
+# B199: L, H and M as the first key in #long after keys in #tall, which did
+# nothing: vimcord's first look after a channel change finds no rows yet.
+mc_wheel_first_keys() {
+   mc_looks=0
+   mc_hidden=0
+   for mc_key in $MC_WHEEL_FIRST_KEYS; do
+      mc_wheel_open tall
+      check_step "G k in #tall" -M shift -k g -m shift -s 1200 -k k || exit 1
+      mc_wheel_open long
+      mc_wheel_up 3
+      check_step "$mc_key after wheel up 3, the first key in #long after #tall" \
+         -M shift -k "$(echo "$mc_key" | tr HML hml)" -m shift || exit 1
+      mc_wheel_shows "$mc_key, the first key in #long after keys in #tall,"
+   done
+   echo "   $mc_hidden of $mc_looks looks after L, H and M as the first key found the cursor on a hidden row"
+}
+
 # B197: d, Ctrl-d and Ctrl-f, which took the first row though only a sliver of
 # it showed at the top.
 mc_wheel_down_keys() {
@@ -152,6 +185,7 @@ mc_wheel_down_keys() {
 mc_wheel() {
    mc_wheel_screen_keys
    mc_wheel_tall_keys
+   mc_wheel_first_keys
    mc_wheel_down_keys
    mc_open "$(mc_id server)" "$(mc_id long_channel)" "#long" || exit 1
    mc_try=0
@@ -179,5 +213,5 @@ mc_wheel() {
 }
 
 check_mc_wheel_steps() {
-   mc_area mc_wheel mc_wheel "k, L, u, d and the Ctrl scroll keys keep the message cursor on a row that shows (B194, B196, B197, B198)"
+   mc_area mc_wheel mc_wheel "k, H, M, L, u, d and the Ctrl scroll keys keep the message cursor on a row that shows (B194, B196, B197, B198, B199)"
 }
