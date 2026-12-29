@@ -345,6 +345,10 @@ fn bring_back(tries: u8) {
 /// Moves the cursor or scrolls for `step`'s cursor move, asked by a press or
 /// a key `repeat`.
 pub fn go(step: Move, repeat: bool) {
+   // This key counts, not an `H`, `M` or `L` still waiting for rows.
+   if matches!(THEN.get(), Some((Then::Screen { .. }, _))) {
+      cancel_settle();
+   }
    // A row held for k may be anywhere once another key moved or scrolled, and
    // one held for j too.
    for noted in [&HELD, &EDGE] {
@@ -941,8 +945,8 @@ pub async fn settled(tag: u32, number: u64) {
       return;
    }
    if let Then::Screen { spot, channel } = then {
-      // Not in a channel opened after the press.
-      if channel == current_place().channel {
+      // Not in a channel opened after the press, nor once typing began.
+      if channel == current_place().channel && crate::press::mode() != Mode::Insert {
          to_screen_row(spot);
       }
       return;
