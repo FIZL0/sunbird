@@ -19,6 +19,9 @@ MC_WHEEL_L_TRIES="3 5 8 3 5 2"
 # Notches of the wheel up before an L in #tall, one try each.
 MC_WHEEL_TALL_TRIES="5 8 12"
 
+# The keys pressed first in #long after keys in #tall, one try each.
+MC_WHEEL_FIRST_KEYS="L H M L H M"
+
 # How many u or Ctrl-u presses in a row, each looked at.
 MC_WHEEL_PAGES=6
 
@@ -112,6 +115,23 @@ mc_wheel_tall_keys() {
    echo "   $mc_hidden of $mc_looks looks in #tall found the cursor on a hidden row"
 }
 
+# B199: L, H and M as the first key in #long after keys in #tall, which did
+# nothing: vimcord's first look after a channel change finds no rows yet.
+mc_wheel_first_keys() {
+   mc_looks=0
+   mc_hidden=0
+   for mc_key in $MC_WHEEL_FIRST_KEYS; do
+      mc_open "$(mc_id server)" "$(mc_id tall_channel)" "#tall" || exit 1
+      check_step "G k in #tall" -M shift -k g -m shift -s 1200 -k k || exit 1
+      mc_open "$(mc_id server)" "$(mc_id long_channel)" "#long" || exit 1
+      mc_wheel_up 3
+      check_step "$mc_key after wheel up 3, the first key in #long after #tall" \
+         -M shift -k "$(echo "$mc_key" | tr HML hml)" -m shift || exit 1
+      mc_wheel_shows "$mc_key, the first key in #long after keys in #tall,"
+   done
+   echo "   $mc_hidden of $mc_looks looks after L, H and M as the first key found the cursor on a hidden row"
+}
+
 # B197: d, Ctrl-d and Ctrl-f, which took the first row though only a sliver of
 # it showed at the top.
 mc_wheel_down_keys() {
@@ -152,6 +172,7 @@ mc_wheel_down_keys() {
 mc_wheel() {
    mc_wheel_screen_keys
    mc_wheel_tall_keys
+   mc_wheel_first_keys
    mc_wheel_down_keys
    mc_open "$(mc_id server)" "$(mc_id long_channel)" "#long" || exit 1
    mc_try=0
