@@ -6,6 +6,7 @@ Fixed. Files:
 
 - scripts/dev-linux/vimcord.sh (enable_plugin, and the vimcord help)
 - scripts/dev-linux/vimcord-check.sh (help only)
+- scripts/dev-linux/check-microcord.sh (passes VIMCORD_SHELL_WAIT to the guest)
 
 scripts/dev-linux.sh needed no change.
 
@@ -23,7 +24,7 @@ Kept logs of earlier runs (~/.cache/sunbird/microcord-check.*): all 5 that stopp
 
 Not a hang. Not a frame the headless sway does not draw.
 
-A gdb stack 28 s after start shows Discord's main thread in phoenix::init -> phoenix_runtime_desktop::prepare -> server_list::install -> located::get -> phoenix_sigs::index. So Sunbird's loader is reading Discord's code before Discord's own main. It is CPU work: the process used 11 s of user time at 20 s, 18 s at 40 s, and 22 s at 55 s.
+A gdb stack 28 s after start shows Discord's main thread in phoenix::init -> phoenix_runtime_desktop::prepare -> server_list::install -> located::get -> phoenix_sigs::index. So Sunbird's loader is reading Discord's code before Discord's own main. A second stack at 62 s in a slow start (30 busy loops, main init at 73971 ms), so past the old limit, shows the same: phoenix::init -> prepare -> discord::install -> located::get -> phoenix_sigs::locate::http. It is CPU work: the process used 11 s of user time at 20 s, 18 s at 40 s, and 22 s at 55 s.
 
 The check's guest gets a new data folder each time, so each start is a first start with no saved results (located.rs saves them). Main init comes about 10 s after the start on an idle machine, and at 53 to 68 s on two cores with 6 busy loops. The two kept logs at 87 and 90 s are from other runs, whose load is not known. The debug shell only starts after that, and enable_plugin gave up at a fixed 60 s.
 
@@ -31,7 +32,7 @@ Why B202 read it as a hang that ends when told to quit: a check that fails there
 
 ## Fix
 
-enable_plugin waits up to VIMCORD_SHELL_WAIT seconds (default 300). It gives up early, with its own message, once a discord-phoenix process was seen and then gone at three looks in a row. So a crash at start does not cost 300 s.
+enable_plugin waits up to VIMCORD_SHELL_WAIT seconds (default 300). It gives up early, with its own message, once a discord-phoenix process was seen and then gone at three looks in a row. The crash screen Discord leaves after a panic (--ui-crashed) does not count as running. A Discord that dies before the first look is not noticed and costs the full 300 s.
 
 ## After the fix
 
@@ -45,12 +46,23 @@ A stand-in clock, api and pgrep around enable_plugin (a temporary script, not ke
 - Discord gone at 30 s: new code stops at 32 s.
 - Never answers: new code stops at 300 s.
 
+The runs above were before the review. It found that check-microcord.sh did not pass VIMCORD_SHELL_WAIT on, and that a crash screen counted as a running Discord. Both fixed. discord_starting was tried on real processes named discord-phoenix: only a crash screen is "not up", one beside a normal Discord is "up".
+
+The final code, 11 runs (some with a temporary trace line in the wait, removed after): vimcord turned on in 10.
+
+- 6 loops, 3 runs: on in 3, main init 55577 to 59194 ms. In one, #general did not open by its link (T162). Three more were planned; the session was cut off.
+- 12 loops, 5 runs: on in 4. One at main init 110384 ms, where #general did not open by its link; three at about 30000 ms, on a machine with little else to do, passed whole.
+- 30 loops, 3 runs: on in 3 and passed whole, main init 73971, 58213 and 80163 ms.
+- The run where vimcord did not turn on (12 loops): Discord was gone about 61 s after its start, still in the loader, and the check said so at once. This is not the bug here: the old one had a live Discord. Why it exited is not known: no core dump, no out-of-memory kill in the journal, no panic in its log. It did not come back in the 10 runs after.
+
 ## Tried and failed
 
 gdb from the host without `set sysroot /` found no symbols, because Discord is in another mount namespace.
 
 ## Not verified
 
+- Why Discord exited in that one run (above). Its exit status was not caught; the trace for it was added after, and never fired.
+- A real panic that opens the crash screen during the wait was not made.
 - `scripts/dev-linux.sh vimcord` and vimcord-check on a person's own account were not run. They use the same function.
 - shellcheck is not installed here, so it was not run.
 

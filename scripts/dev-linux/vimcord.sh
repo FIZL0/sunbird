@@ -19,6 +19,15 @@ or DISCORD_APP=/path/to/Discord.AppImage.
 HELP
 }
 
+# True while this user's Discord runs, but not for the crash screen it leaves
+# after a panic ('discord-phoenix --ui-crashed'), which never answers.
+discord_starting() {
+   for start_pid in $(pgrep -u "$(id -u)" -x discord-phoenix 2>/dev/null); do
+      tr '\0' '\n' 2>/dev/null <"/proc/$start_pid/cmdline" | grep -qx -- '--ui-crashed' || return 0
+   done
+   return 1
+}
+
 # Turns a plugin on once the debug shell answers. The choice is saved, so
 # later launches keep it on.
 #
@@ -34,7 +43,7 @@ enable_plugin() {
    shell_seen=0
    shell_gone=0
    while ! api /health >/dev/null 2>&1; do
-      if pgrep -u "$(id -u)" -x discord-phoenix >/dev/null 2>&1; then
+      if discord_starting; then
          shell_seen=1
          shell_gone=0
       elif [ "$shell_seen" = 1 ]; then
