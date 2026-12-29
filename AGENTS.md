@@ -33,9 +33,12 @@ Print a section with `agent-runner plan "<section>"`, or open `docs/reference.md
 - Phones: install over `com.discord` with `adb install-multiple -r` so login survives. Tap by bounds from `uiautomator dump`, never guessed coordinates. Never enter passwords, remove test plugins and files you add, ask before installing over another owner's build, and never block for minutes on log lines that need live chat traffic.
 - Discord pins: pin a build only after `sigscan check` passes on it. A new pin that drops a build out of `previous` adds it to `loaders` in the same change (see "Building").
 - Hooks: install from the loader's constructor, and pass Thumb targets with bit 0 set. Never send UI ops from the main thread. After a Discord update, check the files under "Hooks and update risks" and compare each hooked entry's stack reads with its detour (see "Host facts").
+- Windows UI: `ShellExecuteW`, message boxes and the file picker always run off Discord's UI thread (they pump window messages, which re-enters GPUI).
+- A Discord pin's `version` must be what its executable reports.
+- Agent turns: iterate with `dev-fast` and keep `-Release` for final verification; batch reads, edits and shell steps; use compiled `sigscan` or `phoenix.native`, never Python loops or regexes over `Discord.exe`'s `.text`; give high-effort subagents only hard reverse-engineering, with exact paths and build env.
 - lldb on macOS: never set `process handle SIGTRAP -p true`, which kills Discord.
 - Before decompiling, read `docs/phoenix-356207.md` or `.json`, and the decompiled host before guessing or bisecting.
-- Review: changes to `sunbird-tools/sunbird` land through Gerrit, never a direct GitHub push; neither `main` nor `prerelease` is reset or cherry-picked; leave Auto-Submit off changes that must land signed.
+- Review: changes to `sunbird-tools/sunbird` land through Gerrit, never a direct GitHub push; fixes for the current release go to `main` and next-release features to `prerelease`, neither is reset or cherry-picked, and only sunbird-owners upload merge commits; leave Auto-Submit off changes that must land signed.
 
 ## Agent notes
 
@@ -49,11 +52,11 @@ Print a section with `agent-runner plan "<section>"`, or open `docs/reference.md
 
 - Rust: edition 2024, 3-space indent, width 100. Run nightly rustfmt on touched files only or match by hand; never stable rustfmt or `cargo fmt`; no formatting churn outside touched hunks.
 - Lints: clippy pedantic and nursery, `unsafe_op_in_unsafe_fn` denied. Keep clippy clean on the host, `aarch64-linux-android`, `armv7-linux-androideabi`, and affected desktop or iOS targets (`x86_64-pc-windows-gnu`, `x86_64-unknown-linux-gnu`, `aarch64-apple-ios`) when touching shared crates. Never widen the workspace lint list; scope `#[expect(lint, reason = "...")]` to the one function.
-- Platform cfgs: gate desktop code on `x86_desktop`, `arm64_desktop` and `desktop_locators` (set by `crates/platform.rs`).
-- Every `unsafe` block has a `// SAFETY:` comment stating the actual invariant.
+- Platform cfgs: gate desktop code on `x86_desktop`, `arm64_desktop` and `desktop_locators` (set by `crates/platform.rs`; Cargo.toml target tables can't see them).
+- Every `unsafe` block has a `// SAFETY:` comment stating the actual invariant rather than restating the call.
 - Errors: flub in libraries, misstep in binaries. Untrusted input, anything read from Phoenix included, returns an error and never panics.
-- Binary locators live in `crates/sigs` and return `Found` (a plugin's native library locates only what it patches itself, through `Api::index`). Never fall back to a hardcoded offset; when it doesn't decode, leave the feature off.
-- Debloat before uploading: no single-use helpers, repeated literals, one-value enums or options, unreachable or already-ruled-out checks, overlapping tests, restating comments or parallel versions of existing code; the smallest diff that does the job. Never remove an added API or feature (WIT function, `phoenix` member, manifest field, settings behavior) to simplify, but do remove superseded implementations, duplicate paths and unneeded fallbacks.
+- Binary locators live in `crates/sigs` and return `Found` (a plugin's native library locates only what it patches itself, through `Api::index`, caches the result and keeps its own check against a Discord executable). Never fall back to a hardcoded offset; when it doesn't decode, leave the feature off.
+- Debloat before uploading: no single-use helpers, repeated literals, one-value enums or options, unreachable or already-ruled-out checks, overlapping tests, restating comments or parallel versions of existing code; the smallest diff that does the job. Never remove an added API or feature (WIT function, `phoenix` member, manifest field, settings behavior) to simplify, even when nothing in this repo calls it, since plugins outside the repo may; do remove superseded implementations, duplicate paths and unneeded fallbacks.
 - Types: named enums over nested `Option`s, serde structs over raw `serde_json::Value`.
 - Comments say why, only when not obvious; no history, and no em dashes in comments, docstrings or commit messages.
 - Commits: `area: lowercase imperative`, optional body saying why, no AI co-author trailers. One commit per change carrying everything it needs; squash fixups before uploading; unrelated changes apart.
@@ -64,9 +67,9 @@ Print a section with `agent-runner plan "<section>"`, or open `docs/reference.md
 - Separate verified facts from inferences; never imply a check passed if it didn't run.
 - Push back when the honest answer is no; own mistakes in one line; no flattery or groveling.
 - Keep engineering facts apart from product calls: recommend, then hand the decision back.
-- Match length to the ask: a yes/no gets one line, a lookup one or two sentences without headings or lists, audits a dense brief with file:line and numbers.
+- Match length to the ask: a yes/no gets one line, a lookup one or two sentences without headings or lists, multi-part work or audits a dense, evidence-backed brief with file:line and concrete numbers instead of vague adjectives.
 - Progress updates: one short line, only for real milestones, new constraints or the next build/test stage.
-- Sentence case, contractions, 1-3 short paragraphs over bullets; flat bullets only for parallel items, no bold-prefix bullets; bold labels over nested headings; numbered lists only when order matters; tables only for compact comparisons; backticks only for commands, flags, literals, hashes or ambiguous symbols; fenced blocks only for copyable commands or requested snippets; caveats in parentheses.
-- No em dashes, emojis, checkmarks, horizontal rules, exclamation marks, AI boilerplate (`certainly`, `great question`, `in summary`, `comprehensive`, `robust`, `leverage` and the like) or pushy closing questions.
+- Sentence case, contractions, 1-3 short paragraphs over bullets; flat bullets only for parallel items, no bold-prefix bullets; bold labels over nested headings; numbered lists only when order matters; tables only for compact comparisons; backticks only for commands, flags, literals, hashes or ambiguous symbols; fenced blocks only for copyable commands or requested snippets; explain how and why in prose; caveats and verification status in parentheses.
+- No em dashes, emojis, checkmarks, horizontal rules, exclamation marks, AI boilerplate (`certainly`, `absolutely`, `of course`, `great question`, `happy to help`, `in summary`, `overall`, `delve`, `comprehensive`, `robust`, `seamlessly`, `leverage`) or pushy closing questions. Stop cleanly on the final state, proof or declarative next step.
 
 Tasks: this repo is worked by agent-runner. Use the agent-runner skill (or run `agent-runner guide`): queue work with `agent-runner plan add`, never edit the plan's TODO.md by hand, never merge task/* or wip/* branches. Asked to do something now? Use `agent-runner take "what" --kind K` (a worktree of your own; `--here` brings edits already made along); never edit the main checkout.
