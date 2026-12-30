@@ -214,7 +214,9 @@ server "Open Server" in the harness ID range (no server folders exist, so both s
 any), 40 messages in each server's channel, a DM with the friend, and a group DM named
 "Sunny | Visitor". A fresh account's quick switcher has no recent channel, so the steps
 replace vimcord-check's first open (Ctrl+K Return) with #general's discord:// link, and
-each area opens its place by its link too.
+each area opens its place by its link too. When a signal kills the link command (a second
+Discord; exit 192, real-time signal 30, on a starved machine: T167, B528) before the window
+title changes, the check says so and opens the link again, 5 times at most.
 
 It needs Discord Phoenix (`DISCORD_APP` or `~/.local/opt/discord-phoenix`), the cargo
 toolchain, sway, swaymsg, wtype, grim, jq, socat, openssl, curl, python3, dbus-daemon,

@@ -45,7 +45,7 @@ mc_open() {
       echo "   a signal killed the link command (exit $mc_code) before the title changed: opens the link again"
    done
    if [ "$(check_title)" = "$mc_was" ]; then
-      echo "   the title is still '$mc_was' after 10 s; the link command: exit $(cat "$mc_link_exit" 2>/dev/null || echo "none yet, still running"); Discord: state $(awk '/^State/ {print $2}' "/proc/$DISCORD_PID/status"), waits in $(cat "/proc/$DISCORD_PID/wchan")"
+      echo "   the title is still '$mc_was' after try $mc_try, of up to 10 s; the link command: exit $(cat "$mc_link_exit" 2>/dev/null || echo "none yet, still running"); Discord: state $(awk '/^State/ {print $2}' "/proc/$DISCORD_PID/status"), waits in $(cat "/proc/$DISCORD_PID/wchan")"
    else
       rm -f "$mc_link_log"
    fi
