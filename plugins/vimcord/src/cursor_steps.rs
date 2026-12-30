@@ -550,6 +550,14 @@ pub fn top_row(drawn: &[u64], oldest: Option<u64>) -> Option<u64> {
    }
 }
 
+/// The row the cursor takes in a look after G (`down`) or gg: the last or the
+/// first drawn. None when that lies back from `at`, where the look before put
+/// it: the list no longer goes to the end, but was scrolled away (task B200).
+pub fn end_row(drawn: &[u64], at: Option<u64>, down: bool) -> Option<u64> {
+   let end = *if down { drawn.last() } else { drawn.first() }?;
+   at.is_none_or(|at| if down { end >= at } else { end <= at }).then_some(end)
+}
+
 /// The row the cursor on message `at` takes once a scroll key's scroll drew:
 /// its own while that shows, else the nearest that does. The last row counts
 /// as hidden while the channel goes on below it ([`bottom_row`], task B196),

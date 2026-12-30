@@ -24,6 +24,7 @@ use crate::cursor_steps::{
    at_edge_does,
    bottom_row,
    drew,
+   end_row,
    ends_at_oldest,
    landing,
    lands_near_edge,
@@ -534,6 +535,20 @@ fn h_takes_the_first_row_only_at_the_oldest_message() {
    assert_eq!(top_row(&drawn, Some(id(1))), Some(id(21)));
    assert_eq!(top_row(&drawn, Some(id(20))), Some(id(20)));
    assert_eq!(top_row(&[id(20)], Some(id(1))), Some(id(20)));
+}
+
+#[test]
+fn gg_and_big_g_follow_the_list_only_toward_the_end() {
+   let drawn: Vec<u64> = (4..9).map(id).collect();
+   assert_eq!(end_row(&drawn, None, false), Some(id(4)));
+   assert_eq!(end_row(&drawn, None, true), Some(id(8)));
+   // The list still glides: further rows come (task B200).
+   assert_eq!(end_row(&drawn, Some(id(7)), false), Some(id(4)));
+   assert_eq!(end_row(&drawn, Some(id(5)), true), Some(id(8)));
+   // Scrolled away from the end, as with a wheel.
+   assert_eq!(end_row(&drawn, Some(id(1)), false), None);
+   assert_eq!(end_row(&drawn, Some(id(30)), true), None);
+   assert_eq!(end_row(&[], None, true), None);
 }
 
 #[test]

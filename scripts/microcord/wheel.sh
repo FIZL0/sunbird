@@ -4,7 +4,8 @@
 # it on a row that shows. L and Ctrl-y too among messages taller than the
 # screen (B198). d, Ctrl-d and Ctrl-f keep it off a first row cut off at the
 # top (B197). L, H and M work as the first key in a channel opened after
-# keys in another (B199).
+# keys in another (B199). mc_ends: gg and G put it on the oldest and the
+# newest message where the list glides there for long (B200).
 
 # Notches of the wheel up, one try each.
 MC_WHEEL_TRIES="1 3 8 1 3 8 1 3 8 2 5"
@@ -31,6 +32,9 @@ MC_WHEEL_DOWNS=3
 
 # How far up #tall's second oldest message is.
 MC_WHEEL_BELOW_TOP=28
+
+# How often gg, and then G, is pressed in #tall opened where a wheel left it.
+MC_ENDS_TRIES=10
 
 # Fails when less than MC_WHEEL_LEAST px of the cursor's bar show after $1.
 mc_wheel_shows() {
@@ -214,4 +218,49 @@ mc_wheel() {
 
 check_mc_wheel_steps() {
    mc_area mc_wheel mc_wheel "k, H, M, L, u, d and the Ctrl scroll keys keep the message cursor on a row that shows (B194, B196, B197, B198, B199)"
+}
+
+# B200: gg then j, and G then k, in #tall opened where a wheel up had left it.
+# gg took the first row on screen 150 ms after it, while the list still glided.
+# As in mc_hold, MICROCORD_HOLD_LOOPS busy loops run beside each press.
+mc_ends() {
+   for mc_key in gg G; do
+      mc_missed=0
+      mc_try=0
+      while [ "$mc_try" -lt "$MC_ENDS_TRIES" ]; do
+         mc_try=$((mc_try + 1))
+         mc_wheel_open tall
+         check_step "G in #tall" -M shift -k g -m shift -s 1200 || exit 1
+         mc_wheel_up 12
+         mc_wheel_open long
+         mc_wheel_open tall
+         mc_loops=""
+         for _ in $(seq "${MICROCORD_HOLD_LOOPS:-0}"); do
+            sh -c 'while :; do :; done' 9>&- &
+            mc_loops="$mc_loops $!"
+         done
+         mc_from=$(($(wc -l <"$LOG") + 1))
+         if [ "$mc_key" = gg ]; then
+            mc_want=$MC_WHEEL_BELOW_TOP
+            check_step "gg, then j, try $mc_try" -k g -s 100 -k g -s 2000 -k j || exit 1
+         else
+            mc_want=1
+            check_step "G, then k, try $mc_try" -M shift -k g -m shift -s 2000 -k k || exit 1
+         fi
+         # shellcheck disable=SC2086
+         [ -z "$mc_loops" ] || kill $mc_loops
+         mc_on=$(check_walk_at "$mc_from")
+         mc_up=$([ -z "$mc_on" ] || mc above tall_channel "$mc_on")
+         echo "   the next message is ${mc_up:-nowhere} up"
+         if [ "$mc_up" != "$mc_want" ]; then
+            mc_missed=$((mc_missed + 1))
+            check_fail "$mc_key, try $mc_try: the key after it is ${mc_up:-nowhere} messages up, not $mc_want"
+         fi
+      done
+      echo "   $mc_missed of $mc_try presses of $mc_key missed the channel's end"
+   done
+}
+
+check_mc_ends_steps() {
+   mc_area mc_ends mc_ends "gg and G put the message cursor on the oldest and the newest message, where the list glides there for long (B200)"
 }

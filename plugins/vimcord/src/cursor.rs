@@ -30,6 +30,7 @@ use crate::{
       at_edge,
       at_edge_does,
       bottom_row,
+      end_row,
       ends_at_oldest,
       landing,
       margin,
@@ -159,11 +160,11 @@ const BACK_MS: u32 = 120;
 const BACK_PAGES: f64 = 0.3;
 const BACK_TRIES: u8 = 4;
 
-/// After gg and G: the list jumps to an end, and gg's end may load older
-/// messages.
+/// The first look after gg and G: the list jumps to an end, and gg's end may
+/// load older messages. Later looks wait [`SCROLLED_MS`] for other rows.
 const END_SETTLE_MS: u32 = 150;
 
-/// How long the wait after a scroll key gives the list to draw other rows,
+/// How long the wait after a scroll key, gg or G gives the list to draw other rows,
 /// from the last ones it drew. A fixed [`SETTLE_MS`] ended before a slow draw,
 /// and the list then left the cursor behind (task B196).
 const SCROLLED_MS: u32 = 400;
@@ -178,10 +179,11 @@ const FIRST_DRAW_MS: u32 = 5000;
 enum Then {
    /// Rows on from a row, for j and k (see [`crate::cursor_steps`]).
    Along(Rows),
-   /// The oldest row on screen.
-   First,
-   /// The newest row on screen.
-   Last,
+   /// The newest row on screen (`down`), or the oldest, after G and gg.
+   /// `last` is the rows on screen ([`view`]) at the last look and the message
+   /// it put the cursor on, none before the first look: the list may still
+   /// glide there, so it looks on until no other rows come (task B200).
+   End { down: bool, last: Option<(u64, u64)> },
    /// Stays, or comes to the nearest row that shows when scrolled off.
    Stay,
    /// As `Stay`, after a scroll key: it also leaves a last row that the
@@ -815,7 +817,7 @@ fn moved(down: bool, drawn: &[u64], id: u64) -> bool {
 /// To the newest or the oldest message.
 fn to_end(down: bool) {
    if scroll(if down { END_PAGES } else { -END_PAGES }) {
-      settle(if down { Then::Last } else { Then::First }, END_SETTLE_MS);
+      settle(Then::End { down, last: None }, END_SETTLE_MS);
    } else {
       page(down, JUMP_PAGES);
    }
@@ -890,13 +892,16 @@ pub async fn settled(tag: u32, number: u64) {
    let Some((_, ms)) = THEN.get() else {
       return;
    };
-   // A j or k's wait, and a scroll key's, ends as soon as the list draws, the
-   // rest after `ms`;
+   // A j or k's wait, a scroll key's, and gg's and G's after their first
+   // look, end as soon as the list draws, the rest after `ms`;
    // either waits on, up to [`FIRST_DRAW_MS`], for a channel that just
    // opened to draw (task B182).
    let mut waited = 0;
    loop {
-      let polls = matches!(THEN.get(), Some((Then::Along(_) | Then::Scrolled { .. }, _)));
+      let polls = matches!(
+         THEN.get(),
+         Some((Then::Along(_) | Then::Scrolled { .. } | Then::End { last: Some(_), .. }, _))
+      );
       let left = ms.saturating_sub(waited);
       let nap = if left == 0 {
          POLL_MS
@@ -918,7 +923,10 @@ pub async fn settled(tag: u32, number: u64) {
                || (waited >= MORE_MS && needs_more(&drawn, wait))
                || (waited >= STILL_MS && at_edge(&drawn, wait))
          }),
-         Some((Then::Scrolled { view: before, .. }, _)) => rows().map(|drawn| view(&drawn) != before),
+         Some((
+            Then::Scrolled { view: before, .. } | Then::End { last: Some((before, _)), .. },
+            _,
+         )) => rows().map(|drawn| view(&drawn) != before),
          _ => rows().map(|_| false),
       };
       match drew {
@@ -957,15 +965,15 @@ pub async fn settled(tag: u32, number: u64) {
    let here = AT.get().and_then(|id| drawn.iter().position(|&row| row == id));
    let last = drawn.len() - 1;
    let id = match (then, here) {
-      (Then::First, _) => {
-         // The channel's top, also where an older message was deleted.
-         OLDEST.set(Some(drawn[0]));
-         drawn[0]
-      },
-      (Then::Last, _) => {
-         // The channel's end, also where a newer message was deleted.
-         NEWEST.set(Some(drawn[last]));
-         drawn[last]
+      // Another key moved the cursor.
+      (Then::End { last: Some((_, at)), .. }, _) if AT.get() != Some(at) => return,
+      (Then::End { down, last }, _) => {
+         let Some(end) = end_row(&drawn, last.map(|(_, at)| at), down) else {
+            return;
+         };
+         // The channel's end, also where a message past it was deleted.
+         if down { &NEWEST } else { &OLDEST }.set(Some(end));
+         end
       },
       (Then::Scrolled { at, .. }, _) if at != AT.get() => return,
       (Then::Scrolled { from, .. }, _) => after_scroll(&drawn, from, OLDEST.get(), NEWEST.get()),
@@ -980,6 +988,12 @@ pub async fn settled(tag: u32, number: u64) {
    };
    if Some(id) != AT.get() || SHOWN.with_borrow(Option::is_none) {
       put(id);
+   }
+   if let Then::End { down, last } = then {
+      let now = view(&drawn);
+      if last.is_none_or(|(before, _)| before != now) {
+         settle(Then::End { down, last: Some((now, id)) }, SCROLLED_MS);
+      }
    }
    // Those rows may be an earlier press's, or some of a frame's: it looks on
    // until none come.
