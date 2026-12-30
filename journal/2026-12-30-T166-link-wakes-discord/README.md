@@ -4,7 +4,7 @@
 
 Partial. The task waits for a Microcord check run in which #general does not open by its link, so the link command's log and Discord's state can be read. That failure did not come back, so the cause is not found and nothing is fixed. No kept run after T162 had it either.
 
-File changed: scripts/microcord/vimcord-steps.sh (check_open_channel). When #general does not open, it still fails, then moves the mouse and 2 s later says whether the title changed. "it opened once the mouse moved" means Discord had the link and did not wake (or the link was over 11 s late). "nor did it open" means Discord did not get the link, or a mouse move does not wake it. This is only there and not in mc_open, since mc_react opens a place that is already open.
+File changed: scripts/microcord/vimcord-steps.sh (check_open_channel). When #general does not open, it still fails, then moves the mouse and 2 s later says whether the title changed. It also reads the link command's exit again. "it opened once the mouse moved" means Discord had the link and the mouse, or the screenshot taken just before it, woke it (or the link was over 11 s late). "nor did it open" means Discord did not get the link (yet, if the command still runs), or a mouse move does not wake it. With no pointer it gives no verdict. The move may wake Discord, so the areas after it may pass where they failed before; the run as a whole still fails. This is only there and not in mc_open, since mc_react opens a place that is already open.
 
 ## Runs
 

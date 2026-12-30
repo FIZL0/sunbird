@@ -130,12 +130,16 @@ check_open_channel() {
       # Tells a Discord that got the link and did not wake from one that never
       # got it (task T166): the one failed start whose log was kept opened
       # links again only after a click.
-      check_pointer move 640 795 wait 200 move 642 795 || echo "   the virtual pointer could not move"
-      sleep 2
-      if [ "$open_before" = "$(check_title)" ]; then
-         echo "   nor did it open once the mouse moved: Discord did not get the link, or a mouse move does not wake it"
+      if check_pointer move 640 795 wait 200 move 642 795; then
+         sleep 2
+         mc_link_now="the link command: exit $(cat "$mc_link_exit" 2>/dev/null || echo "none yet, still running")"
+         if [ "$open_before" = "$(check_title)" ]; then
+            echo "   nor did it open once the mouse moved ($mc_link_now): Discord did not get the link, or a mouse move does not wake it"
+         else
+            echo "   it opened once the mouse moved ($mc_link_now): Discord had the link and the mouse, or the screenshot before it, woke it, or the link was over 11 s late"
+         fi
       else
-         echo "   it opened once the mouse moved: Discord had the link and did not wake (or the link was over 11 s late)"
+         echo "   the virtual pointer could not move: not known whether a mouse move wakes Discord"
       fi
    else
       echo "   title changed"
