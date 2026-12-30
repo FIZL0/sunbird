@@ -6,7 +6,7 @@ Fixed on Linux, in plugins/vimcord/src/cursor.rs and cursor_steps.rs (newest_goe
 
 After, with the same command: `scripts/dev-linux/check-microcord.sh mc_touchpad_g` PASS, 0 of 5 missed. With MICROCORD_LAG_MS=200 also PASS, 0 of 5 (before the check also measured the swipes). mc_touchpad (T164) PASS, 0 of 10 hidden, and its `G k k` now starts 2 up every time. vimcord's host tests: 238 pass.
 
-mc_ends and mc_wheel: RESULT_PENDING
+mc_ends PASS, 0 of 10 gg and 0 of 10 G missed. mc_wheel, run beside another check and its build, FAILED 1 of 22 looks ("L after wheel up 8", 0 px). Discord's log puts the L's keyboard about 20 ms after the picture was saved, so the picture likely came too early. Run again alone: mc_wheel PASS, no hidden row in any look.
 
 ## Before the fix
 
