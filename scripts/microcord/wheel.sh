@@ -37,8 +37,33 @@ MC_WHEEL_BELOW_TOP=28
 # How often gg, and then G, is pressed in #tall opened where a wheel left it.
 MC_ENDS_TRIES=10
 
+# How long after gg or G the next key comes: a slow draw takes over 1 s (B365).
+MC_ENDS_MS=4000
+
 # Notches of the wheel down before a j, and then before a k, one try each.
 MC_WHEEL_DOWN_TRIES="3 5 8 3 5 8"
+
+# Starts MICROCORD_HOLD_LOOPS busy loops on one processor and keeps Discord's
+# main thread there with them, so it draws late (B365): loops on any processor
+# leave it an idle one. mc_draw_fast ends them.
+mc_draw_slow() {
+   mc_loops=""
+   [ "${MICROCORD_HOLD_LOOPS:-0}" -gt 0 ] || return 0
+   mc_cpus=$(taskset -cp "$DISCORD_PID" | sed 's/.*: //')
+   mc_cpu=${mc_cpus%%[,-]*}
+   taskset -cp "$mc_cpu" "$DISCORD_PID" >/dev/null || check_fail "Discord's main thread could not be slowed"
+   for _ in $(seq "$MICROCORD_HOLD_LOOPS"); do
+      taskset -c "$mc_cpu" sh -c 'while :; do :; done' 9>&- &
+      mc_loops="$mc_loops $!"
+   done
+}
+
+mc_draw_fast() {
+   [ -n "$mc_loops" ] || return 0
+   # shellcheck disable=SC2086
+   kill $mc_loops
+   taskset -cp "$mc_cpus" "$DISCORD_PID" >/dev/null
+}
 
 # Fails when less than MC_WHEEL_LEAST px of the cursor's bar show after $1.
 mc_wheel_shows() {
@@ -176,9 +201,11 @@ mc_wheel_down_keys() {
    # 1 down. #tall is short enough to load whole.
    mc_open "$(mc_id server)" "$(mc_id tall_channel)" "#tall" || exit 1
    for mc_press in 1 2 3; do
+      mc_draw_slow
       mc_from=$(($(wc -l <"$LOG") + 1))
       check_step "gg, Ctrl-u, Ctrl-e, then j, try $mc_press" -k g -s 100 -k g -s 1500 \
          -M ctrl -k u -s 800 -k e -m ctrl -s 800 -k j || exit 1
+      mc_draw_fast
       mc_up=$(mc above tall_channel "$(check_walk_at "$mc_from")")
       if [ "$mc_up" = "$MC_WHEEL_BELOW_TOP" ]; then
          echo "   at the channel's top the oldest message kept the cursor"
@@ -259,7 +286,8 @@ check_mc_wheel_steps() {
 
 # B200: gg then j, and G then k, in #tall opened where a wheel up had left it.
 # The first gg after a start could stop two or three messages below the oldest.
-# As in mc_hold, MICROCORD_HOLD_LOOPS busy loops run beside each press.
+# With MICROCORD_HOLD_LOOPS Discord draws late during each press (mc_draw_slow):
+# gg then left the cursor on a row from before it (B365).
 mc_ends() {
    for mc_key in gg G; do
       mc_missed=0
@@ -271,21 +299,16 @@ mc_ends() {
          mc_wheel_up 12
          mc_wheel_open long
          mc_wheel_open tall
-         mc_loops=""
-         for _ in $(seq "${MICROCORD_HOLD_LOOPS:-0}"); do
-            sh -c 'while :; do :; done' 9>&- &
-            mc_loops="$mc_loops $!"
-         done
+         mc_draw_slow
          mc_from=$(($(wc -l <"$LOG") + 1))
          if [ "$mc_key" = gg ]; then
             mc_want=$MC_WHEEL_BELOW_TOP
-            check_step "gg, then j, try $mc_try" -k g -s 100 -k g -s 2000 -k j || exit 1
+            check_step "gg, then j, try $mc_try" -k g -s 100 -k g -s "$MC_ENDS_MS" -k j || exit 1
          else
             mc_want=1
-            check_step "G, then k, try $mc_try" -M shift -k g -m shift -s 2000 -k k || exit 1
+            check_step "G, then k, try $mc_try" -M shift -k g -m shift -s "$MC_ENDS_MS" -k k || exit 1
          fi
-         # shellcheck disable=SC2086
-         [ -z "$mc_loops" ] || kill $mc_loops
+         mc_draw_fast
          mc_on=$(check_walk_at "$mc_from")
          mc_up=$([ -z "$mc_on" ] || mc above tall_channel "$mc_on")
          echo "   the next message is ${mc_up:-nowhere} up"
