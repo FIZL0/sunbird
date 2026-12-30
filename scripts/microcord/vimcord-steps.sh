@@ -14,11 +14,18 @@ mc_id() {
    jq -r ".$1" "$MICROCORD_DATA/microcord.json"
 }
 
+# The milliseconds since $1, a `date +%s%N`.
+mc_ms_since() {
+   echo $((($(date +%s%N) - $1) / 1000000))
+}
+
 # Opens a place by its discord:// link ($1: a server id or @me, $2: the
-# channel, $3: what) and waits up to 10 s for the window title to change. When
-# it stays, says what the link command and Discord were doing: expected where
-# the place was open already (mc_react), else probably no wait too short, as
-# links open in 2 s under load but one start ignored two for 24 s (task T162).
+# channel, $3: what) and waits for the window title to change, up to 10 s after
+# the link command ended: on a starved machine that alone can take over 10 s to
+# start (task T168), and it is stopped after 60 s. When the title stays, says
+# what the link command and Discord were doing: expected where the place was
+# open already (mc_react), else probably no wait too short, as links open in
+# 2 s under load but one start ignored two for 24 s (task T162).
 # The command is a second Discord that hands the link to the first; its log is
 # then kept. On a starved machine sunhook's own signal can kill it as it starts
 # (exit 192, task T167): then the link is opened again, 5 times at most.
@@ -30,23 +37,27 @@ mc_open() {
    mc_link_exit=$CHECK_DIR/link-exit-$((SHOT_N + 1))
    for mc_link_try in 1 2 3 4 5; do
       rm -f "$mc_link_exit"
+      mc_link_from=$(date +%s%N)
+      mc_link_left=20
       {
          mc_link_code=0
-         timeout 20 "$(find_discord)" "discord://-/channels/$1/$2" >"$mc_link_log" 2>&1 </dev/null || mc_link_code=$?
+         timeout 60 "$(find_discord)" "discord://-/channels/$1/$2" >"$mc_link_log" 2>&1 </dev/null || mc_link_code=$?
          echo "$mc_link_code" >"$mc_link_exit"
       } 9>&- &
-      for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+      while [ "$mc_link_left" -gt 0 ]; do
          sleep 0.5
          [ "$(check_title)" = "$mc_was" ] || break 2
          mc_link_code=$(cat "$mc_link_exit" 2>/dev/null || true)
          [ "$mc_link_code" != 192 ] || break
+         [ -z "$mc_link_code" ] || mc_link_left=$((mc_link_left - 1))
       done
       [ "$mc_link_code" = 192 ] && [ "$mc_link_try" -lt 5 ] || break
       echo "   a signal killed the link command (exit $mc_link_code) before the title changed: opens the link again"
    done
    if [ "$(check_title)" = "$mc_was" ]; then
-      echo "   the title is still '$mc_was' after try $mc_link_try, of up to 10 s; the link command: exit $(cat "$mc_link_exit" 2>/dev/null || echo "none yet, still running"); Discord: state $(awk '/^State/ {print $2}' "/proc/$DISCORD_PID/status"), waits in $(cat "/proc/$DISCORD_PID/wchan")"
+      echo "   the title is still '$mc_was' after try $mc_link_try, $(mc_ms_since "$mc_link_from") ms; the link command: exit $(cat "$mc_link_exit" 2>/dev/null || echo "none yet, still running"); Discord: state $(awk '/^State/ {print $2}' "/proc/$DISCORD_PID/status"), waits in $(cat "/proc/$DISCORD_PID/wchan")"
    else
+      echo "   the title changed $(mc_ms_since "$mc_link_from") ms after the link command was started"
       rm -f "$mc_link_log"
    fi
    sleep 1.5
@@ -145,7 +156,7 @@ check_open_channel() {
          if [ "$open_before" = "$(check_title)" ]; then
             echo "   nor did it open once the mouse moved ($mc_link_now): Discord did not get the link, or a mouse move does not wake it"
          else
-            echo "   it opened once the mouse moved ($mc_link_now): Discord had the link and the mouse, or the screenshot before it, woke it, or the link was over 11 s late"
+            echo "   it opened once the mouse moved ($mc_link_now): Discord had the link and the mouse, or the screenshot before it, woke it, or the link was over 10 s late"
          fi
       else
          echo "   the virtual pointer could not move: not known whether a mouse move wakes Discord"
@@ -400,9 +411,55 @@ MC_ICON_OPEN_Y=154
 MC_ICON_TEST_Y=202
 MC_CLICK_TIMES=4
 
+# Waits up to 10 s for the window title to name server $1, and says how long
+# after the click (mc_clicked) it did. Returns 1 when it never does.
+mc_click_title() {
+   mc_from=$(date +%s%N)
+   while :; do
+      case "$(check_title)" in
+         *" | $1 - Discord")
+            echo "   the server opened at most $(mc_ms_since "$mc_clicked") ms after the click"
+            return 0
+            ;;
+      esac
+      [ "$(mc_ms_since "$mc_from")" -lt 10000 ] || break
+      sleep 0.1
+   done
+   echo "   the title is still '$(check_title)' $(mc_ms_since "$mc_clicked") ms after the click"
+   return 1
+}
+
+# Waits up to 10 s for the cursor's bar, and says how long after the click
+# (mc_clicked) it came. It must still be there 1.5 s later: the k after the
+# one that drew it, or the channel's late rows, can take it off screen again
+# (B182). Without one, says what vimcord logged since the click (mc_log_from),
+# which tells lost keys from a cursor on a row off screen, and returns 1.
+mc_click_bar() {
+   mc_from=$(date +%s%N)
+   while :; do
+      bar=$(check_cursor_bar)
+      if [ -n "$bar" ]; then
+         mc_bar_ms=$(mc_ms_since "$mc_clicked")
+         sleep 1.5
+         bar=$(check_cursor_bar)
+         if [ -n "$bar" ]; then
+            echo "   cursor bar at rows $bar, first seen $mc_bar_ms ms after the click"
+            return 0
+         fi
+         echo "   the cursor bar seen $mc_bar_ms ms after the click was gone 1.5 s later"
+      fi
+      [ "$(mc_ms_since "$mc_from")" -lt 10000 ] || break
+      sleep 0.2
+   done
+   echo "   no cursor bar $(mc_ms_since "$mc_clicked") ms after the click; vimcord's log since the click:"
+   tail -n "+$mc_log_from" "$LOG" | grep -a -e '\[vimcord\]' -e '\[toast\]' -e 'main thread stall' | cut -c1-200 | sed 's/^/   log: /'
+   return 1
+}
+
 # B182: from the DM, a click on a server icon outside any folder and at
 # once G k k k: the cursor's bar must be on screen, each of MC_CLICK_TIMES
-# times, the two servers in turn.
+# times, the two servers in turn. Beside a loaded machine both the server and
+# the bar can come late (task T168): each gets up to 10 s.
 mc_click_open() {
    n=1
    while [ "$n" -le "$MC_CLICK_TIMES" ]; do
@@ -413,22 +470,18 @@ mc_click_open() {
          y=$MC_ICON_TEST_Y server="Sunbird Test"
       fi
       echo "-- click $n: $server's icon, then at once G k k k"
+      mc_log_from=$(($(wc -l <"$LOG") + 1))
       check_pointer move "$MC_ICON_X" "$y" wait 100 click || check_fail "the virtual pointer could not click"
+      mc_clicked=$(date +%s%N)
       check_keys -M shift -k g -m shift -k k -k k -k k || check_fail "wtype could not send G k k k"
       check_pointer move 640 795 || true
-      sleep 1.5
+      if mc_click_title "$server"; then
+         mc_click_bar || check_fail "click $n on $server then G k k k: no cursor bar on screen"
+      else
+         check_fail "click $n on $server's icon did not open it"
+      fi
       check_snap "click $n on $server then G k k k"
       check_alive "click $n" || exit 1
-      case "$(check_title)" in
-         *" | $server - Discord") ;;
-         *) check_fail "click $n on $server's icon did not open it"; n=$((n + 1)); continue ;;
-      esac
-      bar=$(check_cursor_bar)
-      if [ -n "$bar" ]; then
-         echo "   cursor bar at rows $bar"
-      else
-         check_fail "click $n on $server then G k k k: no cursor bar on screen"
-      fi
       n=$((n + 1))
    done
 }
