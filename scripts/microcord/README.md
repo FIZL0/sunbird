@@ -154,7 +154,8 @@ The areas:
   `Ctrl-u`, `Ctrl-e`, and `j` must be on the second oldest message, 3 times. Then (B201), in
   #long, for `j` and then `k`, 6 tries each: `G`, 4 `Ctrl-u`, `H`, a mouse wheel down of 3, 5, 8,
   3, 5 and 8 notches, then the key; the message cursor must not land on a first row cut off at the
-  top. Each look needs at least 18 px of the cursor's bar to show. At the channel's end `L` still
+  top. Each look needs at least 18 px of the cursor's bar to show. A try during which Discord's
+  main thread stalled is made again, 3 at most. At the channel's end `L` still
   takes the newest message, and a `k` from there is 1 up. It is not in the default run.
 - `mc_ends` (scripts/microcord/wheel.sh, B200): 10 times, #tall is opened where a wheel up of 12
   left it (after a look at #long), then `gg` and `j`: the `j` must be on the second oldest

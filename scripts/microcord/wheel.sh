@@ -189,6 +189,14 @@ mc_wheel_down_keys() {
    echo "   $mc_hidden of $mc_looks looks after d, Ctrl-d and Ctrl-f found the cursor on a hidden row"
 }
 
+# Whether Discord's main thread stalled since line $1 of the log: it then takes
+# the keys and the wheel all at once, and the picture comes too early. A stall
+# still on is logged only once it ends, so without a bar it waits for that.
+mc_stalled() {
+   [ -n "$(check_cursor_bar)" ] || sleep 20
+   tail -n "+$1" "$LOG" | grep -q "main thread stall ended"
+}
+
 # B201: j and k after a wheel down took the cursor off the top, which took the
 # first row though only a sliver of it showed there.
 mc_wheel_down_jk() {
@@ -197,12 +205,17 @@ mc_wheel_down_jk() {
    mc_open "$(mc_id server)" "$(mc_id long_channel)" "#long" || exit 1
    for mc_key in j k; do
       for mc_notches in $MC_WHEEL_DOWN_TRIES; do
-         check_step "G, Ctrl-u 4 times, then H" -M shift -k g -m shift -s 1200 \
-            -M ctrl -k u -s 700 -k u -s 700 -k u -s 700 -k u -m ctrl -s 800 -M shift -k h -m shift || exit 1
-         echo "-- wheel down $mc_notches, the pointer left in place"
-         check_pointer move 700 400 wait 200 wheel "$mc_notches" wait 200 || check_fail "the virtual pointer could not wheel"
-         sleep 3
-         check_step "$mc_key after wheel down $mc_notches" -k "$mc_key" || exit 1
+         for mc_try in 1 2 3; do
+            mc_from=$(($(wc -l <"$LOG") + 1))
+            check_step "G, Ctrl-u 4 times, then H" -M shift -k g -m shift -s 1200 \
+               -M ctrl -k u -s 700 -k u -s 700 -k u -s 700 -k u -m ctrl -s 800 -M shift -k h -m shift || exit 1
+            echo "-- wheel down $mc_notches, the pointer left in place"
+            check_pointer move 700 400 wait 200 wheel "$mc_notches" wait 200 || check_fail "the virtual pointer could not wheel"
+            sleep 3
+            check_step "$mc_key after wheel down $mc_notches" -k "$mc_key" || exit 1
+            mc_stalled "$mc_from" || break
+            echo "   Discord stalled during try $mc_try"
+         done
          mc_wheel_shows "$mc_key after wheel down $mc_notches"
       done
    done
