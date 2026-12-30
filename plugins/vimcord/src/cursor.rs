@@ -170,8 +170,9 @@ const END_SETTLE_MS: u32 = 150;
 const END_TRIES: u8 = 2;
 
 /// How long the wait after a scroll key, and after gg's and G's first look,
-/// gives the list to draw other rows, from the last ones it drew. A fixed [`SETTLE_MS`] ended before a slow draw,
-/// and the list then left the cursor behind (task B196).
+/// gives the list to draw other rows, from the last ones it drew. A fixed
+/// [`SETTLE_MS`] ended before a slow draw, and the list then left the cursor
+/// behind (task B196).
 const SCROLLED_MS: u32 = 400;
 
 /// How long a wait gives a channel that just opened to draw its rows before
@@ -970,7 +971,6 @@ pub async fn settled(tag: u32, number: u64) {
       return;
    };
    let here = AT.get().and_then(|id| drawn.iter().position(|&row| row == id));
-   let last = drawn.len() - 1;
    let id = match (then, here) {
       // Another channel opened, or another key moved the cursor.
       (Then::End { channel, .. }, _) if channel != current_place().channel => return,

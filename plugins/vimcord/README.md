@@ -378,7 +378,10 @@ channel), the next `j` or `k` puts it on the on-screen row nearest to where it w
 
 `gg` scrolls to the top of the loaded messages and puts the cursor on the oldest message on
 screen; Discord may then load older ones. `G` scrolls to the bottom and puts the cursor on the
-newest message.
+newest message. One scroll can stop a few messages short of the end, so `gg` and `G` then scroll up
+to two pages further, while other rows still come, and the cursor goes along. Where Discord loads
+older messages at once, `gg` can end up to two pages into them. Another key that moves the cursor,
+or a channel change, ends this.
 
 `Ctrl+e` and `Ctrl+y` scroll the list a line down and up, a twentieth of a Page Down step.
 `Ctrl+d` and `Ctrl+u` scroll half the list's height, and `Ctrl+f` and `Ctrl+b` a page, as far as

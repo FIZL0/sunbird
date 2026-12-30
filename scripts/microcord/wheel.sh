@@ -169,12 +169,11 @@ mc_wheel_down_keys() {
       done
    done
    # At the channel's top the oldest message keeps the cursor: a j from it is
-   # 1 down. #tall is short enough to load whole. A second gg, as the first can
-   # take a row the list still glides past.
+   # 1 down. #tall is short enough to load whole.
    mc_open "$(mc_id server)" "$(mc_id tall_channel)" "#tall" || exit 1
    for mc_press in 1 2 3; do
       mc_from=$(($(wc -l <"$LOG") + 1))
-      check_step "gg twice, Ctrl-u, Ctrl-e, then j, try $mc_press" -k g -s 100 -k g -s 1500 -k g -s 100 -k g -s 1500 \
+      check_step "gg, Ctrl-u, Ctrl-e, then j, try $mc_press" -k g -s 100 -k g -s 1500 \
          -M ctrl -k u -s 800 -k e -m ctrl -s 800 -k j || exit 1
       mc_up=$(mc above tall_channel "$(check_walk_at "$mc_from")")
       if [ "$mc_up" = "$MC_WHEEL_BELOW_TOP" ]; then

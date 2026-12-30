@@ -150,10 +150,16 @@ The areas:
   3, 5, 8, 3, 5 and 2; then 6 presses each of `u` and of `Ctrl-u` after `G k k`, and `u u u` at once,
   3 times. Then (B198), in #tall: `Ctrl-y` as the first key after a wheel up of 3, and `L` after `G`
   and wheels up of 5, 8 and 12. Then (B197), in #long after `G k k` and 4 `Ctrl-u`: 3 presses each
-  of `d`, `Ctrl-d`, `Ctrl-f`, `d` and `Ctrl-d`; then in #tall at the channel's top, `gg` twice,
+  of `d`, `Ctrl-d`, `Ctrl-f`, `d` and `Ctrl-d`; then in #tall at the channel's top, `gg`,
   `Ctrl-u`, `Ctrl-e`, and `j` must be on the second oldest message, 3 times. Each look needs at
   least 18 px of the cursor's bar to show. At the channel's end `L` still takes the newest message,
   and a `k` from there is 1 up. It is not in the default run.
+- `mc_ends` (scripts/microcord/wheel.sh, B200): 10 times, #tall is opened where a wheel up of 12
+  left it (after a look at #long), then `gg` and `j`: the `j` must be on the second oldest
+  message; then 10 times the same with `G` and `k`, which must be on the second newest. The bug
+  mostly shows on the first `gg` after Discord starts, on a busy machine, so run it more than
+  once as `MICROCORD_HOLD_LOOPS=4 taskset -c 0,1 scripts/dev-linux/check-microcord.sh mc_ends`.
+  It is not in the default run.
 - `mc_new_keyboard` (scripts/microcord/keyboards.sh, B202): 1000 presses of j and k in the DM list,
   each from a keyboard of its own, while four virtual pointers come and go, so Discord keeps
   replacing its wl_keyboard. It fails when Discord crashes. Not in the default run. Run it as
