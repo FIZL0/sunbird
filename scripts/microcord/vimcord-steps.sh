@@ -15,11 +15,12 @@ mc_id() {
 }
 
 # Opens a place by its discord:// link ($1: a server id or @me, $2: the
-# channel, $3: what) and waits up to 10 s for the window title to change. A
-# title that stays is not a wait too short: under any load tried a link opens
-# in 2 s, but one start ignored two of them for 24 s (task T162). So it then
-# says what the link command and Discord were doing. The command is a second
-# Discord that hands the link to the first; its log is then kept.
+# channel, $3: what) and waits up to 10 s for the window title to change. When
+# it stays, says what the link command and Discord were doing: expected where
+# the place was open already (mc_react), else probably no wait too short, as
+# links open in 2 s under load but one start ignored two for 24 s (task T162).
+# The command is a second Discord that hands the link to the first; its log is
+# then kept.
 mc_open() {
    mc_was=$(check_title)
    echo "-- open $3 by its link"

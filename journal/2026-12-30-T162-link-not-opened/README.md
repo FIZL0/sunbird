@@ -57,7 +57,7 @@ The task's check on the final code, 12 loops, 3 runs: #general opened and mc_cli
 
 ## Next
 
-At the next failure, read the kept link command log and Discord's state. Exit 0 with Discord in ep_poll would point at Discord not waking. "Still running" or exit 124 would point at the link command.
+At the next failure, read the kept link command log and Discord's state. Exit 0 with Discord in ep_poll would point at Discord not waking. "Still running" would point at the link command (its own limit is 20 s, so its exit 124 comes after the message).
 
 ## Left behind
 
