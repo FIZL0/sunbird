@@ -151,9 +151,11 @@ The areas:
   3 times. Then (B198), in #tall: `Ctrl-y` as the first key after a wheel up of 3, and `L` after `G`
   and wheels up of 5, 8 and 12. Then (B197), in #long after `G k k` and 4 `Ctrl-u`: 3 presses each
   of `d`, `Ctrl-d`, `Ctrl-f`, `d` and `Ctrl-d`; then in #tall at the channel's top, `gg`,
-  `Ctrl-u`, `Ctrl-e`, and `j` must be on the second oldest message, 3 times. Each look needs at
-  least 18 px of the cursor's bar to show. At the channel's end `L` still takes the newest message,
-  and a `k` from there is 1 up. It is not in the default run.
+  `Ctrl-u`, `Ctrl-e`, and `j` must be on the second oldest message, 3 times. Then (B201), in
+  #long, for `j` and then `k`, 6 tries each: `G`, 4 `Ctrl-u`, `H`, a mouse wheel down of 3, 5, 8,
+  3, 5 and 8 notches, then the key; the message cursor must not land on a first row cut off at the
+  top. Each look needs at least 18 px of the cursor's bar to show. At the channel's end `L` still
+  takes the newest message, and a `k` from there is 1 up. It is not in the default run.
 - `mc_ends` (scripts/microcord/wheel.sh, B200): 10 times, #tall is opened where a wheel up of 12
   left it (after a look at #long), then `gg` and `j`: the `j` must be on the second oldest
   message; then 10 times the same with `G` and `k`, which must be on the second newest. The bug
