@@ -35,10 +35,10 @@ prints each one's result and fails when one fails:
                   machine: MICROCORD_HOLD_LOOPS=6 taskset -c 0,1 $0 mc_hold
   mc_tall         a held k, and single ones, get past messages taller than
                   the screen (B111); not in the default run either
-  mc_wheel        k, L and Ctrl-y after a mouse wheel, and u, d and the Ctrl
+  mc_wheel        j, k, L and Ctrl-y after a mouse wheel, and u, d and the Ctrl
                   scroll keys, keep the message cursor on a row that shows,
                   not one behind the message box or cut off at the top
-                  (B194, B196, B197, B198), and H, M and L do so as the first
+                  (B194, B196 to B198, B201), and H, M and L do so as the first
                   key in a channel (B199); not in the default run either
   mc_ends         gg then j, and G then k, 10 times each in a channel opened
                   where a wheel left it, land next to the oldest and the
