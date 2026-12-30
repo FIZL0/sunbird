@@ -170,9 +170,9 @@ const END_SETTLE_MS: u32 = 150;
 /// top.
 const END_TRIES: u8 = 2;
 
-/// How long gg waits for the list to draw its jump. On a busy machine that
-/// took longer than its first two looks, which found the rows from before it
-/// and left the cursor there (task B365).
+/// How long gg looks for the rows its scrolls bring. On a busy machine each
+/// took longer to draw than [`SCROLLED_MS`], and the cursor stayed on a row
+/// from before it (task B365).
 const JUMP_MS: u64 = 5000;
 
 /// How long G at most goes on through the newer messages that Discord loads at
@@ -225,10 +225,11 @@ enum Then {
 /// How gg and G scroll on after a look.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum On {
-   /// gg: a page, `tries` more times, while other rows come. The rows on
-   /// screen when it was pressed, `before` ([`view`]), mean that the list has
-   /// not drawn yet, or was at its top: it only looks again then, until
-   /// `until`.
+   /// gg: a page, `tries` more times, while other rows come, and none once a
+   /// look found the same ones: later rows may be a wheel's, so only the
+   /// cursor goes along, until `until`. The rows on screen when it was
+   /// pressed, `before` ([`view`]), use up no try: the list has not drawn
+   /// yet, or was at its top.
    Oldest { tries: u8, before: u64, until: u64 },
    /// G: to the end again, until [`newest_goes_on`] says it is there or it is
    /// `until`. After a long scroll up Discord no longer holds the newest
@@ -1046,16 +1047,12 @@ pub async fn settled(tag: u32, number: u64) {
       let normal = crate::press::mode() != Mode::Insert;
       let again = |on| settle(Then::End { on, channel, last: Some((shown, id)) }, SCROLLED_MS);
       match on {
-         On::Oldest { before, until, .. } if shown == before => {
-            if now() < until {
-               again(on);
-            }
-         },
-         On::Oldest { tries, before, until } if changed => {
-            let on = tries > 0 && normal && scroll(-1.0);
+         On::Oldest { until, .. } if now() >= until => {},
+         On::Oldest { before, .. } if shown == before => again(on),
+         On::Oldest { tries, before, until } => {
+            let on = changed && tries > 0 && normal && scroll(-1.0);
             again(On::Oldest { tries: if on { tries - 1 } else { 0 }, before, until });
          },
-         On::Oldest { .. } => {},
          On::Newest { idle, until } => {
             let idle = if changed { 0 } else { idle + 1 };
             if !newest_goes_on(id, NEWEST.get(), idle) {
