@@ -20,6 +20,7 @@ use crate::{
    cursor_steps::{
       EDGE_MS,
       HELD_MS,
+      SCROLLED_MS,
       Along,
       AtEdge,
       EDGE_REACH,
@@ -37,9 +38,9 @@ use crate::{
       nearest_inside,
       needs_more,
       newest_goes_on,
+      next_look,
       pace,
       reach,
-      scroll_look,
       scrolls_after,
       still_due,
       stitch,
@@ -181,11 +182,6 @@ const JUMP_MS: u64 = 5000;
 /// never stop coming (task B398).
 const NEWEST_MS: u64 = 20_000;
 
-/// How long one look of the wait after a scroll key, and after gg's and G's
-/// first look, gives the list to draw other rows. A fixed [`SETTLE_MS`] ended
-/// before a slow draw, and the list then left the cursor behind (task B196).
-const SCROLLED_MS: u32 = 400;
-
 /// How long a wait gives a channel that just opened to draw its rows before
 /// it gives up (task B182): one opened for the first time asks Discord's
 /// servers for its messages first (task B183).
@@ -210,7 +206,7 @@ enum Then {
    /// scroll, which each look counts from, as the first may see only some of
    /// the new rows. `at` is where the last look left it: once another key
    /// moved it, this wait leaves it alone. It looks on until `until`, and
-   /// then for as long as other rows come ([`scroll_look`]).
+   /// then for as long as other rows come ([`next_look`]).
    Scrolled { view: u64, from: Option<u64>, at: Option<u64>, until: u64 },
    /// The row `H`, `M` or `L` takes, pressed before `channel`, which just
    /// opened, drew its rows ([`to_screen_row`]).
@@ -1038,19 +1034,20 @@ pub async fn settled(tag: u32, number: u64) {
       },
       (Then::Scrolled { at, .. }, _) if at != AT.get() => return,
       (Then::Scrolled { view: before, from, until, .. }, _) => {
-         let look = scroll_look(&drawn, before, now() < until);
          let id = after_scroll(&drawn, from, OLDEST.get(), NEWEST.get());
-         if look.show || Some(id) != AT.get() || SHOWN.with_borrow(Option::is_none) {
-            put(id);
-         }
+         // Also on the same row: Discord may have drawn only the rows that the
+         // scroll brought in, which leaves the ones before it in `drawn`, the
+         // cursor's among them. Showing it draws every row (task B505).
+         put(id);
+         let shown = view(&drawn);
          // A new cursor on the last row: as for `L` ([`to_screen_row`]).
-         let new = !look.show && from.is_none();
+         let new = shown == before && from.is_none();
          if new && drawn.len() > 1 && drawn.last() == Some(&id) {
             nudge_list(&drawn, true);
          }
-         if look.on {
+         if let Some(ms) = next_look(shown != before, ms, now() < until) {
             let from = if new { Some(id) } else { from };
-            settle(Then::Scrolled { view: view(&drawn), from, at: Some(id), until }, SCROLLED_MS);
+            settle(Then::Scrolled { view: shown, from, at: Some(id), until }, ms);
          }
          return;
       },

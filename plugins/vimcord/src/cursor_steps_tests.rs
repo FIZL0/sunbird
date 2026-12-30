@@ -18,6 +18,7 @@ use crate::cursor_steps::{
    OnTheWay,
    Rows,
    RECHECKS,
+   SCROLLED_MS,
    STALLS,
    after_scroll,
    along,
@@ -34,9 +35,9 @@ use crate::cursor_steps::{
    nearest_toward,
    needs_more,
    newest_goes_on,
+   next_look,
    pace,
    reach,
-   scroll_look,
    scrolls_after,
    still_due,
    stitch,
@@ -595,30 +596,38 @@ fn a_scroll_key_leaves_the_cursor_on_a_row_that_shows() {
    assert_eq!(after_scroll(&[id(20), id(21)], Some(id(21)), oldest, newest), id(21));
 }
 
-/// The looks of a Ctrl-u's wait as a busy Discord drew it (task B505): the
-/// same rows for over a second, then the new ones with the old, and only the
-/// new ones once the cursor was shown again.
+/// A Ctrl-u on a busy Discord, as traced for task B505: a second after the key
+/// it draws only the rows the scroll brought in, which the host cannot take
+/// for the rows on screen. It tells of the ones before the scroll until a look
+/// shows the cursor again, which draws every row.
 #[test]
 fn a_scroll_that_draws_late_takes_the_cursor_along() {
    let rows = |range: std::ops::Range<usize>| range.map(id).collect::<Vec<u64>>();
-   let (old, both, new) = (rows(20..29), rows(12..29), rows(12..21));
-   let (from, mut at) = (id(27), id(27));
-   let (mut drawn, mut before, mut redraws) = (&old, view(&old), false);
-   for look in 0..12 {
-      if look == 3 {
-         drawn = &both;
-      } else if redraws {
-         drawn = &new;
+   let (old, new) = (rows(20..29), rows(12..21));
+   let (from, drew_at, until) = (id(27), 1019, 5000);
+   let (mut at, mut told, mut before) = (from, &old, view(&old));
+   let (mut now, mut looks, mut next) = (0, 0, Some(SCROLLED_MS));
+   while let Some(ms) = next {
+      // A look ends early once other rows came.
+      now += if view(told) == before { ms } else { 0 };
+      at = after_scroll(told, Some(from), Some(id(1)), Some(id(28)));
+      next = next_look(view(told) != before, ms, now < until);
+      before = view(told);
+      looks += 1;
+      if now >= drew_at {
+         told = &new;
       }
-      let does = scroll_look(drawn, before, look < 11);
-      assert_eq!(does.on, look < 11, "look {look}");
-      redraws = does.show;
-      at = after_scroll(drawn, Some(from), Some(id(1)), Some(id(28)));
-      before = view(drawn);
    }
    assert_eq!(at, id(19));
+   assert!(looks <= 8, "{looks} looks, each a redraw");
+}
+
+#[test]
+fn a_scroll_keys_wait_ends_once_nothing_new_comes() {
+   assert_eq!(next_look(false, SCROLLED_MS, true), Some(2 * SCROLLED_MS));
+   assert_eq!(next_look(false, 3200, false), None);
    // Rows that still come after its time keep it looking.
-   assert!(scroll_look(&old, before, false).on);
+   assert_eq!(next_look(true, 3200, false), Some(SCROLLED_MS));
 }
 
 #[test]

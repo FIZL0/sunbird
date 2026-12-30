@@ -590,26 +590,28 @@ pub fn after_scroll(drawn: &[u64], at: Option<u64>, oldest: Option<u64>, newest:
    }
 }
 
-/// What a look of the wait after a scroll key, `H`, `M` or `L` does.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ScrollLook {
-   /// Shows the cursor again, also on the same row.
-   pub show: bool,
-   /// Looks again.
-   pub on:   bool,
-}
+/// How long the first look of the wait after a scroll key, `H`, `M` or `L`,
+/// and each after gg's and G's first, gives the list to draw other rows. A
+/// fixed 60 ms ended before a slow draw, and the list then left the cursor
+/// behind (task B196).
+pub const SCROLLED_MS: u32 = 400;
 
-/// What a look does that finds the rows `drawn`, where the look before found
-/// `before` ([`view`]), `in_time` while the scroll may still have to draw.
+/// How long the next look of the wait after a scroll key, `H`, `M` or `L`
+/// takes, after one of `ms` that found other rows (`changed`) or not, `in_time`
+/// while the scroll may still have to draw. None ends the wait.
 ///
-/// The same rows do not end the wait then: on a busy machine a scroll took
-/// over a second to draw, and left the cursor behind. Other rows can still
-/// hold some that the scroll took off screen, the cursor's among them.
-/// Showing the cursor draws every row again, and the next look finds only
-/// those on screen (task B505).
-pub fn scroll_look(drawn: &[u64], before: u64, in_time: bool) -> ScrollLook {
-   let show = view(drawn) != before;
-   ScrollLook { show, on: show || in_time }
+/// On a busy machine a scroll took over a second to draw, and a wait that
+/// ended at the first look with the same rows left the cursor behind. Each
+/// look has every row drawn again, so with nothing new they come ever further
+/// apart (task B505).
+pub const fn next_look(changed: bool, ms: u32, in_time: bool) -> Option<u32> {
+   if changed {
+      Some(SCROLLED_MS)
+   } else if in_time {
+      Some(ms.saturating_mul(2))
+   } else {
+      None
+   }
 }
 
 /// For a wait whose row `id` was on screen when it began and is not drawn
