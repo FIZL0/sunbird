@@ -48,6 +48,10 @@ prints each one's result and fails when one fails:
                   not crash it (B202); not in the default run. Run it with
                   GLIBC_TUNABLES=glibc.malloc.perturb=165, which makes any use
                   of freed memory fail
+  mc_touchpad     after a two-finger scroll up on a touchpad, k puts the
+                  message cursor on a row that shows (T164); not in the
+                  default run. It makes a kernel touchpad and keyboard, so it
+                  needs what VIMCORD_CHECK_KEYBOARD=kernel does
   mc_voice        2, G or Ctrl-d, Return joins a voice channel of Microcord's
                   own voice server, and the check tools see Discord record
                   sound there, muted too (T159). Discord gets a silent
@@ -137,6 +141,9 @@ outside() {
          fi
       done
    fi
+   if [[ " $* " == *" mc_touchpad "* ]]; then
+      export VIMCORD_CHECK_KEYBOARD=kernel VIMCORD_CHECK_TOUCHPAD=1
+   fi
    local dcb pg out
    dcb=$(microcord_dcb)
    pg=$(pg_bin)
@@ -204,6 +211,7 @@ as_root() {
       env -i PATH="$PATH" LANG=C.UTF-8 DISCORD_APP="$DISCORD_APP" \
       ${MICROCORD_HOLD_LOOPS:+MICROCORD_HOLD_LOOPS="$MICROCORD_HOLD_LOOPS"} \
       ${VIMCORD_CHECK_KEYBOARD:+VIMCORD_CHECK_KEYBOARD="$VIMCORD_CHECK_KEYBOARD"} \
+      ${VIMCORD_CHECK_TOUCHPAD:+VIMCORD_CHECK_TOUCHPAD="$VIMCORD_CHECK_TOUCHPAD"} \
       ${VIMCORD_SHELL_WAIT:+VIMCORD_SHELL_WAIT="$VIMCORD_SHELL_WAIT"} \
       ${GLIBC_TUNABLES:+GLIBC_TUNABLES="$GLIBC_TUNABLES"} \
       ${VIMCORD_CHECK_W:+VIMCORD_CHECK_W="$VIMCORD_CHECK_W"} \

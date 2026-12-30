@@ -141,41 +141,42 @@ def actions(args):
     return out
 
 
-class Keyboard:
-    def __init__(self):
-        self.down = []
+class Device:
+    """What the keyboard and kernel-touchpad.py's touchpad share. A subclass's
+    set_up says which keys it has."""
+
+    def __init__(self, name, bus, udev_kind):
         self.ui = os.open("/dev/uinput", os.O_WRONLY | os.O_CLOEXEC)
         self.phys = f"vimcord-check/{os.getpid()}-{time.time_ns()}"
         fcntl.ioctl(self.ui, UI_SET_EVBIT, EV_KEY)
-        for code in {*KEYS.values(), *MODS.values()}:
-            fcntl.ioctl(self.ui, UI_SET_KEYBIT, code)
+        self.set_up()
         fcntl.ioctl(self.ui, UI_SET_PHYS, self.phys.encode() + b"\0")
-        setup = struct.pack("4H80sI", BUS_VIRTUAL, 0x5342, 1, 1, NAME.encode(), 0)
+        setup = struct.pack("4H80sI", bus, 0x5342, 1, 1, name.encode(), 0)
         fcntl.ioctl(self.ui, UI_DEV_SETUP, setup)
         fcntl.ioctl(self.ui, UI_DEV_CREATE)
-        name = fcntl.ioctl(self.ui, UI_GET_SYSNAME_64, bytes(64)).split(b"\0")[0].decode()
-        self.node, self.event = self.wait_for_udev(f"/sys/devices/virtual/input/{name}")
+        sysname = fcntl.ioctl(self.ui, UI_GET_SYSNAME_64, bytes(64)).split(b"\0")[0].decode()
+        self.node, self.event = self.wait_for_udev(f"/sys/devices/virtual/input/{sysname}", udev_kind)
 
     @staticmethod
-    def wait_for_udev(folder):
-        """The device's node, once udev calls it a keyboard: libinput passes
+    def wait_for_udev(folder, kind):
+        """The device's node, once udev calls it a `kind`: libinput passes
         over a device udev has not looked at yet."""
         end = time.monotonic() + UDEV_WAIT_S
-        why = "udev did not name it a keyboard"
+        why = f"udev did not give it {kind}"
         while time.monotonic() < end:
             for event in (e for e in os.listdir(folder) if e.startswith("event")):
                 try:
                     with open(f"{folder}/{event}/dev", encoding="ascii") as file:
                         number = file.read().strip()
                     with open(f"/run/udev/data/c{number}", encoding="utf-8") as file:
-                        if "E:ID_INPUT_KEYBOARD=1" not in file.read().splitlines():
+                        if f"E:{kind}=1" not in file.read().splitlines():
                             continue
                     node = f"/dev/input/{event}"
                     return node, os.open(node, os.O_RDONLY | os.O_NONBLOCK | os.O_CLOEXEC)
                 except OSError as error:
                     why = str(error)
             time.sleep(0.05)
-        raise Refused(f"the new keyboard is not ready after {UDEV_WAIT_S} s: {why}")
+        raise Refused(f"the new device is not ready after {UDEV_WAIT_S} s: {why}")
 
     def grabbed(self):
         """Whether another program holds the grab: only then can this one not
@@ -189,10 +190,34 @@ class Keyboard:
         fcntl.ioctl(self.event, EVIOCGRAB, 0)
         return False
 
-    def send(self, code, value):
+    def write(self, events):
+        """Sends (type, code, value) events as one report."""
         # The kernel stamps the time itself.
-        os.write(self.ui, struct.pack("@llHHi", 0, 0, EV_KEY, code, value)
-                 + struct.pack("@llHHi", 0, 0, EV_SYN, 0, 0))
+        os.write(self.ui, b"".join(struct.pack("@llHHi", 0, 0, *event) for event in [*events, (EV_SYN, 0, 0)]))
+
+    @staticmethod
+    def wait(seconds, asker):
+        # The asker sends nothing after its one line: it has gone.
+        if seconds and select.select([asker], [], [], seconds)[0]:
+            raise Gone
+
+    def close(self):
+        self.release_all()
+        fcntl.ioctl(self.ui, UI_DEV_DESTROY)
+        os.close(self.ui)
+
+
+class Keyboard(Device):
+    def __init__(self):
+        self.down = []
+        super().__init__(NAME, BUS_VIRTUAL, "ID_INPUT_KEYBOARD")
+
+    def set_up(self):
+        for code in {*KEYS.values(), *MODS.values()}:
+            fcntl.ioctl(self.ui, UI_SET_KEYBIT, code)
+
+    def send(self, code, value):
+        self.write([(EV_KEY, code, value)])
 
     def press(self, code):
         if not self.grabbed():
@@ -217,25 +242,19 @@ class Keyboard:
                     self.press(value)
                 elif what == "up":
                     self.release(value)
-                elif value and select.select([asker], [], [], value)[0]:
-                    # It sends nothing after its one line: it has gone.
-                    raise Gone
+                else:
+                    self.wait(value, asker)
         finally:
             self.release_all()
 
-    def close(self):
-        self.release_all()
-        fcntl.ioctl(self.ui, UI_DEV_DESTROY)
-        os.close(self.ui)
 
-
-def serve(path, ready):
+def serve(path, ready, device, parse):
     def end(*_):
         sys.exit(0)
 
     signal.signal(signal.SIGTERM, end)
     signal.signal(signal.SIGINT, end)
-    keyboard = Keyboard()
+    made = device()
     try:
         server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         old = os.umask(0o177)
@@ -243,14 +262,14 @@ def serve(path, ready):
         os.umask(old)
         server.listen()
         with open(f"{ready}.part", "w", encoding="ascii") as file:
-            file.write(f"{keyboard.node} {keyboard.phys}\n")
+            file.write(f"{made.node} {made.phys}\n")
         os.rename(f"{ready}.part", ready)
         while True:
             asker, _ = server.accept()
             with asker:
                 try:
                     with asker.makefile("r", encoding="utf-8") as lines:
-                        keyboard.play(actions(json.loads(lines.readline() or "[]")), asker)
+                        made.play(parse(json.loads(lines.readline() or "[]")), asker)
                     answer = "ok"
                 except Refused as error:
                     answer = str(error)
@@ -261,7 +280,7 @@ def serve(path, ready):
                 except OSError:
                     pass
     finally:
-        keyboard.close()
+        made.close()
 
 
 def ask(path, args):
@@ -271,23 +290,23 @@ def ask(path, args):
         with server.makefile("r", encoding="utf-8") as lines:
             answer = lines.readline().strip()
     if answer != "ok":
-        raise Refused(answer or "the keyboard ended")
+        raise Refused(answer or "the device ended")
 
 
-def main():
+def main(device, parse, verb, usage):
     command, args = (sys.argv[1:2] or [""])[0], sys.argv[2:]
     try:
         if command == "serve" and len(args) == 2:
-            serve(*args)
-        elif command == "type" and args:
+            serve(*args, device, parse)
+        elif command == verb and args:
             ask(args[0], args[1:])
         else:
-            print(__doc__, file=sys.stderr)
+            print(usage, file=sys.stderr)
             sys.exit(2)
     except (Refused, OSError) as error:
-        print(f"kernel-keyboard: {error}", file=sys.stderr)
+        print(f"{os.path.basename(sys.argv[0])}: {error}", file=sys.stderr)
         sys.exit(1)
 
 
 if __name__ == "__main__":
-    main()
+    main(Keyboard, actions, "type", __doc__)

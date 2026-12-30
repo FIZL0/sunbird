@@ -137,20 +137,52 @@ EOF
       sleep 0.1
    done
    read -r KEYBOARD_NODE KEYBOARD_PHYS <"$keyboard_dir/ready"
+   [ "${VIMCORD_CHECK_TOUCHPAD:-0}" = 0 ] || check_touchpad_start || return 1
    PATH="$keyboard_dir:$PATH"
    export PATH
 }
 
+# With VIMCORD_CHECK_TOUCHPAD=1 a kernel touchpad (kernel-touchpad.py) comes
+# beside the kernel keyboard, for check_swipe. Sets TOUCHPAD_PID and exports
+# what the preload lets it in by.
+check_touchpad_start() {
+   timeout 3600 python3 "$REPO/scripts/dev-linux/kernel-touchpad.py" serve \
+      "$keyboard_dir/touchpad-sock" "$keyboard_dir/touchpad-ready" 9>&- &
+   TOUCHPAD_PID=$!
+   keyboard_end=$(($(date +%s) + 20))
+   while [ ! -s "$keyboard_dir/touchpad-ready" ]; do
+      if ! kill -0 "$TOUCHPAD_PID" 2>/dev/null || [ "$(date +%s)" -ge "$keyboard_end" ]; then
+         echo "The kernel touchpad did not start" >&2
+         return 1
+      fi
+      sleep 0.1
+   done
+   read -r KERNEL_TOUCHPAD_NODE KERNEL_TOUCHPAD_PHYS <"$keyboard_dir/touchpad-ready"
+   export KERNEL_TOUCHPAD_NODE KERNEL_TOUCHPAD_PHYS
+}
+
+# Two fingers scroll where the pointer is: $1 mm down the pad, or up when
+# negative, in $2 ms, and again for each pair after.
+check_swipe() {
+   timeout 20 python3 "$REPO/scripts/dev-linux/kernel-touchpad.py" swipe \
+      "$CHECK_DIR/keyboard/touchpad-sock" "$@"
+}
+
 # Says what the check's sway opened, from its log, and returns 1 unless that
-# is the kernel keyboard and nothing else.
+# is the kernel keyboard, the kernel touchpad when asked for, and nothing else.
 check_keyboard_opened() {
    grep '^kernel-keyboard-seat: ' "$CHECK_DIR/sway.log" | grep -v ': refused ' || true
    echo "kernel-keyboard-seat: refused $(grep -c '^kernel-keyboard-seat: refused ' "$CHECK_DIR/sway.log") other devices"
-   keyboard_opened=$(sed -n 's/^kernel-keyboard-seat: opened and grabbed //p' "$CHECK_DIR/sway.log")
-   keyboard_inputs=$(swaymsg -t get_inputs 2>/dev/null | jq -r '.[] | "\(.type) \(.name)"')
+   keyboard_opened=$(sed -n 's/^kernel-keyboard-seat: opened and grabbed //p' "$CHECK_DIR/sway.log" | sort)
+   keyboard_inputs=$(swaymsg -t get_inputs 2>/dev/null | jq -r '.[] | "\(.type) \(.name)"' | sort)
    echo "sway's input devices: ${keyboard_inputs:-none}"
-   [ "$keyboard_opened" = "$KEYBOARD_NODE" ] \
-      && [ "$keyboard_inputs" = "keyboard vimcord-check kernel keyboard" ]
+   keyboard_nodes=$KEYBOARD_NODE
+   keyboard_names="keyboard vimcord-check kernel keyboard"
+   if [ -n "${TOUCHPAD_PID:-}" ]; then
+      keyboard_nodes=$(printf '%s\n' "$KEYBOARD_NODE" "$KERNEL_TOUCHPAD_NODE" | sort)
+      keyboard_names=$(printf '%s\n' "$keyboard_names" "touchpad vimcord-check kernel touchpad")
+   fi
+   [ "$keyboard_opened" = "$keyboard_nodes" ] && [ "$keyboard_inputs" = "$keyboard_names" ]
 }
 
 # The focused window's title in the headless sway.

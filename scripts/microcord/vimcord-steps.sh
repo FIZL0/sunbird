@@ -508,6 +508,10 @@ check_mc_tall_steps() {
 # shellcheck source=wheel.sh
 . "$REPO/scripts/microcord/wheel.sh"
 
+# mc_touchpad too.
+# shellcheck source=touchpad.sh
+. "$REPO/scripts/microcord/touchpad.sh"
+
 # mc_new_keyboard too.
 # shellcheck source=keyboards.sh
 . "$REPO/scripts/microcord/keyboards.sh"

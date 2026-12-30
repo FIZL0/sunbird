@@ -200,6 +200,8 @@ ends when that is anything else. Each key is down 70 ms, as by a finger, so
 bursts are slower than wtype's, and cursor_walk's fast ones do not try
 presses 40 ms apart. Needs python3, a C compiler (cc), and leave to
 use /dev/uinput and to read /dev/input (often the input group).
+VIMCORD_CHECK_TOUCHPAD=1 adds a kernel touchpad beside it, for steps that
+scroll with two fingers (check_swipe).
 
 Needs sway, swaymsg, wtype, grim and jq, and Discord Phoenix logged in (it
 fails at once on Discord's login screen, naming an OS keychain that did not
@@ -241,6 +243,7 @@ vimcord_check_cleanup() {
    fi
    [ "${CHECK_COLLAPSE_INSTALLED:-0}" = 1 ] && check_collapse_restore
    [ -n "${HOLD_PID:-}" ] && kill "$HOLD_PID" 2>/dev/null
+   [ -n "${TOUCHPAD_PID:-}" ] && kill "$TOUCHPAD_PID" 2>/dev/null
    [ -n "${SWAY_PID:-}" ] && kill "$SWAY_PID" 2>/dev/null
    # After collapse put back the plugins.json it copied, which has the check's
    # Colors, and once Discord has exited: a check that failed before it knew
@@ -267,7 +270,7 @@ vimcord_check_drop_dir() {
    check_look_omarchy_home_cleanup
    find "$CHECK_DIR" -maxdepth 1 -type f ! -name plugins.json -delete
    rm -f "$CHECK_DIR/bin/xdg-open" "$CHECK_DIR/collapse/"*.wasm
-   for keyboard_file in seat.so sway wtype sock ready; do
+   for keyboard_file in seat.so sway wtype sock ready touchpad-sock touchpad-ready; do
       rm -f "$CHECK_DIR/keyboard/$keyboard_file"
    done
    rmdir "$CHECK_DIR/bin" "$CHECK_DIR/collapse" "$CHECK_DIR/keyboard" 2>/dev/null

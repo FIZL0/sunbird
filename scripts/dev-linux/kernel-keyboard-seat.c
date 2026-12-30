@@ -10,7 +10,9 @@
  * seat and ends, with no device opened (task T156).
  *
  * KERNEL_KEYBOARD_NODE is the keyboard's device node, KERNEL_KEYBOARD_PHYS
- * its phys string, new for each check. Each open is told on stderr, sway's
+ * its phys string, new for each check. With VIMCORD_CHECK_TOUCHPAD=1 the
+ * check's touchpad (kernel-touchpad.py) is let in the same way, by
+ * KERNEL_TOUCHPAD_NODE and KERNEL_TOUCHPAD_PHYS. Each open is told on stderr, sway's
  * log.
  */
 #define _GNU_SOURCE
@@ -37,8 +39,13 @@ int libseat_open_device(struct libseat *seat, const char *path, int *fd) {
       (int (*)(struct libseat *, int))dlsym(RTLD_NEXT, "libseat_close_device");
    const char *node = getenv("KERNEL_KEYBOARD_NODE");
    const char *phys = getenv("KERNEL_KEYBOARD_PHYS");
+   const char *touchpad = getenv("KERNEL_TOUCHPAD_NODE");
    char got[128] = "";
 
+   if (touchpad && strcmp(path, touchpad) == 0) {
+      node = touchpad;
+      phys = getenv("KERNEL_TOUCHPAD_PHYS");
+   }
    if (!open_device || !close_device || !node || !phys || !*phys || strcmp(path, node) != 0) {
       fprintf(stderr, "kernel-keyboard-seat: refused %s\n", path);
       errno = EACCES;
@@ -52,7 +59,7 @@ int libseat_open_device(struct libseat *seat, const char *path, int *fd) {
    /* The node's number may have gone to another device meanwhile. */
    if (ioctl(*fd, EVIOCGPHYS(sizeof(got) - 1), got) < 0 || strcmp(got, phys) != 0
        || ioctl(*fd, EVIOCGRAB, 1) < 0) {
-      fprintf(stderr, "kernel-keyboard-seat: closed %s: not the check's keyboard, or no grab\n", path);
+      fprintf(stderr, "kernel-keyboard-seat: closed %s: not the check's device, or no grab\n", path);
       close_device(seat, device);
       *fd = -1;
       errno = EACCES;
