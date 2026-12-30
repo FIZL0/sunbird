@@ -162,7 +162,8 @@ The areas:
   the `gg` step at #tall's top with `MICROCORD_HOLD_LOOPS`, which slows Discord on purpose. Each
   repeat starts from its own place (its `G k k`, or opening the channel); `u`, `Ctrl-u`, `d`,
   `Ctrl-d` and `Ctrl-f` repeat as a whole series. Only the last try counts. Slow drawing with no
-  such stall is not repeated and can still fail (B505). At the
+  such stall is not repeated either, and a single `j` or `k` after a wheel can still fail there
+  (B567); the other looks no longer do since B505. At the
   channel's end `L` still takes the newest message, and a `k` from there is 1 up. When the link
   command that opens a channel dies (a second Discord killed by real-time signal 30 on a starved
   machine, T167), the check opens the link again, 5 times at most. It is not in the default run.
