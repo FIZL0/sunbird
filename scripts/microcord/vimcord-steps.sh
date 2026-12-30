@@ -15,15 +15,30 @@ mc_id() {
 }
 
 # Opens a place by its discord:// link ($1: a server id or @me, $2: the
-# channel, $3: what) and waits up to 10 s for the window title to change.
+# channel, $3: what) and waits up to 10 s for the window title to change. A
+# title that stays is not a wait too short: under any load tried a link opens
+# in 2 s, but one start ignored two of them for 24 s (task T162). So it then
+# says what the link command and Discord were doing. The command is a second
+# Discord that hands the link to the first; its log is then kept.
 mc_open() {
    mc_was=$(check_title)
    echo "-- open $3 by its link"
-   timeout 20 "$(find_discord)" "discord://-/channels/$1/$2" >/dev/null 2>&1 </dev/null 9>&- &
+   # Numbered as the screenshot is, so a slow command never writes in the next one's.
+   mc_link_log=$SHOT_DIR/$(printf '%02d' $((SHOT_N + 1)))-link-command.log
+   mc_link_exit=$CHECK_DIR/link-exit-$((SHOT_N + 1))
+   {
+      timeout 20 "$(find_discord)" "discord://-/channels/$1/$2" >"$mc_link_log" 2>&1 </dev/null
+      echo "$?" >"$mc_link_exit"
+   } 9>&- &
    for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
       sleep 0.5
       [ "$(check_title)" != "$mc_was" ] && break
    done
+   if [ "$(check_title)" = "$mc_was" ]; then
+      echo "   the title is still '$mc_was' after 10 s; the link command: exit $(cat "$mc_link_exit" 2>/dev/null || echo "none yet, still running"); Discord: state $(awk '/^State/ {print $2}' "/proc/$DISCORD_PID/status"), waits in $(cat "/proc/$DISCORD_PID/wchan")"
+   else
+      rm -f "$mc_link_log"
+   fi
    sleep 1.5
    check_snap "open $3"
    check_alive "open $3"
