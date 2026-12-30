@@ -37,7 +37,7 @@ That B201's own misses had this cause is an inference: the arithmetic fits, but 
 
 In plugins/vimcord/src/cursor.rs, gg remembers the rows on screen when pressed. While they are unchanged, it only looks again and uses up none of its two page scrolls. After a page scroll it looks on too. All of it ends 5 s after the press. Rows that come later than 400 ms after a page scroll move only the message cursor and scroll no further, as they may be a wheel's. A frame that misses the first rows (seen in the trace) no longer ends the wait either.
 
-mc_ends and mc_wheel's "gg, Ctrl-u, Ctrl-e, then j" step pin Discord's main thread and the loops to one processor (mc_draw_slow in scripts/microcord/wheel.sh), and mc_ends waits 4 s after gg or G.
+mc_ends and mc_wheel's "gg, Ctrl-u, Ctrl-e, then j" step pin Discord's main thread and the loops to one processor (mc_draw_slow in scripts/microcord/wheel.sh), and mc_ends then waits 4 s after gg or G, not 2.
 
 ## After
 
@@ -64,6 +64,6 @@ It only holds k and j and never presses gg.
 - Windows and macOS (same plugin code).
 - A key pressed after gg, before the list drew its jump, still acts from the old rows.
 - That B365a is gone: the last runs did not show it, but nothing here changes its cause.
-- A wheel or another key within 5 s after gg: read in code, not tried on the client.
+- A wheel or another key within 5 s after gg: read in code, not tried on the client. gg pressed at the top already keeps its two page scrolls for those 5 s, as an undrawn list looks the same, so older messages that load then can be scrolled into.
 - A long channel where Discord loads older messages slowly after gg.
 - rustfmt and shellcheck not run.

@@ -37,8 +37,10 @@ MC_WHEEL_BELOW_TOP=28
 # How often gg, and then G, is pressed in #tall opened where a wheel left it.
 MC_ENDS_TRIES=10
 
-# How long after gg or G the next key comes: a slow draw takes over 1 s (B365).
-MC_ENDS_MS=4000
+# How long after gg or G the next key comes, and that when mc_draw_slow slows
+# Discord: a draw then takes over 1 s (B365).
+MC_ENDS_MS=2000
+[ "${MICROCORD_HOLD_LOOPS:-0}" -eq 0 ] || MC_ENDS_MS=4000
 
 # Notches of the wheel down before a j, and then before a k, one try each.
 MC_WHEEL_DOWN_TRIES="3 5 8 3 5 8"
@@ -204,7 +206,7 @@ mc_wheel_down_keys() {
       mc_draw_slow
       mc_from=$(($(wc -l <"$LOG") + 1))
       check_step "gg, Ctrl-u, Ctrl-e, then j, try $mc_press" -k g -s 100 -k g -s 1500 \
-         -M ctrl -k u -s 800 -k e -m ctrl -s 800 -k j || exit 1
+         -M ctrl -k u -s 800 -k e -m ctrl -s 800 -k j || { mc_draw_fast; exit 1; }
       mc_draw_fast
       mc_up=$(mc above tall_channel "$(check_walk_at "$mc_from")")
       if [ "$mc_up" = "$MC_WHEEL_BELOW_TOP" ]; then
@@ -303,10 +305,10 @@ mc_ends() {
          mc_from=$(($(wc -l <"$LOG") + 1))
          if [ "$mc_key" = gg ]; then
             mc_want=$MC_WHEEL_BELOW_TOP
-            check_step "gg, then j, try $mc_try" -k g -s 100 -k g -s "$MC_ENDS_MS" -k j || exit 1
+            check_step "gg, then j, try $mc_try" -k g -s 100 -k g -s "$MC_ENDS_MS" -k j || { mc_draw_fast; exit 1; }
          else
             mc_want=1
-            check_step "G, then k, try $mc_try" -M shift -k g -m shift -s "$MC_ENDS_MS" -k k || exit 1
+            check_step "G, then k, try $mc_try" -M shift -k g -m shift -s "$MC_ENDS_MS" -k k || { mc_draw_fast; exit 1; }
          fi
          mc_draw_fast
          mc_on=$(check_walk_at "$mc_from")

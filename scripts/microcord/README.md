@@ -164,7 +164,7 @@ The areas:
   message; then 10 times the same with `G` and `k`, which must be on the second newest. The bug
   mostly shows on the first `gg` after Discord starts, on a busy machine. `MICROCORD_HOLD_LOOPS=N`
   starts N busy loops on one processor and keeps Discord's main thread there, so it draws late for
-  each `gg` and `G` (B365). 4 s pass after `gg` or `G` before the `j` or `k`. For the slow drawing
+  each `gg` and `G` (B365). Then 4 s pass after `gg` or `G` before the `j` or `k`, else 2 s. For the slow drawing
   case, run `MICROCORD_HOLD_LOOPS=30 scripts/dev-linux/check-microcord.sh mc_ends`. It is not in
   the default run.
 - `mc_new_keyboard` (scripts/microcord/keyboards.sh, B202): 1000 presses of j and k in the DM list,

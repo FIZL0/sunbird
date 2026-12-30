@@ -229,7 +229,7 @@ enum On {
    /// look found the same ones: later rows may be a wheel's, so only the
    /// cursor goes along, until `until`. The rows on screen when it was
    /// pressed, `before` ([`view`]), use up no try: the list has not drawn
-   /// yet, or was at its top.
+   /// yet, or was at its top, which look the same.
    Oldest { tries: u8, before: u64, until: u64 },
    /// G: to the end again, until [`newest_goes_on`] says it is there or it is
    /// `until`. After a long scroll up Discord no longer holds the newest
