@@ -29,11 +29,17 @@ load.sh t168 30 2 (30 busy loops, two runs), after a change to the messages only
 - The server opened on all 8 clicks, at 414 to 1171 ms. On the 4 passing clicks the bar came 1338 to 2077 ms after the click.
 - Links took 6.9 to 23.4 s to open, 8 of 10 of them over 10 s, and all opened. With mc_open's old wait of 10 s from the start those would have counted as not opened.
 
+## Final code
+
+- load.sh t168-final 0 1 (no load): passed. The server and the bar were there 5 to 24 ms into their waits.
+- load.sh t168-final 12 1: failed on click 3 with no cursor bar (B607). The server opened 55 to 141 ms into the wait on all 4 clicks, and the other bars came 63 to 419 ms into theirs.
+- mc_react and mc_dm_send, no load: passed. mc_react opens a place that is open already, which mc_open still gives up on after 10 s.
+
 ## Not verified
 
 - Whether the lost keys reach vimcord. Not traced: it is not known if they went to Discord or were lost while the channel opened, or whether vimcord took them and dropped them.
 - shellcheck (not installed); only `sh -n` was run.
-- mc_open's other callers, in wheel.sh, voice.sh, touchpad.sh and keyboards.sh, were not run.
+- mc_open's callers in wheel.sh, voice.sh, touchpad.sh and keyboards.sh were not run (same function).
 
 ## Left behind
 
