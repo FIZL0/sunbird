@@ -412,13 +412,15 @@ MC_ICON_TEST_Y=202
 MC_CLICK_TIMES=4
 
 # Waits up to 10 s for the window title to name server $1, and says how long
-# after the click (mc_clicked) it did. Returns 1 when it never does.
+# after the click began (mc_clicked) it did, and how long into this wait: the
+# keys sent between the two take seconds themselves on a starved machine.
+# Returns 1 when it never does.
 mc_click_title() {
    mc_from=$(date +%s%N)
    while :; do
       case "$(check_title)" in
          *" | $1 - Discord")
-            echo "   the server opened at most $(mc_ms_since "$mc_clicked") ms after the click"
+            echo "   the server opened at most $(mc_ms_since "$mc_clicked") ms after the click began, $(mc_ms_since "$mc_from") ms into the wait for it"
             return 0
             ;;
       esac
@@ -440,10 +442,11 @@ mc_click_bar() {
       bar=$(check_cursor_bar)
       if [ -n "$bar" ]; then
          mc_bar_ms=$(mc_ms_since "$mc_clicked")
+         mc_bar_waited=$(mc_ms_since "$mc_from")
          sleep 1.5
          bar=$(check_cursor_bar)
          if [ -n "$bar" ]; then
-            echo "   cursor bar at rows $bar, first seen $mc_bar_ms ms after the click"
+            echo "   cursor bar at rows $bar, first seen $mc_bar_ms ms after the click began, $mc_bar_waited ms into the wait for it"
             return 0
          fi
          echo "   the cursor bar seen $mc_bar_ms ms after the click was gone 1.5 s later"
@@ -471,8 +474,8 @@ mc_click_open() {
       fi
       echo "-- click $n: $server's icon, then at once G k k k"
       mc_log_from=$(($(wc -l <"$LOG") + 1))
-      check_pointer move "$MC_ICON_X" "$y" wait 100 click || check_fail "the virtual pointer could not click"
       mc_clicked=$(date +%s%N)
+      check_pointer move "$MC_ICON_X" "$y" wait 100 click || check_fail "the virtual pointer could not click"
       check_keys -M shift -k g -m shift -k k -k k -k k || check_fail "wtype could not send G k k k"
       check_pointer move 640 795 || true
       if mc_click_title "$server"; then

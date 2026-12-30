@@ -14,7 +14,7 @@ The check no longer fails from a wait that is too short. It still fails under lo
 With 12 busy loops on cores 0,1: `MICROCORD_LAG_MS=50 taskset -c 0,1`, load.sh t168 12 5, five runs of four clicks each.
 
 - 3 of 5 runs failed, each on one click, all with "no cursor bar". Run 2 click 1: the server opened at most 4183 ms after the click, and no bar came by 14230 ms. Run 4 click 1: the server at 570 ms, no bar by 10747 ms. Run 5 click 2: the server at 805 ms, no bar by 11098 ms.
-- The server opened on all 20 clicks, at 266 to 805 ms, once 4183 ms. So the old 1.5 s wait was too short only for the title.
+- The server opened on all 20 clicks, at 266 to 805 ms, once 4183 ms. These times were counted from the end of the click command and include sending the keys, so the 4183 ms does not prove that the old 1.5 s wait, which started after the keys, was too short there. The check now prints both the time since the click began and the time into the wait (added after these runs, on the spec review).
 - On the 17 passing clicks the bar came 481 to 1340 ms after the click. The bar never came in the failed clicks.
 - In the three failures vimcord logged nothing since the click (no "message cursor: k on" line). The screenshots show the right channel fully drawn, in NORMAL, messages pane, with no bar. So the four keys had no effect.
 
