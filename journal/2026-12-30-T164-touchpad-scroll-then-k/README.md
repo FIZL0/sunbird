@@ -16,13 +16,17 @@ Each row is one kind of swipe. The first pair of numbers is for the `k` 3 s afte
 
 Screenshots of the first and the sixth try were looked at. In both, `k`'s message is highlighted at the bottom of the screen. In the sixth it is partly under Discord's "You're Viewing Older Messages" bar.
 
+## Second run
+
+The review found that the check took any `k` over 3 up as proof of a scroll, which fails to prove it when `G` stops short. It now wants `k` more than one above the message the cursor was on. Rerun with that: PASS, 10 of 10, `k` on 27, 41, 72, 84, 145 up after 3 s and 57, 41, 71, 85, 145 up after 1 s, with 37 to 48 px of the bar showing. The table is the first run's.
+
 ## How
 
 A uinput touchpad with two real contacts, read through the kernel, libinput and sway's own touchpad scrolling. A virtual pointer only put the pointer over the messages. sway listed exactly one keyboard and one touchpad.
 
 ## Found on the way
 
-After the four fast swipes (145 up), Discord had dropped the newest messages, and the next `G` stopped at the newest one still loaded: `G k k` ended on Long 114 of 150, with "You're Viewing Older Messages" and "Jump To Present" showing. plugins/vimcord/README.md says G goes to the newest message. Seen once, in the one try of the run that pressed G after such a scroll, with more tries following. Filed as B398.
+After the four fast swipes (145 up), Discord had dropped the newest messages, and the next `G` stopped at the newest one still loaded: `G k k` ended on Long 114 of 150, with "You're Viewing Older Messages" and "Jump To Present" showing. plugins/vimcord/README.md says G goes to the newest message. Seen in both runs, each time in the one try that pressed G after such a scroll (the second run's cursor began 31 up). Filed as B398.
 
 Tried and failed: the first touchpad was taken by udev for a pointing stick, because EV_ABS was not set, so the check stopped before Discord started.
 

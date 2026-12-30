@@ -171,7 +171,7 @@ The areas:
 - `mc_touchpad` (scripts/microcord/touchpad.sh, T164): in #long, `G k k`, then two fingers scroll
   up on a kernel touchpad (uinput) that the check's sway reads with libinput, in 5 kinds of swipe
   (slow, usual, fast, three and four in a row), and `k` 3 s and 1 s after. The message `k` lands
-  on must be over 3 up, with at least 18 px of the message cursor's bar showing. It is not in the
+  on must be more than one above the message the cursor was on, with at least 18 px of the message cursor's bar showing. It is not in the
   default run. Naming it turns on `VIMCORD_CHECK_KEYBOARD=kernel` and `VIMCORD_CHECK_TOUCHPAD=1` by
   itself, so the keys come from the kernel keyboard.
 - `mc_voice`: 2, then G or Ctrl-d, then Return joins a voice channel of Microcord's own voice

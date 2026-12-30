@@ -17,7 +17,11 @@ mc_touchpad() {
    mc_open "$(mc_id server)" "$(mc_id long_channel)" "#long" || exit 1
    for mc_wait in $MC_TOUCHPAD_WAITS; do
       for mc_swipes in $MC_TOUCHPAD_TRIES; do
+         mc_from=$(($(wc -l <"$LOG") + 1))
          check_step "G k k" -M shift -k g -m shift -s 1200 -k k -s 400 -k k || exit 1
+         # G can stop short of the newest message after a long scroll (B398).
+         mc_on=$(check_walk_at "$mc_from")
+         mc_was_up=$([ -z "$mc_on" ] || mc above long_channel "$mc_on")
          echo "-- two fingers scroll up ($mc_swipes), then $mc_wait s"
          check_pointer move 700 400 wait 200 || check_fail "the virtual pointer could not move"
          # shellcheck disable=SC2046 # A word for each number on purpose.
@@ -28,9 +32,9 @@ mc_touchpad() {
          check_step "k after the swipes $mc_swipes" -k k || exit 1
          mc_on=$(check_walk_at "$mc_from")
          mc_up=$([ -z "$mc_on" ] || mc above long_channel "$mc_on")
-         echo "   k went on the message ${mc_up:-nowhere} up"
-         # From the second message up, with nothing scrolled, k goes to the third.
-         [ "${mc_up:-0}" -gt 3 ] || check_fail "k after the swipes $mc_swipes is ${mc_up:-nowhere} messages up: they did not scroll the cursor off, or k did nothing"
+         echo "   k went from the message ${mc_was_up:-nowhere} up to the one ${mc_up:-nowhere} up"
+         # With nothing scrolled, k goes one up.
+         [ "${mc_up:-0}" -gt $((${mc_was_up:-999} + 1)) ] || check_fail "k after the swipes $mc_swipes is ${mc_up:-nowhere} messages up: they did not scroll the cursor off, or k did nothing"
          mc_wheel_shows "k, $mc_wait s after the swipes $mc_swipes,"
       done
    done
