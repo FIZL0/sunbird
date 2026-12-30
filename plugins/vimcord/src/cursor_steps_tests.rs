@@ -36,6 +36,7 @@ use crate::cursor_steps::{
    newest_goes_on,
    pace,
    reach,
+   scroll_look,
    scrolls_after,
    still_due,
    stitch,
@@ -592,6 +593,32 @@ fn a_scroll_key_leaves_the_cursor_on_a_row_that_shows() {
    assert_eq!(after_scroll(&[id(20)], Some(id(5)), oldest, newest), id(20));
    // A tall last message keeps the cursor: the row above may be cut off.
    assert_eq!(after_scroll(&[id(20), id(21)], Some(id(21)), oldest, newest), id(21));
+}
+
+/// The looks of a Ctrl-u's wait as a busy Discord drew it (task B505): the
+/// same rows for over a second, then the new ones with the old, and only the
+/// new ones once the cursor was shown again.
+#[test]
+fn a_scroll_that_draws_late_takes_the_cursor_along() {
+   let rows = |range: std::ops::Range<usize>| range.map(id).collect::<Vec<u64>>();
+   let (old, both, new) = (rows(20..29), rows(12..29), rows(12..21));
+   let (from, mut at) = (id(27), id(27));
+   let (mut drawn, mut before, mut redraws) = (&old, view(&old), false);
+   for look in 0..12 {
+      if look == 3 {
+         drawn = &both;
+      } else if redraws {
+         drawn = &new;
+      }
+      let does = scroll_look(drawn, before, look < 11);
+      assert_eq!(does.on, look < 11, "look {look}");
+      redraws = does.show;
+      at = after_scroll(drawn, Some(from), Some(id(1)), Some(id(28)));
+      before = view(drawn);
+   }
+   assert_eq!(at, id(19));
+   // Rows that still come after its time keep it looking.
+   assert!(scroll_look(&old, before, false).on);
 }
 
 #[test]

@@ -39,6 +39,7 @@ use crate::{
       newest_goes_on,
       pace,
       reach,
+      scroll_look,
       scrolls_after,
       still_due,
       stitch,
@@ -170,9 +171,9 @@ const END_SETTLE_MS: u32 = 150;
 /// top.
 const END_TRIES: u8 = 2;
 
-/// How long gg looks for the rows its scrolls bring. On a busy machine each
-/// took longer to draw than [`SCROLLED_MS`], and the cursor stayed on a row
-/// from before it (task B365).
+/// How long gg, a scroll key, `H`, `M` and `L` look for the rows they bring.
+/// On a busy machine each took longer to draw than [`SCROLLED_MS`], and the
+/// cursor stayed on a row from before it (tasks B365 and B505).
 const JUMP_MS: u64 = 5000;
 
 /// How long G at most goes on through the newer messages that Discord loads at
@@ -180,10 +181,9 @@ const JUMP_MS: u64 = 5000;
 /// never stop coming (task B398).
 const NEWEST_MS: u64 = 20_000;
 
-/// How long the wait after a scroll key, and after gg's and G's first look,
-/// gives the list to draw other rows, from the last ones it drew. A fixed
-/// [`SETTLE_MS`] ended before a slow draw, and the list then left the cursor
-/// behind (task B196).
+/// How long one look of the wait after a scroll key, and after gg's and G's
+/// first look, gives the list to draw other rows. A fixed [`SETTLE_MS`] ended
+/// before a slow draw, and the list then left the cursor behind (task B196).
 const SCROLLED_MS: u32 = 400;
 
 /// How long a wait gives a channel that just opened to draw its rows before
@@ -203,14 +203,15 @@ enum Then {
    End { on: On, channel: Option<u64>, last: Option<(u64, u64)> },
    /// Stays, or comes to the nearest row that shows when scrolled off.
    Stay,
-   /// As `Stay`, after a scroll key: it also leaves a last row that the
-   /// message box may hide, and a first row that may be cut off
+   /// As `Stay`, after a scroll key, `H`, `M` or `L`: it also leaves a last
+   /// row that the message box may hide, and a first row that may be cut off
    /// ([`after_scroll`]). `view` is the rows on screen
    /// ([`view`]) before they draw. `from` is the cursor's message before the
    /// scroll, which each look counts from, as the first may see only some of
    /// the new rows. `at` is where the last look left it: once another key
-   /// moved it, this wait leaves it alone.
-   Scrolled { view: u64, from: Option<u64>, at: Option<u64> },
+   /// moved it, this wait leaves it alone. It looks on until `until`, and
+   /// then for as long as other rows come ([`scroll_look`]).
+   Scrolled { view: u64, from: Option<u64>, at: Option<u64>, until: u64 },
    /// The row `H`, `M` or `L` takes, pressed before `channel`, which just
    /// opened, drew its rows ([`to_screen_row`]).
    Screen { spot: Spot, channel: Option<u64> },
@@ -418,7 +419,8 @@ pub fn go(step: Move, repeat: bool) {
          let at = drawn.as_ref().and_then(|_| AT.get());
          let before = view(&drawn.unwrap_or_default());
          if scroll(pages) {
-            settle(Then::Scrolled { view: before, from: at, at }, SCROLLED_MS);
+            let until = now() + JUMP_MS;
+            settle(Then::Scrolled { view: before, from: at, at, until }, SCROLLED_MS);
          } else {
             page(down, 1);
          }
@@ -434,6 +436,9 @@ pub fn go(step: Move, repeat: bool) {
 /// message box, and at the channel's end the nudge moves nothing (task B196).
 /// An `H` on the oldest one seen scrolls up likewise, as its row may be cut off.
 /// In a channel that just opened it waits for the rows, as j does (task B199).
+/// After a wheel the rows can still be those from before it on a busy machine.
+/// Showing the cursor draws them all again, so it looks on as after a scroll
+/// key (task B505).
 fn to_screen_row(spot: Spot) {
    let Some(drawn) = rows() else {
       settle(Then::Screen { spot, channel: current_place().channel }, 0);
@@ -452,9 +457,14 @@ fn to_screen_row(spot: Spot) {
    };
    // Also where two rows are drawn and more lie past them ([`bottom_row`]), but
    // not where one is: it fills the screen, and shows (task B198).
-   if put(id) && drawn.len() > 1 && edge == Some(&id) {
+   if !put(id) {
+      return;
+   }
+   if drawn.len() > 1 && edge == Some(&id) {
       nudge_list(&drawn, spot == Spot::Bottom);
    }
+   let (view, at, until) = (view(&drawn), Some(id), now() + JUMP_MS);
+   settle(Then::Scrolled { view, from: at, at, until }, SCROLLED_MS);
 }
 
 /// `zt`, `zz`, `zb`: scrolls the cursor's message to the top, middle or
@@ -1027,7 +1037,23 @@ pub async fn settled(tag: u32, number: u64) {
          end
       },
       (Then::Scrolled { at, .. }, _) if at != AT.get() => return,
-      (Then::Scrolled { from, .. }, _) => after_scroll(&drawn, from, OLDEST.get(), NEWEST.get()),
+      (Then::Scrolled { view: before, from, until, .. }, _) => {
+         let look = scroll_look(&drawn, before, now() < until);
+         let id = after_scroll(&drawn, from, OLDEST.get(), NEWEST.get());
+         if look.show || Some(id) != AT.get() || SHOWN.with_borrow(Option::is_none) {
+            put(id);
+         }
+         // A new cursor on the last row: as for `L` ([`to_screen_row`]).
+         let new = !look.show && from.is_none();
+         if new && drawn.len() > 1 && drawn.last() == Some(&id) {
+            nudge_list(&drawn, true);
+         }
+         if look.on {
+            let from = if new { Some(id) } else { from };
+            settle(Then::Scrolled { view: view(&drawn), from, at: Some(id), until }, SCROLLED_MS);
+         }
+         return;
+      },
       (Then::Along(_) | Then::Back { .. } | Then::Screen { .. }, _) => return,
       (Then::Stay, Some(here)) => drawn[here],
       (Then::Stay, None) => nearest_inside(&drawn, AT.get()),
@@ -1061,17 +1087,6 @@ pub async fn settled(tag: u32, number: u64) {
                again(On::Newest { idle, until });
             }
          },
-      }
-   }
-   // Those rows may be an earlier press's, or some of a frame's: it looks on
-   // until none come.
-   if let Then::Scrolled { view: before, from, .. } = then {
-      let now = view(&drawn);
-      if now != before {
-         settle(Then::Scrolled { view: now, from, at: Some(id) }, SCROLLED_MS);
-      } else if from.is_none() && drawn.len() > 1 && drawn.last() == Some(&id) {
-         // A new cursor on the last row: as for `L` ([`to_screen_row`]).
-         nudge_list(&drawn, true);
       }
    }
 }

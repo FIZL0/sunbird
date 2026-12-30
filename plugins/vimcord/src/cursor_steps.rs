@@ -590,6 +590,28 @@ pub fn after_scroll(drawn: &[u64], at: Option<u64>, oldest: Option<u64>, newest:
    }
 }
 
+/// What a look of the wait after a scroll key, `H`, `M` or `L` does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ScrollLook {
+   /// Shows the cursor again, also on the same row.
+   pub show: bool,
+   /// Looks again.
+   pub on:   bool,
+}
+
+/// What a look does that finds the rows `drawn`, where the look before found
+/// `before` ([`view`]), `in_time` while the scroll may still have to draw.
+///
+/// The same rows do not end the wait then: on a busy machine a scroll took
+/// over a second to draw, and left the cursor behind. Other rows can still
+/// hold some that the scroll took off screen, the cursor's among them.
+/// Showing the cursor draws every row again, and the next look finds only
+/// those on screen (task B505).
+pub fn scroll_look(drawn: &[u64], before: u64, in_time: bool) -> ScrollLook {
+   let show = view(drawn) != before;
+   ScrollLook { show, on: show || in_time }
+}
+
 /// For a wait whose row `id` was on screen when it began and is not drawn
 /// now: the row nearest to it the way the key goes, newer for a j (`down`)
 /// and older for a k; `id` itself, where the cursor stays, when no row is
