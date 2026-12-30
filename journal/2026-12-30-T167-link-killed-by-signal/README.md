@@ -36,7 +36,16 @@ In both, click 4 failed after its link had opened. That is filed as T168.
 Without load:
 
 - mc_click_open passed with no kill.
-- With a stand-in for Discord that kills itself with signal 64 on every link: 5 tries each time, then "the title is still ..." and FAIL for #general, as it should. That line said "after 10 s", which is wrong when the last try is killed early; it now names the try. Only the wording changed after this run (`sh -n` only).
+- With a stand-in for Discord that kills itself with signal 64 on every link: 5 tries each time, then "the title is still ..." and FAIL for #general, as it should. That line said "after 10 s", which is wrong when the last try is killed early; it now names the try. 
+
+The spec review then found that the first version's loop used `mc_try`, which mc_ends counts with: mc_ends would never have ended. Renamed, and the link is now opened again only after exit 192, so another crash of the link command still shows as a failure. Final code:
+
+- mc_ends, no load: PASS, 10 tries of each.
+- l5 (12 loops): PASS, 2 kills, both opened again.
+- l6 (12 loops): #general opened on the 5th and last try, then click 1 showed no cursor bar (T168). So 5 tries can be too few until B528 is fixed.
+- The stand-in again: 5 tries, then FAIL for #general.
+
+mc_wheel_open keeps its own 5 tries around mc_open, so a link in wheel.sh can be opened up to 25 times when all are killed.
 
 ## Not verified
 
