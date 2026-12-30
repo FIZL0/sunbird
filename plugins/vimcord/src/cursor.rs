@@ -170,6 +170,11 @@ const END_SETTLE_MS: u32 = 150;
 /// top.
 const END_TRIES: u8 = 2;
 
+/// How long gg waits for the list to draw its jump. On a busy machine that
+/// took longer than its first two looks, which found the rows from before it
+/// and left the cursor there (task B365).
+const JUMP_MS: u64 = 5000;
+
 /// How long G at most goes on through the newer messages that Discord loads at
 /// the bottom: far enough for a long scroll up, and an end where new messages
 /// never stop coming (task B398).
@@ -220,8 +225,11 @@ enum Then {
 /// How gg and G scroll on after a look.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum On {
-   /// gg: a page, `tries` more times, while other rows come.
-   Oldest { tries: u8 },
+   /// gg: a page, `tries` more times, while other rows come. The rows on
+   /// screen when it was pressed, `before` ([`view`]), mean that the list has
+   /// not drawn yet, or was at its top: it only looks again then, until
+   /// `until`.
+   Oldest { tries: u8, before: u64, until: u64 },
    /// G: to the end again, until [`newest_goes_on`] says it is there or it is
    /// `until`. After a long scroll up Discord no longer holds the newest
    /// messages, and loads some more each time the list is at its end (task
@@ -842,11 +850,12 @@ fn moved(down: bool, drawn: &[u64], id: u64) -> bool {
 fn to_end(down: bool) {
    // Notes the newest message before it scrolls away ([`NEWEST`]).
    rows();
+   let before = view(&drawn_messages());
    if scroll(if down { END_PAGES } else { -END_PAGES }) {
       let on = if down {
          On::Newest { idle: 0, until: now() + NEWEST_MS }
       } else {
-         On::Oldest { tries: END_TRIES }
+         On::Oldest { tries: END_TRIES, before, until: now() + JUMP_MS }
       };
       settle(Then::End { on, channel: current_place().channel, last: None }, END_SETTLE_MS);
    } else {
@@ -1001,6 +1010,12 @@ pub async fn settled(tag: u32, number: u64) {
       (Then::End { on, last, .. }, _) => {
          let down = matches!(on, On::Newest { .. });
          let Some(end) = end_row(&drawn, last.map(|(_, at)| at), down) else {
+            // A slow frame can miss the first rows: gg looks on (task B365).
+            if let (On::Oldest { until, .. }, Some((_, at))) = (on, last)
+               && now() < until
+            {
+               settle(Then::End { on, channel, last: Some((view(&drawn), at)) }, SCROLLED_MS);
+            }
             return;
          };
          // The channel's end, also where a message past it was deleted. G
@@ -1031,9 +1046,14 @@ pub async fn settled(tag: u32, number: u64) {
       let normal = crate::press::mode() != Mode::Insert;
       let again = |on| settle(Then::End { on, channel, last: Some((shown, id)) }, SCROLLED_MS);
       match on {
-         On::Oldest { tries } if changed => {
+         On::Oldest { before, until, .. } if shown == before => {
+            if now() < until {
+               again(on);
+            }
+         },
+         On::Oldest { tries, before, until } if changed => {
             let on = tries > 0 && normal && scroll(-1.0);
-            again(On::Oldest { tries: if on { tries - 1 } else { 0 } });
+            again(On::Oldest { tries: if on { tries - 1 } else { 0 }, before, until });
          },
          On::Oldest { .. } => {},
          On::Newest { idle, until } => {
