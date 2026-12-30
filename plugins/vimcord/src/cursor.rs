@@ -164,8 +164,13 @@ const BACK_TRIES: u8 = 4;
 /// load older messages. Later looks wait [`SCROLLED_MS`] for other rows.
 const END_SETTLE_MS: u32 = 150;
 
-/// How long the wait after a scroll key, gg or G gives the list to draw other rows,
-/// from the last ones it drew. A fixed [`SETTLE_MS`] ended before a slow draw,
+/// How often at most gg and G scroll a page on. Few, and no more than a page
+/// each, as gg would else go on through the older messages that Discord loads
+/// at the top.
+const END_TRIES: u8 = 2;
+
+/// How long the wait after a scroll key, and after gg's and G's first look,
+/// gives the list to draw other rows, from the last ones it drew. A fixed [`SETTLE_MS`] ended before a slow draw,
 /// and the list then left the cursor behind (task B196).
 const SCROLLED_MS: u32 = 400;
 
@@ -179,11 +184,12 @@ const FIRST_DRAW_MS: u32 = 5000;
 enum Then {
    /// Rows on from a row, for j and k (see [`crate::cursor_steps`]).
    Along(Rows),
-   /// The newest row on screen (`down`), or the oldest, after G and gg.
-   /// `last` is the rows on screen ([`view`]) at the last look and the message
-   /// it put the cursor on, none before the first look: the list may still
-   /// glide there, so it looks on until no other rows come (task B200).
-   End { down: bool, last: Option<(u64, u64)> },
+   /// The newest row on screen (`down`), or the oldest, after G and gg in
+   /// `channel`. One scroll can stop a few rows short, so each look scrolls a
+   /// page on, `tries` more times, until no other rows come (task B200). `last`
+   /// is the rows on screen ([`view`]) at the last look and the message it put
+   /// the cursor on, none before the first.
+   End { down: bool, channel: Option<u64>, last: Option<(u64, u64)>, tries: u8 },
    /// Stays, or comes to the nearest row that shows when scrolled off.
    Stay,
    /// As `Stay`, after a scroll key: it also leaves a last row that the
@@ -817,7 +823,8 @@ fn moved(down: bool, drawn: &[u64], id: u64) -> bool {
 /// To the newest or the oldest message.
 fn to_end(down: bool) {
    if scroll(if down { END_PAGES } else { -END_PAGES }) {
-      settle(Then::End { down, last: None }, END_SETTLE_MS);
+      let channel = current_place().channel;
+      settle(Then::End { down, channel, last: None, tries: END_TRIES }, END_SETTLE_MS);
    } else {
       page(down, JUMP_PAGES);
    }
@@ -965,9 +972,10 @@ pub async fn settled(tag: u32, number: u64) {
    let here = AT.get().and_then(|id| drawn.iter().position(|&row| row == id));
    let last = drawn.len() - 1;
    let id = match (then, here) {
-      // Another key moved the cursor.
+      // Another channel opened, or another key moved the cursor.
+      (Then::End { channel, .. }, _) if channel != current_place().channel => return,
       (Then::End { last: Some((_, at)), .. }, _) if AT.get() != Some(at) => return,
-      (Then::End { down, last }, _) => {
+      (Then::End { down, last, .. }, _) => {
          let Some(end) = end_row(&drawn, last.map(|(_, at)| at), down) else {
             return;
          };
@@ -989,10 +997,15 @@ pub async fn settled(tag: u32, number: u64) {
    if Some(id) != AT.get() || SHOWN.with_borrow(Option::is_none) {
       put(id);
    }
-   if let Then::End { down, last } = then {
+   if let Then::End { down, channel, last, tries } = then {
       let now = view(&drawn);
       if last.is_none_or(|(before, _)| before != now) {
-         settle(Then::End { down, last: Some((now, id)) }, SCROLLED_MS);
+         // Page Up is the message box's own in INSERT.
+         let again = tries > 0
+            && crate::press::mode() != Mode::Insert
+            && scroll(if down { 1.0 } else { -1.0 });
+         let tries = if again { tries - 1 } else { 0 };
+         settle(Then::End { down, channel, last: Some((now, id)), tries }, SCROLLED_MS);
       }
    }
    // Those rows may be an earlier press's, or some of a frame's: it looks on

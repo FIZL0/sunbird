@@ -5,7 +5,7 @@
 # screen (B198). d, Ctrl-d and Ctrl-f keep it off a first row cut off at the
 # top (B197). L, H and M work as the first key in a channel opened after
 # keys in another (B199). mc_ends: gg and G put it on the oldest and the
-# newest message where the list glides there for long (B200).
+# newest message, also where one scroll stops short of it (B200).
 
 # Notches of the wheel up, one try each.
 MC_WHEEL_TRIES="1 3 8 1 3 8 1 3 8 2 5"
@@ -221,7 +221,7 @@ check_mc_wheel_steps() {
 }
 
 # B200: gg then j, and G then k, in #tall opened where a wheel up had left it.
-# gg took the first row on screen 150 ms after it, while the list still glided.
+# The first gg after a start could stop two or three messages below the oldest.
 # As in mc_hold, MICROCORD_HOLD_LOOPS busy loops run beside each press.
 mc_ends() {
    for mc_key in gg G; do
@@ -262,5 +262,5 @@ mc_ends() {
 }
 
 check_mc_ends_steps() {
-   mc_area mc_ends mc_ends "gg and G put the message cursor on the oldest and the newest message, where the list glides there for long (B200)"
+   mc_area mc_ends mc_ends "gg and G put the message cursor on the oldest and the newest message, also where one scroll stops short of it (B200)"
 }
