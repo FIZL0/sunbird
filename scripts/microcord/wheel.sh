@@ -69,11 +69,15 @@ mc_draw_fast() {
 
 # Whether Discord's main thread stalled since line $1 of the log: it then takes
 # the keys and the wheel all at once, and the picture comes too early. A stall
-# is logged 2 s after it starts, and again once it ends, so after a miss it
-# waits for that.
+# is logged 2 s after it starts, so after a miss it waits for that line, and no
+# longer: a later stall did not cause the miss. Then it lets the stall end.
 mc_stalled() {
-   [ -z "$mc_misses" ] || sleep 20
-   tail -n "+$1" "$LOG" | grep -q "main thread stall"
+   [ -z "$mc_misses" ] || sleep 2.5
+   tail -n "+$1" "$LOG" | grep -q "main thread stall" || return 1
+   for _ in $(seq 20); do
+      tail -n "+$1" "$LOG" | grep "main thread stall" | tail -n 1 | grep -q "stall ended" && break
+      sleep 1
+   done
 }
 
 # Runs the steps $@, which start from a place of their own, and again, 3 times
@@ -137,14 +141,14 @@ mc_wheel_up() {
 
 # Opens #$1 and waits up to 60 s more for its title: on a starved machine
 # Discord took a link that late, and the keys went to the channel before. The
-# link command, a second Discord, can die there as it starts (T167): then it
-# opens the link again, 5 times at most.
+# link command, a second Discord, can be killed by a signal there as it starts
+# (T167; exit over 128): then it opens the link again, 5 times at most.
 mc_wheel_open() {
    for _ in 1 2 3 4 5; do
       mc_open "$(mc_id server)" "$(mc_id "$1_channel")" "#$1" || exit 1
       for _ in $(seq 60); do
          case "$(check_title)" in "#$1 "*) return ;; esac
-         [ "$(cat "$mc_link_exit" 2>/dev/null || echo 0)" = 0 ] || continue 2
+         [ "$(cat "$mc_link_exit" 2>/dev/null || echo 0)" -le 128 ] || continue 2
          sleep 1
       done
       break
@@ -360,8 +364,12 @@ mc_wheel_k() {
    check_step "try $mc_try: k after wheel up $1" -k k || exit 1
    mc_on=$(check_walk_at "$mc_from")
    echo "   k went on the message $(mc above long_channel "${mc_on:-0}") up"
-   [ -n "$mc_on" ] || mc_miss "try $mc_try: after wheel up $1, k moved the cursor to no message"
-   mc_wheel_shows "try $mc_try: k after wheel up $1"
+   if [ -n "$mc_on" ]; then
+      mc_wheel_shows "try $mc_try: k after wheel up $1"
+   else
+      mc_hidden=$((mc_hidden + 1))
+      mc_miss "try $mc_try: after wheel up $1, k moved the cursor to no message"
+   fi
 }
 
 mc_wheel() {
