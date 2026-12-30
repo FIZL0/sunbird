@@ -668,6 +668,9 @@ fn a_landed_j_or_k_never_moves_back_from_the_edge_it_goes_to() {
    assert_eq!(look(45, true, false), After::Nudge);
    assert_eq!(look(36, false, true), After::Stay);
    assert_eq!(look(45, true, true), After::Stay);
+   // Its own nudge took a j's row to the top: one press moves one message.
+   assert_eq!(look(36, true, true), After::Stay);
+   assert_eq!(look(45, false, true), After::Stay);
 }
 
 #[test]

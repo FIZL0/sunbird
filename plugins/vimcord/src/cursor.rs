@@ -1013,7 +1013,10 @@ pub async fn settled(tag: u32, number: u64) {
    if let Then::Along(wait) = then {
       if let Some(drawn) = rows_for(wait.rows >= 0) {
          land(&drawn, wait);
-         look_on(&drawn, wait.from, wait.rows >= 0, wait.seen);
+         // A j and a k that took each other back moved nothing.
+         if wait.rows != 0 {
+            look_on(&drawn, wait.from, wait.rows > 0, wait.seen);
+         }
       }
       look_back();
       return;
@@ -1194,7 +1197,10 @@ fn land(drawn: &[u64], wait: Rows) {
 fn look_on(drawn: &[u64], from: Option<u64>, down: bool, seen: bool) {
    let waits = matches!(
       THEN.get(),
-      Some((Then::Along(_) | Then::Back { .. } | Then::Find { .. }, _))
+      Some((
+         Then::Along(_) | Then::Back { .. } | Then::Find { .. } | Then::End { last: None, .. },
+         _,
+      ))
    );
    if from.is_none() || waits || HOLD.get().repeating() {
       return;

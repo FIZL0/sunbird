@@ -627,7 +627,8 @@ pub struct Landed {
    pub at:   u64,
    pub down: bool,
    /// Whether `from` was on screen: the list then scrolls as it does for a j
-   /// or k anyway, and gets no nudge from a look.
+   /// or k anyway, which can leave the cursor's row at an edge, so a look only
+   /// moves a cursor whose row is off screen.
    pub seen: bool,
    /// The rows on screen ([`view`]) at the last look.
    pub view: u64,
@@ -669,7 +670,7 @@ impl Landed {
       } else {
          last && bottom_row(drawn, newest) != at
       };
-      if hidden || !drawn.contains(&self.at) {
+      if (hidden && !self.seen) || !drawn.contains(&self.at) {
          let step = if self.down { 1 } else { -1 };
          // These rows are the ones on screen: no more looks for `from`.
          return After::Again(Rows { looks: RECHECKS - 1, ..Rows::new(self.from, step, drawn) });
