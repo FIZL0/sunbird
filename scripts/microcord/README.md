@@ -131,6 +131,10 @@ The areas:
   keeps the cursor's bar on screen, 4 times, for both servers in turn (B182).
   With `MICROCORD_LAG_MS=50` (needs `tc`) only Discord's own traffic to Microcord (port 443)
   is delayed, so a channel opened for the first time draws late. B183's failure comes more often then.
+  It waits up to 10 s for the server's name in the window title, then up to 10 s for the cursor's
+  bar, says how long after the click each came, and needs the bar still there 1.5 s after it was
+  first seen. With no bar it prints what vimcord logged since the click. Beside a loaded machine it
+  can still fail with no bar, when none of the keys had an effect (B607, not traced).
 - `mc_hold`: a 2 s held `k` in #long, a channel of 150 messages, on the disposable account.
   It keeps up with the key repeats until the oldest message Discord has loaded (B111). It is not
   in the default run, as it measures time. It fails when messages are skipped: Microcord says how
