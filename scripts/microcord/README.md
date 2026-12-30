@@ -168,6 +168,12 @@ The areas:
   replacing its wl_keyboard. It fails when Discord crashes. Not in the default run. Run it as
   `GLIBC_TUNABLES=glibc.malloc.perturb=165 scripts/dev-linux/check-microcord.sh mc_new_keyboard`:
   freed memory is then overwritten, so any use of it fails.
+- `mc_touchpad` (scripts/microcord/touchpad.sh, T164): in #long, `G k k`, then two fingers scroll
+  up on a kernel touchpad (uinput) that the check's sway reads with libinput, in 5 kinds of swipe
+  (slow, usual, fast, three and four in a row), and `k` 3 s and 1 s after. The message `k` lands
+  on must be over 3 up, with at least 18 px of the message cursor's bar showing. It is not in the
+  default run. Naming it turns on `VIMCORD_CHECK_KEYBOARD=kernel` and `VIMCORD_CHECK_TOUCHPAD=1` by
+  itself, so the keys come from the kernel keyboard.
 - `mc_voice`: 2, then G or Ctrl-d, then Return joins a voice channel of Microcord's own voice
   server (T159), and the check tools see Discord record sound there, joined muted too. The guest's
   microphone and speakers are silent, so the person's are never used. It adds 12 voice channels
@@ -183,7 +189,10 @@ check's sway grabs it, so no key reaches the desktop, and refuses every other in
 The keyboard types only while grabbed. The run prints what sway opened and stops if it is
 anything else. Keys are down 70 ms, so bursts are slower than wtype's. It needs cc, write
 access to `/dev/uinput` and read access to `/dev/input` (often the input group).
-`scripts/dev-linux/kernel-keyboard-test.py` tests the keyboard without sway or Discord.
+`scripts/dev-linux/kernel-keyboard-test.py` tests the keyboard without sway or Discord. The
+touchpad that `mc_touchpad` adds (`scripts/dev-linux/kernel-touchpad.py`) is grabbed by sway too,
+so no finger goes down unless grabbed and the desktop never scrolls; `kernel-touchpad-test.py`
+tests it without sway or Discord.
 
 `scripts/microcord/vimcord.py seed` adds the friend's display name "Sunny | away", a second
 server "Open Server" in the harness ID range (no server folders exist, so both sit outside
