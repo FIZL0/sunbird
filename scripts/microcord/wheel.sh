@@ -3,9 +3,10 @@
 # took the message cursor off screen, and u and Ctrl-u that page it off, put
 # it on a row that shows. L and Ctrl-y too among messages taller than the
 # screen (B198). d, Ctrl-d and Ctrl-f keep it off a first row cut off at the
-# top (B197). L, H and M work as the first key in a channel opened after
-# keys in another (B199). mc_ends: gg and G put it on the oldest and the
-# newest message, also where one scroll stops short of it (B200).
+# top (B197), and j and k after a wheel down too (B201). L, H and M work as
+# the first key in a channel opened after keys in another (B199). mc_ends: gg
+# and G put it on the oldest and the newest message, also where one scroll
+# stops short of it (B200).
 
 # Notches of the wheel up, one try each.
 MC_WHEEL_TRIES="1 3 8 1 3 8 1 3 8 2 5"
@@ -35,6 +36,9 @@ MC_WHEEL_BELOW_TOP=28
 
 # How often gg, and then G, is pressed in #tall opened where a wheel left it.
 MC_ENDS_TRIES=10
+
+# Notches of the wheel down before a j, and then before a k, one try each.
+MC_WHEEL_DOWN_TRIES="3 5 8 3 5 8"
 
 # Fails when less than MC_WHEEL_LEAST px of the cursor's bar show after $1.
 mc_wheel_shows() {
@@ -185,11 +189,32 @@ mc_wheel_down_keys() {
    echo "   $mc_hidden of $mc_looks looks after d, Ctrl-d and Ctrl-f found the cursor on a hidden row"
 }
 
+# B201: j and k after a wheel down took the cursor off the top, which took the
+# first row though only a sliver of it showed there.
+mc_wheel_down_jk() {
+   mc_looks=0
+   mc_hidden=0
+   mc_open "$(mc_id server)" "$(mc_id long_channel)" "#long" || exit 1
+   for mc_key in j k; do
+      for mc_notches in $MC_WHEEL_DOWN_TRIES; do
+         check_step "G, Ctrl-u 4 times, then H" -M shift -k g -m shift -s 1200 \
+            -M ctrl -k u -s 700 -k u -s 700 -k u -s 700 -k u -m ctrl -s 800 -M shift -k h -m shift || exit 1
+         echo "-- wheel down $mc_notches, the pointer left in place"
+         check_pointer move 700 400 wait 200 wheel "$mc_notches" wait 200 || check_fail "the virtual pointer could not wheel"
+         sleep 3
+         check_step "$mc_key after wheel down $mc_notches" -k "$mc_key" || exit 1
+         mc_wheel_shows "$mc_key after wheel down $mc_notches"
+      done
+   done
+   echo "   $mc_hidden of $mc_looks looks after j and k found the cursor on a hidden row"
+}
+
 mc_wheel() {
    mc_wheel_screen_keys
    mc_wheel_tall_keys
    mc_wheel_first_keys
    mc_wheel_down_keys
+   mc_wheel_down_jk
    mc_open "$(mc_id server)" "$(mc_id long_channel)" "#long" || exit 1
    mc_try=0
    mc_hidden=0
@@ -216,7 +241,7 @@ mc_wheel() {
 }
 
 check_mc_wheel_steps() {
-   mc_area mc_wheel mc_wheel "k, H, M, L, u, d and the Ctrl scroll keys keep the message cursor on a row that shows (B194, B196, B197, B198, B199)"
+   mc_area mc_wheel mc_wheel "j, k, H, M, L, u, d and the Ctrl scroll keys keep the message cursor on a row that shows (B194, B196, B197, B198, B199, B201)"
 }
 
 # B200: gg then j, and G then k, in #tall opened where a wheel up had left it.

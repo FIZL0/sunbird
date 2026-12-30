@@ -519,10 +519,13 @@ pub fn nearest(drawn: &[u64], id: Option<u64>) -> u64 {
 /// for one below the screen the row before the last, where there are two. The
 /// list goes on 15 px behind the message box, so its last row can have nothing
 /// but its top edge in the list, and a k after a mouse wheel put the cursor
-/// there with no bar on screen (task B194).
+/// there with no bar on screen (task B194). For one above the screen the row
+/// after the first, where there are three, as for [`top_row`]: the first can
+/// be cut off to a sliver (task B201).
 pub fn nearest_inside(drawn: &[u64], id: Option<u64>) -> u64 {
    match (id, drawn) {
       (Some(id), [.., inside, newest]) if id > *newest => *inside,
+      (Some(id), [first, inside, _, ..]) if id < *first => *inside,
       _ => nearest(drawn, id),
    }
 }
