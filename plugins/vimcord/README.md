@@ -379,7 +379,9 @@ channel), the next `j` or `k` puts it on the on-screen row nearest to where it w
 `gg` scrolls to the top of the loaded messages and puts the cursor on the oldest message on
 screen; Discord may then load older ones. One scroll can stop a few messages short of the end, so
 `gg` then scrolls up to two pages further, while other rows still come, and the cursor goes along.
-Where Discord loads older messages at once, `gg` can end up to two pages into them.
+On a busy machine the list draws late, so `gg` looks for other rows for up to 5 s, until another key
+moves the cursor. Where Discord loads older messages in that time, `gg` can end up to two pages into
+them.
 
 `G` scrolls to the bottom and puts the cursor on the newest message. After a long scroll up,
 Discord drops the newest messages ("You're Viewing Older Messages") and loads them a batch at a
