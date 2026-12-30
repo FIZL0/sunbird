@@ -156,9 +156,15 @@ The areas:
   (B365), so it draws late. Then (B201), in
   #long, for `j` and then `k`, 6 tries each: `G`, 4 `Ctrl-u`, `H`, a mouse wheel down of 3, 5, 8,
   3, 5 and 8 notches, then the key; the message cursor must not land on a first row cut off at the
-  top. Each look needs at least 18 px of the cursor's bar to show. A try during which Discord's
-  main thread stalled is made again, 3 at most. At the channel's end `L` still
-  takes the newest message, and a `k` from there is 1 up. It is not in the default run.
+  top. Each look needs at least 18 px of the cursor's bar to show, and a look with less is measured
+  again 3 s later before it counts as a miss. A try during which Discord stalled (a main thread
+  stall of 2 s or more, as Discord logs it) is made again, 3 at most, for every look except the
+  `gg` step at #tall's top. Each repeat starts from its own place (its `G k k`, or opening the
+  channel); `u`, `Ctrl-u`, `d`, `Ctrl-d` and `Ctrl-f` repeat as a whole series. Only the last try
+  counts. Slow drawing with no such stall is not repeated and can still fail (B505). At the
+  channel's end `L` still takes the newest message, and a `k` from there is 1 up. When the link
+  command that opens a channel dies (a second Discord killed by real-time signal 30 on a starved
+  machine, T167), the check opens the link again, 5 times at most. It is not in the default run.
 - `mc_ends` (scripts/microcord/wheel.sh, B200): 10 times, #tall is opened where a wheel up of 12
   left it (after a look at #long), then `gg` and `j`: the `j` must be on the second oldest
   message; then 10 times the same with `G` and `k`, which must be on the second newest. The bug
