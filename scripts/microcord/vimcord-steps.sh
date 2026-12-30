@@ -128,8 +128,8 @@ check_open_channel() {
    if [ "$open_before" = "$(check_title)" ]; then
       check_fail "opening #general by its link left the window title as it was"
       # Tells a Discord that got the link and did not wake from one that never
-      # got it (task T166): the one start seen to fail opened links again only
-      # after a click.
+      # got it (task T166): the one failed start whose log was kept opened
+      # links again only after a click.
       check_pointer move 640 795 wait 200 move 642 795 || echo "   the virtual pointer could not move"
       sleep 2
       if [ "$open_before" = "$(check_title)" ]; then
