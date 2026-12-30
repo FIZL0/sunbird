@@ -617,6 +617,70 @@ pub const fn next_look(changed: bool, ms: u32, in_time: bool) -> Option<u32> {
    }
 }
 
+/// A single j (`down`) or k that landed on message `at` from `from`. After a
+/// mouse wheel on a busy machine the host can still
+/// tell of the rows from before the wheel then, and of the ones on screen only
+/// about two seconds later: the cursor stayed on a row off screen (task B567a).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Landed {
+   pub from: Option<u64>,
+   pub at:   u64,
+   pub down: bool,
+   /// Whether `from` was on screen: the list then scrolls as it does for a j
+   /// or k anyway, and gets no nudge from a look.
+   pub seen: bool,
+   /// The rows on screen ([`view`]) at the last look.
+   pub view: u64,
+   /// Whether other rows came since it landed.
+   pub drew: bool,
+}
+
+/// What a look after a j or k [`Landed`] does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum After {
+   /// Other rows came, maybe not all yet: looks once more.
+   Look(Landed),
+   /// The cursor's row shows, or nothing new came.
+   Stay,
+   /// The cursor's row is off screen or hidden at the edge the key comes
+   /// from: the key goes again, on the rows that show now.
+   Again(Rows),
+   /// The cursor's row is on the edge the key goes to and may be cut off: the
+   /// list scrolls a nudge, and the cursor never moves back.
+   Nudge,
+}
+
+impl Landed {
+   /// What to do with `drawn` on screen, `in_time` while more rows may come.
+   /// `oldest` and `newest` are the oldest and newest messages seen in the
+   /// channel, as for [`top_row`] and [`bottom_row`].
+   pub fn look(self, drawn: &[u64], oldest: Option<u64>, newest: Option<u64>, in_time: bool) -> After {
+      let now = view(drawn);
+      if now != self.view && in_time {
+         return After::Look(Self { view: now, drew: true, ..self });
+      }
+      if now == self.view && !self.drew {
+         return After::Stay;
+      }
+      let at = Some(self.at);
+      let (first, last) = (drawn.first() == at.as_ref(), drawn.last() == at.as_ref());
+      let hidden = if self.down {
+         first && top_row(drawn, oldest) != at
+      } else {
+         last && bottom_row(drawn, newest) != at
+      };
+      if hidden || !drawn.contains(&self.at) {
+         let step = if self.down { 1 } else { -1 };
+         // These rows are the ones on screen: no more looks for `from`.
+         return After::Again(Rows { looks: RECHECKS - 1, ..Rows::new(self.from, step, drawn) });
+      }
+      if !self.seen && drawn.len() > 1 && if self.down { last } else { first } {
+         return After::Nudge;
+      }
+      After::Stay
+   }
+}
+
 /// For a wait whose row `id` was on screen when it began and is not drawn
 /// now: the row nearest to it the way the key goes, newer for a j (`down`)
 /// and older for a k; `id` itself, where the cursor stays, when no row is

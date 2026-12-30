@@ -21,9 +21,11 @@ use crate::{
       EDGE_MS,
       HELD_MS,
       SCROLLED_MS,
+      After,
       Along,
       AtEdge,
       EDGE_REACH,
+      Landed,
       Landing,
       OnTheWay,
       Rows,
@@ -182,6 +184,11 @@ const JUMP_MS: u64 = 5000;
 /// longer, as the cursor goes along with a wheel meanwhile (task B505).
 const SCREEN_MS: u64 = 1000;
 
+/// How long after a single j or k other rows are looked for: after a mouse
+/// wheel on a busy machine the ones on screen were told of up to 2.2 s later
+/// (task B567a).
+const LANDED_MS: u32 = 3000;
+
 /// How long G at most goes on through the newer messages that Discord loads at
 /// the bottom: far enough for a long scroll up, and an end where new messages
 /// never stop coming (task B398).
@@ -214,6 +221,9 @@ enum Then {
    /// on until `until`, and then for as long as other rows come
    /// ([`next_look`]).
    Scrolled { view: u64, from: Option<u64>, at: Option<u64>, until: u64 },
+   /// Stays, unless the rows on screen turn out to be others than the j or k
+   /// landed on ([`Landed`]), looked for until `until`.
+   Landed { landed: Landed, until: u64 },
    /// The row `H`, `M` or `L` takes, pressed before `channel`, which just
    /// opened, drew its rows ([`to_screen_row`]).
    Screen { spot: Spot, channel: Option<u64> },
@@ -579,11 +589,15 @@ fn along(down: bool, repeat: bool) {
          Along::Put { id, nudge } => {
             let (id, nudge) = further(&drawn, id, nudge, down, speed);
             let nudge = nudge && !nudging();
+            let from = AT.get();
             if !moved(down, &drawn, id) {
                page(down, 1);
-            } else if nudge {
+               return;
+            }
+            if nudge {
                nudge_list(&drawn, down);
             }
+            look_on(&drawn, from, down, true);
          },
          // Where the list cannot scroll by a share of a page, it pages.
          Along::Wait(rows) => {
@@ -953,7 +967,7 @@ pub async fn settled(tag: u32, number: u64) {
    loop {
       let polls = matches!(
          THEN.get(),
-         Some((Then::Along(_) | Then::Scrolled { .. } | Then::End { last: Some(_), .. }, _))
+         Some((Then::Along(_) | Then::Landed { .. } | Then::Scrolled { .. } | Then::End { last: Some(_), .. }, _))
       );
       let left = ms.saturating_sub(waited);
       let nap = if left == 0 {
@@ -977,7 +991,9 @@ pub async fn settled(tag: u32, number: u64) {
                || (waited >= STILL_MS && at_edge(&drawn, wait))
          }),
          Some((
-            Then::Scrolled { view: before, .. } | Then::End { last: Some((before, _)), .. },
+            Then::Scrolled { view: before, .. }
+            | Then::Landed { landed: Landed { view: before, .. }, .. }
+            | Then::End { last: Some((before, _)), .. },
             _,
          )) => rows().map(|drawn| view(&drawn) != before),
          _ => rows().map(|_| false),
@@ -997,8 +1013,13 @@ pub async fn settled(tag: u32, number: u64) {
    if let Then::Along(wait) = then {
       if let Some(drawn) = rows_for(wait.rows >= 0) {
          land(&drawn, wait);
+         look_on(&drawn, wait.from, wait.rows >= 0, wait.seen);
       }
       look_back();
+      return;
+   }
+   if let Then::Landed { landed, until } = then {
+      landed_look(landed, until);
       return;
    }
    if let Then::Back { tries } = then {
@@ -1057,7 +1078,7 @@ pub async fn settled(tag: u32, number: u64) {
          }
          return;
       },
-      (Then::Along(_) | Then::Back { .. } | Then::Screen { .. }, _) => return,
+      (Then::Along(_) | Then::Back { .. } | Then::Landed { .. } | Then::Screen { .. }, _) => return,
       (Then::Stay, Some(here)) => drawn[here],
       (Then::Stay, None) => nearest_inside(&drawn, AT.get()),
       (Then::Find { id, .. }, _) if drawn.contains(&id) => id,
@@ -1163,6 +1184,46 @@ fn land(drawn: &[u64], wait: Rows) {
             scroll(if down { BACK_PAGES } else { -BACK_PAGES });
          }
          look_again(drawn, again);
+      },
+   }
+}
+
+/// Looks on after a single j (`down`) or k from `from`, on screen (`seen`) or
+/// not, landed on the rows `drawn`: they may be from before a mouse wheel
+/// ([`Landed`]).
+fn look_on(drawn: &[u64], from: Option<u64>, down: bool, seen: bool) {
+   let waits = matches!(
+      THEN.get(),
+      Some((Then::Along(_) | Then::Back { .. } | Then::Find { .. }, _))
+   );
+   if from.is_none() || waits || HOLD.get().repeating() {
+      return;
+   }
+   if let Some(at) = AT.get() {
+      let landed = Landed { from, at, down, seen, view: view(drawn), drew: false };
+      settle(Then::Landed { landed, until: now() + u64::from(LANDED_MS) }, LANDED_MS);
+   }
+}
+
+/// One look after a j or k that `landed`, unless another key moved the cursor
+/// meanwhile or typing began.
+fn landed_look(landed: Landed, until: u64) {
+   if AT.get() != Some(landed.at) || crate::press::mode() == Mode::Insert {
+      return;
+   }
+   let Some(drawn) = rows().filter(|drawn| !drawn.is_empty()) else {
+      return;
+   };
+   match landed.look(&drawn, OLDEST.get(), NEWEST.get(), now() < until) {
+      After::Look(landed) => {
+         // Draws every row, as after a scroll key.
+         put(landed.at);
+         settle(Then::Landed { landed, until }, SCROLLED_MS);
+      },
+      After::Stay => {},
+      After::Again(rows) => land(&drawn, rows),
+      After::Nudge => {
+         nudge_list(&drawn, landed.down);
       },
    }
 }

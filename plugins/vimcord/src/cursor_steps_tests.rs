@@ -12,8 +12,10 @@ use crate::hold_speed::{
 };
 use crate::cursor_steps::{
    BACK_LOOKS,
+   After,
    Along,
    AtEdge,
+   Landed,
    Landing,
    OnTheWay,
    Rows,
@@ -620,6 +622,52 @@ fn a_scroll_that_draws_late_takes_the_cursor_along() {
    }
    assert_eq!(at, id(19));
    assert!(looks <= 8, "{looks} looks, each a redraw");
+}
+
+/// A k after a wheel down on a busy Discord, as traced for task B567a: it
+/// lands on rows from before the wheel, and two seconds later the host tells of
+/// the ones on screen, at first without the last two.
+#[test]
+fn a_k_that_landed_on_rows_from_before_a_wheel_goes_again() {
+   let rows = |range: std::ops::Range<usize>| range.map(id).collect::<Vec<u64>>();
+   let (oldest, newest) = (Some(id(1)), Some(id(60)));
+   let (stale, part, whole) = (rows(45..55), rows(36..44), rows(36..46));
+   let landed = |from, at, down| Landed { from: Some(id(from)), at: id(at), down, seen: false, view: view(&stale), drew: false };
+   let look = |landed: Landed, drawn: &[u64]| landed.look(drawn, oldest, newest, true);
+   let on = |landed: Landed| {
+      let After::Look(landed) = look(landed, &part) else { panic!("waits for all rows") };
+      let After::Look(landed) = look(landed, &whole) else { panic!("waits for all rows") };
+      look(landed, &whole)
+   };
+   let goes = |after| match after {
+      After::Again(wait) => landing(&whole, wait),
+      other => panic!("goes again, not {other:?}"),
+   };
+   // Off screen: the row after the first, as the first may be cut off.
+   assert_eq!(landing(&stale, Rows { looks: 2, ..Rows::new(Some(id(31)), -1, &stale) }), Some(Landing::Put(id(46))));
+   assert_eq!(goes(on(landed(31, 46, false))), Some(Landing::Put(id(37))));
+   assert_eq!(goes(on(landed(31, 46, true))), Some(Landing::Put(id(37))));
+   // The row it was pressed on shows after all: one message from there.
+   assert_eq!(goes(on(landed(40, 46, false))), Some(Landing::Put(id(39))));
+   assert_eq!(goes(on(landed(40, 46, true))), Some(Landing::Put(id(41))));
+   // On the last row, which the message box may hide.
+   assert_eq!(goes(on(landed(31, 45, false))), Some(Landing::Put(id(37))));
+   // On a row that shows it stays, and with nothing new.
+   assert_eq!(on(landed(31, 40, false)), After::Stay);
+   assert_eq!(look(landed(31, 46, false), &stale), After::Stay);
+}
+
+#[test]
+fn a_landed_j_or_k_never_moves_back_from_the_edge_it_goes_to() {
+   let drawn: Vec<u64> = (36..46).map(id).collect();
+   let look = |at, down, seen| {
+      let landed = Landed { from: Some(id(31)), at: id(at), down, seen, view: view(&drawn), drew: true };
+      landed.look(&drawn, Some(id(1)), Some(id(60)), true)
+   };
+   assert_eq!(look(36, false, false), After::Nudge);
+   assert_eq!(look(45, true, false), After::Nudge);
+   assert_eq!(look(36, false, true), After::Stay);
+   assert_eq!(look(45, true, true), After::Stay);
 }
 
 #[test]
