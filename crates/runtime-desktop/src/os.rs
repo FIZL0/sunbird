@@ -304,6 +304,7 @@ mod linux {
    use phoenix_runtime::HeldKeys;
 
    use super::DesktopOs;
+   use crate::forced_frames::ForcedFrames;
 
    /// `WaylandWindowStatePtr::frame(&window, requested, force)`.
    type FrameFn = unsafe fn(*const usize, usize, usize, usize) -> usize;
@@ -336,7 +337,8 @@ mod linux {
    const AGAIN: u8 = 2;
    /// Where an `Rc`'s or `Arc`'s value starts, after its two counts.
    const RC_VALUE: usize = 0x10;
-   /// A few frames at 60 Hz, so every window renders one forced frame.
+   /// A few frames at 60 Hz are all forced; a window that starts none in time
+   /// has its next one forced ([`ForcedFrames`]).
    const FORCE_MS: u64 = 100;
 
    struct X11Refresh {
@@ -352,6 +354,7 @@ mod linux {
    static WINDOWS: Mutex<Vec<Window>> = Mutex::new(Vec::new());
    static EPOCH: OnceLock<Instant> = OnceLock::new();
    static FORCE_UNTIL: AtomicU64 = AtomicU64::new(0);
+   static FORCED: Mutex<ForcedFrames> = Mutex::new(ForcedFrames::new());
 
    thread_local! {
       /// Set by [`DesktopOs::frame_again`] during the frame running on this
@@ -361,6 +364,13 @@ mod linux {
 
    fn now_ms() -> u64 {
       u64::try_from(EPOCH.get_or_init(Instant::now).elapsed().as_millis()).unwrap_or(u64::MAX)
+   }
+
+   /// Whether a forced redraw is due in the frame that the window with its
+   /// state at `state` starts now.
+   fn force_due(state: usize) -> bool {
+      let owed = FORCED.lock().unwrap_or_else(PoisonError::into_inner).take(state);
+      owed || now_ms() < FORCE_UNTIL.load(Ordering::Acquire)
    }
 
    /// Runs on GPUI's main thread for every frame of every window. While a
@@ -374,7 +384,7 @@ mod linux {
       // SAFETY: `window` is the 5-word `WaylandWindow` `frame` was called on.
       let [state, _, status, ping, requested_cell] =
          unsafe { std::ptr::read(window.cast::<[usize; 5]>()) };
-      if now_ms() < FORCE_UNTIL.load(Ordering::Acquire) {
+      if force_due(state) {
          // SAFETY: `state` is the live `Rc<RefCell<WaylandWindowState>>`,
          // unborrowed until `frame` runs.
          unsafe { *((state + frame.force_render) as *mut u8) = 1 };
@@ -778,9 +788,9 @@ mod linux {
       // Set right after the hook goes in, before Discord's threads run.
       let x11 = X11.wait();
       X11_SEEN.store(true, Ordering::Relaxed);
-      if now_ms() < FORCE_UNTIL.load(Ordering::Acquire)
-         && let Some(&state) = [a0, a1, a2, a3].get(x11.state_arg)
+      if let Some(&state) = [a0, a1, a2, a3].get(x11.state_arg)
          && state != 0
+         && force_due(state)
       {
          // SAFETY: `state` is the window's live `Rc<RefCell<X11WindowState>>`,
          // unborrowed until `refresh` runs, and the flag is its plain `bool`.
@@ -863,6 +873,7 @@ mod linux {
       }
 
       fn force_redraw(_validation_offset: usize) {
+         FORCED.lock().unwrap_or_else(PoisonError::into_inner).ask();
          FORCE_UNTIL.store(now_ms() + FORCE_MS, Ordering::Release);
          Self::request_frames();
          if X11_SEEN.load(Ordering::Relaxed) {

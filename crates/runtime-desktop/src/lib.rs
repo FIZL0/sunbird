@@ -51,6 +51,7 @@ mod folder_column;
 mod folder_icons;
 mod folder_toggle;
 #[cfg(x86_desktop)] mod folds;
+#[cfg(target_os = "linux")] mod forced_frames;
 mod forward;
 mod frames;
 mod gateway_send;
