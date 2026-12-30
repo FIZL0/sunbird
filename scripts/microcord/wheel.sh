@@ -135,6 +135,24 @@ mc_wheel_up() {
    sleep 3
 }
 
+# Opens #$1 and waits up to 60 s more for its title: on a starved machine
+# Discord took a link that late, and the keys went to the channel before. The
+# link command, a second Discord, can die there as it starts (T167): then it
+# opens the link again, 5 times at most.
+mc_wheel_open() {
+   for _ in 1 2 3 4 5; do
+      mc_open "$(mc_id server)" "$(mc_id "$1_channel")" "#$1" || exit 1
+      for _ in $(seq 60); do
+         case "$(check_title)" in "#$1 "*) return ;; esac
+         [ "$(cat "$mc_link_exit" 2>/dev/null || echo 0)" = 0 ] || continue 2
+         sleep 1
+      done
+      break
+   done
+   check_fail "#$1 did not open"
+   exit 1
+}
+
 # Opens #$1 with no key pressed in it yet. On a try again there was one, so a
 # key in #$2 comes between: vimcord then forgets what it saw in #$1.
 mc_wheel_open_new() {
@@ -237,18 +255,6 @@ mc_wheel_tall_keys() {
    echo "   $mc_hidden of $mc_looks looks in #tall found the cursor on a hidden row"
 }
 
-# Opens #$1 and waits up to 60 s more for its title: on a starved machine
-# Discord took a link that late, and the keys went to the channel before.
-mc_wheel_open() {
-   mc_open "$(mc_id server)" "$(mc_id "$1_channel")" "#$1" || exit 1
-   for _ in $(seq 60); do
-      case "$(check_title)" in "#$1 "*) return ;; esac
-      sleep 1
-   done
-   check_fail "#$1 did not open"
-   exit 1
-}
-
 mc_wheel_first_key() {
    mc_wheel_open tall
    check_step "G k in #tall" -M shift -k g -m shift -s 1200 -k k || exit 1
@@ -289,13 +295,13 @@ mc_wheel_downs() {
 mc_wheel_down_keys() {
    mc_looks=0
    mc_hidden=0
-   mc_open "$(mc_id server)" "$(mc_id long_channel)" "#long" || exit 1
+   mc_wheel_open long
    for mc_key in d Ctrl-d Ctrl-f d Ctrl-d; do
       mc_steady mc_wheel_downs "$mc_key"
    done
    # At the channel's top the oldest message keeps the cursor: a j from it is
    # 1 down. #tall is short enough to load whole.
-   mc_open "$(mc_id server)" "$(mc_id tall_channel)" "#tall" || exit 1
+   mc_wheel_open tall
    for mc_press in 1 2 3; do
       mc_draw_slow
       mc_from=$(($(wc -l <"$LOG") + 1))
@@ -327,7 +333,7 @@ mc_wheel_down_key() {
 mc_wheel_down_jk() {
    mc_looks=0
    mc_hidden=0
-   mc_open "$(mc_id server)" "$(mc_id long_channel)" "#long" || exit 1
+   mc_wheel_open long
    for mc_key in j k; do
       for mc_notches in $MC_WHEEL_DOWN_TRIES; do
          mc_steady mc_wheel_down_key "$mc_key" "$mc_notches"
@@ -355,7 +361,7 @@ mc_wheel() {
    mc_wheel_first_keys
    mc_wheel_down_keys
    mc_wheel_down_jk
-   mc_open "$(mc_id server)" "$(mc_id long_channel)" "#long" || exit 1
+   mc_wheel_open long
    mc_try=0
    mc_looks=0
    mc_hidden=0
