@@ -36,6 +36,7 @@ use crate::{
       margin,
       nearest_inside,
       needs_more,
+      newest_goes_on,
       pace,
       reach,
       scrolls_after,
@@ -164,10 +165,15 @@ const BACK_TRIES: u8 = 4;
 /// load older messages. Later looks wait [`SCROLLED_MS`] for other rows.
 const END_SETTLE_MS: u32 = 150;
 
-/// How often at most gg and G scroll a page on. Few, and no more than a page
-/// each, as gg would else go on through the older messages that Discord loads
-/// at the top.
+/// How often at most gg scrolls a page on. Few, and no more than a page each,
+/// as it would else go on through the older messages that Discord loads at the
+/// top.
 const END_TRIES: u8 = 2;
+
+/// How long G at most goes on through the newer messages that Discord loads at
+/// the bottom: far enough for a long scroll up, and an end where new messages
+/// never stop coming (task B398).
+const NEWEST_MS: u64 = 20_000;
 
 /// How long the wait after a scroll key, and after gg's and G's first look,
 /// gives the list to draw other rows, from the last ones it drew. A fixed
@@ -185,12 +191,11 @@ const FIRST_DRAW_MS: u32 = 5000;
 enum Then {
    /// Rows on from a row, for j and k (see [`crate::cursor_steps`]).
    Along(Rows),
-   /// The newest row on screen (`down`), or the oldest, after G and gg in
-   /// `channel`. One scroll can stop a few rows short, so each look scrolls a
-   /// page on, `tries` more times, until no other rows come (task B200). `last`
-   /// is the rows on screen ([`view`]) at the last look and the message it put
-   /// the cursor on, none before the first.
-   End { down: bool, channel: Option<u64>, last: Option<(u64, u64)>, tries: u8 },
+   /// The newest row on screen, or the oldest, after G and gg in `channel`.
+   /// One scroll can stop a few rows short, so each look scrolls on as `on`
+   /// says (task B200). `last` is the rows on screen ([`view`]) at the last
+   /// look and the message it put the cursor on, none before the first.
+   End { on: On, channel: Option<u64>, last: Option<(u64, u64)> },
    /// Stays, or comes to the nearest row that shows when scrolled off.
    Stay,
    /// As `Stay`, after a scroll key: it also leaves a last row that the
@@ -210,6 +215,18 @@ enum Then {
    /// Stays, and the list scrolls back to it when a held key's last nudge
    /// took its row off screen, `tries` more times (task B126b).
    Back { tries: u8 },
+}
+
+/// How gg and G scroll on after a look.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum On {
+   /// gg: a page, `tries` more times, while other rows come.
+   Oldest { tries: u8 },
+   /// G: to the end again, until [`newest_goes_on`] says it is there or it is
+   /// `until`. After a long scroll up Discord no longer holds the newest
+   /// messages, and loads some more each time the list is at its end (task
+   /// B398). `idle` is how many looks in a row found no other rows.
+   Newest { idle: u8, until: u64 },
 }
 
 thread_local! {
@@ -823,9 +840,15 @@ fn moved(down: bool, drawn: &[u64], id: u64) -> bool {
 
 /// To the newest or the oldest message.
 fn to_end(down: bool) {
+   // Notes the newest message before it scrolls away ([`NEWEST`]).
+   rows();
    if scroll(if down { END_PAGES } else { -END_PAGES }) {
-      let channel = current_place().channel;
-      settle(Then::End { down, channel, last: None, tries: END_TRIES }, END_SETTLE_MS);
+      let on = if down {
+         On::Newest { idle: 0, until: now() + NEWEST_MS }
+      } else {
+         On::Oldest { tries: END_TRIES }
+      };
+      settle(Then::End { on, channel: current_place().channel, last: None }, END_SETTLE_MS);
    } else {
       page(down, JUMP_PAGES);
    }
@@ -975,12 +998,16 @@ pub async fn settled(tag: u32, number: u64) {
       // Another channel opened, or another key moved the cursor.
       (Then::End { channel, .. }, _) if channel != current_place().channel => return,
       (Then::End { last: Some((_, at)), .. }, _) if AT.get() != Some(at) => return,
-      (Then::End { down, last, .. }, _) => {
+      (Then::End { on, last, .. }, _) => {
+         let down = matches!(on, On::Newest { .. });
          let Some(end) = end_row(&drawn, last.map(|(_, at)| at), down) else {
             return;
          };
-         // The channel's end, also where a message past it was deleted.
-         if down { &NEWEST } else { &OLDEST }.set(Some(end));
+         // The channel's end, also where a message past it was deleted. G
+         // knows its own only once it stops.
+         if !down {
+            OLDEST.set(Some(end));
+         }
          end
       },
       (Then::Scrolled { at, .. }, _) if at != AT.get() => return,
@@ -997,15 +1024,26 @@ pub async fn settled(tag: u32, number: u64) {
    if Some(id) != AT.get() || SHOWN.with_borrow(Option::is_none) {
       put(id);
    }
-   if let Then::End { down, channel, last, tries } = then {
-      let now = view(&drawn);
-      if last.is_none_or(|(before, _)| before != now) {
-         // Page Up is the message box's own in INSERT.
-         let again = tries > 0
-            && crate::press::mode() != Mode::Insert
-            && scroll(if down { 1.0 } else { -1.0 });
-         let tries = if again { tries - 1 } else { 0 };
-         settle(Then::End { down, channel, last: Some((now, id)), tries }, SCROLLED_MS);
+   if let Then::End { on, channel, last } = then {
+      let shown = view(&drawn);
+      let changed = last.is_none_or(|(before, _)| before != shown);
+      // Page Up and Page Down are the message box's own in INSERT.
+      let normal = crate::press::mode() != Mode::Insert;
+      let again = |on| settle(Then::End { on, channel, last: Some((shown, id)) }, SCROLLED_MS);
+      match on {
+         On::Oldest { tries } if changed => {
+            let on = tries > 0 && normal && scroll(-1.0);
+            again(On::Oldest { tries: if on { tries - 1 } else { 0 } });
+         },
+         On::Oldest { .. } => {},
+         On::Newest { idle, until } => {
+            let idle = if changed { 0 } else { idle + 1 };
+            if !newest_goes_on(id, NEWEST.get(), idle) {
+               NEWEST.set(Some(id));
+            } else if normal && now() < until && scroll(END_PAGES) {
+               again(On::Newest { idle, until });
+            }
+         },
       }
    }
    // Those rows may be an earlier press's, or some of a frame's: it looks on

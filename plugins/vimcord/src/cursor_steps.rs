@@ -561,6 +561,20 @@ pub fn end_row(drawn: &[u64], at: Option<u64>, down: bool) -> Option<u64> {
    at.is_none_or(|at| if down { end >= at } else { end <= at }).then_some(end)
 }
 
+/// How many looks in a row with no other rows end a G that is short of the
+/// newest message seen in the channel, as a slow network loads the next ones
+/// late, and one that is not. The message may also have been deleted.
+const SHORT_LOOKS: u8 = 10;
+const END_LOOKS: u8 = 2;
+
+/// Whether G, now on row `end`, scrolls to the end again after `idle` looks in
+/// a row found no other rows. `newest` is the newest message seen in the
+/// channel (task B398).
+pub fn newest_goes_on(end: u64, newest: Option<u64>, idle: u8) -> bool {
+   let short = newest.is_some_and(|newest| end < newest);
+   idle < if short { SHORT_LOOKS } else { END_LOOKS }
+}
+
 /// The row the cursor on message `at` takes once a scroll key's scroll drew:
 /// its own while that shows, else the nearest that does. The last row counts
 /// as hidden while the channel goes on below it ([`bottom_row`], task B196),

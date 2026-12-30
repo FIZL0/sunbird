@@ -52,6 +52,9 @@ prints each one's result and fails when one fails:
                   message cursor on a row that shows (T164); not in the
                   default run. It makes a kernel touchpad and keyboard, so it
                   needs what VIMCORD_CHECK_KEYBOARD=kernel does
+  mc_touchpad_g   G after a long two-finger scroll up goes to the channel's
+                  newest message, which Discord had dropped (B398); not in the
+                  default run, and it needs what mc_touchpad does
   mc_voice        2, G or Ctrl-d, Return joins a voice channel of Microcord's
                   own voice server, and the check tools see Discord record
                   sound there, muted too (T159). Discord gets a silent
@@ -141,7 +144,7 @@ outside() {
          fi
       done
    fi
-   if [[ " $* " == *" mc_touchpad "* ]]; then
+   if [[ " $* " == *" mc_touchpad"* ]]; then
       export VIMCORD_CHECK_KEYBOARD=kernel VIMCORD_CHECK_TOUCHPAD=1
    fi
    local dcb pg out

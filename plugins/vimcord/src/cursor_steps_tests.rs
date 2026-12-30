@@ -33,6 +33,7 @@ use crate::cursor_steps::{
    nearest_inside,
    nearest_toward,
    needs_more,
+   newest_goes_on,
    pace,
    reach,
    scrolls_after,
@@ -552,6 +553,19 @@ fn gg_and_big_g_follow_the_list_only_toward_the_end() {
    assert_eq!(end_row(&drawn, Some(id(1)), false), None);
    assert_eq!(end_row(&drawn, Some(id(30)), true), None);
    assert_eq!(end_row(&[], None, true), None);
+}
+
+#[test]
+fn big_g_waits_longer_while_short_of_the_newest_message_seen() {
+   // Other rows just came: more may follow (task B398).
+   assert!(newest_goes_on(id(30), None, 0));
+   // Nothing newer was ever seen: it looks once more, then it is there.
+   assert!(newest_goes_on(id(30), Some(id(30)), 1));
+   assert!(!newest_goes_on(id(30), Some(id(30)), 2));
+   assert!(!newest_goes_on(id(30), None, 2));
+   // Short of it, the next messages may still load; a deleted one never does.
+   assert!(newest_goes_on(id(30), Some(id(40)), 9));
+   assert!(!newest_goes_on(id(30), Some(id(40)), 10));
 }
 
 #[test]

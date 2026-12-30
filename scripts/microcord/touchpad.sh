@@ -1,5 +1,5 @@
 # shellcheck shell=sh
-# mc_touchpad, sourced by vimcord-steps.sh after wheel.sh.
+# mc_touchpad and mc_touchpad_g, sourced by vimcord-steps.sh after wheel.sh.
 
 # The swipes before each k: millimetres down the pad (up when negative) and
 # milliseconds, for each swipe of the try.
@@ -19,7 +19,6 @@ mc_touchpad() {
       for mc_swipes in $MC_TOUCHPAD_TRIES; do
          mc_from=$(($(wc -l <"$LOG") + 1))
          check_step "G k k" -M shift -k g -m shift -s 1200 -k k -s 400 -k k || exit 1
-         # G can stop short of the newest message after a long scroll (B398).
          mc_on=$(check_walk_at "$mc_from")
          mc_was_up=$([ -z "$mc_on" ] || mc above long_channel "$mc_on")
          echo "-- two fingers scroll up ($mc_swipes), then $mc_wait s"
@@ -39,6 +38,44 @@ mc_touchpad() {
       done
    done
    echo "   $mc_hidden of $mc_looks looks after a touchpad's scroll found the cursor on a hidden row"
+}
+
+# Four fast swipes up, after which Discord no longer holds the newest messages.
+MC_TOUCHPAD_FAR="-50,120,-50,120,-50,120,-50,120"
+
+# How often mc_touchpad_g swipes that far and presses G.
+MC_TOUCHPAD_G_TRIES=5
+
+# B398: G goes to the channel's newest message, not to the newest one that
+# Discord still holds: the k after it is 1 up.
+mc_touchpad_g() {
+   mc_missed=0
+   mc_open "$(mc_id server)" "$(mc_id long_channel)" "#long" || exit 1
+   check_step "G k" -M shift -k g -m shift -s 1200 -k k || exit 1
+   mc_try=0
+   while [ "$mc_try" -lt "$MC_TOUCHPAD_G_TRIES" ]; do
+      mc_try=$((mc_try + 1))
+      echo "-- try $mc_try: two fingers scroll up ($MC_TOUCHPAD_FAR)"
+      check_pointer move 700 400 wait 200 || check_fail "the virtual pointer could not move"
+      # shellcheck disable=SC2046 # A word for each number on purpose.
+      check_swipe $(echo "$MC_TOUCHPAD_FAR" | tr , ' ') || check_fail "the kernel touchpad could not swipe"
+      sleep 3
+      check_snap "try $mc_try after the swipes"
+      mc_from=$(($(wc -l <"$LOG") + 1))
+      check_step "G, then k, try $mc_try" -M shift -k g -m shift -s 5000 -k k || exit 1
+      mc_on=$(check_walk_at "$mc_from")
+      mc_up=$([ -z "$mc_on" ] || mc above long_channel "$mc_on")
+      echo "   k after G is ${mc_up:-nowhere} up"
+      if [ "$mc_up" != 1 ]; then
+         mc_missed=$((mc_missed + 1))
+         check_fail "G, try $mc_try: the k after it is ${mc_up:-nowhere} messages up, not 1"
+      fi
+   done
+   echo "   $mc_missed of $mc_try presses of G missed the channel's newest message"
+}
+
+check_mc_touchpad_g_steps() {
+   mc_area mc_touchpad_g mc_touchpad_g "G after a long scroll up on a touchpad goes to the channel's newest message (B398)"
 }
 
 check_mc_touchpad_steps() {
