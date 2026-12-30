@@ -24,9 +24,10 @@
 //! row drawn again, and a frame of few rows waits for that one: taken at once,
 //! it left one row on screen after every wheel (task B193). A wheel that only
 //! takes rows off brings none in: inside a message taller than the screen it
-//! draws that one row, as a hover does. So where the list's wheel handler is
-//! hooked ([`crate::wheel`]) every row is drawn again after a wheel too (task
-//! B198).
+//! draws that one row, as a hover does. So every row is drawn again after a
+//! wheel too (task B198), told of by the list's wheel handler on Linux
+//! ([`crate::wheel`]) and by GPUI's input dispatcher on Windows and macOS
+//! ([`crate::gpui_shortcuts`], task B203).
 //!
 //! Search results, pins and the inbox draw their messages with the same
 //! render, beside the chat. Only a render called from the chat's own row
@@ -552,8 +553,9 @@ pub fn list_moved(nudge: bool) {
    }
 }
 
-/// Notes a wheel over a message list, from its handler's detour, and has every
-/// row drawn again once the list moved ([`Frames::wheel_due`]).
+/// Notes a wheel over a message list, or on Windows and macOS anywhere in the
+/// window, and has every row drawn again once the list moved
+/// ([`Frames::wheel_due`]).
 pub fn wheeled() {
    const STEP: Duration = Duration::from_millis(50);
    static WORKER: OnceLock<mpsc::Sender<()>> = OnceLock::new();

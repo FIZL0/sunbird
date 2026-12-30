@@ -1,4 +1,5 @@
-//! Intercepts GPUI's translated key-down events for plugin shortcuts.
+//! Intercepts GPUI's translated key-down events for plugin shortcuts, and on
+//! Windows and macOS tells [`crate::message_cursor`] of each mouse wheel.
 
 use std::{
    ffi::c_void,
@@ -12,6 +13,8 @@ use std::{
 
 use phoenix_hook::image::Image;
 use phoenix_sigs::locate::gpui::KeyDown;
+#[cfg(any(windows, target_os = "macos", test))]
+use phoenix_sigs::locate::mouse_input::WHEEL;
 
 use crate::shortcuts::{self, Modifiers};
 
@@ -104,6 +107,14 @@ pub fn press_after_input(keys: &'static [&'static [u8; 1]]) {
    *AFTER.lock().unwrap_or_else(PoisonError::into_inner) = keys;
 }
 
+/// Whether an input with `tag` is a mouse wheel, where a key-down's is
+/// `key_down`: the enum's cases are in the same order on every platform.
+#[cfg(any(windows, target_os = "macos", test))]
+fn is_wheel(tag: u32, key_down: u32) -> bool {
+   tag.checked_sub(key_down)
+      .is_some_and(|case| case as usize == WHEEL)
+}
+
 unsafe fn detour(window: *mut c_void, event: *mut u8, app: *mut c_void) -> (bool, bool) {
    let original = *ORIGINAL.wait();
    let layout = KEY_DOWN.wait();
@@ -122,6 +133,12 @@ unsafe fn detour(window: *mut c_void, event: *mut u8, app: *mut c_void) -> (bool
       // drop.
       unsafe { (DROP_EVENT.wait())(event) };
       return (false, true);
+   }
+   // On Linux the message list's own handler tells of it ([`crate::wheel`]).
+   #[cfg(any(windows, target_os = "macos"))]
+   // SAFETY: every event starts with its tag.
+   if !event.is_null() && is_wheel(unsafe { event.cast::<u32>().read_unaligned() }, layout.tag) {
+      crate::message_cursor::wheeled();
    }
    // SAFETY: the locator validated the live PlatformInput tag and key-down fields.
    if !event.is_null() && unsafe { event.cast::<u32>().read_unaligned() } == layout.tag {
@@ -212,4 +229,19 @@ unsafe fn detour(window: *mut c_void, event: *mut u8, app: *mut c_void) -> (bool
       unsafe { press(window, app, key) };
    }
    result
+}
+
+#[cfg(test)]
+mod tests {
+   use super::is_wheel;
+
+   #[test]
+   fn a_wheel_is_told_from_the_other_inputs() {
+      // The tags of Discord 2.0.101652: 7 for a key-down, 13 for a mouse
+      // move, 14 for the pointer leaving, 15 for a wheel.
+      assert!(is_wheel(15, 7));
+      for tag in (0..15).chain(16..24) {
+         assert!(!is_wheel(tag, 7), "{tag}");
+      }
+   }
 }

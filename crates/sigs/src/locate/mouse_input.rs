@@ -26,7 +26,7 @@ use crate::{
 const DOWN: usize = 3;
 const UP: usize = 4;
 const MOVE: usize = 6;
-const WHEEL: usize = 8;
+pub const WHEEL: usize = 8;
 
 /// How far into a case it copies the position and the modifiers.
 const CASE: usize = 24;
