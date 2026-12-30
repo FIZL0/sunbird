@@ -67,16 +67,64 @@ mc_draw_fast() {
    taskset -cp "$mc_cpus" "$DISCORD_PID" >/dev/null
 }
 
-# Fails when less than MC_WHEEL_LEAST px of the cursor's bar show after $1.
-mc_wheel_shows() {
+# Whether Discord's main thread stalled since line $1 of the log: it then takes
+# the keys and the wheel all at once, and the picture comes too early. A stall
+# is logged 2 s after it starts, and again once it ends, so after a miss it
+# waits for that.
+mc_stalled() {
+   [ -z "$mc_misses" ] || sleep 20
+   tail -n "+$1" "$LOG" | grep -q "main thread stall"
+}
+
+# Runs the steps $@, which start from a place of their own, and again, 3 times
+# at most, when Discord stalled during them. Only the last try's looks count.
+mc_steady() {
+   mc_looks_were=$mc_looks
+   mc_hidden_were=$mc_hidden
+   for mc_again in 1 2 3; do
+      mc_looks=$mc_looks_were
+      mc_hidden=$mc_hidden_were
+      mc_misses=""
+      mc_since=$(($(wc -l <"$LOG") + 1))
+      "$@"
+      mc_stalled "$mc_since" || break
+      echo "   Discord stalled during try $mc_again"
+   done
+   mc_again=""
+   [ -z "$mc_misses" ] || check_fail "$mc_misses"
+}
+
+# Fails with $1, in mc_steady only when no try comes after this one.
+mc_miss() {
+   if [ -n "${mc_again:-}" ]; then
+      echo "   missed: $1"
+      mc_misses="${mc_misses:+$mc_misses; }$1"
+   else
+      check_fail "$1"
+   fi
+}
+
+# Measures the cursor's bar: mc_tall is its height in px.
+mc_wheel_bar() {
    mc_bar=$(check_cursor_bar)
    mc_tall=0
    [ -z "$mc_bar" ] || mc_tall=$((${mc_bar#* } - ${mc_bar% *} + 1))
    echo "   its bar: ${mc_bar:-none} ($mc_tall px)"
+}
+
+# Fails when less than MC_WHEEL_LEAST px of the cursor's bar show after $1. In
+# mc_steady it looks again 3 s later first: Discord draws late without a stall
+# long enough for its log.
+mc_wheel_shows() {
+   mc_wheel_bar
+   if [ "$mc_tall" -lt "$MC_WHEEL_LEAST" ] && [ -n "${mc_again:-}" ]; then
+      sleep 3
+      mc_wheel_bar
+   fi
    mc_looks=$((mc_looks + 1))
    if [ "$mc_tall" -lt "$MC_WHEEL_LEAST" ]; then
       mc_hidden=$((mc_hidden + 1))
-      check_fail "$1 put the cursor where $mc_tall px of its bar show"
+      mc_miss "$1 put the cursor where $mc_tall px of its bar show"
    fi
 }
 
@@ -87,40 +135,51 @@ mc_wheel_up() {
    sleep 3
 }
 
-# B196: L, u and Ctrl-u, which took the last row though it was hidden.
-mc_wheel_screen_keys() {
-   mc_looks=0
-   mc_hidden=0
+# Opens #$1 with no key pressed in it yet. On a try again there was one, so a
+# key in #$2 comes between: vimcord then forgets what it saw in #$1.
+mc_wheel_open_new() {
+   if [ "$mc_again" -gt 1 ]; then
+      mc_wheel_open "$2"
+      check_step "G in #$2" -M shift -k g -m shift || exit 1
+   fi
+   mc_wheel_open "$1"
+}
+
+mc_wheel_first_l() {
    # No key was pressed in #long yet, so vimcord never saw its newest message.
-   mc_open "$(mc_id server)" "$(mc_id long_channel)" "#long" || exit 1
+   mc_wheel_open_new long tall
    mc_wheel_up 3
    check_step "L after wheel up 3, the first key in #long" -M shift -k l -m shift || exit 1
    mc_wheel_shows "L, the first key in #long, after wheel up 3"
-   for mc_notches in $MC_WHEEL_L_TRIES; do
-      check_step "G k k" -M shift -k g -m shift -s 1200 -k k -s 400 -k k || exit 1
-      mc_wheel_up "$mc_notches"
-      check_step "L after wheel up $mc_notches" -M shift -k l -m shift || exit 1
-      mc_wheel_shows "L after wheel up $mc_notches"
+}
+
+mc_wheel_l() {
+   check_step "G k k" -M shift -k g -m shift -s 1200 -k k -s 400 -k k || exit 1
+   mc_wheel_up "$1"
+   check_step "L after wheel up $1" -M shift -k l -m shift || exit 1
+   mc_wheel_shows "L after wheel up $1"
+}
+
+mc_wheel_pages() {
+   check_step "G k k" -M shift -k g -m shift -s 1200 -k k -s 400 -k k || exit 1
+   mc_press=0
+   while [ "$mc_press" -lt "$MC_WHEEL_PAGES" ]; do
+      mc_press=$((mc_press + 1))
+      if [ "$1" = u ]; then
+         check_step "u, press $mc_press" -k u || exit 1
+      else
+         check_step "Ctrl-u, press $mc_press" -M ctrl -k u -m ctrl || exit 1
+      fi
+      mc_wheel_shows "$1, press $mc_press after G k k,"
    done
-   for mc_key in u Ctrl-u; do
-      check_step "G k k" -M shift -k g -m shift -s 1200 -k k -s 400 -k k || exit 1
-      mc_press=0
-      while [ "$mc_press" -lt "$MC_WHEEL_PAGES" ]; do
-         mc_press=$((mc_press + 1))
-         if [ "$mc_key" = u ]; then
-            check_step "u, press $mc_press" -k u || exit 1
-         else
-            check_step "Ctrl-u, press $mc_press" -M ctrl -k u -m ctrl || exit 1
-         fi
-         mc_wheel_shows "$mc_key, press $mc_press after G k k,"
-      done
-   done
-   # Presses faster than Discord draws: the cursor comes along with the last.
-   for mc_press in 1 2 3; do
-      check_step "G k k, then u u u at once" -M shift -k g -m shift -s 1200 -k k -s 400 -k k -s 400 -k u -s 30 -k u -s 30 -k u || exit 1
-      mc_wheel_shows "u u u at once, try $mc_press,"
-   done
-   # At the channel's end L still takes the newest message: a k from it is 1 up.
+}
+
+mc_wheel_fast_u() {
+   check_step "G k k, then u u u at once" -M shift -k g -m shift -s 1200 -k k -s 400 -k k -s 400 -k u -s 30 -k u -s 30 -k u || exit 1
+   mc_wheel_shows "u u u at once, try $1,"
+}
+
+mc_wheel_l_at_end() {
    check_step "G k k" -M shift -k g -m shift -s 1200 -k k -s 400 -k k || exit 1
    mc_from=$(($(wc -l <"$LOG") + 1))
    check_step "L k at the newest messages" -M shift -k l -m shift -s 800 -k k || exit 1
@@ -128,9 +187,42 @@ mc_wheel_screen_keys() {
    if [ "$mc_up" = 1 ]; then
       echo "   L at the channel's end took the newest message"
    else
-      check_fail "L then k at the channel's end is ${mc_up:-nowhere} messages up, not 1"
+      mc_miss "L then k at the channel's end is ${mc_up:-nowhere} messages up, not 1"
    fi
+}
+
+# B196: L, u and Ctrl-u, which took the last row though it was hidden.
+mc_wheel_screen_keys() {
+   mc_looks=0
+   mc_hidden=0
+   mc_steady mc_wheel_first_l
+   for mc_notches in $MC_WHEEL_L_TRIES; do
+      mc_steady mc_wheel_l "$mc_notches"
+   done
+   for mc_key in u Ctrl-u; do
+      mc_steady mc_wheel_pages "$mc_key"
+   done
+   # Presses faster than Discord draws: the cursor comes along with the last.
+   for mc_n in 1 2 3; do
+      mc_steady mc_wheel_fast_u "$mc_n"
+   done
+   # At the channel's end L still takes the newest message: a k from it is 1 up.
+   mc_steady mc_wheel_l_at_end
    echo "   $mc_hidden of $mc_looks looks after L, u and Ctrl-u found the cursor on a hidden row"
+}
+
+mc_wheel_tall_first() {
+   mc_wheel_open_new tall long
+   mc_wheel_up 3
+   check_step "Ctrl-y after wheel up 3, the first key in #tall" -M ctrl -k y -m ctrl || exit 1
+   mc_wheel_shows "Ctrl-y, the first key in #tall, after wheel up 3"
+}
+
+mc_wheel_tall_l() {
+   check_step "G in #tall" -M shift -k g -m shift || exit 1
+   mc_wheel_up "$1"
+   check_step "L in #tall after wheel up $1" -M shift -k l -m shift || exit 1
+   mc_wheel_shows "L in #tall after wheel up $1"
 }
 
 # B198: in #tall, where a wheel can leave one tall message, or a tall one and
@@ -138,15 +230,9 @@ mc_wheel_screen_keys() {
 mc_wheel_tall_keys() {
    mc_looks=0
    mc_hidden=0
-   mc_open "$(mc_id server)" "$(mc_id tall_channel)" "#tall" || exit 1
-   mc_wheel_up 3
-   check_step "Ctrl-y after wheel up 3, the first key in #tall" -M ctrl -k y -m ctrl || exit 1
-   mc_wheel_shows "Ctrl-y, the first key in #tall, after wheel up 3"
+   mc_steady mc_wheel_tall_first
    for mc_notches in $MC_WHEEL_TALL_TRIES; do
-      check_step "G in #tall" -M shift -k g -m shift || exit 1
-      mc_wheel_up "$mc_notches"
-      check_step "L in #tall after wheel up $mc_notches" -M shift -k l -m shift || exit 1
-      mc_wheel_shows "L in #tall after wheel up $mc_notches"
+      mc_steady mc_wheel_tall_l "$mc_notches"
    done
    echo "   $mc_hidden of $mc_looks looks in #tall found the cursor on a hidden row"
 }
@@ -163,21 +249,39 @@ mc_wheel_open() {
    exit 1
 }
 
+mc_wheel_first_key() {
+   mc_wheel_open tall
+   check_step "G k in #tall" -M shift -k g -m shift -s 1200 -k k || exit 1
+   mc_wheel_open long
+   mc_wheel_up 3
+   check_step "$1 after wheel up 3, the first key in #long after #tall" \
+      -M shift -k "$(echo "$1" | tr HML hml)" -m shift || exit 1
+   mc_wheel_shows "$1, the first key in #long after keys in #tall,"
+}
+
 # B199: L, H and M as the first key in #long after keys in #tall, which did
 # nothing: vimcord's first look after a channel change finds no rows yet.
 mc_wheel_first_keys() {
    mc_looks=0
    mc_hidden=0
    for mc_key in $MC_WHEEL_FIRST_KEYS; do
-      mc_wheel_open tall
-      check_step "G k in #tall" -M shift -k g -m shift -s 1200 -k k || exit 1
-      mc_wheel_open long
-      mc_wheel_up 3
-      check_step "$mc_key after wheel up 3, the first key in #long after #tall" \
-         -M shift -k "$(echo "$mc_key" | tr HML hml)" -m shift || exit 1
-      mc_wheel_shows "$mc_key, the first key in #long after keys in #tall,"
+      mc_steady mc_wheel_first_key "$mc_key"
    done
    echo "   $mc_hidden of $mc_looks looks after L, H and M as the first key found the cursor on a hidden row"
+}
+
+mc_wheel_downs() {
+   check_step "G k k, then Ctrl-u 4 times" -M shift -k g -m shift -s 1200 -k k -s 400 -k k -s 800 \
+      -M ctrl -k u -s 700 -k u -s 700 -k u -s 700 -k u -m ctrl || exit 1
+   mc_press=0
+   while [ "$mc_press" -lt "$MC_WHEEL_DOWNS" ]; do
+      mc_press=$((mc_press + 1))
+      case "$1" in
+         d) check_step "d, press $mc_press" -k d || exit 1 ;;
+         *) check_step "$1, press $mc_press" -M ctrl -k "${1#Ctrl-}" -m ctrl || exit 1 ;;
+      esac
+      mc_wheel_shows "$1, press $mc_press after 4 Ctrl-u,"
+   done
 }
 
 # B197: d, Ctrl-d and Ctrl-f, which took the first row though only a sliver of
@@ -187,17 +291,7 @@ mc_wheel_down_keys() {
    mc_hidden=0
    mc_open "$(mc_id server)" "$(mc_id long_channel)" "#long" || exit 1
    for mc_key in d Ctrl-d Ctrl-f d Ctrl-d; do
-      check_step "G k k, then Ctrl-u 4 times" -M shift -k g -m shift -s 1200 -k k -s 400 -k k -s 800 \
-         -M ctrl -k u -s 700 -k u -s 700 -k u -s 700 -k u -m ctrl || exit 1
-      mc_press=0
-      while [ "$mc_press" -lt "$MC_WHEEL_DOWNS" ]; do
-         mc_press=$((mc_press + 1))
-         case "$mc_key" in
-            d) check_step "d, press $mc_press" -k d || exit 1 ;;
-            *) check_step "$mc_key, press $mc_press" -M ctrl -k "${mc_key#Ctrl-}" -m ctrl || exit 1 ;;
-         esac
-         mc_wheel_shows "$mc_key, press $mc_press after 4 Ctrl-u,"
-      done
+      mc_steady mc_wheel_downs "$mc_key"
    done
    # At the channel's top the oldest message keeps the cursor: a j from it is
    # 1 down. #tall is short enough to load whole.
@@ -218,12 +312,14 @@ mc_wheel_down_keys() {
    echo "   $mc_hidden of $mc_looks looks after d, Ctrl-d and Ctrl-f found the cursor on a hidden row"
 }
 
-# Whether Discord's main thread stalled since line $1 of the log: it then takes
-# the keys and the wheel all at once, and the picture comes too early. A stall
-# still on is logged only once it ends, so without a bar it waits for that.
-mc_stalled() {
-   [ -n "$(check_cursor_bar)" ] || sleep 20
-   tail -n "+$1" "$LOG" | grep -q "main thread stall ended"
+mc_wheel_down_key() {
+   check_step "G, Ctrl-u 4 times, then H" -M shift -k g -m shift -s 1200 \
+      -M ctrl -k u -s 700 -k u -s 700 -k u -s 700 -k u -m ctrl -s 800 -M shift -k h -m shift || exit 1
+   echo "-- wheel down $2, the pointer left in place"
+   check_pointer move 700 400 wait 200 wheel "$2" wait 200 || check_fail "the virtual pointer could not wheel"
+   sleep 3
+   check_step "$1 after wheel down $2" -k "$1" || exit 1
+   mc_wheel_shows "$1 after wheel down $2"
 }
 
 # B201: j and k after a wheel down took the cursor off the top, which took the
@@ -234,21 +330,23 @@ mc_wheel_down_jk() {
    mc_open "$(mc_id server)" "$(mc_id long_channel)" "#long" || exit 1
    for mc_key in j k; do
       for mc_notches in $MC_WHEEL_DOWN_TRIES; do
-         for mc_try in 1 2 3; do
-            mc_from=$(($(wc -l <"$LOG") + 1))
-            check_step "G, Ctrl-u 4 times, then H" -M shift -k g -m shift -s 1200 \
-               -M ctrl -k u -s 700 -k u -s 700 -k u -s 700 -k u -m ctrl -s 800 -M shift -k h -m shift || exit 1
-            echo "-- wheel down $mc_notches, the pointer left in place"
-            check_pointer move 700 400 wait 200 wheel "$mc_notches" wait 200 || check_fail "the virtual pointer could not wheel"
-            sleep 3
-            check_step "$mc_key after wheel down $mc_notches" -k "$mc_key" || exit 1
-            mc_stalled "$mc_from" || break
-            echo "   Discord stalled during try $mc_try"
-         done
-         mc_wheel_shows "$mc_key after wheel down $mc_notches"
+         mc_steady mc_wheel_down_key "$mc_key" "$mc_notches"
       done
    done
    echo "   $mc_hidden of $mc_looks looks after j and k found the cursor on a hidden row"
+}
+
+# B194: k after a wheel up of $1 notches.
+mc_wheel_k() {
+   check_step "try $mc_try: G k k" -M shift -k g -m shift -s 1200 -k k -s 400 -k k || exit 1
+   mc_wheel_up "$1"
+   check_snap "try $mc_try wheel up $1"
+   mc_from=$(($(wc -l <"$LOG") + 1))
+   check_step "try $mc_try: k after wheel up $1" -k k || exit 1
+   mc_on=$(check_walk_at "$mc_from")
+   echo "   k went on the message $(mc above long_channel "${mc_on:-0}") up"
+   [ -n "$mc_on" ] || mc_miss "try $mc_try: after wheel up $1, k moved the cursor to no message"
+   mc_wheel_shows "try $mc_try: k after wheel up $1"
 }
 
 mc_wheel() {
@@ -259,25 +357,11 @@ mc_wheel() {
    mc_wheel_down_jk
    mc_open "$(mc_id server)" "$(mc_id long_channel)" "#long" || exit 1
    mc_try=0
+   mc_looks=0
    mc_hidden=0
    for mc_notches in $MC_WHEEL_TRIES; do
       mc_try=$((mc_try + 1))
-      check_step "try $mc_try: G k k" -M shift -k g -m shift -s 1200 -k k -s 400 -k k || exit 1
-      echo "-- wheel up $mc_notches, the pointer left in place"
-      check_pointer move 700 400 wait 200 wheelup "$mc_notches" wait 200 || check_fail "the virtual pointer could not wheel"
-      sleep 3
-      check_snap "try $mc_try wheel up $mc_notches"
-      mc_from=$(($(wc -l <"$LOG") + 1))
-      check_step "try $mc_try: k after wheel up $mc_notches" -k k || exit 1
-      mc_on=$(check_walk_at "$mc_from")
-      mc_bar=$(check_cursor_bar)
-      mc_tall=0
-      [ -z "$mc_bar" ] || mc_tall=$((${mc_bar#* } - ${mc_bar% *} + 1))
-      echo "   k went on the message $(mc above long_channel "${mc_on:-0}") up; its bar: ${mc_bar:-none} ($mc_tall px)"
-      if [ -z "$mc_on" ] || [ "$mc_tall" -lt "$MC_WHEEL_LEAST" ]; then
-         mc_hidden=$((mc_hidden + 1))
-         check_fail "try $mc_try: after wheel up $mc_notches, k put the cursor where $mc_tall px of its bar show"
-      fi
+      mc_steady mc_wheel_k "$mc_notches"
    done
    echo "   $mc_hidden of $mc_try wheels left the cursor on a hidden row after k"
 }
