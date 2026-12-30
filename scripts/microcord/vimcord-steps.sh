@@ -127,6 +127,16 @@ check_open_channel() {
    mc_open "$(mc_id server)" "$(mc_id channel)" "#general (in place of Ctrl+K Return)" || return 1
    if [ "$open_before" = "$(check_title)" ]; then
       check_fail "opening #general by its link left the window title as it was"
+      # Tells a Discord that got the link and did not wake from one that never
+      # got it (task T166): the one start seen to fail opened links again only
+      # after a click.
+      check_pointer move 640 795 wait 200 move 642 795 || echo "   the virtual pointer could not move"
+      sleep 2
+      if [ "$open_before" = "$(check_title)" ]; then
+         echo "   nor did it open once the mouse moved: Discord did not get the link, or a mouse move does not wake it"
+      else
+         echo "   it opened once the mouse moved: Discord had the link and did not wake (or the link was over 11 s late)"
+      fi
    else
       echo "   title changed"
    fi
