@@ -47,11 +47,41 @@ fn errmsg(errno: i32) -> String {
       .into_owned()
 }
 
+/// Gives the signal shadowhook parks threads with a handler that does nothing.
+/// After a hook shadowhook restores the action it found, while a thread that
+/// missed an earlier hook's wait can still have the signal queued, and the
+/// default action would kill the process. Not `SIG_IGN`, which child
+/// processes inherit.
+#[cfg(any(target_os = "linux", target_os = "android"))]
+fn keep_late_park_signals_harmless() {
+   use std::mem;
+
+   const extern "C" fn nothing(_signal: libc::c_int) {}
+
+   let signal = libc::SIGRTMAX();
+   // SAFETY: all zeroes is a valid sigaction: the default action, no flags and
+   // an empty mask.
+   let mut action = unsafe { mem::zeroed::<libc::sigaction>() };
+   // SAFETY: a null new action only reads the current one into `action`.
+   let read = unsafe { libc::sigaction(signal, ptr::null(), &raw mut action) };
+   if read != 0 || action.sa_sigaction != libc::SIG_DFL {
+      return;
+   }
+   action.sa_sigaction = nothing as extern "C" fn(libc::c_int) as libc::sighandler_t;
+   action.sa_flags = libc::SA_RESTART | libc::SA_ONSTACK;
+   // SAFETY: the handler touches nothing, so it may interrupt any code.
+   unsafe { libc::sigaction(signal, &raw const action, ptr::null_mut()) };
+}
+
 pub fn init() -> Result<(), Error> {
    static INIT: OnceLock<i32> = OnceLock::new();
 
-   // SAFETY: shadowhook serializes init internally.
-   let errno = *INIT.get_or_init(|| unsafe { shadowhook_init(SHADOWHOOK_MODE_UNIQUE, false) });
+   let errno = *INIT.get_or_init(|| {
+      #[cfg(any(target_os = "linux", target_os = "android"))]
+      keep_late_park_signals_harmless();
+      // SAFETY: shadowhook serializes init internally.
+      unsafe { shadowhook_init(SHADOWHOOK_MODE_UNIQUE, false) }
+   });
 
    if errno == 0 {
       Ok(())
@@ -133,5 +163,54 @@ impl Hook for ShadowHook {
          // SAFETY: plain FFI call reading a thread-local errno.
          message: errmsg(unsafe { shadowhook_get_errno() }),
       })
+   }
+}
+
+#[cfg(all(test, any(target_os = "linux", target_os = "android")))]
+mod tests {
+   use std::{
+      hint::black_box,
+      mem::MaybeUninit,
+   };
+
+   use super::*;
+
+   #[inline(never)]
+   const extern "C" fn target(x: u32) -> u32 {
+      black_box(x).wrapping_mul(3).wrapping_add(black_box(1))
+   }
+
+   const extern "C" fn detour(x: u32) -> u32 {
+      black_box(x).wrapping_add(100)
+   }
+
+   fn park_action() -> libc::sighandler_t {
+      let mut action = MaybeUninit::<libc::sigaction>::uninit();
+      // SAFETY: a null new action only reads the current one into `action`.
+      let read = unsafe { libc::sigaction(libc::SIGRTMAX(), ptr::null(), action.as_mut_ptr()) };
+      assert_eq!(read, 0);
+      // SAFETY: sigaction succeeded and filled it.
+      unsafe { action.assume_init() }.sa_sigaction
+   }
+
+   /// A thread that missed a hook's wait still has the signal queued, and the
+   /// default action would kill the process.
+   #[test]
+   fn a_late_park_signal_never_meets_the_default_action() {
+      init().expect("shadowhook init");
+      assert_ne!(park_action(), libc::SIG_DFL, "after init");
+
+      let entry = |function: extern "C" fn(u32) -> u32| {
+         NonNull::new(function as *mut c_void).expect("a function")
+      };
+      // SAFETY: both are functions of one signature, and only this test calls
+      // them.
+      let hook = unsafe { ShadowHook::attach(entry(target), entry(detour)) }.expect("hook");
+      assert_eq!(black_box(target as extern "C" fn(u32) -> u32)(1), 101);
+      assert_ne!(park_action(), libc::SIG_DFL, "after a hook");
+
+      // SAFETY: no thread is inside the detour.
+      unsafe { hook.detach() }.expect("unhook");
+      assert_ne!(park_action(), libc::SIG_DFL, "after an unhook");
    }
 }
