@@ -1007,7 +1007,7 @@ pub async fn settled(tag: u32, number: u64) {
       // Another channel opened, or another key moved the cursor.
       (Then::End { channel, .. }, _) if channel != current_place().channel => return,
       (Then::End { last: Some((_, at)), .. }, _) if AT.get() != Some(at) => return,
-      (Then::End { on, last, .. }, _) => {
+      (Then::End { on, channel, last }, _) => {
          let down = matches!(on, On::Newest { .. });
          let Some(end) = end_row(&drawn, last.map(|(_, at)| at), down) else {
             // A slow frame can miss the first rows: gg looks on (task B365).
