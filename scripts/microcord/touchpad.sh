@@ -43,6 +43,9 @@ mc_touchpad() {
 # Four fast swipes up, after which Discord no longer holds the newest messages.
 MC_TOUCHPAD_FAR="-50,120,-50,120,-50,120,-50,120"
 
+# The least messages up those swipes must go.
+MC_TOUCHPAD_FAR_LEAST=120
+
 # How often mc_touchpad_g swipes that far and presses G.
 MC_TOUCHPAD_G_TRIES=5
 
@@ -60,7 +63,12 @@ mc_touchpad_g() {
       # shellcheck disable=SC2046 # A word for each number on purpose.
       check_swipe $(echo "$MC_TOUCHPAD_FAR" | tr , ' ') || check_fail "the kernel touchpad could not swipe"
       sleep 3
-      check_snap "try $mc_try after the swipes"
+      mc_from=$(($(wc -l <"$LOG") + 1))
+      check_step "k after the swipes, try $mc_try" -k k || exit 1
+      mc_on=$(check_walk_at "$mc_from")
+      mc_up=$([ -z "$mc_on" ] || mc above long_channel "$mc_on")
+      echo "   the swipes went ${mc_up:-nowhere} up"
+      [ "${mc_up:-0}" -ge "$MC_TOUCHPAD_FAR_LEAST" ] || check_fail "try $mc_try: the swipes went ${mc_up:-nowhere} messages up, not $MC_TOUCHPAD_FAR_LEAST: Discord may still hold the newest"
       mc_from=$(($(wc -l <"$LOG") + 1))
       check_step "G, then k, try $mc_try" -M shift -k g -m shift -s 5000 -k k || exit 1
       mc_on=$(check_walk_at "$mc_from")

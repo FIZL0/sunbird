@@ -174,6 +174,10 @@ The areas:
   on must be more than one above the message the cursor was on, with at least 18 px of the message cursor's bar showing. It is not in the
   default run. Naming it turns on `VIMCORD_CHECK_KEYBOARD=kernel` and `VIMCORD_CHECK_TOUCHPAD=1` by
   itself, so the keys come from the kernel keyboard.
+- `mc_touchpad_g` (scripts/microcord/touchpad.sh, B398): in #long, 5 times, four fast two-finger
+  swipes up (about 145 messages, after which Discord drops the newest), then `G`, 5 s, `k`. The `k`
+  must be 1 up. It is not in the default run. It turns on the same variables as `mc_touchpad`, and
+  it can run with `MICROCORD_LAG_MS=200`.
 - `mc_voice`: 2, then G or Ctrl-d, then Return joins a voice channel of Microcord's own voice
   server (T159), and the check tools see Discord record sound there, joined muted too. The guest's
   microphone and speakers are silent, so the person's are never used. It adds 12 voice channels

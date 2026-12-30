@@ -377,11 +377,17 @@ channel of tall rows), a 2 s hold of `k` moved 49 to 62 messages for about 71 re
 channel), the next `j` or `k` puts it on the on-screen row nearest to where it was.
 
 `gg` scrolls to the top of the loaded messages and puts the cursor on the oldest message on
-screen; Discord may then load older ones. `G` scrolls to the bottom and puts the cursor on the
-newest message. One scroll can stop a few messages short of the end, so `gg` and `G` then scroll up
-to two pages further, while other rows still come, and the cursor goes along. Where Discord loads
-older messages at once, `gg` can end up to two pages into them. Another key that moves the cursor,
-or a channel change, ends this.
+screen; Discord may then load older ones. One scroll can stop a few messages short of the end, so
+`gg` then scrolls up to two pages further, while other rows still come, and the cursor goes along.
+Where Discord loads older messages at once, `gg` can end up to two pages into them.
+
+`G` scrolls to the bottom and puts the cursor on the newest message. After a long scroll up,
+Discord drops the newest messages ("You're Viewing Older Messages") and loads them a batch at a
+time as the list reaches its end, so from far up `G` takes a moment: it scrolls to the end again
+and again while newer messages keep coming, for up to 20 s. It gives up after about 4 s in which
+nothing newer loads while it is still short of the newest message it saw in the channel. Another
+key that moves the message cursor, a channel change, or entering INSERT ends this. It is not
+Discord's Jump To Present, which would fetch the newest messages at once.
 
 `Ctrl+e` and `Ctrl+y` scroll the list a line down and up, a twentieth of a Page Down step.
 `Ctrl+d` and `Ctrl+u` scroll half the list's height, and `Ctrl+f` and `Ctrl+b` a page, as far as
