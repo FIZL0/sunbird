@@ -20,20 +20,29 @@ mc_id() {
 # the place was open already (mc_react), else probably no wait too short, as
 # links open in 2 s under load but one start ignored two for 24 s (task T162).
 # The command is a second Discord that hands the link to the first; its log is
-# then kept.
+# then kept. On a starved machine sunhook's own signal can kill it as it starts
+# (exit 192, task T167): then the link is opened again, 5 times at most.
 mc_open() {
    mc_was=$(check_title)
    echo "-- open $3 by its link"
    # Numbered as the screenshot is, so a slow command never writes in the next one's.
    mc_link_log=$SHOT_DIR/$(printf '%02d' $((SHOT_N + 1)))-link-command.log
    mc_link_exit=$CHECK_DIR/link-exit-$((SHOT_N + 1))
-   {
-      timeout 20 "$(find_discord)" "discord://-/channels/$1/$2" >"$mc_link_log" 2>&1 </dev/null
-      echo "$?" >"$mc_link_exit"
-   } 9>&- &
-   for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
-      sleep 0.5
-      [ "$(check_title)" != "$mc_was" ] && break
+   for mc_try in 1 2 3 4 5; do
+      rm -f "$mc_link_exit"
+      {
+         mc_code=0
+         timeout 20 "$(find_discord)" "discord://-/channels/$1/$2" >"$mc_link_log" 2>&1 </dev/null || mc_code=$?
+         echo "$mc_code" >"$mc_link_exit"
+      } 9>&- &
+      for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+         sleep 0.5
+         [ "$(check_title)" = "$mc_was" ] || break 2
+         mc_code=$(cat "$mc_link_exit" 2>/dev/null || true)
+         [ "${mc_code:-0}" -le 128 ] || break
+      done
+      [ "${mc_code:-0}" -gt 128 ] && [ "$mc_try" -lt 5 ] || break
+      echo "   a signal killed the link command (exit $mc_code) before the title changed: opens the link again"
    done
    if [ "$(check_title)" = "$mc_was" ]; then
       echo "   the title is still '$mc_was' after 10 s; the link command: exit $(cat "$mc_link_exit" 2>/dev/null || echo "none yet, still running"); Discord: state $(awk '/^State/ {print $2}' "/proc/$DISCORD_PID/status"), waits in $(cat "/proc/$DISCORD_PID/wchan")"
