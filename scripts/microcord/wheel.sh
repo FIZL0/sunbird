@@ -290,6 +290,20 @@ mc_wheel_downs() {
    done
 }
 
+mc_wheel_oldest() {
+   mc_draw_slow
+   mc_from=$(($(wc -l <"$LOG") + 1))
+   check_step "gg, Ctrl-u, Ctrl-e, then j, try $1" -k g -s 100 -k g -s 1500 \
+      -M ctrl -k u -s 800 -k e -m ctrl -s 800 -k j || { mc_draw_fast; exit 1; }
+   mc_draw_fast
+   mc_up=$(mc above tall_channel "$(check_walk_at "$mc_from")")
+   if [ "$mc_up" = "$MC_WHEEL_BELOW_TOP" ]; then
+      echo "   at the channel's top the oldest message kept the cursor"
+   else
+      mc_miss "gg, Ctrl-u, Ctrl-e, then j is ${mc_up:-nowhere} messages up, not $MC_WHEEL_BELOW_TOP"
+   fi
+}
+
 # B197: d, Ctrl-d and Ctrl-f, which took the first row though only a sliver of
 # it showed at the top.
 mc_wheel_down_keys() {
@@ -302,17 +316,12 @@ mc_wheel_down_keys() {
    # At the channel's top the oldest message keeps the cursor: a j from it is
    # 1 down. #tall is short enough to load whole.
    mc_wheel_open tall
-   for mc_press in 1 2 3; do
-      mc_draw_slow
-      mc_from=$(($(wc -l <"$LOG") + 1))
-      check_step "gg, Ctrl-u, Ctrl-e, then j, try $mc_press" -k g -s 100 -k g -s 1500 \
-         -M ctrl -k u -s 800 -k e -m ctrl -s 800 -k j || { mc_draw_fast; exit 1; }
-      mc_draw_fast
-      mc_up=$(mc above tall_channel "$(check_walk_at "$mc_from")")
-      if [ "$mc_up" = "$MC_WHEEL_BELOW_TOP" ]; then
-         echo "   at the channel's top the oldest message kept the cursor"
+   for mc_n in 1 2 3; do
+      # Slowed on purpose, Discord stalls in every try: each counts then.
+      if [ "${MICROCORD_HOLD_LOOPS:-0}" -gt 0 ]; then
+         mc_wheel_oldest "$mc_n"
       else
-         check_fail "gg, Ctrl-u, Ctrl-e, then j is ${mc_up:-nowhere} messages up, not $MC_WHEEL_BELOW_TOP"
+         mc_steady mc_wheel_oldest "$mc_n"
       fi
    done
    echo "   $mc_hidden of $mc_looks looks after d, Ctrl-d and Ctrl-f found the cursor on a hidden row"
