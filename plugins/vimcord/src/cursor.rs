@@ -172,10 +172,15 @@ const END_SETTLE_MS: u32 = 150;
 /// top.
 const END_TRIES: u8 = 2;
 
-/// How long gg, a scroll key, `H`, `M` and `L` look for the rows they bring.
-/// On a busy machine each took longer to draw than [`SCROLLED_MS`], and the
-/// cursor stayed on a row from before it (tasks B365 and B505).
+/// How long gg and a scroll key look for the rows their scrolls bring. On a
+/// busy machine each took longer to draw than [`SCROLLED_MS`], and the cursor
+/// stayed on a row from before it (tasks B365 and B505).
 const JUMP_MS: u64 = 5000;
+
+/// How long `H`, `M` and `L`, which mostly scroll nothing, look for the rows
+/// that their cursor's own redraw shows: half a second on a busy machine. No
+/// longer, as the cursor goes along with a wheel meanwhile (task B505).
+const SCREEN_MS: u64 = 1000;
 
 /// How long G at most goes on through the newer messages that Discord loads at
 /// the bottom: far enough for a long scroll up, and an end where new messages
@@ -203,10 +208,11 @@ enum Then {
    /// row that the message box may hide, and a first row that may be cut off
    /// ([`after_scroll`]). `view` is the rows on screen
    /// ([`view`]) before they draw. `from` is the cursor's message before the
-   /// scroll, which each look counts from, as the first may see only some of
-   /// the new rows. `at` is where the last look left it: once another key
-   /// moved it, this wait leaves it alone. It looks on until `until`, and
-   /// then for as long as other rows come ([`next_look`]).
+   /// scroll, which each look counts from until one finds no other rows, as
+   /// the first may see only some of the new rows. `at` is where the last look
+   /// left it: once another key moved it, this wait leaves it alone. It looks
+   /// on until `until`, and then for as long as other rows come
+   /// ([`next_look`]).
    Scrolled { view: u64, from: Option<u64>, at: Option<u64>, until: u64 },
    /// The row `H`, `M` or `L` takes, pressed before `channel`, which just
    /// opened, drew its rows ([`to_screen_row`]).
@@ -459,7 +465,7 @@ fn to_screen_row(spot: Spot) {
    if drawn.len() > 1 && edge == Some(&id) {
       nudge_list(&drawn, spot == Spot::Bottom);
    }
-   let (view, at, until) = (view(&drawn), Some(id), now() + JUMP_MS);
+   let (view, at, until) = (view(&drawn), Some(id), now() + SCREEN_MS);
    settle(Then::Scrolled { view, from: at, at, until }, SCROLLED_MS);
 }
 
@@ -1040,13 +1046,13 @@ pub async fn settled(tag: u32, number: u64) {
          // cursor's among them. Showing it draws every row (task B505).
          put(id);
          let shown = view(&drawn);
+         let same = shown == before;
          // A new cursor on the last row: as for `L` ([`to_screen_row`]).
-         let new = shown == before && from.is_none();
-         if new && drawn.len() > 1 && drawn.last() == Some(&id) {
+         if same && from.is_none() && drawn.len() > 1 && drawn.last() == Some(&id) {
             nudge_list(&drawn, true);
          }
-         if let Some(ms) = next_look(shown != before, ms, now() < until) {
-            let from = if new { Some(id) } else { from };
+         if let Some(ms) = next_look(!same, ms, now() < until) {
+            let from = if same { Some(id) } else { from };
             settle(Then::Scrolled { view: shown, from, at: Some(id), until }, ms);
          }
          return;

@@ -596,19 +596,22 @@ pub fn after_scroll(drawn: &[u64], at: Option<u64>, oldest: Option<u64>, newest:
 /// behind (task B196).
 pub const SCROLLED_MS: u32 = 400;
 
+/// The longest look of the wait after a scroll key ([`next_look`]).
+const MOST_LOOK_MS: u32 = 1600;
+
 /// How long the next look of the wait after a scroll key, `H`, `M` or `L`
 /// takes, after one of `ms` that found other rows (`changed`) or not, `in_time`
 /// while the scroll may still have to draw. None ends the wait.
 ///
 /// On a busy machine a scroll took over a second to draw, and a wait that
 /// ended at the first look with the same rows left the cursor behind. Each
-/// look has every row drawn again, so with nothing new they come ever further
-/// apart (task B505).
+/// look has every row drawn again, so with nothing new they come further and
+/// further apart, up to [`MOST_LOOK_MS`] (task B505).
 pub const fn next_look(changed: bool, ms: u32, in_time: bool) -> Option<u32> {
    if changed {
       Some(SCROLLED_MS)
    } else if in_time {
-      Some(ms.saturating_mul(2))
+      Some(if ms < MOST_LOOK_MS { ms * 2 } else { MOST_LOOK_MS })
    } else {
       None
    }

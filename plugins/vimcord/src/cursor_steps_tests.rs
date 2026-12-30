@@ -604,13 +604,13 @@ fn a_scroll_key_leaves_the_cursor_on_a_row_that_shows() {
 fn a_scroll_that_draws_late_takes_the_cursor_along() {
    let rows = |range: std::ops::Range<usize>| range.map(id).collect::<Vec<u64>>();
    let (old, new) = (rows(20..29), rows(12..21));
-   let (from, drew_at, until) = (id(27), 1019, 5000);
-   let (mut at, mut told, mut before) = (from, &old, view(&old));
+   let (drew_at, until) = (1019, 5000);
+   let (mut at, mut told, mut before) = (id(27), &old, view(&old));
    let (mut now, mut looks, mut next) = (0, 0, Some(SCROLLED_MS));
    while let Some(ms) = next {
       // A look ends early once other rows came.
       now += if view(told) == before { ms } else { 0 };
-      at = after_scroll(told, Some(from), Some(id(1)), Some(id(28)));
+      at = after_scroll(told, Some(at), Some(id(1)), Some(id(28)));
       next = next_look(view(told) != before, ms, now < until);
       before = view(told);
       looks += 1;
@@ -625,9 +625,10 @@ fn a_scroll_that_draws_late_takes_the_cursor_along() {
 #[test]
 fn a_scroll_keys_wait_ends_once_nothing_new_comes() {
    assert_eq!(next_look(false, SCROLLED_MS, true), Some(2 * SCROLLED_MS));
-   assert_eq!(next_look(false, 3200, false), None);
+   assert_eq!(next_look(false, 1600, true), Some(1600));
+   assert_eq!(next_look(false, 1600, false), None);
    // Rows that still come after its time keep it looking.
-   assert_eq!(next_look(true, 3200, false), Some(SCROLLED_MS));
+   assert_eq!(next_look(true, 1600, false), Some(SCROLLED_MS));
 }
 
 #[test]
