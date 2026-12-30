@@ -45,6 +45,7 @@ The same command and loads as on main:
 
 - 20 loops: PASS, 0 of 10 gg and 0 of 10 G missed.
 - 30 loops: PASS twice, 0 of 10 gg and 0 of 10 G missed each time.
+- Again after the review's fixes (check and comments only): PASS at 0, 4 and 30 loops, 0 of 10 gg and 0 of 10 G missed each. mc_wheel was not run again after those.
 
 ## Tried, not enough
 
