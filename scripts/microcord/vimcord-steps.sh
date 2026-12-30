@@ -57,7 +57,7 @@ mc_open() {
    if [ "$(check_title)" = "$mc_was" ]; then
       echo "   the title is still '$mc_was' after try $mc_link_try, $(mc_ms_since "$mc_link_from") ms; the link command: exit $(cat "$mc_link_exit" 2>/dev/null || echo "none yet, still running"); Discord: state $(awk '/^State/ {print $2}' "/proc/$DISCORD_PID/status"), waits in $(cat "/proc/$DISCORD_PID/wchan")"
    else
-      echo "   the title changed $(mc_ms_since "$mc_link_from") ms after the link command was started"
+      echo "   the title changed at most $(mc_ms_since "$mc_link_from") ms after the link command was started"
       rm -f "$mc_link_log"
    fi
    sleep 1.5
@@ -452,7 +452,7 @@ mc_click_bar() {
       sleep 0.2
    done
    echo "   no cursor bar $(mc_ms_since "$mc_clicked") ms after the click; vimcord's log since the click:"
-   tail -n "+$mc_log_from" "$LOG" | grep -a -e '\[vimcord\]' -e '\[toast\]' -e 'main thread stall' | cut -c1-200 | sed 's/^/   log: /'
+   tail -n "+$mc_log_from" "$LOG" | grep -a -e '\[vimcord\]' -e '\[toast\]' -e 'main thread stall' | cut -c1-200 | sed 's/^/   log: /' | grep . || echo "   log: nothing"
    return 1
 }
 
